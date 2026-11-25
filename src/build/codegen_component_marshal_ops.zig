@@ -6,6 +6,7 @@
 //! host call.
 const std = @import("std");
 const marshal = @import("codegen_component_marshal_plan.zig");
+const value_plan = @import("codegen_component_value_plan.zig");
 const wit_types = @import("wit_abi_types.zig");
 const wit_layout = @import("wit_abi_layout.zig");
 
@@ -165,24 +166,32 @@ pub fn build_sync_memory_plan_with_allocator(
                 .operations = &scalar_operations,
             };
         },
-        .text => return .{
-            .direction = plan.direction,
-            .copy_shape = .text_bytes,
-            .element_stride = 1,
-            .result_area_pointer_offset = measured.pointer_offset,
-            .result_area_length_offset = measured.length_offset,
-            .operations = operations_for(plan.direction),
+        .text => {
+            const asset = try recursive_root_asset(plan, .text);
+            const pointer_offset = if (asset) |value| value.pointer_offset orelse return error.MeasuredResultAreaPointerMissing else measured.pointer_offset;
+            const length_offset = if (asset) |value| value.length_offset orelse return error.MeasuredResultAreaLengthMissing else measured.length_offset;
+            return .{
+                .direction = plan.direction,
+                .copy_shape = .text_bytes,
+                .element_stride = 1,
+                .result_area_pointer_offset = pointer_offset,
+                .result_area_length_offset = length_offset,
+                .operations = operations_for(plan.direction),
+            };
         },
         .list => {
             if (plan.root.children.len != 1) return error.MeasuredChildMissing;
+            const asset = try recursive_root_asset(plan, .list);
             const child = plan.root.children[0].measured orelse return error.MeasuredChildMissing;
             if (plan.root.children[0].kind == .tuple) {
                 try validate_scalar_tuple_list_element(&plan.root.children[0]);
-                const stride = measured.element_stride orelse return error.MeasuredElementStrideMissing;
+                const stride = if (asset) |value| value.element_stride orelse return error.MeasuredElementStrideMissing else measured.element_stride orelse return error.MeasuredElementStrideMissing;
                 const tuple_size = child.byte_size;
                 const tuple_alignment = child.alignment;
-                if (measured.element_byte_size != tuple_size or
-                    measured.element_alignment != tuple_alignment or
+                const element_byte_size = if (asset) |value| value.element_byte_size orelse return error.MeasuredElementByteSizeMissing else measured.element_byte_size orelse return error.MeasuredElementByteSizeMissing;
+                const element_alignment = if (asset) |value| value.element_alignment orelse return error.MeasuredElementAlignmentMissing else measured.element_alignment orelse return error.MeasuredElementAlignmentMissing;
+                if (element_byte_size != tuple_size or
+                    element_alignment != tuple_alignment or
                     stride != tuple_size or
                     child.offset != 0)
                 {
@@ -192,16 +201,18 @@ pub fn build_sync_memory_plan_with_allocator(
                     .direction = plan.direction,
                     .copy_shape = .list_tuple_elements,
                     .element_stride = stride,
-                    .result_area_pointer_offset = measured.pointer_offset,
-                    .result_area_length_offset = measured.length_offset,
+                    .result_area_pointer_offset = if (asset) |value| value.pointer_offset else measured.pointer_offset,
+                    .result_area_length_offset = if (asset) |value| value.length_offset else measured.length_offset,
                     .operations = operations_for(plan.direction),
                 };
             }
             const element_kind = plan.root.children[0].scalar_kind orelse return error.UnsupportedMarshalShape;
             const expected = scalar_list_element_layout(element_kind) orelse return error.UnsupportedMarshalShape;
             const stride = measured.element_stride orelse return error.MeasuredElementStrideMissing;
-            if (measured.element_byte_size != expected.byte_size or
-                measured.element_alignment != expected.alignment or
+            const element_byte_size = if (asset) |value| value.element_byte_size orelse return error.MeasuredElementByteSizeMissing else measured.element_byte_size orelse return error.MeasuredElementByteSizeMissing;
+            const element_alignment = if (asset) |value| value.element_alignment orelse return error.MeasuredElementAlignmentMissing else measured.element_alignment orelse return error.MeasuredElementAlignmentMissing;
+            if (element_byte_size != expected.byte_size or
+                element_alignment != expected.alignment or
                 stride != expected.byte_size or
                 child.byte_size != expected.byte_size or
                 child.alignment != expected.alignment or
@@ -216,25 +227,26 @@ pub fn build_sync_memory_plan_with_allocator(
                 .element_stride = stride,
                 .element_core_type = if (element_kind == .u8) null else expected.core_type,
                 .element_scalar_kind = element_kind,
-                .result_area_pointer_offset = measured.pointer_offset,
-                .result_area_length_offset = measured.length_offset,
+                .result_area_pointer_offset = if (asset) |value| value.pointer_offset else measured.pointer_offset,
+                .result_area_length_offset = if (asset) |value| value.length_offset else measured.length_offset,
                 .operations = operations_for(plan.direction),
             };
         },
         .map => {
             if (plan.root.children.len != 2) return error.MeasuredChildCountMismatch;
+            const asset = try recursive_root_asset(plan, .map);
             const map_measured = plan.root.measured orelse return error.MeasuredLayoutRequired;
-            const stride = map_measured.element_stride orelse return error.MeasuredElementStrideMissing;
-            const pair_size = map_measured.map_pair_byte_size orelse return error.MeasuredElementByteSizeMissing;
-            const pair_alignment = map_measured.map_pair_alignment orelse return error.MeasuredElementAlignmentMissing;
+            const stride = if (asset) |value| value.element_stride orelse return error.MeasuredElementStrideMissing else map_measured.element_stride orelse return error.MeasuredElementStrideMissing;
+            const pair_size = if (asset) |value| value.element_byte_size orelse return error.MeasuredElementByteSizeMissing else map_measured.map_pair_byte_size orelse return error.MeasuredElementByteSizeMissing;
+            const pair_alignment = if (asset) |value| value.element_alignment orelse return error.MeasuredElementAlignmentMissing else map_measured.map_pair_alignment orelse return error.MeasuredElementAlignmentMissing;
             try validate_map_node(&plan.root, stride, pair_size, pair_alignment);
             try validate_map_operation_lifetime(plan.direction, map_operations_for(plan.direction));
             return .{
                 .direction = plan.direction,
                 .copy_shape = .map_entries,
                 .element_stride = stride,
-                .result_area_pointer_offset = map_measured.pointer_offset,
-                .result_area_length_offset = map_measured.length_offset,
+                .result_area_pointer_offset = if (asset) |value| value.pointer_offset else map_measured.pointer_offset,
+                .result_area_length_offset = if (asset) |value| value.length_offset else map_measured.length_offset,
                 .map_pair_byte_size = pair_size,
                 .map_pair_alignment = pair_alignment,
                 .map_key_offset = map_measured.map_key_offset,
@@ -385,6 +397,14 @@ pub fn build_sync_memory_plan_with_allocator(
             };
         },
     }
+}
+
+fn recursive_root_asset(
+    plan: *const marshal.SyncValuePlan,
+    kind: value_plan.LinearAssetKind,
+) !?*const value_plan.LinearAsset {
+    if (plan.recursive) |*recursive| return recursive.root_linear_asset(kind);
+    return null;
 }
 
 fn validate_scalar_tuple_list_element(node: *const marshal.MarshalNode) !void {

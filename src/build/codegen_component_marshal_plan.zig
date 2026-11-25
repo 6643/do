@@ -6,18 +6,14 @@ const std = @import("std");
 const wit_types = @import("wit_abi_types.zig");
 const wit_layout = @import("wit_abi_layout.zig");
 const component_abi = @import("codegen_component_abi_plan.zig");
+const marshal_types = @import("codegen_component_marshal_types.zig");
+const value_plan = @import("codegen_component_value_plan.zig");
 
-pub const DescriptorIdentity = struct {
-    package: []const u8,
-    world: []const u8,
-    member: []const u8,
-    revision: []const u8,
-    schema_hash: []const u8,
-};
+pub const DescriptorIdentity = marshal_types.DescriptorIdentity;
 
 pub const DescriptorRegistryEntry = DescriptorIdentity;
 
-pub const Direction = enum { lift, lower };
+pub const Direction = marshal_types.Direction;
 
 pub const NodeKind = enum {
     scalar,
@@ -80,21 +76,8 @@ pub const MeasuredFacts = struct {
     indirect: ?wit_layout.IndirectMeasurement = null,
 };
 
-pub const MeasuredNode = struct {
-    layout: MeasuredLayout,
-    children: []const MeasuredNode = &.{},
-};
-
-pub const MeasuredLayout = union(enum) {
-    scalar: wit_layout.ScalarMeasurement,
-    text: wit_layout.TextLayoutMeasurement,
-    list: wit_layout.ListLayoutMeasurement,
-    byte_list: wit_layout.ByteListLayoutMeasurement,
-    map: wit_layout.MapLayoutMeasurement,
-    record: wit_layout.RecordMeasurement,
-    tuple: wit_layout.TupleMeasurement,
-    variant: wit_layout.VariantMeasurement,
-};
+pub const MeasuredNode = marshal_types.MeasuredNode;
+pub const MeasuredLayout = marshal_types.MeasuredLayout;
 
 pub const SyncValuePlan = struct {
     descriptor: DescriptorIdentity,
@@ -104,6 +87,7 @@ pub const SyncValuePlan = struct {
     canonical_signature: component_abi.CanonicalSignature,
     canonical_type: []u8,
     contains_gc_reference: bool,
+    recursive: ?value_plan.ValuePlan = null,
 };
 
 pub fn build_sync_value_plan(
@@ -210,6 +194,8 @@ pub fn build_sync_value_plan_with_layout(
     var root = try build_node(allocator, source, 0);
     errdefer deinit_node(allocator, root);
     try bind_measured_node(allocator, &root, source, measured, null);
+    var recursive = try value_plan.build(allocator, descriptor, source, direction, measured);
+    errdefer recursive.deinit();
 
     const canonical_type = try canonical_type_name(allocator, source);
     errdefer allocator.free(canonical_type);
@@ -259,10 +245,15 @@ pub fn build_sync_value_plan_with_layout(
         .canonical_signature = canonical_signature,
         .canonical_type = canonical_type,
         .contains_gc_reference = false,
+        .recursive = recursive,
     };
 }
 
 pub fn deinit_sync_value_plan(allocator: std.mem.Allocator, plan: SyncValuePlan) void {
+    if (plan.recursive) |recursive| {
+        var owned_recursive = recursive;
+        owned_recursive.deinit();
+    }
     deinit_node(allocator, plan.root);
     component_abi.deinit_abi_plan(allocator, plan.abi);
     allocator.free(plan.canonical_type);
@@ -281,6 +272,7 @@ pub fn validate_sync_value_plan(plan: *const SyncValuePlan) !void {
     }
     try component_abi.validate_abi_plan(plan.abi);
     try component_abi.validate_canonical_signature(plan.canonical_signature);
+    if (plan.recursive) |*recursive| try recursive.validate();
 }
 
 fn node_contains_gc_reference(node: *const MarshalNode) bool {

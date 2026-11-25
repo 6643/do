@@ -935,11 +935,11 @@ test "manifest converter preserves indirect Tuple field and list measurements" {
             try std.testing.expectEqual(@as(u32, 12), tuple.byte_size);
             try std.testing.expectEqual(@as(usize, 1), tuple.indirect.?.core_words.len);
             try std.testing.expectEqual(wit_layout.CoreWord.i32, tuple.indirect.?.core_words[0]);
+            try std.testing.expectEqual(@as(u32, 4), tuple.fields[1].offset);
         },
         else => return error.TestUnexpectedResult,
     }
     try std.testing.expectEqual(@as(usize, 2), converted.children.len);
-    try std.testing.expectEqual(@as(u32, 4), converted.children[1].measured.?.offset);
 }
 
 test "loaded request admits the two u32 list lower host boundary" {
