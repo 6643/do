@@ -19,8 +19,7 @@ const measured_layout_prefix =
     "\"children\":[" ++
     "{\"kind\":\"scalar\",\"offset\":0,\"byte_size\":4,\"alignment\":4,\"core_type\":\"i32\"}," ++
     "{\"kind\":\"text\",\"pointer_offset\":0,\"length_offset\":4,\"byte_size\":8,\"alignment\":4," ++
-    "\"allocation\":\"cabi_realloc\",\"free\":\"cabi_realloc\"}]},"
-    ++ "\"canonical_import\":";
+    "\"allocation\":\"cabi_realloc\",\"free\":\"cabi_realloc\"}]}," ++ "\"canonical_import\":";
 
 const map_measured_layout_prefix =
     "\"measured_layout\":{\"kind\":\"map\",\"byte_size\":8,\"alignment\":4," ++
@@ -35,7 +34,8 @@ const map_measured_layout_prefix =
 const tuple_measured_layout_prefix =
     "\"measured_layout\":{\"kind\":\"tuple\",\"byte_size\":12,\"alignment\":4," ++
     "\"fields\":[" ++
-    "{\"offset\":0,\"byte_size\":4,\"alignment\":4}," ++
+    "{\"offset\":0,\"byte_size\":4,\"alignment\":4," ++
+    "\"indirect\":{\"core_words\":[\"i32\",\"i64\"],\"allocation\":\"cabi_realloc\",\"free\":\"cabi_realloc\"}}," ++
     "{\"offset\":4,\"byte_size\":8,\"alignment\":4}]," ++
     "\"children\":[" ++
     "{\"kind\":\"scalar\",\"offset\":0,\"byte_size\":4,\"alignment\":4,\"core_type\":\"i32\"}," ++
@@ -43,6 +43,18 @@ const tuple_measured_layout_prefix =
     "\"pointer_offset\":0,\"length_offset\":4,\"element_byte_size\":1," ++
     "\"element_stride\":1,\"element_alignment\":1,\"capacity\":8," ++
     "\"accepted_lengths\":[0,1,8],\"allocation\":\"cabi_realloc\",\"free\":\"cabi_realloc\"}]," ++
+    "\"indirect\":{\"core_words\":[\"i32\"],\"allocation\":\"cabi_realloc\",\"free\":\"cabi_realloc\"}}," ++
+    "\"canonical_import\":";
+
+const record_field_indirect_layout_prefix =
+    "\"measured_layout\":{\"kind\":\"record\",\"byte_size\":24,\"alignment\":8," ++
+    "\"fields\":[" ++
+    "{\"name\":\"value\",\"offset\":0,\"byte_size\":8,\"alignment\":8," ++
+    "\"indirect\":{\"core_words\":[\"i32\",\"i64\"],\"allocation\":\"cabi_realloc\",\"free\":\"cabi_realloc\"}}," ++
+    "{\"name\":\"tail\",\"offset\":8,\"byte_size\":8,\"alignment\":8}]," ++
+    "\"children\":[" ++
+    "{\"kind\":\"scalar\",\"offset\":0,\"byte_size\":8,\"alignment\":8,\"core_type\":\"i64\"}," ++
+    "{\"kind\":\"scalar\",\"offset\":8,\"byte_size\":8,\"alignment\":8,\"core_type\":\"i64\"}]," ++
     "\"indirect\":{\"core_words\":[\"i32\"],\"allocation\":\"cabi_realloc\",\"free\":\"cabi_realloc\"}}," ++
     "\"canonical_import\":";
 
@@ -62,6 +74,18 @@ test "descriptor manifest decodes a measured record layout" {
     try std.testing.expectEqualStrings("label", layout.fields[1].name);
     try std.testing.expectEqual(@as(usize, 2), layout.children.len);
     try std.testing.expectEqualStrings("i32", layout.children[0].core_type.?);
+}
+
+test "descriptor manifest preserves record field indirect measurements" {
+    const source = try source_with_measurement(std.testing.allocator, record_field_indirect_layout_prefix);
+    defer std.testing.allocator.free(source);
+    var parsed = try manifest.parse(std.testing.allocator, source);
+    defer parsed.deinit(std.testing.allocator);
+    const layout = parsed.document.descriptors[0].measured_layout orelse return error.TestUnexpectedResult;
+    try std.testing.expect(layout.fields[0].indirect != null);
+    try std.testing.expectEqual(@as(usize, 2), layout.fields[0].indirect.?.core_words.len);
+    try std.testing.expectEqualStrings("i64", layout.fields[0].indirect.?.core_words[1]);
+    try std.testing.expect(layout.indirect != null);
 }
 
 test "descriptor manifest rejects a measured child count drift" {
@@ -101,6 +125,9 @@ test "descriptor manifest decodes an indirect Tuple byte-list measurement" {
     const layout = parsed.document.descriptors[0].measured_layout orelse return error.TestUnexpectedResult;
     try std.testing.expectEqual(manifest.MeasurementKind.tuple, layout.kind);
     try std.testing.expectEqual(@as(usize, 2), layout.tuple_fields.len);
+    try std.testing.expect(layout.tuple_fields[0].indirect != null);
+    try std.testing.expectEqual(@as(usize, 2), layout.tuple_fields[0].indirect.?.core_words.len);
+    try std.testing.expectEqualStrings("i64", layout.tuple_fields[0].indirect.?.core_words[1]);
     try std.testing.expectEqual(@as(u32, 4), layout.tuple_fields[1].offset);
     try std.testing.expectEqual(manifest.MeasurementKind.byte_list, layout.children[1].kind);
     try std.testing.expectEqual(@as(usize, 1), layout.indirect.?.core_words.len);
@@ -198,8 +225,7 @@ test "descriptor manifest rejects a non-scalar map key" {
 }
 
 test "descriptor manifest rejects duplicate ids" {
-    const duplicate = std.mem.replaceOwned(u8, std.testing.allocator, valid_source,
-        "}]}", "},{\"id\":\"wasi:random/random.get-random-bytes@0.3.0-rc-2025-09-16/lift\"}]}") catch |err| switch (err) {
+    const duplicate = std.mem.replaceOwned(u8, std.testing.allocator, valid_source, "}]}", "},{\"id\":\"wasi:random/random.get-random-bytes@0.3.0-rc-2025-09-16/lift\"}]}") catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
     };
     defer std.testing.allocator.free(duplicate);
@@ -207,8 +233,7 @@ test "descriptor manifest rejects duplicate ids" {
 }
 
 test "descriptor manifest rejects traversal paths" {
-    const escaped = std.mem.replaceOwned(u8, std.testing.allocator, valid_source,
-        "src/build/p3_wit/random.wit", "../random.wit") catch |err| switch (err) {
+    const escaped = std.mem.replaceOwned(u8, std.testing.allocator, valid_source, "src/build/p3_wit/random.wit", "../random.wit") catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
     };
     defer std.testing.allocator.free(escaped);
@@ -216,8 +241,7 @@ test "descriptor manifest rejects traversal paths" {
 }
 
 test "descriptor manifest rejects invalid source hashes" {
-    const invalid = std.mem.replaceOwned(u8, std.testing.allocator, valid_source,
-        "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "sha256:bad") catch |err| switch (err) {
+    const invalid = std.mem.replaceOwned(u8, std.testing.allocator, valid_source, "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "sha256:bad") catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
     };
     defer std.testing.allocator.free(invalid);

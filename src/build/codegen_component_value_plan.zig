@@ -28,6 +28,9 @@ pub const LayoutNode = struct {
     offset: u32,
     byte_size: u32,
     alignment: u32,
+    /// Indirect metadata attached by the containing aggregate slot.
+    slot_indirect: ?wit_layout.IndirectMeasurement,
+    /// Indirect metadata owned by this node's measured layout.
     indirect: ?wit_layout.IndirectMeasurement,
     canonical_words: []wit_layout.CoreWord,
 };
@@ -60,6 +63,10 @@ pub const CleanupEntry = struct {
     node_index: u32,
 };
 
+fn cleanup_entry_node_descending(_: void, lhs: CleanupEntry, rhs: CleanupEntry) bool {
+    return lhs.node_index > rhs.node_index;
+}
+
 pub const CleanupLedger = struct {
     entries: []CleanupEntry,
 
@@ -75,8 +82,13 @@ pub const CleanupLedger = struct {
         resources: []const ResourceLeaf,
     ) !void {
         if (self.entries.len != assets.len + resources.len) return error.CleanupLedgerMismatch;
+        var previous_node_index: ?u32 = null;
         for (self.entries, 0..) |entry, entry_index| {
             if (entry.node_index >= nodes.len) return error.CleanupNodeIndexOutOfBounds;
+            if (previous_node_index) |previous| {
+                if (entry.node_index > previous) return error.CleanupOrderMismatch;
+            }
+            previous_node_index = entry.node_index;
             switch (entry.kind) {
                 .linear => {
                     if (entry.index >= assets.len) return error.CleanupAssetIndexOutOfBounds;
@@ -196,6 +208,7 @@ const BuildContext = struct {
         offset: u32,
         byte_size: u32,
         alignment: u32,
+        slot_indirect: ?wit_layout.IndirectMeasurement,
         indirect: ?wit_layout.IndirectMeasurement,
     ) !u32 {
         const owned_path = try self.allocator.dupe(u32, path);
@@ -207,6 +220,7 @@ const BuildContext = struct {
             .offset = offset,
             .byte_size = byte_size,
             .alignment = alignment,
+            .slot_indirect = slot_indirect,
             .indirect = indirect,
             .canonical_words = &.{},
         });
@@ -276,6 +290,7 @@ pub fn build(
     const cleanup_entries = try context.cleanup_order.toOwnedSlice(allocator);
     errdefer allocator.free(cleanup_entries);
     std.mem.reverse(CleanupEntry, cleanup_entries);
+    std.mem.sort(CleanupEntry, cleanup_entries, {}, cleanup_entry_node_descending);
 
     const nodes = try context.nodes.toOwnedSlice(allocator);
     errdefer {
@@ -341,7 +356,22 @@ fn build_node(
     root: bool,
 ) !u32 {
     const facts = node_facts(source, measured, root, node_offset) catch |err| return err;
-    const index = try context.append_node(path, source, storage_domain, facts.offset, facts.byte_size, facts.alignment, facts.indirect);
+    const index = try context.append_node(
+        path,
+        source,
+        storage_domain,
+        facts.offset,
+        facts.byte_size,
+        facts.alignment,
+        facts.slot_indirect,
+        facts.indirect,
+    );
+    if (facts.slot_indirect) |indirect| {
+        try context.append_asset(index, path, .indirect, storage_domain, null, null, null, null, null, indirect.allocation, indirect.free);
+    }
+    if (facts.indirect) |indirect| {
+        try context.append_asset(index, path, .indirect, storage_domain, null, null, null, null, null, indirect.allocation, indirect.free);
+    }
 
     var children = std.ArrayList(u32).empty;
     defer children.deinit(context.allocator);
@@ -363,6 +393,11 @@ fn build_node(
         .list => {
             const element = source.list_element() orelse return error.UnsupportedValueShape;
             const child_domain = try context.new_storage_domain();
+            if (root) switch (measured.layout) {
+                .list => |value| try context.append_asset(index, path, .list, storage_domain, value.pointer_offset, value.length_offset, value.element_byte_size, value.element_alignment, value.element_stride, value.allocation, value.free),
+                .byte_list => |value| try context.append_asset(index, path, .list, storage_domain, value.pointer_offset, value.length_offset, value.element_byte_size, value.element_alignment, value.element_stride, value.allocation, value.free),
+                else => unreachable,
+            };
             const child_measured = switch (measured.layout) {
                 .list => if (measured.children.len == 1) measured.children[0] else return error.MeasuredChildCountMismatch,
                 .byte_list => if (measured.children.len == 1) measured.children[0] else synthetic_byte_child(element, measured.layout.byte_list),
@@ -372,11 +407,11 @@ fn build_node(
             defer context.allocator.free(child_path);
             const child_index = try build_node(context, element, child_measured, child_path, child_domain, 0, false);
             try children.append(context.allocator, child_index);
-            switch (measured.layout) {
+            if (!root) switch (measured.layout) {
                 .list => |value| try context.append_asset(index, path, .list, storage_domain, value.pointer_offset, value.length_offset, value.element_byte_size, value.element_alignment, value.element_stride, value.allocation, value.free),
                 .byte_list => |value| try context.append_asset(index, path, .list, storage_domain, value.pointer_offset, value.length_offset, value.element_byte_size, value.element_alignment, value.element_stride, value.allocation, value.free),
                 else => unreachable,
-            }
+            };
         },
         .map => {
             const key = source.map_key() orelse return error.UnsupportedValueShape;
@@ -389,11 +424,15 @@ fn build_node(
             const child_domain = try context.new_storage_domain();
             const key_path = try append_path(context.allocator, path, 0);
             defer context.allocator.free(key_path);
-            const key_index = try build_node(context, key, measured.children[0], key_path, child_domain, facts_map.key.offset, false);
+            var key_measured = measured.children[0];
+            key_measured.slot_indirect = facts_map.key.indirect;
+            const key_index = try build_node(context, key, key_measured, key_path, child_domain, facts_map.key.offset, false);
             try children.append(context.allocator, key_index);
             const value_path = try append_path(context.allocator, path, 1);
             defer context.allocator.free(value_path);
-            const value_index = try build_node(context, value, measured.children[1], value_path, child_domain, facts_map.value.offset, false);
+            var value_measured = measured.children[1];
+            value_measured.slot_indirect = facts_map.value.indirect;
+            const value_index = try build_node(context, value, value_measured, value_path, child_domain, facts_map.value.offset, false);
             try children.append(context.allocator, value_index);
             try context.append_asset(index, path, .map, storage_domain, facts_map.pointer_offset, facts_map.length_offset, facts_map.element_byte_size, facts_map.element_alignment, facts_map.element_stride, facts_map.allocation, facts_map.free);
         },
@@ -411,10 +450,11 @@ fn build_node(
                 const child_path = try append_path(context.allocator, path, @intCast(field_index));
                 defer context.allocator.free(child_path);
                 const child_offset = if (record.indirect != null) record.fields[field_index].offset else try add_offset(node_offset, record.fields[field_index].offset);
-                const child_index = try build_node(context, field.value, measured.children[field_index], child_path, child_domain, child_offset, false);
+                var child_measured = measured.children[field_index];
+                child_measured.slot_indirect = record.fields[field_index].indirect;
+                const child_index = try build_node(context, field.value, child_measured, child_path, child_domain, child_offset, false);
                 try children.append(context.allocator, child_index);
             }
-            if (record.indirect) |indirect| try context.append_asset(index, path, .indirect, storage_domain, null, null, null, null, null, indirect.allocation, indirect.free);
         },
         .tuple => {
             const tuple = switch (measured.layout) {
@@ -429,10 +469,11 @@ fn build_node(
                 const child_path = try append_path(context.allocator, path, @intCast(field_index));
                 defer context.allocator.free(child_path);
                 const child_offset = if (tuple.indirect != null) tuple.fields[field_index].offset else try add_offset(node_offset, tuple.fields[field_index].offset);
-                const child_index = try build_node(context, field, measured.children[field_index], child_path, child_domain, child_offset, false);
+                var child_measured = measured.children[field_index];
+                child_measured.slot_indirect = tuple.fields[field_index].indirect;
+                const child_index = try build_node(context, field, child_measured, child_path, child_domain, child_offset, false);
                 try children.append(context.allocator, child_index);
             }
-            if (tuple.indirect) |indirect| try context.append_asset(index, path, .indirect, storage_domain, null, null, null, null, null, indirect.allocation, indirect.free);
         },
         .option, .result, .variant => {
             const variant = switch (measured.layout) {
@@ -460,7 +501,6 @@ fn build_node(
                 measured_child_index += 1;
             }
             if (measured_child_index != measured.children.len) return error.MeasuredChildCountMismatch;
-            if (variant.indirect) |indirect| try context.append_asset(index, path, .indirect, storage_domain, null, null, null, null, null, indirect.allocation, indirect.free);
         },
     }
 
@@ -473,6 +513,7 @@ const NodeFacts = struct {
     offset: u32,
     byte_size: u32,
     alignment: u32,
+    slot_indirect: ?wit_layout.IndirectMeasurement,
     indirect: ?wit_layout.IndirectMeasurement,
 };
 
@@ -483,26 +524,26 @@ fn node_facts(source: *const wit_types.AbiType, measured: marshal_types.Measured
             const expected = if (source.kind() == .resource) wit_layout.CoreWord.i32 else facts.core_type;
             if (expected != facts.core_type) return error.ScalarTypeMismatch;
             if (!is_power_of_two(facts.alignment) or facts.byte_size == 0) return error.InvalidAlignment;
-            break :blk .{ .offset = if (root) facts.offset else node_offset, .byte_size = facts.byte_size, .alignment = facts.alignment, .indirect = null };
+            break :blk .{ .offset = if (root) facts.offset else node_offset, .byte_size = facts.byte_size, .alignment = facts.alignment, .slot_indirect = measured.slot_indirect, .indirect = null };
         },
         .text => |facts| blk: {
             if (source.kind() != .text) return error.MeasuredKindMismatch;
             if (facts.byte_size != 8 or facts.alignment != 4) return error.TextLayoutMismatch;
             try validate_descriptor_slots(facts.pointer_offset, facts.length_offset);
-            break :blk .{ .offset = node_offset, .byte_size = facts.byte_size, .alignment = facts.alignment, .indirect = null };
+            break :blk .{ .offset = node_offset, .byte_size = facts.byte_size, .alignment = facts.alignment, .slot_indirect = measured.slot_indirect, .indirect = null };
         },
         .list => |facts| blk: {
             if (source.kind() != .list) return error.MeasuredKindMismatch;
             if (facts.element_stride == 0 or facts.element_byte_size == 0 or !is_power_of_two(facts.element_alignment)) return error.InvalidListLayout;
             try validate_descriptor_slots(facts.pointer_offset, facts.length_offset);
             if (facts.element_stride < facts.element_byte_size) return error.InvalidStride;
-            break :blk .{ .offset = node_offset, .byte_size = 8, .alignment = 4, .indirect = null };
+            break :blk .{ .offset = node_offset, .byte_size = 8, .alignment = 4, .slot_indirect = measured.slot_indirect, .indirect = null };
         },
         .byte_list => |facts| blk: {
             if (source.kind() != .list) return error.MeasuredKindMismatch;
             if (facts.element_byte_size != 1 or facts.element_stride != 1 or facts.element_alignment != 1) return error.InvalidListLayout;
             try validate_descriptor_slots(facts.pointer_offset, facts.length_offset);
-            break :blk .{ .offset = node_offset, .byte_size = 8, .alignment = 4, .indirect = null };
+            break :blk .{ .offset = node_offset, .byte_size = 8, .alignment = 4, .slot_indirect = measured.slot_indirect, .indirect = null };
         },
         .map => |facts| blk: {
             if (source.kind() != .map) return error.MeasuredKindMismatch;
@@ -511,23 +552,23 @@ fn node_facts(source: *const wit_types.AbiType, measured: marshal_types.Measured
             if (facts.element_stride < facts.element_byte_size or facts.element_byte_size == 0 or !is_power_of_two(facts.element_alignment)) return error.InvalidMapLayout;
             try validate_span(facts.key.offset, facts.key.byte_size, facts.element_byte_size);
             try validate_span(facts.value.offset, facts.value.byte_size, facts.element_byte_size);
-            break :blk .{ .offset = node_offset, .byte_size = 8, .alignment = 4, .indirect = null };
+            break :blk .{ .offset = node_offset, .byte_size = 8, .alignment = 4, .slot_indirect = measured.slot_indirect, .indirect = null };
         },
         .record => |facts| blk: {
             if (source.kind() != .record) return error.MeasuredKindMismatch;
             try validate_container(facts.byte_size, facts.alignment);
-            break :blk .{ .offset = node_offset, .byte_size = facts.byte_size, .alignment = facts.alignment, .indirect = facts.indirect };
+            break :blk .{ .offset = node_offset, .byte_size = facts.byte_size, .alignment = facts.alignment, .slot_indirect = measured.slot_indirect, .indirect = facts.indirect };
         },
         .tuple => |facts| blk: {
             if (source.kind() != .tuple) return error.MeasuredKindMismatch;
             try validate_container(facts.byte_size, facts.alignment);
-            break :blk .{ .offset = node_offset, .byte_size = facts.byte_size, .alignment = facts.alignment, .indirect = facts.indirect };
+            break :blk .{ .offset = node_offset, .byte_size = facts.byte_size, .alignment = facts.alignment, .slot_indirect = measured.slot_indirect, .indirect = facts.indirect };
         },
         .variant => |facts| blk: {
             if (source.kind() != .option and source.kind() != .result and source.kind() != .variant) return error.MeasuredKindMismatch;
             try validate_container(facts.byte_size, facts.alignment);
             try validate_span(facts.tag_offset, 4, facts.byte_size);
-            break :blk .{ .offset = node_offset, .byte_size = facts.byte_size, .alignment = facts.alignment, .indirect = facts.indirect };
+            break :blk .{ .offset = node_offset, .byte_size = facts.byte_size, .alignment = facts.alignment, .slot_indirect = measured.slot_indirect, .indirect = facts.indirect };
         },
     };
 }
@@ -539,7 +580,12 @@ fn canonical_words(
     nodes: []const LayoutNode,
     children: []const u32,
 ) ![]wit_layout.CoreWord {
-    if (has_indirect(measured.layout)) return allocator.dupe(wit_layout.CoreWord, &.{.i32});
+    if (measured.slot_indirect) |indirect| {
+        return allocator.dupe(wit_layout.CoreWord, indirect.core_words);
+    }
+    if (layout_indirect(measured.layout)) |indirect| {
+        return allocator.dupe(wit_layout.CoreWord, indirect.core_words);
+    }
     var words = std.ArrayList(wit_layout.CoreWord).empty;
     errdefer words.deinit(allocator);
     switch (kind) {
@@ -625,10 +671,14 @@ fn is_aligned(value: u32, alignment: u32) bool {
 }
 
 fn has_indirect(layout: marshal_types.MeasuredLayout) bool {
+    return layout_indirect(layout) != null;
+}
+
+fn layout_indirect(layout: marshal_types.MeasuredLayout) ?wit_layout.IndirectMeasurement {
     return switch (layout) {
-        .record => |value| value.indirect != null,
-        .tuple => |value| value.indirect != null,
-        .variant => |value| value.indirect != null,
-        else => false,
+        .record => |value| value.indirect,
+        .tuple => |value| value.indirect,
+        .variant => |value| value.indirect,
+        else => null,
     };
 }

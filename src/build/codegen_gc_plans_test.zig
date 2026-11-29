@@ -439,6 +439,43 @@ const bounded_wit_registry_source =
     \\world probe { import api; }
 ;
 
+const recursive_aggregate_wit_registry_source =
+    \\package demo:marshal-recursive-aggregate@1.0.0;
+    \\
+    \\interface api {
+    \\  record item { id: u32, label: string, }
+    \\  record envelope {
+    \\    payload: tuple<item, list<item>>,
+    \\    lookup: map<string, list<tuple<u32, item>>>,
+    \\  }
+    \\  exchange: func(value: envelope) -> envelope;
+    \\}
+    \\
+    \\world probe { import api; }
+;
+
+test "WIT registry adapter admits recursively nested aggregate values" {
+    var binding = try wit_resolve.resolve_source(std.testing.allocator, recursive_aggregate_wit_registry_source, "probe");
+    defer binding.deinit();
+
+    const member = try wit_registry.find_value_member(&binding, "api", "exchange");
+    var value = try marshal_registry.resolve_member_abi_type(std.testing.allocator, &member, .lower);
+    defer value.deinit();
+
+    try std.testing.expectEqual(wit_types.AbiTypeKind.record, value.kind());
+    const payload = value.record_field_at(0).?.value;
+    try std.testing.expectEqual(wit_types.AbiTypeKind.tuple, payload.kind());
+    try std.testing.expectEqual(wit_types.AbiTypeKind.record, payload.tuple_element_at(0).?.kind());
+    try std.testing.expectEqual(wit_types.AbiTypeKind.list, payload.tuple_element_at(1).?.kind());
+    try std.testing.expectEqual(wit_types.AbiTypeKind.record, payload.tuple_element_at(1).?.list_element().?.kind());
+
+    const lookup = value.record_field_at(1).?.value;
+    try std.testing.expectEqual(wit_types.AbiTypeKind.map, lookup.kind());
+    try std.testing.expectEqual(wit_types.AbiTypeKind.list, lookup.map_value().?.kind());
+    try std.testing.expectEqual(wit_types.AbiTypeKind.tuple, lookup.map_value().?.list_element().?.kind());
+    try std.testing.expectEqual(wit_types.AbiTypeKind.record, lookup.map_value().?.list_element().?.tuple_element_at(1).?.kind());
+}
+
 test "WIT registry adapter converts bounded scalar value" {
     var binding = try wit_resolve.resolve_source(std.testing.allocator, bounded_wit_registry_source, "probe");
     defer binding.deinit();
@@ -481,7 +518,7 @@ test "WIT registry adapter converts bounded record fields" {
     try std.testing.expectEqual(wit_types.AbiTypeKind.list, value.record_field_at(2).?.value.kind());
 }
 
-test "WIT registry adapter rejects unresolved, cyclic, and variant named values" {
+test "WIT registry adapter rejects unresolved and cyclic named values" {
     var binding = try wit_resolve.resolve_source(std.testing.allocator, bounded_wit_registry_source, "probe");
     defer binding.deinit();
 
@@ -498,10 +535,9 @@ test "WIT registry adapter rejects unresolved, cyclic, and variant named values"
     );
 
     const variant = try wit_registry.find_value_member(&binding, "api", "variant_value");
-    try std.testing.expectError(
-        error.UnsupportedWitMarshalShape,
-        marshal_registry.resolve_member_abi_type(std.testing.allocator, &variant, .lower),
-    );
+    var variant_value = try marshal_registry.resolve_member_abi_type(std.testing.allocator, &variant, .lower);
+    defer variant_value.deinit();
+    try std.testing.expectEqual(wit_types.AbiTypeKind.variant, variant_value.kind());
 }
 
 test "WIT registry adapter selects a function result for lift" {
@@ -1298,7 +1334,7 @@ test "canonical marshal plan binds measured record fields and list stride" {
                 .pointer_offset = 0,
                 .length_offset = 4,
                 .element_byte_size = 4,
-                .element_stride = 8,
+                .element_stride = 4,
                 .element_alignment = 4,
                 .ticket_offset = 0,
                 .capacity = 3,
@@ -1312,7 +1348,7 @@ test "canonical marshal plan binds measured record fields and list stride" {
 
     try std.testing.expectEqual(@as(u32, 16), plan.root.measured.?.byte_size);
     try std.testing.expectEqual(@as(u32, 8), plan.root.children[1].measured.?.offset);
-    try std.testing.expectEqual(@as(u32, 8), plan.root.children[1].measured.?.element_stride.?);
+    try std.testing.expectEqual(@as(u32, 4), plan.root.children[1].measured.?.element_stride.?);
 }
 
 test "canonical marshal ops admit the bounded record byte-list lower shape" {
@@ -1373,7 +1409,7 @@ test "canonical marshal ops admit the bounded record byte-list lower shape" {
     }, ops.operations);
 }
 
-test "canonical marshal plan rejects indirect record fields before emission" {
+test "canonical marshal plan preserves indirect record field facts before emission" {
     var value = wit_types.AbiType.scalar(std.testing.allocator, .u32);
     defer value.deinit();
     var record = try wit_types.AbiType.record(std.testing.allocator, &.{
@@ -1381,38 +1417,39 @@ test "canonical marshal plan rejects indirect record fields before emission" {
     });
     defer record.deinit();
 
-    try std.testing.expectError(
-        error.UnsupportedMeasuredShape,
-        marshal.build_sync_value_plan_with_layout(std.testing.allocator, .{
-            .package = "example:host@0.1.0",
-            .world = "host",
-            .member = "write",
-            .revision = "wasm-tools-1.255.0",
-            .schema_hash = "sha256:indirect-record-v1",
-        }, &record, .lower, .{
-            .layout = .{ .record = .{
-                .byte_size = 4,
-                .alignment = 4,
-                .fields = &.{.{
-                    .name = "value",
-                    .offset = 0,
-                    .byte_size = 4,
-                    .alignment = 4,
-                    .indirect = .{
-                        .core_words = &.{.i32},
-                        .allocation = .cabi_realloc,
-                        .free = .cabi_realloc,
-                    },
-                }},
-            } },
-            .children = &.{.{ .layout = .{ .scalar = .{
+    const plan = try marshal.build_sync_value_plan_with_layout(std.testing.allocator, .{
+        .package = "example:host@0.1.0",
+        .world = "host",
+        .member = "write",
+        .revision = "wasm-tools-1.255.0",
+        .schema_hash = "sha256:indirect-record-v1",
+    }, &record, .lower, .{
+        .layout = .{ .record = .{
+            .byte_size = 4,
+            .alignment = 4,
+            .fields = &.{.{
+                .name = "value",
                 .offset = 0,
                 .byte_size = 4,
                 .alignment = 4,
-                .core_type = .i32,
-            } } }},
-        }),
-    );
+                .indirect = .{
+                    .core_words = &.{.i32},
+                    .allocation = .cabi_realloc,
+                    .free = .cabi_realloc,
+                },
+            }},
+        } },
+        .children = &.{.{ .layout = .{ .scalar = .{
+            .offset = 0,
+            .byte_size = 4,
+            .alignment = 4,
+            .core_type = .i32,
+        } } }},
+    });
+    defer marshal.deinit_sync_value_plan(std.testing.allocator, plan);
+    try std.testing.expect(plan.root.measured != null);
+    try std.testing.expect(plan.root.measured.?.indirect == null);
+    try std.testing.expect(plan.root.children[0].measured != null);
 }
 
 test "canonical marshal ops admit a measured indirect scalar record lower" {

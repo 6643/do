@@ -143,7 +143,8 @@ fn convert_tuple(
         values[index] = try convert_type(allocator, interface, arg, active);
         initialized += 1;
         if (values[index].kind() != .scalar and values[index].kind() != .tuple and
-            values[index].kind() != .list)
+            values[index].kind() != .list and values[index].kind() != .map and
+            values[index].kind() != .record)
         {
             return error.UnsupportedWitMarshalShape;
         }

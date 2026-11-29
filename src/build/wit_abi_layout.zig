@@ -72,6 +72,7 @@ pub const TupleFieldMeasurement = struct {
     offset: u32,
     byte_size: u32,
     alignment: u32,
+    indirect: ?IndirectMeasurement = null,
 };
 
 pub const TupleMeasurement = struct {
@@ -202,7 +203,43 @@ pub const ListLayoutPlan = struct {
                 .free = measured.free,
             };
         }
+        if (element.kind() == .option or element.kind() == .result or element.kind() == .variant) {
+            try validate_list_measurement(measured);
+            const accepted_lengths = try allocator.dupe(u32, measured.accepted_lengths);
+            errdefer allocator.free(accepted_lengths);
+            return .{
+                .allocator = allocator,
+                .pointer_offset = measured.pointer_offset,
+                .length_offset = measured.length_offset,
+                .element_byte_size = measured.element_byte_size,
+                .element_stride = measured.element_stride,
+                .element_alignment = measured.element_alignment,
+                .ticket_offset = measured.ticket_offset,
+                .capacity = measured.capacity,
+                .accepted_lengths = accepted_lengths,
+                .allocation = measured.allocation,
+                .free = measured.free,
+            };
+        }
         if (element.kind() != .record) return error.UnsupportedListElement;
+        if (is_scalar_aggregate(element)) {
+            try validate_list_measurement(measured);
+            const accepted_lengths = try allocator.dupe(u32, measured.accepted_lengths);
+            errdefer allocator.free(accepted_lengths);
+            return .{
+                .allocator = allocator,
+                .pointer_offset = measured.pointer_offset,
+                .length_offset = measured.length_offset,
+                .element_byte_size = measured.element_byte_size,
+                .element_stride = measured.element_stride,
+                .element_alignment = measured.element_alignment,
+                .ticket_offset = measured.ticket_offset,
+                .capacity = measured.capacity,
+                .accepted_lengths = accepted_lengths,
+                .allocation = measured.allocation,
+                .free = measured.free,
+            };
+        }
         const field_count = element.record_field_count() orelse return error.UnsupportedListElement;
         if (field_count == 0) return error.MissingOwnedSlot;
         if (field_count != 1) return error.UnsupportedListElement;
@@ -215,6 +252,35 @@ pub const ListLayoutPlan = struct {
         }
         try validate_list_measurement(measured);
 
+        const accepted_lengths = try allocator.dupe(u32, measured.accepted_lengths);
+        errdefer allocator.free(accepted_lengths);
+        return .{
+            .allocator = allocator,
+            .pointer_offset = measured.pointer_offset,
+            .length_offset = measured.length_offset,
+            .element_byte_size = measured.element_byte_size,
+            .element_stride = measured.element_stride,
+            .element_alignment = measured.element_alignment,
+            .ticket_offset = measured.ticket_offset,
+            .capacity = measured.capacity,
+            .accepted_lengths = accepted_lengths,
+            .allocation = measured.allocation,
+            .free = measured.free,
+        };
+    }
+
+    /// Validate a measured list for the generic value/marshal route. The
+    /// resource producer route above intentionally keeps its owned-slot
+    /// contract; generic aggregate binding only needs the list storage facts.
+    pub fn init_generic(
+        allocator: Allocator,
+        value: *const abi_types.AbiType,
+        measured: ListLayoutMeasurement,
+    ) (LayoutError || abi_types.AbiTypeError || Allocator.Error)!ListLayoutPlan {
+        if (value.kind() != .list) return error.WrongRootKind;
+        try value.validate();
+        _ = value.list_element() orelse return error.UnsupportedListElement;
+        try validate_generic_list_measurement(measured);
         const accepted_lengths = try allocator.dupe(u32, measured.accepted_lengths);
         errdefer allocator.free(accepted_lengths);
         return .{
@@ -259,6 +325,30 @@ pub const ListLayoutPlan = struct {
         };
     }
 };
+
+fn is_scalar_aggregate(value: *const abi_types.AbiType) bool {
+    return switch (value.kind()) {
+        .scalar => true,
+        .tuple => blk: {
+            const count = value.tuple_element_count() orelse break :blk false;
+            if (count == 0) break :blk false;
+            for (0..count) |index| {
+                if (!is_scalar_aggregate(value.tuple_element_at(index) orelse break :blk false)) break :blk false;
+            }
+            break :blk true;
+        },
+        .record => blk: {
+            const count = value.record_field_count() orelse break :blk false;
+            if (count == 0) break :blk false;
+            for (0..count) |index| {
+                const field = value.record_field_at(index) orelse break :blk false;
+                if (!is_scalar_aggregate(field.value)) break :blk false;
+            }
+            break :blk true;
+        },
+        else => false,
+    };
+}
 
 pub const MapLayoutPlan = struct {
     allocator: Allocator,
@@ -456,6 +546,7 @@ pub const TupleFieldPlan = struct {
     offset: u32,
     byte_size: u32,
     alignment: u32,
+    indirect: ?IndirectMeasurement,
 };
 
 pub const LayoutPlan = struct {
@@ -521,6 +612,7 @@ pub const LayoutPlan = struct {
                 .offset = field.offset,
                 .byte_size = field.byte_size,
                 .alignment = field.alignment,
+                .indirect = field.indirect,
             };
         }
         return .{
@@ -708,6 +800,35 @@ fn validate_list_measurement(measured: ListLayoutMeasurement) LayoutError!void {
     if (last_slot_end > std.math.maxInt(u32)) return error.OffsetOverflow;
 }
 
+fn validate_generic_list_measurement(measured: ListLayoutMeasurement) LayoutError!void {
+    if (measured.capacity == 0) return error.InvalidCapacity;
+    if (measured.element_byte_size == 0 or !is_power_of_two(measured.element_alignment)) return error.InvalidAlignment;
+    if (measured.element_byte_size % measured.element_alignment != 0) return error.InvalidAlignment;
+    if (measured.element_stride == 0 or measured.element_stride < measured.element_byte_size or
+        measured.element_stride % measured.element_alignment != 0)
+    {
+        return error.InvalidStride;
+    }
+    if (!is_aligned(measured.pointer_offset, 4) or !is_aligned(measured.length_offset, 4)) {
+        return error.MisalignedOffset;
+    }
+    if (measured.pointer_offset > std.math.maxInt(u32) - 4 or
+        measured.length_offset > std.math.maxInt(u32) - 4)
+    {
+        return error.OffsetOverflow;
+    }
+    if (measured.pointer_offset == measured.length_offset) return error.LayoutOutOfBounds;
+    if (measured.allocation == .none or measured.free == .none) return error.MissingListStorageActions;
+    if (measured.accepted_lengths.len == 0 or measured.accepted_lengths[0] != 0) return error.InvalidListLength;
+    var previous: u32 = 0;
+    for (measured.accepted_lengths, 0..) |length, index| {
+        if (length > measured.capacity or (index != 0 and length <= previous)) return error.InvalidListLength;
+        previous = length;
+    }
+    const last_slot_end = @as(u64, measured.capacity - 1) * measured.element_stride + measured.element_byte_size;
+    if (last_slot_end > std.math.maxInt(u32)) return error.OffsetOverflow;
+}
+
 fn validate_scalar_list_measurement(measured: ListLayoutMeasurement, kind: abi_types.ScalarKind) LayoutError!void {
     const expected = scalar_list_element_measurement(kind);
     if (measured.element_byte_size != expected.byte_size or
@@ -852,6 +973,9 @@ fn validate_tuple_field(measured: TupleMeasurement, field: TupleFieldMeasurement
     if (field.byte_size == 0 or !is_power_of_two(field.alignment)) return error.InvalidAlignment;
     if (!is_aligned(field.offset, field.alignment)) return error.MisalignedOffset;
     try check_region(field.offset, field.byte_size, measured.byte_size);
+    if (field.indirect) |indirect| {
+        if (indirect.core_words.len == 0) return error.MissingIndirectMetadata;
+    }
     for (measured.fields[0..index]) |previous| {
         const previous_end = @as(u64, previous.offset) + previous.byte_size;
         const field_end = @as(u64, field.offset) + field.byte_size;
@@ -1039,7 +1163,7 @@ test "list resource producer layout rejects nested and borrowed elements" {
 }
 
 test "list resource producer layout rejects an element without an owned slot" {
-    var value = abi_types.AbiType.scalar(std.testing.allocator, .u32);
+    var value = abi_types.AbiType.text(std.testing.allocator);
     defer value.deinit();
     var entry = try abi_types.AbiType.record(std.testing.allocator, &.{.{ .name = "value", .value = &value }});
     defer entry.deinit();
@@ -1049,6 +1173,38 @@ test "list resource producer layout rejects an element without an owned slot" {
         error.MissingOwnedSlot,
         ListLayoutPlan.init(std.testing.allocator, &list, c_min_list_measurement),
     );
+}
+
+test "measured tuple layout preserves field indirect metadata" {
+    var first = abi_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer first.deinit();
+    var second = abi_types.AbiType.scalar(std.testing.allocator, .i64);
+    defer second.deinit();
+    var value = try abi_types.AbiType.tuple(std.testing.allocator, &.{ &first, &second });
+    defer value.deinit();
+
+    var plan = try LayoutPlan.tuple(std.testing.allocator, &value, .{
+        .byte_size = 16,
+        .alignment = 8,
+        .fields = &.{
+            .{
+                .offset = 0,
+                .byte_size = 4,
+                .alignment = 4,
+                .indirect = .{
+                    .core_words = &.{ .i32, .i64 },
+                    .allocation = .cabi_realloc,
+                    .free = .cabi_realloc,
+                },
+            },
+            .{ .offset = 8, .byte_size = 8, .alignment = 8, .indirect = null },
+        },
+    });
+    defer plan.deinit();
+
+    try std.testing.expect(plan.tuple_fields[0].indirect != null);
+    try std.testing.expectEqualSlices(CoreWord, &.{ .i32, .i64 }, plan.tuple_fields[0].indirect.?.core_words);
+    try std.testing.expect(plan.tuple_fields[1].indirect == null);
 }
 
 test "measured variant layout accepts the pinned resource event facts" {
@@ -1302,6 +1458,29 @@ test "measured byte list layout accepts byte stride facts" {
 
     try std.testing.expectEqual(@as(u32, 1), plan.element_stride);
     try std.testing.expectEqual(@as(u32, 4), plan.capacity);
+}
+
+test "measured scalar list layout rejects padded canonical stride" {
+    var element = abi_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer element.deinit();
+    var value = try abi_types.AbiType.list(std.testing.allocator, &element);
+    defer value.deinit();
+
+    try std.testing.expectError(
+        error.InvalidStride,
+        ListLayoutPlan.init(std.testing.allocator, &value, .{
+            .pointer_offset = 64,
+            .length_offset = 68,
+            .element_byte_size = 4,
+            .element_stride = 8,
+            .element_alignment = 4,
+            .ticket_offset = 0,
+            .capacity = 3,
+            .accepted_lengths = &.{ 0, 1, 2, 3 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        }),
+    );
 }
 
 test "measured byte list layout rejects a non-byte element" {

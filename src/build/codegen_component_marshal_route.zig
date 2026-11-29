@@ -377,6 +377,846 @@ test "component marshal route admits a scalar tuple lower and lift" {
     try std.testing.expect(std.mem.indexOf(u8, lift, "(result (ref null $do_tuple))") != null);
 }
 
+test "component marshal route admits a tuple with a padded named record child" {
+    const source =
+        \\package demo:marshal-route-tuple-record@1.0.0;
+        \\
+        \\interface api {
+        \\  record point { x: u32, y: s64, }
+        \\  exchange: func(value: tuple<u32, point>) -> tuple<u32, point>;
+        \\}
+        \\
+        \\world probe { import api; }
+    ;
+    const measured = marshal.MeasuredNode{
+        .layout = .{ .tuple = .{
+            .byte_size = 24,
+            .alignment = 8,
+            .fields = &.{
+                .{ .offset = 0, .byte_size = 4, .alignment = 4 },
+                .{ .offset = 8, .byte_size = 16, .alignment = 8 },
+            },
+        } },
+        .children = &.{
+            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+            .{
+                .layout = .{ .record = .{
+                    .byte_size = 16,
+                    .alignment = 8,
+                    .fields = &.{
+                        .{ .name = "x", .offset = 0, .byte_size = 4, .alignment = 4, .indirect = null },
+                        .{ .name = "y", .offset = 8, .byte_size = 8, .alignment = 8, .indirect = null },
+                    },
+                } },
+                .children = &.{
+                    .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+                    .{ .layout = .{ .scalar = .{ .offset = 8, .byte_size = 8, .alignment = 8, .core_type = .i64 } } },
+                },
+            },
+        },
+    };
+
+    const lower = try emit_sync_marshal_module_from_wit_source(std.testing.allocator, .{
+        .source = source,
+        .world_name = "probe",
+        .interface_name = "api",
+        .member_name = "exchange",
+        .direction = .lower,
+        .measured = measured,
+    });
+    defer std.testing.allocator.free(lower);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "(type $do_tuple_1_record (struct") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "(type $canonical_lower (func (param i32 i32 i64)))") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "struct.get $do_tuple_1_record $field1") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "call $canonical_call") != null);
+    const lift = try emit_sync_marshal_module_from_wit_source(std.testing.allocator, .{
+        .source = source,
+        .world_name = "probe",
+        .interface_name = "api",
+        .member_name = "exchange",
+        .direction = .lift,
+        .measured = measured,
+    });
+    defer std.testing.allocator.free(lift);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "(type $canonical_lift (func (result i32 i32 i64)))") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "struct.new $do_tuple_1_record") != null);
+}
+
+test "component marshal route lowers and lifts a record with a map child" {
+    const source =
+        \\package demo:marshal-route-record-map@1.0.0;
+        \\
+        \\interface api {
+        \\  record envelope { id: u32, entries: map<u32, u64>, }
+        \\  exchange: func(value: envelope) -> envelope;
+        \\}
+        \\
+        \\world probe { import api; }
+    ;
+    const direct = marshal.MeasuredNode{
+        .layout = .{ .record = .{
+            .byte_size = 16,
+            .alignment = 8,
+            .fields = &.{
+                .{ .name = "id", .offset = 0, .byte_size = 4, .alignment = 4, .indirect = null },
+                .{ .name = "entries", .offset = 8, .byte_size = 8, .alignment = 4, .indirect = null },
+            },
+        } },
+        .children = &.{
+            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+            .{
+                .layout = .{ .map = .{
+                    .pointer_offset = 0,
+                    .length_offset = 4,
+                    .element_byte_size = 16,
+                    .element_stride = 16,
+                    .element_alignment = 8,
+                    .key = .{ .offset = 0, .byte_size = 4, .alignment = 4 },
+                    .value = .{ .offset = 8, .byte_size = 8, .alignment = 8 },
+                    .capacity = 2,
+                    .accepted_lengths = &.{ 0, 1, 2 },
+                    .allocation = .cabi_realloc,
+                    .free = .cabi_realloc,
+                } },
+                .children = &.{
+                    .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+                    .{ .layout = .{ .scalar = .{ .offset = 8, .byte_size = 8, .alignment = 8, .core_type = .i64 } } },
+                },
+            },
+        },
+    };
+    const lower = try emit_sync_marshal_module_from_wit_source(std.testing.allocator, .{
+        .source = source,
+        .world_name = "probe",
+        .interface_name = "api",
+        .member_name = "exchange",
+        .direction = .lower,
+        .measured = direct,
+    });
+    defer std.testing.allocator.free(lower);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "(type $do_record_1_map") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "(type $canonical_lower (func (param i32 i32 i32)))") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "array.get $do_record_1_map_values") != null);
+
+    const indirect = marshal.MeasuredNode{
+        .layout = .{ .record = .{
+            .byte_size = 16,
+            .alignment = 8,
+            .fields = direct.layout.record.fields,
+            .indirect = .{ .core_words = &.{.i32}, .allocation = .cabi_realloc, .free = .cabi_realloc },
+        } },
+        .children = direct.children,
+    };
+    const lift = try emit_sync_marshal_module_from_wit_source(std.testing.allocator, .{
+        .source = source,
+        .world_name = "probe",
+        .interface_name = "api",
+        .member_name = "exchange",
+        .direction = .lift,
+        .measured = indirect,
+    });
+    defer std.testing.allocator.free(lift);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "(type $canonical_lift (func (param i32)))") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "struct.new $do_record_1_map") != null);
+}
+
+test "component marshal route lowers and lifts a named record with a tuple child" {
+    const source =
+        \\package demo:marshal-route-record-tuple@1.0.0;
+        \\
+        \\interface api {
+        \\  record envelope { id: u32, position: tuple<u32, u64>, }
+        \\  exchange: func(value: envelope) -> envelope;
+        \\}
+        \\
+        \\world probe { import api; }
+    ;
+    const measured = marshal.MeasuredNode{
+        .layout = .{ .record = .{
+            .byte_size = 24,
+            .alignment = 8,
+            .fields = &.{
+                .{ .name = "id", .offset = 0, .byte_size = 4, .alignment = 4, .indirect = null },
+                .{ .name = "position", .offset = 8, .byte_size = 16, .alignment = 8, .indirect = null },
+            },
+        } },
+        .children = &.{
+            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+            .{
+                .layout = .{ .tuple = .{
+                    .byte_size = 16,
+                    .alignment = 8,
+                    .fields = &.{
+                        .{ .offset = 0, .byte_size = 4, .alignment = 4 },
+                        .{ .offset = 8, .byte_size = 8, .alignment = 8 },
+                    },
+                } },
+                .children = &.{
+                    .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+                    .{ .layout = .{ .scalar = .{ .offset = 8, .byte_size = 8, .alignment = 8, .core_type = .i64 } } },
+                },
+            },
+        },
+    };
+
+    const lower = try emit_sync_marshal_module_from_wit_source(std.testing.allocator, .{
+        .source = source,
+        .world_name = "probe",
+        .interface_name = "api",
+        .member_name = "exchange",
+        .direction = .lower,
+        .measured = measured,
+    });
+    defer std.testing.allocator.free(lower);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "(type $do_record_1 (struct") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "struct.get $do_record_1 $field1") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "(type $canonical_lower (func (param i32 i32 i64)))") != null);
+
+    const lift = try emit_sync_marshal_module_from_wit_source(std.testing.allocator, .{
+        .source = source,
+        .world_name = "probe",
+        .interface_name = "api",
+        .member_name = "exchange",
+        .direction = .lift,
+        .measured = measured,
+    });
+    defer std.testing.allocator.free(lift);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "struct.new $do_record_1") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "(type $canonical_lift (func (result i32 i32 i64)))") != null);
+}
+
+test "component marshal route lifts a nested tuple list before a later scalar through an indirect record result" {
+    const source =
+        \\package demo:marshal-route-record-tuple-list@1.0.0;
+        \\
+        \\interface api {
+        \\  record envelope { position: tuple<list<u8>, u32>, }
+        \\  exchange: func(value: envelope) -> envelope;
+        \\}
+        \\
+        \\world probe { import api; }
+    ;
+    const measured = marshal.MeasuredNode{
+        .layout = .{ .record = .{
+            .byte_size = 12,
+            .alignment = 4,
+            .fields = &.{.{ .name = "position", .offset = 0, .byte_size = 12, .alignment = 4, .indirect = null }},
+            .indirect = .{ .core_words = &.{.i32}, .allocation = .cabi_realloc, .free = .cabi_realloc },
+        } },
+        .children = &.{
+            .{
+                .layout = .{ .tuple = .{
+                    .byte_size = 12,
+                    .alignment = 4,
+                    .fields = &.{
+                        .{ .offset = 0, .byte_size = 8, .alignment = 4 },
+                        .{ .offset = 8, .byte_size = 4, .alignment = 4 },
+                    },
+                } },
+                .children = &.{
+                    .{ .layout = .{ .byte_list = .{
+                        .pointer_offset = 0,
+                        .length_offset = 4,
+                        .element_byte_size = 1,
+                        .element_stride = 1,
+                        .element_alignment = 1,
+                        .capacity = 4,
+                        .accepted_lengths = &.{ 0, 4 },
+                        .allocation = .cabi_realloc,
+                        .free = .cabi_realloc,
+                    } } },
+                    .{ .layout = .{ .scalar = .{ .offset = 8, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+                },
+            },
+        },
+    };
+
+    const lift = try emit_sync_marshal_module_from_wit_source(std.testing.allocator, .{
+        .source = source,
+        .world_name = "probe",
+        .interface_name = "api",
+        .member_name = "exchange",
+        .direction = .lift,
+        .measured = measured,
+    });
+    defer std.testing.allocator.free(lift);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "(type $canonical_lift (func (param i32)))") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "(type $do_record_0 (struct") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "i32.const 8\n    i32.add\n    i32.load") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "struct.new $do_record_0") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "call $cabi_realloc") != null);
+}
+
+test "component marshal route lifts a root indirect record result area with text" {
+    const source =
+        \\package demo:marshal-route-root-indirect-text@1.0.0;
+        \\
+        \\interface api {
+        \\  record envelope { label: string, count: u32, }
+        \\  exchange: func() -> envelope;
+        \\}
+        \\
+        \\world probe { import api; }
+    ;
+    const measured = marshal.MeasuredNode{
+        .layout = .{ .record = .{
+            .byte_size = 12,
+            .alignment = 4,
+            .fields = &.{
+                .{ .name = "label", .offset = 0, .byte_size = 8, .alignment = 4, .indirect = null },
+                .{ .name = "count", .offset = 8, .byte_size = 4, .alignment = 4, .indirect = null },
+            },
+            .indirect = .{ .core_words = &.{.i32}, .allocation = .cabi_realloc, .free = .cabi_realloc },
+        } },
+        .children = &.{
+            .{ .layout = .{ .text = .{
+                .pointer_offset = 0,
+                .length_offset = 4,
+                .byte_size = 8,
+                .alignment = 4,
+                .allocation = .cabi_realloc,
+                .free = .cabi_realloc,
+            } } },
+            .{ .layout = .{ .scalar = .{ .offset = 8, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+        },
+    };
+
+    const lift = try emit_sync_marshal_module_from_wit_source(std.testing.allocator, .{
+        .source = source,
+        .world_name = "probe",
+        .interface_name = "api",
+        .member_name = "exchange",
+        .direction = .lift,
+        .measured = measured,
+    });
+    defer std.testing.allocator.free(lift);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "(type $canonical_lift (func (param i32)))") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "struct.new $do_record") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "struct.new $do_text") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "call $cabi_realloc") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "local.get $__gc_alloc_mask\n    i32.const 2\n    i32.and") != null);
+}
+
+test "component marshal route lifts a root indirect record result area with text and u32 list" {
+    const source =
+        \\package demo:marshal-route-root-indirect-text-u32-list@1.0.0;
+        \\
+        \\interface api {
+        \\  record envelope { label: string, values: list<u32>, }
+        \\  exchange: func() -> envelope;
+        \\}
+        \\
+        \\world probe { import api; }
+    ;
+    const measured = marshal.MeasuredNode{
+        .layout = .{ .record = .{
+            .byte_size = 16,
+            .alignment = 4,
+            .fields = &.{
+                .{ .name = "label", .offset = 0, .byte_size = 8, .alignment = 4, .indirect = null },
+                .{ .name = "values", .offset = 8, .byte_size = 8, .alignment = 4, .indirect = null },
+            },
+            .indirect = .{ .core_words = &.{.i32}, .allocation = .cabi_realloc, .free = .cabi_realloc },
+        } },
+        .children = &.{
+            .{ .layout = .{ .text = .{
+                .pointer_offset = 0,
+                .length_offset = 4,
+                .byte_size = 8,
+                .alignment = 4,
+                .allocation = .cabi_realloc,
+                .free = .cabi_realloc,
+            } } },
+            .{
+                .layout = .{ .list = .{
+                    .pointer_offset = 0,
+                    .length_offset = 4,
+                    .element_byte_size = 4,
+                    .element_stride = 4,
+                    .element_alignment = 4,
+                    .ticket_offset = 0,
+                    .capacity = 3,
+                    .accepted_lengths = &.{ 0, 1, 2, 3 },
+                    .allocation = .cabi_realloc,
+                    .free = .cabi_realloc,
+                } },
+                .children = &.{.{ .layout = .{ .scalar = .{
+                    .offset = 0,
+                    .byte_size = 4,
+                    .alignment = 4,
+                    .core_type = .i32,
+                } } }},
+            },
+        },
+    };
+
+    const lift = try emit_sync_marshal_module_from_wit_source(std.testing.allocator, .{
+        .source = source,
+        .world_name = "probe",
+        .interface_name = "api",
+        .member_name = "exchange",
+        .direction = .lift,
+        .measured = measured,
+    });
+    defer std.testing.allocator.free(lift);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "(type $canonical_lift (func (param i32)))") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "(local $__root_lift_array_2 (ref $do_u32))") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "i32.const 8\n      i32.add\n      i32.load") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "array.new_default $do_u32") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "local.get $__gc_alloc_mask\n    i32.const 2\n    i32.and") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "local.get $__gc_alloc_mask\n    i32.const 4\n    i32.and") != null);
+}
+
+test "component marshal route lifts nested record text from a root indirect result area" {
+    const source =
+        \\package demo:marshal-route-root-indirect-nested-text@1.0.0;
+        \\
+        \\interface api {
+        \\  record metadata { label: string, count: u32, }
+        \\  record envelope { metadata: metadata, tail: u32, }
+        \\  exchange: func() -> envelope;
+        \\}
+        \\
+        \\world probe { import api; }
+    ;
+    const measured = marshal.MeasuredNode{
+        .layout = .{ .record = .{
+            .byte_size = 20,
+            .alignment = 4,
+            .fields = &.{
+                .{ .name = "metadata", .offset = 4, .byte_size = 12, .alignment = 4, .indirect = null },
+                .{ .name = "tail", .offset = 16, .byte_size = 4, .alignment = 4, .indirect = null },
+            },
+            .indirect = .{ .core_words = &.{.i32}, .allocation = .cabi_realloc, .free = .cabi_realloc },
+        } },
+        .children = &.{
+            .{
+                .layout = .{ .record = .{
+                    .byte_size = 12,
+                    .alignment = 4,
+                    .fields = &.{
+                        .{ .name = "label", .offset = 0, .byte_size = 8, .alignment = 4, .indirect = null },
+                        .{ .name = "count", .offset = 8, .byte_size = 4, .alignment = 4, .indirect = null },
+                    },
+                } },
+                .children = &.{
+                    .{ .layout = .{ .text = .{
+                        .pointer_offset = 0,
+                        .length_offset = 4,
+                        .byte_size = 8,
+                        .alignment = 4,
+                        .allocation = .cabi_realloc,
+                        .free = .cabi_realloc,
+                    } } },
+                    .{ .layout = .{ .scalar = .{ .offset = 8, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+                },
+            },
+            .{ .layout = .{ .scalar = .{ .offset = 16, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+        },
+    };
+
+    const lift = try emit_sync_marshal_module_from_wit_source(std.testing.allocator, .{
+        .source = source,
+        .world_name = "probe",
+        .interface_name = "api",
+        .member_name = "exchange",
+        .direction = .lift,
+        .measured = measured,
+    });
+    defer std.testing.allocator.free(lift);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "(type $canonical_lift (func (param i32)))") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "i32.const 4\n      i32.add\n      i32.load") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "i32.const 16\n      i32.add\n      i32.load") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "struct.new $do_metadata") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "local.get $__gc_alloc_mask\n    i32.const 2\n    i32.and") != null);
+}
+
+test "component marshal route lifts a root indirect record result area with an i64 list" {
+    const source =
+        \\package demo:marshal-route-root-indirect-i64-list@1.0.0;
+        \\
+        \\interface api {
+        \\  record envelope { values: list<s64>, count: u32, }
+        \\  exchange: func() -> envelope;
+        \\}
+        \\
+        \\world probe { import api; }
+    ;
+    const measured = marshal.MeasuredNode{
+        .layout = .{ .record = .{
+            .byte_size = 12,
+            .alignment = 4,
+            .fields = &.{
+                .{ .name = "values", .offset = 0, .byte_size = 8, .alignment = 4, .indirect = null },
+                .{ .name = "count", .offset = 8, .byte_size = 4, .alignment = 4, .indirect = null },
+            },
+            .indirect = .{ .core_words = &.{.i32}, .allocation = .cabi_realloc, .free = .cabi_realloc },
+        } },
+        .children = &.{
+            .{
+                .layout = .{ .list = .{
+                    .pointer_offset = 0,
+                    .length_offset = 4,
+                    .element_byte_size = 8,
+                    .element_stride = 8,
+                    .element_alignment = 8,
+                    .ticket_offset = 0,
+                    .capacity = 2,
+                    .accepted_lengths = &.{ 0, 1, 2 },
+                    .allocation = .cabi_realloc,
+                    .free = .cabi_realloc,
+                } },
+                .children = &.{.{ .layout = .{ .scalar = .{
+                    .offset = 0,
+                    .byte_size = 8,
+                    .alignment = 8,
+                    .core_type = .i64,
+                } } }},
+            },
+            .{ .layout = .{ .scalar = .{ .offset = 8, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+        },
+    };
+
+    const lift = try emit_sync_marshal_module_from_wit_source(std.testing.allocator, .{
+        .source = source,
+        .world_name = "probe",
+        .interface_name = "api",
+        .member_name = "exchange",
+        .direction = .lift,
+        .measured = measured,
+    });
+    defer std.testing.allocator.free(lift);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "(local $__root_lift_array_1 (ref $do_i64))") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "array.new_default $do_i64") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "i64.load") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "local.get $__gc_alloc_mask\n    i32.const 2\n    i32.and") != null);
+}
+
+test "component marshal route lifts a root indirect record result area with a map" {
+    const source =
+        \\package demo:marshal-route-root-indirect-map@1.0.0;
+        \\
+        \\interface api {
+        \\  record envelope { entries: map<u32, u64>, count: u32, }
+        \\  exchange: func() -> envelope;
+        \\}
+        \\
+        \\world probe { import api; }
+    ;
+    const measured = marshal.MeasuredNode{
+        .layout = .{ .record = .{
+            .byte_size = 12,
+            .alignment = 4,
+            .fields = &.{
+                .{ .name = "entries", .offset = 0, .byte_size = 8, .alignment = 4, .indirect = null },
+                .{ .name = "count", .offset = 8, .byte_size = 4, .alignment = 4, .indirect = null },
+            },
+            .indirect = .{ .core_words = &.{.i32}, .allocation = .cabi_realloc, .free = .cabi_realloc },
+        } },
+        .children = &.{
+            .{
+                .layout = .{ .map = .{
+                    .pointer_offset = 0,
+                    .length_offset = 4,
+                    .element_byte_size = 16,
+                    .element_stride = 16,
+                    .element_alignment = 8,
+                    .key = .{ .offset = 0, .byte_size = 4, .alignment = 4 },
+                    .value = .{ .offset = 8, .byte_size = 8, .alignment = 8 },
+                    .capacity = 2,
+                    .accepted_lengths = &.{ 0, 1, 2 },
+                    .allocation = .cabi_realloc,
+                    .free = .cabi_realloc,
+                } },
+                .children = &.{
+                    .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+                    .{ .layout = .{ .scalar = .{ .offset = 8, .byte_size = 8, .alignment = 8, .core_type = .i64 } } },
+                },
+            },
+            .{ .layout = .{ .scalar = .{ .offset = 8, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+        },
+    };
+
+    const lift = try emit_sync_marshal_module_from_wit_source(std.testing.allocator, .{
+        .source = source,
+        .world_name = "probe",
+        .interface_name = "api",
+        .member_name = "exchange",
+        .direction = .lift,
+        .measured = measured,
+    });
+    defer std.testing.allocator.free(lift);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "(type $do_record_0_map") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "local.get $__result_area\n      i32.const 0\n      i32.add\n      i32.load") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "array.new_default $do_record_0_map_keys") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "array.new_default $do_record_0_map_values") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "i64.load") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "array.set $do_record_0_map_keys") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "array.set $do_record_0_map_values") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "struct.new $do_record_0_map") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "i32.const 2\n    i32.and") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "call $cabi_realloc") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "$__tuple_map_") == null);
+}
+
+test "component marshal route lowers and lifts a map nested in a record tuple" {
+    const source =
+        \\package demo:marshal-route-record-tuple-map@1.0.0;
+        \\
+        \\interface api {
+        \\  record envelope { position: tuple<u32, map<u32, u64>>, }
+        \\  exchange: func(value: envelope) -> envelope;
+        \\}
+        \\
+        \\world probe { import api; }
+    ;
+    const tuple_measured = marshal.MeasuredNode{
+        .layout = .{ .tuple = .{
+            .byte_size = 16,
+            .alignment = 8,
+            .fields = &.{
+                .{ .offset = 0, .byte_size = 4, .alignment = 4 },
+                .{ .offset = 8, .byte_size = 8, .alignment = 4 },
+            },
+        } },
+        .children = &.{
+            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+            .{
+                .layout = .{ .map = .{
+                    .pointer_offset = 0,
+                    .length_offset = 4,
+                    .element_byte_size = 16,
+                    .element_stride = 16,
+                    .element_alignment = 8,
+                    .key = .{ .offset = 0, .byte_size = 4, .alignment = 4 },
+                    .value = .{ .offset = 8, .byte_size = 8, .alignment = 8 },
+                    .capacity = 2,
+                    .accepted_lengths = &.{ 0, 2 },
+                    .allocation = .cabi_realloc,
+                    .free = .cabi_realloc,
+                } },
+                .children = &.{
+                    .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+                    .{ .layout = .{ .scalar = .{ .offset = 8, .byte_size = 8, .alignment = 8, .core_type = .i64 } } },
+                },
+            },
+        },
+    };
+    const lower_measured = marshal.MeasuredNode{
+        .layout = .{ .record = .{
+            .byte_size = 16,
+            .alignment = 8,
+            .fields = &.{.{ .name = "position", .offset = 0, .byte_size = 16, .alignment = 8, .indirect = null }},
+        } },
+        .children = &.{tuple_measured},
+    };
+    const lift_measured = marshal.MeasuredNode{
+        .layout = .{ .record = .{
+            .byte_size = 16,
+            .alignment = 8,
+            .fields = lower_measured.layout.record.fields,
+            .indirect = .{ .core_words = &.{.i32}, .allocation = .cabi_realloc, .free = .cabi_realloc },
+        } },
+        .children = &.{tuple_measured},
+    };
+
+    const lower = try emit_sync_marshal_module_from_wit_source(std.testing.allocator, .{
+        .source = source,
+        .world_name = "probe",
+        .interface_name = "api",
+        .member_name = "exchange",
+        .direction = .lower,
+        .measured = lower_measured,
+    });
+    defer std.testing.allocator.free(lower);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "(type $do_record_0 (struct") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "$do_record_0_1_map") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "array.get $do_record_0_1_map_values") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "(type $canonical_lower (func (param i32 i32 i32)))") != null);
+
+    const lift = try emit_sync_marshal_module_from_wit_source(std.testing.allocator, .{
+        .source = source,
+        .world_name = "probe",
+        .interface_name = "api",
+        .member_name = "exchange",
+        .direction = .lift,
+        .measured = lift_measured,
+    });
+    defer std.testing.allocator.free(lift);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "i32.const 8\n    i32.add\n    i32.load") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "struct.new $do_record_0_1_map") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "(type $canonical_lift (func (param i32)))") != null);
+}
+
+test "component marshal route lowers and lifts a tuple list nested in a record" {
+    const source =
+        \\package demo:marshal-route-record-tuple-list-value@1.0.0;
+        \\
+        \\interface api {
+        \\  record envelope { entries: list<tuple<u32, u64>>, count: u32, }
+        \\  exchange: func(value: envelope) -> envelope;
+        \\}
+        \\
+        \\world probe { import api; }
+    ;
+    const tuple_node = marshal.MeasuredNode{
+        .layout = .{ .tuple = .{
+            .byte_size = 16,
+            .alignment = 8,
+            .fields = &.{
+                .{ .offset = 0, .byte_size = 4, .alignment = 4 },
+                .{ .offset = 8, .byte_size = 8, .alignment = 8 },
+            },
+        } },
+        .children = &.{
+            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+            .{ .layout = .{ .scalar = .{ .offset = 8, .byte_size = 8, .alignment = 8, .core_type = .i64 } } },
+        },
+    };
+    const direct = marshal.MeasuredNode{
+        .layout = .{ .record = .{
+            .byte_size = 16,
+            .alignment = 8,
+            .fields = &.{
+                .{ .name = "entries", .offset = 0, .byte_size = 8, .alignment = 4, .indirect = null },
+                .{ .name = "count", .offset = 8, .byte_size = 4, .alignment = 4, .indirect = null },
+            },
+        } },
+        .children = &.{
+            .{ .layout = .{ .list = .{
+                .pointer_offset = 0,
+                .length_offset = 4,
+                .element_byte_size = 16,
+                .element_stride = 16,
+                .element_alignment = 8,
+                .ticket_offset = 0,
+                .capacity = 2,
+                .accepted_lengths = &.{ 0, 2 },
+                .allocation = .cabi_realloc,
+                .free = .cabi_realloc,
+            } }, .children = &.{tuple_node} },
+            .{ .layout = .{ .scalar = .{ .offset = 8, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+        },
+    };
+    const indirect = marshal.MeasuredNode{
+        .layout = .{ .record = .{
+            .byte_size = 16,
+            .alignment = 8,
+            .fields = direct.layout.record.fields,
+            .indirect = .{ .core_words = &.{.i32}, .allocation = .cabi_realloc, .free = .cabi_realloc },
+        } },
+        .children = direct.children,
+    };
+
+    const lower = try emit_sync_marshal_module_from_wit_source(std.testing.allocator, .{
+        .source = source,
+        .world_name = "probe",
+        .interface_name = "api",
+        .member_name = "exchange",
+        .direction = .lower,
+        .measured = direct,
+    });
+    defer std.testing.allocator.free(lower);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "(type $do_record_0_list_element") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "i32.const 8\n        i32.add\n        local.get $__tuple_list_array_0") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "i64.store") != null);
+
+    const lift = try emit_sync_marshal_module_from_wit_source(std.testing.allocator, .{
+        .source = source,
+        .world_name = "probe",
+        .interface_name = "api",
+        .member_name = "exchange",
+        .direction = .lift,
+        .measured = indirect,
+    });
+    defer std.testing.allocator.free(lift);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "(type $canonical_lift (func (param i32)))") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "struct.new $do_record_0_list_element") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "i64.load") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "i32.const 8\n    i32.add\n    i32.load") != null);
+}
+
+test "component marshal route lowers and lifts a tuple with a map child" {
+    const source =
+        \\package demo:marshal-route-tuple-map@1.0.0;
+        \\
+        \\interface api {
+        \\  exchange: func(value: tuple<u32, map<u32, u64>>) -> tuple<u32, map<u32, u64>>;
+        \\}
+        \\
+        \\world probe { import api; }
+    ;
+    const lower_measured = marshal.MeasuredNode{
+        .layout = .{ .tuple = .{
+            .byte_size = 16,
+            .alignment = 8,
+            .fields = &.{
+                .{ .offset = 0, .byte_size = 4, .alignment = 4 },
+                .{ .offset = 8, .byte_size = 8, .alignment = 4 },
+            },
+        } },
+        .children = &.{
+            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+            .{
+                .layout = .{ .map = .{
+                    .pointer_offset = 0,
+                    .length_offset = 4,
+                    .element_byte_size = 16,
+                    .element_stride = 16,
+                    .element_alignment = 8,
+                    .key = .{ .offset = 0, .byte_size = 4, .alignment = 4 },
+                    .value = .{ .offset = 8, .byte_size = 8, .alignment = 8 },
+                    .capacity = 2,
+                    .accepted_lengths = &.{ 0, 1, 2 },
+                    .allocation = .cabi_realloc,
+                    .free = .cabi_realloc,
+                } },
+                .children = &.{
+                    .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+                    .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 8, .alignment = 8, .core_type = .i64 } } },
+                },
+            },
+        },
+    };
+    const lower = try emit_sync_marshal_module_from_wit_source(std.testing.allocator, .{
+        .source = source,
+        .world_name = "probe",
+        .interface_name = "api",
+        .member_name = "exchange",
+        .direction = .lower,
+        .measured = lower_measured,
+    });
+    defer std.testing.allocator.free(lower);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "(type $canonical_lower (func (param i32 i32 i32)))") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "array.get $do_tuple_1_map_keys") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "i64.store") != null);
+
+    const lift_measured = marshal.MeasuredNode{
+        .layout = .{ .tuple = .{
+            .byte_size = 16,
+            .alignment = 8,
+            .fields = &.{
+                .{ .offset = 0, .byte_size = 4, .alignment = 4 },
+                .{ .offset = 8, .byte_size = 8, .alignment = 4 },
+            },
+            .indirect = .{ .core_words = &.{.i32}, .allocation = .cabi_realloc, .free = .cabi_realloc },
+        } },
+        .children = lower_measured.children,
+    };
+    const lift = try emit_sync_marshal_module_from_wit_source(std.testing.allocator, .{
+        .source = source,
+        .world_name = "probe",
+        .interface_name = "api",
+        .member_name = "exchange",
+        .direction = .lift,
+        .measured = lift_measured,
+    });
+    defer std.testing.allocator.free(lift);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "(type $canonical_lift (func (param i32)))") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "array.set $do_tuple_1_map_values") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "struct.new $do_tuple_1_map") != null);
+}
+
 test "component marshal route lowers a tuple with a scalar byte list child" {
     const source =
         \\package demo:marshal-route-tuple-list@1.0.0;
@@ -489,16 +1329,32 @@ test "component marshal route lowers a tuple with two direct list children" {
         .children = &.{
             .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
             .{ .layout = .{ .byte_list = .{
-                .pointer_offset = 0, .length_offset = 4, .element_byte_size = 1,
-                .element_stride = 1, .element_alignment = 1, .capacity = 4,
-                .accepted_lengths = &.{ 0, 4 }, .allocation = .cabi_realloc, .free = .cabi_realloc,
+                .pointer_offset = 0,
+                .length_offset = 4,
+                .element_byte_size = 1,
+                .element_stride = 1,
+                .element_alignment = 1,
+                .capacity = 4,
+                .accepted_lengths = &.{ 0, 4 },
+                .allocation = .cabi_realloc,
+                .free = .cabi_realloc,
             } } },
             .{ .layout = .{ .list = .{
-                .pointer_offset = 0, .length_offset = 4, .element_byte_size = 4,
-                .element_stride = 4, .element_alignment = 4, .ticket_offset = 0, .capacity = 3,
-                .accepted_lengths = &.{ 0, 3 }, .allocation = .cabi_realloc, .free = .cabi_realloc,
+                .pointer_offset = 0,
+                .length_offset = 4,
+                .element_byte_size = 4,
+                .element_stride = 4,
+                .element_alignment = 4,
+                .ticket_offset = 0,
+                .capacity = 3,
+                .accepted_lengths = &.{ 0, 3 },
+                .allocation = .cabi_realloc,
+                .free = .cabi_realloc,
             } }, .children = &.{.{ .layout = .{ .scalar = .{
-                .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32,
+                .offset = 0,
+                .byte_size = 4,
+                .alignment = 4,
+                .core_type = .i32,
             } } }} },
         },
     };
@@ -553,9 +1409,15 @@ test "component marshal route lowers a tuple with a nested list child" {
                     },
                 } }, .children = &.{
                     .{ .layout = .{ .byte_list = .{
-                        .pointer_offset = 0, .length_offset = 4, .element_byte_size = 1,
-                        .element_stride = 1, .element_alignment = 1, .capacity = 4,
-                        .accepted_lengths = &.{ 0, 4 }, .allocation = .cabi_realloc, .free = .cabi_realloc,
+                        .pointer_offset = 0,
+                        .length_offset = 4,
+                        .element_byte_size = 1,
+                        .element_stride = 1,
+                        .element_alignment = 1,
+                        .capacity = 4,
+                        .accepted_lengths = &.{ 0, 4 },
+                        .allocation = .cabi_realloc,
+                        .free = .cabi_realloc,
                     } } },
                     .{ .layout = .{ .scalar = .{ .offset = 8, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
                 } },
@@ -575,6 +1437,7 @@ test "component marshal route resolves a parser-backed list of scalar tuples" {
         \\
         \\interface api {
         \\  exchange: func(value: list<tuple<u32, s64>>) -> list<tuple<u32, s64>>;
+        \\}
         \\
         \\world probe { import api; }
     ;
@@ -634,6 +1497,71 @@ test "component marshal route resolves a parser-backed list of scalar tuples" {
     try std.testing.expect(std.mem.indexOf(u8, lift, "i64.load") != null);
 }
 
+test "component marshal route lowers and lifts a list of measured scalar records" {
+    const source =
+        \\package demo:marshal-route-list-record@1.0.0;
+        \\
+        \\interface api {
+        \\  record entry { code: u32, amount: u64, }
+        \\  exchange: func(value: list<entry>) -> list<entry>;
+        \\}
+        \\
+        \\world probe { import api; }
+    ;
+    const measured = marshal.MeasuredNode{
+        .layout = .{ .list = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 16,
+            .element_stride = 16,
+            .element_alignment = 8,
+            .ticket_offset = 0,
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{.{
+            .layout = .{ .record = .{
+                .byte_size = 16,
+                .alignment = 8,
+                .fields = &.{
+                    .{ .name = "code", .offset = 0, .byte_size = 4, .alignment = 4, .indirect = null },
+                    .{ .name = "amount", .offset = 8, .byte_size = 8, .alignment = 8, .indirect = null },
+                },
+            } },
+            .children = &.{
+                .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+                .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 8, .alignment = 8, .core_type = .i64 } } },
+            },
+        }},
+    };
+
+    const lower = try emit_sync_marshal_module_from_wit_source(std.testing.allocator, .{
+        .source = source,
+        .world_name = "probe",
+        .interface_name = "api",
+        .member_name = "exchange",
+        .direction = .lower,
+        .measured = measured,
+    });
+    defer std.testing.allocator.free(lower);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "(type $do_list_record_element (struct (field $field0 i32) (field $field1 i64)))") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "i64.store") != null);
+
+    const lift = try emit_sync_marshal_module_from_wit_source(std.testing.allocator, .{
+        .source = source,
+        .world_name = "probe",
+        .interface_name = "api",
+        .member_name = "exchange",
+        .direction = .lift,
+        .measured = measured,
+    });
+    defer std.testing.allocator.free(lift);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "struct.new $do_list_record_element") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "i64.load") != null);
+}
+
 test "component marshal route rejects unsupported list tuple shapes before WAT" {
     const source =
         \\package demo:marshal-route-list-tuple-negative@1.0.0;
@@ -642,6 +1570,7 @@ test "component marshal route rejects unsupported list tuple shapes before WAT" 
         \\  text_value: func(value: list<tuple<string, u32>>);
         \\  nested_list: func(value: list<tuple<list<u32>, u32>>);
         \\  stride_value: func(value: list<tuple<u32, s64>>);
+        \\}
         \\
         \\world probe { import api; }
     ;
@@ -651,7 +1580,7 @@ test "component marshal route rejects unsupported list tuple shapes before WAT" 
         .alignment = 4,
         .core_type = .i32,
     } } };
-    try std.testing.expectError(error.UnsupportedWitMarshalShape, emit_sync_marshal_module_from_wit_source(std.testing.allocator, .{
+    try std.testing.expectError(error.UnsupportedMarshalMember, emit_sync_marshal_module_from_wit_source(std.testing.allocator, .{
         .source = source,
         .world_name = "probe",
         .interface_name = "api",
@@ -683,24 +1612,25 @@ test "component marshal route rejects unsupported list tuple shapes before WAT" 
                 },
             } },
             .children = &.{
-                .{ .layout = .{ .list = .{
-                    .pointer_offset = 0,
-                    .length_offset = 4,
-                    .element_byte_size = 4,
-                    .element_stride = 4,
-                    .element_alignment = 4,
-                    .ticket_offset = 0,
-                    .capacity = 2,
-                    .accepted_lengths = &.{ 0, 1, 2 },
-                    .allocation = .cabi_realloc,
-                    .free = .cabi_realloc,
-                } },
-                .children = &.{.{ .layout = .{ .scalar = .{
-                    .offset = 0,
-                    .byte_size = 4,
-                    .alignment = 4,
-                    .core_type = .i32,
-                } } }},
+                .{
+                    .layout = .{ .list = .{
+                        .pointer_offset = 0,
+                        .length_offset = 4,
+                        .element_byte_size = 4,
+                        .element_stride = 4,
+                        .element_alignment = 4,
+                        .ticket_offset = 0,
+                        .capacity = 2,
+                        .accepted_lengths = &.{ 0, 1, 2 },
+                        .allocation = .cabi_realloc,
+                        .free = .cabi_realloc,
+                    } },
+                    .children = &.{.{ .layout = .{ .scalar = .{
+                        .offset = 0,
+                        .byte_size = 4,
+                        .alignment = 4,
+                        .core_type = .i32,
+                    } } }},
                 },
                 .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
             },

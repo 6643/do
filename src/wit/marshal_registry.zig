@@ -30,7 +30,6 @@ pub fn map_pair_list_shape(type_ref: *const model.TypeRef) ?MapPairListShape {
     if (type_ref.kind != .map or type_ref.args.len != 2 or !model.map_key_allowed(type_ref.args[0])) return null;
     return .{ .key = type_ref.args[0], .value = type_ref.args[1] };
 }
-
 pub fn find_value_member(
     binding: *const model.BindingModel,
     interface_name: []const u8,
@@ -42,13 +41,17 @@ pub fn find_value_member(
     if (function.is_async or function.effects.has_future or function.effects.has_stream or function.effects.has_resource) {
         return error.UnsupportedMarshalMember;
     }
+    var active_named: [129][]const u8 = undefined;
+    var active_named_count: usize = 0;
     for (function.params) |param| {
-        if (contains_unsupported_shape(param.type_ref, interface, 0)) {
+        active_named_count = 0;
+        if (contains_unsupported_shape(param.type_ref, interface, 0, &active_named, &active_named_count)) {
             return error.UnsupportedMarshalMember;
         }
     }
     if (function.result) |result| {
-        if (contains_unsupported_shape(result, interface, 0)) {
+        active_named_count = 0;
+        if (contains_unsupported_shape(result, interface, 0, &active_named, &active_named_count)) {
             return error.UnsupportedMarshalMember;
         }
     }
@@ -83,27 +86,46 @@ fn contains_unsupported_shape(
     type_ref: *const model.TypeRef,
     interface: *const model.InterfaceDecl,
     depth: usize,
+    active_named: *[129][]const u8,
+    active_named_count: *usize,
 ) bool {
     if (depth > 128) return true;
     if (model.type_is_resource(type_ref, interface.resources)) return true;
     switch (type_ref.kind) {
-        .own, .borrow, .future, .stream => return true,
-        .tuple => return !is_supported_tuple_shape(type_ref, interface, depth),
-        else => {},
+        .bool, .s8, .u8, .s16, .u16, .s32, .u32, .s64, .u64, .f32, .f64, .string => return false,
+        .char, .unit, .own, .borrow, .future, .stream => return true,
+        .list, .option => if (type_ref.args.len != 1) return true,
+        .result => if (type_ref.args.len > 2) return true,
+        .tuple => if (type_ref.args.len < 2) return true,
+        .map => if (type_ref.args.len != 2 or !model.map_key_allowed(type_ref.args[0])) return true,
+        .named => {},
+    }
+    var pushed_named = false;
+    if (type_ref.kind == .named) {
+        for (active_named[0..active_named_count.*]) |name| {
+            if (std.mem.eql(u8, name, type_ref.name)) return false;
+        }
+        if (active_named_count.* == active_named.len) return true;
+        active_named[active_named_count.*] = type_ref.name;
+        active_named_count.* += 1;
+        pushed_named = true;
+    }
+    defer {
+        if (pushed_named) active_named_count.* -= 1;
     }
     for (type_ref.args) |arg| {
-        if (contains_unsupported_shape(arg, interface, depth + 1)) return true;
+        if (contains_unsupported_shape(arg, interface, depth + 1, active_named, active_named_count)) return true;
     }
     if (type_ref.kind != .named) return false;
     for (interface.aliases) |alias| {
         if (std.mem.eql(u8, alias.name, type_ref.name)) {
-            return contains_unsupported_shape(alias.type_ref, interface, depth + 1);
+            return contains_unsupported_shape(alias.type_ref, interface, depth + 1, active_named, active_named_count);
         }
     }
     for (interface.records) |record| {
         if (std.mem.eql(u8, record.name, type_ref.name)) {
             for (record.fields) |field| {
-                if (contains_unsupported_shape(field.type_ref, interface, depth + 1)) return true;
+                if (contains_unsupported_shape(field.type_ref, interface, depth + 1, active_named, active_named_count)) return true;
             }
             return false;
         }
@@ -112,51 +134,11 @@ fn contains_unsupported_shape(
         if (std.mem.eql(u8, variant.name, type_ref.name)) {
             for (variant.cases) |case| {
                 if (case.payload) |payload| {
-                    if (contains_unsupported_shape(payload, interface, depth + 1)) return true;
+                    if (contains_unsupported_shape(payload, interface, depth + 1, active_named, active_named_count)) return true;
                 }
             }
             return false;
         }
     }
     return false;
-}
-
-fn is_supported_tuple_shape(
-    type_ref: *const model.TypeRef,
-    interface: *const model.InterfaceDecl,
-    depth: usize,
-) bool {
-    if (depth > 128) return false;
-    return switch (type_ref.kind) {
-        .bool, .s8, .u8, .s16, .u16, .s32, .u32, .s64, .u64, .f32, .f64 => true,
-        .tuple => type_ref.args.len >= 2 and for (type_ref.args) |arg| {
-            if (!is_supported_tuple_element(arg, interface, depth + 1)) break false;
-        } else true,
-        .named => for (interface.aliases) |alias| {
-            if (std.mem.eql(u8, alias.name, type_ref.name)) {
-                break is_supported_tuple_shape(alias.type_ref, interface, depth + 1);
-            }
-        } else false,
-        else => false,
-    };
-}
-
-fn is_supported_tuple_element(
-    type_ref: *const model.TypeRef,
-    interface: *const model.InterfaceDecl,
-    depth: usize,
-) bool {
-    if (depth > 128) return false;
-    return switch (type_ref.kind) {
-        .bool, .s8, .u8, .s16, .u16, .s32, .u32, .s64, .u64, .f32, .f64 => true,
-        .tuple => is_supported_tuple_shape(type_ref, interface, depth + 1),
-        .list => type_ref.args.len == 1 and
-            (type_ref.args[0].kind == .u8 or type_ref.args[0].kind == .u32),
-        .named => for (interface.aliases) |alias| {
-            if (std.mem.eql(u8, alias.name, type_ref.name)) {
-                break is_supported_tuple_element(alias.type_ref, interface, depth + 1);
-            }
-        } else false,
-        else => false,
-    };
 }

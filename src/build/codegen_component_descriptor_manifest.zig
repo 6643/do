@@ -451,22 +451,26 @@ fn convert_manifest_measurement(
         .record => {
             var fields: []wit_layout.FieldMeasurement = &.{};
             if (node.fields.len != 0) fields = try allocator.alloc(wit_layout.FieldMeasurement, node.fields.len);
-            errdefer if (fields.len != 0) allocator.free(fields);
+            var initialized_fields: usize = 0;
+            errdefer deinit_record_fields(allocator, fields[0..initialized_fields]);
             for (node.fields, 0..) |field, index| {
                 fields[index] = .{
                     .name = field.name,
                     .offset = field.offset,
                     .byte_size = field.byte_size,
                     .alignment = field.alignment,
-                    .indirect = null,
+                    .indirect = if (field.indirect) |facts| try convert_manifest_indirect(allocator, facts) else null,
                 };
+                initialized_fields += 1;
             }
+            const indirect = if (node.indirect) |facts| try convert_manifest_indirect(allocator, facts) else null;
+            errdefer if (indirect) |facts| allocator.free(facts.core_words);
             return .{
                 .layout = .{ .record = .{
                     .byte_size = node.byte_size,
                     .alignment = node.alignment,
                     .fields = fields,
-                    .indirect = null,
+                    .indirect = indirect,
                 } },
                 .children = children,
             };
@@ -476,13 +480,21 @@ fn convert_manifest_measurement(
                 return error.DescriptorMeasurementInvalid;
             }
             const fields = try allocator.alloc(wit_layout.TupleFieldMeasurement, node.tuple_fields.len);
-            errdefer allocator.free(fields);
+            var initialized_fields: usize = 0;
+            errdefer {
+                for (fields[0..initialized_fields]) |field| {
+                    if (field.indirect) |indirect| allocator.free(indirect.core_words);
+                }
+                allocator.free(fields);
+            }
             for (node.tuple_fields, 0..) |field, index| {
                 fields[index] = .{
                     .offset = field.offset,
                     .byte_size = field.byte_size,
                     .alignment = field.alignment,
+                    .indirect = if (field.indirect) |facts| try convert_manifest_indirect(allocator, facts) else null,
                 };
+                initialized_fields += 1;
             }
             const indirect = if (node.indirect) |facts| try convert_manifest_indirect(allocator, facts) else null;
             errdefer if (indirect) |facts| allocator.free(facts.core_words);
@@ -537,13 +549,23 @@ fn deinit_marshal_measured_node(allocator: std.mem.Allocator, node: marshal.Meas
     for (node.children) |child| deinit_marshal_measured_node(allocator, child);
     if (node.children.len != 0) allocator.free(node.children);
     switch (node.layout) {
-        .record => |record| if (record.fields.len != 0) allocator.free(record.fields),
+        .record => |record| deinit_record_fields(allocator, record.fields),
         .tuple => |tuple| {
+            for (tuple.fields) |field| {
+                if (field.indirect) |indirect| allocator.free(indirect.core_words);
+            }
             if (tuple.fields.len != 0) allocator.free(tuple.fields);
             if (tuple.indirect) |indirect| allocator.free(indirect.core_words);
         },
         else => {},
     }
+}
+
+fn deinit_record_fields(allocator: std.mem.Allocator, fields: []const wit_layout.FieldMeasurement) void {
+    for (fields) |field| {
+        if (field.indirect) |indirect| allocator.free(indirect.core_words);
+    }
+    if (fields.len != 0) allocator.free(@constCast(fields));
 }
 
 fn validate_binding_claims(
@@ -747,6 +769,27 @@ fn map_plan_error(err: anyerror) anyerror {
         error.UnsupportedMarshalShape,
         error.ResourceBoundaryUnsupported,
         error.UnsupportedMeasuredShape,
+        error.WrongRootKind,
+        error.InvalidAlignment,
+        error.MisalignedOffset,
+        error.OffsetOverflow,
+        error.LayoutOutOfBounds,
+        error.DuplicateField,
+        error.DuplicateTag,
+        error.DuplicateName,
+        error.MissingPayloadMetadata,
+        error.MissingIndirectMetadata,
+        error.ScalarTypeMismatch,
+        error.InvalidStride,
+        error.InvalidCapacity,
+        error.InvalidListLength,
+        error.MissingOwnedSlot,
+        error.BorrowedResource,
+        error.NestedListElement,
+        error.UnsupportedListElement,
+        error.MissingListStorageActions,
+        error.TextTypeMismatch,
+        error.MissingTextStorageActions,
         => error.UnsupportedWitShape,
         else => err,
     };
@@ -940,6 +983,46 @@ test "manifest converter preserves indirect Tuple field and list measurements" {
         else => return error.TestUnexpectedResult,
     }
     try std.testing.expectEqual(@as(usize, 2), converted.children.len);
+}
+
+test "manifest converter cleans initialized record indirect fields on conversion failure" {
+    var gpa = std.heap.DebugAllocator(.{}){};
+    defer _ = gpa.deinit();
+    const allocator = gpa.allocator();
+    const node = descriptor_manifest.MeasuredNode{
+        .kind = .record,
+        .byte_size = 8,
+        .alignment = 4,
+        .fields = &.{
+            .{
+                .name = "first",
+                .offset = 0,
+                .byte_size = 4,
+                .alignment = 4,
+                .indirect = .{
+                    .core_words = &.{"i32"},
+                    .allocation = "cabi_realloc",
+                    .free = "cabi_realloc",
+                },
+            },
+            .{
+                .name = "second",
+                .offset = 4,
+                .byte_size = 4,
+                .alignment = 4,
+                .indirect = .{
+                    .core_words = &.{"not-a-core-word"},
+                    .allocation = "cabi_realloc",
+                    .free = "cabi_realloc",
+                },
+            },
+        },
+    };
+
+    try std.testing.expectError(
+        error.DescriptorMeasurementInvalid,
+        convert_manifest_measurement(allocator, node),
+    );
 }
 
 test "loaded request admits the two u32 list lower host boundary" {

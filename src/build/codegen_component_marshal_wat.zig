@@ -8,6 +8,7 @@ const generated_text = @import("codegen_text.zig");
 const marshal = @import("codegen_component_marshal_plan.zig");
 const marshal_ops = @import("codegen_component_marshal_ops.zig");
 const marshal_module = @import("codegen_component_marshal_module.zig");
+const value_plan = @import("codegen_component_value_plan.zig");
 const wit_abi_types = @import("wit_abi_types.zig");
 const wit_layout = @import("wit_abi_layout.zig");
 
@@ -46,6 +47,31 @@ const VariantLinearPayload = struct {
     kind: marshal.NodeKind,
 };
 
+const ListAggregateNaming = struct {
+    prefix: []const u8,
+    array_name: []const u8,
+};
+
+fn list_aggregate_naming(plan: *const marshal.SyncValuePlan) !ListAggregateNaming {
+    if (plan.root.kind != .list or plan.root.children.len != 1) return error.UnsupportedMarshalShape;
+    return switch (plan.root.children[0].kind) {
+        .record => .{ .prefix = "do_list_record", .array_name = "$do_list_record_array" },
+        .tuple => .{ .prefix = "do_list_tuple", .array_name = "$do_list_tuple_array" },
+        else => error.UnsupportedMarshalShape,
+    };
+}
+
+fn rewrite_list_aggregate_names(
+    allocator: std.mem.Allocator,
+    generated: []const u8,
+    naming: ListAggregateNaming,
+) ![]u8 {
+    if (std.mem.eql(u8, naming.prefix, "do_list_record")) {
+        return allocator.dupe(u8, generated);
+    }
+    return std.mem.replaceOwned(u8, allocator, generated, "do_list_record", naming.prefix);
+}
+
 pub fn emit_sync_marshal_function(
     allocator: std.mem.Allocator,
     plan: *const marshal.SyncValuePlan,
@@ -64,8 +90,28 @@ pub fn emit_sync_marshal_function(
             .lift => try emit_lift(allocator, &out, &memory_plan, config),
         },
         .list_tuple_elements => switch (memory_plan.direction) {
-            .lower => try emit_list_tuple_lower(allocator, &out, plan, &memory_plan, config),
-            .lift => try emit_list_tuple_lift(allocator, &out, plan, &memory_plan, config),
+            .lower => if (memory_plan.recursive_root_list_elements)
+                try emit_root_list_recursive(allocator, &out, plan, &memory_plan, config)
+            else
+                try emit_list_tuple_lower(allocator, &out, plan, &memory_plan, config),
+            .lift => if (memory_plan.recursive_root_list_elements)
+                try emit_root_list_recursive(allocator, &out, plan, &memory_plan, config)
+            else
+                try emit_list_tuple_lift(allocator, &out, plan, &memory_plan, config),
+        },
+        .list_record_elements => switch (memory_plan.direction) {
+            .lower => if (memory_plan.recursive_root_list_elements)
+                try emit_root_list_recursive(allocator, &out, plan, &memory_plan, config)
+            else
+                try emit_list_record_lower(allocator, &out, plan, &memory_plan, config),
+            .lift => if (memory_plan.recursive_root_list_elements)
+                try emit_root_list_recursive(allocator, &out, plan, &memory_plan, config)
+            else
+                try emit_list_record_lift(allocator, &out, plan, &memory_plan, config),
+        },
+        .list_variant_elements => switch (memory_plan.direction) {
+            .lower => try emit_list_variant_lower(allocator, &out, plan, &memory_plan, config),
+            .lift => try emit_list_variant_lift(allocator, &out, plan, &memory_plan, config),
         },
         .map_entries => switch (memory_plan.direction) {
             .lower => try emit_map_lower(allocator, &out, plan, &memory_plan, config),
@@ -1173,39 +1219,100 @@ fn emit_tuple_lower(
     memory_plan: *const marshal_ops.MemoryPlan,
     config: EmitConfig,
 ) !void {
-    if (plan.root.kind != .tuple or plan.root.children.len == 0) return error.UnsupportedMarshalShape;
+    if ((plan.root.kind != .tuple and plan.root.kind != .record) or plan.root.children.len == 0) return error.UnsupportedMarshalShape;
     try generated_text.append_fmt(allocator, out, "  (func ${[function_name]s} (param ${[input_local]s} (ref null ${[root_type_name]s}))\n", .{
         .function_name = config.function_name,
         .input_local = config.input_local,
         .root_type_name = config.root_type_name,
     });
+    var variant_id: usize = 0;
+    try emit_tuple_variant_lower_locals(allocator, out, &plan.root, &variant_id);
     for (memory_plan.tuple_linear_lists, 0..) |list, list_index| {
+        const array_type = try tuple_list_array_type_name(allocator, list, config.root_type_name);
+        defer allocator.free(array_type);
         try generated_text.append_fmt(allocator, out, "    (local $__tuple_list_array_{[index]d} (ref null {[array_type]s}))\n    (local $__tuple_list_length_{[index]d} i32)\n    (local $__tuple_list_bytes_{[index]d} i32)\n    (local $__tuple_list_bytes64_{[index]d} i64)\n    (local $__tuple_list_pointer_{[index]d} i32)\n", .{
             .index = list_index,
-            .array_type = tuple_list_array_type(list.scalar_kind),
+            .array_type = array_type,
         });
     }
     if (memory_plan.tuple_linear_lists.len != 0) {
         try out.appendSlice(allocator, "    (local $__tuple_list_index i32)\n");
     }
+    for (memory_plan.tuple_linear_maps, 0..) |map, map_index| {
+        const map_type = try aggregate_map_type_name(allocator, map.path, config.root_type_name);
+        defer allocator.free(map_type);
+        const key_array = try std.fmt.allocPrint(allocator, "{s}_keys", .{map_type});
+        defer allocator.free(key_array);
+        const value_array = try std.fmt.allocPrint(allocator, "{s}_values", .{map_type});
+        defer allocator.free(value_array);
+        try generated_text.append_fmt(allocator, out, "    (local $__tuple_map_value_{[index]d} (ref null {[map_type]s}))\n    (local $__tuple_map_keys_{[index]d} (ref null {[key_array]s}))\n    (local $__tuple_map_values_{[index]d} (ref null {[value_array]s}))\n    (local $__tuple_map_length_{[index]d} i32)\n    (local $__tuple_map_bytes_{[index]d} i32)\n    (local $__tuple_map_bytes64_{[index]d} i64)\n    (local $__tuple_map_pointer_{[index]d} i32)\n", .{
+            .index = map_index,
+            .map_type = map_type,
+            .key_array = key_array,
+            .value_array = value_array,
+        });
+    }
+    if (memory_plan.tuple_linear_maps.len != 0) try out.appendSlice(allocator, "    (local $__tuple_map_index i32)\n");
+    if (memory_plan.tuple_linear_lists.len != 0 or memory_plan.tuple_linear_maps.len != 0) {
+        try out.appendSlice(allocator, "    (local $__memory_bytes i64)\n");
+    }
     var path = std.ArrayList(usize).empty;
     defer path.deinit(allocator);
-    try emit_tuple_lower_values(allocator, out, &plan.root, memory_plan, config, &path);
+    variant_id = 0;
+    try emit_tuple_lower_values(allocator, out, &plan.root, &plan.root, memory_plan, config, &path, &variant_id);
     try out.appendSlice(allocator, "    call $");
     try out.appendSlice(allocator, config.canonical_call_name);
     try out.append(allocator, '\n');
-    var free_index = memory_plan.tuple_linear_lists.len;
-    while (free_index > 0) {
-        free_index -= 1;
-        const list = memory_plan.tuple_linear_lists[free_index];
-        try generated_text.append_fmt_block(allocator, out, 4, "local.get $__tuple_list_pointer_{[index]d}\nlocal.get $__tuple_list_bytes_{[index]d}\n" ++
-            \\i32.const {[alignment]d}
-            \\i32.const 0
-            \\call ${[realloc_name]s}
-            \\drop
-        , .{ .index = free_index, .alignment = list.element_alignment, .realloc_name = config.realloc_name });
-    }
+    try emit_tuple_linear_cleanup(allocator, out, memory_plan, config.realloc_name);
     try out.appendSlice(allocator, "  )\n");
+}
+
+fn emit_tuple_linear_cleanup(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    memory_plan: *const marshal_ops.MemoryPlan,
+    realloc_name: []const u8,
+) !void {
+    var list_cursor = memory_plan.tuple_linear_lists.len;
+    var map_cursor = memory_plan.tuple_linear_maps.len;
+    while (list_cursor != 0 or map_cursor != 0) {
+        const emit_map = if (list_cursor == 0)
+            true
+        else if (map_cursor == 0)
+            false
+        else
+            tuple_path_precedes(
+                memory_plan.tuple_linear_lists[list_cursor - 1].path,
+                memory_plan.tuple_linear_maps[map_cursor - 1].path,
+            );
+        if (emit_map) {
+            map_cursor -= 1;
+            const map = memory_plan.tuple_linear_maps[map_cursor];
+            try generated_text.append_fmt_block(allocator, out, 4, "local.get $__tuple_map_pointer_{[index]d}\nlocal.get $__tuple_map_bytes_{[index]d}\n" ++
+                \\i32.const {[alignment]d}
+                \\i32.const 0
+                \\call ${[realloc_name]s}
+                \\drop
+            , .{ .index = map_cursor, .alignment = map.element_alignment, .realloc_name = realloc_name });
+        } else {
+            list_cursor -= 1;
+            const list = memory_plan.tuple_linear_lists[list_cursor];
+            try generated_text.append_fmt_block(allocator, out, 4, "local.get $__tuple_list_pointer_{[index]d}\nlocal.get $__tuple_list_bytes_{[index]d}\n" ++
+                \\i32.const {[alignment]d}
+                \\i32.const 0
+                \\call ${[realloc_name]s}
+                \\drop
+            , .{ .index = list_cursor, .alignment = list.element_alignment, .realloc_name = realloc_name });
+        }
+    }
+}
+
+fn tuple_path_precedes(left: []const u32, right: []const u32) bool {
+    const common = @min(left.len, right.len);
+    for (left[0..common], right[0..common]) |left_index, right_index| {
+        if (left_index != right_index) return left_index < right_index;
+    }
+    return left.len < right.len;
 }
 
 fn emit_list_tuple_lower(
@@ -1259,6 +1366,7 @@ fn emit_list_tuple_lower(
         \\        local.get $__list_tuple_length
         \\        i32.ge_u
         \\        br_if $__list_tuple_done
+        \\
     , .{ .alignment = element_tuple_alignment(element), .realloc_name = config.realloc_name });
     var path = std.ArrayList(usize).empty;
     defer path.deinit(allocator);
@@ -1315,6 +1423,7 @@ fn emit_list_tuple_lower_fields(
             \\        i32.add
             \\        i32.const {[offset]d}
             \\        i32.add
+            \\
         , .{ .stride = stride, .offset = offset });
         try emit_list_tuple_source_field(allocator, out, path.items);
         try out.appendSlice(allocator, "        ");
@@ -1336,6 +1445,7 @@ fn emit_list_tuple_source_field(
         \\        local.get $__list_tuple_index
         \\        array.get $do_list_tuple_array
         \\        ref.as_non_null
+        \\
     );
     for (path, 0..) |field_index, depth| {
         try out.appendSlice(allocator, "        struct.get ");
@@ -1469,6 +1579,6090 @@ fn emit_list_tuple_lift_value(
     try out.append(allocator, '\n');
 }
 
+fn emit_root_list_recursive(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    plan: *const marshal.SyncValuePlan,
+    memory_plan: *const marshal_ops.MemoryPlan,
+    config: EmitConfig,
+) !void {
+    try validate_root_list_recursive_assets(plan);
+    const naming = try list_aggregate_naming(plan);
+    try out.appendSlice(allocator, "  ;; [recursive-value-plan root-list]\n");
+    switch (memory_plan.direction) {
+        .lower => try emit_list_record_lower_with_naming(allocator, out, plan, memory_plan, config, naming),
+        .lift => try emit_list_record_lift_with_naming(allocator, out, plan, memory_plan, config, naming),
+    }
+}
+
+fn validate_root_list_recursive_assets(plan: *const marshal.SyncValuePlan) !void {
+    const recursive = plan.recursive orelse return error.UnsupportedMarshalShape;
+    if (plan.root.kind != .list or plan.root.children.len != 1 or
+        (plan.root.children[0].kind != .record and plan.root.children[0].kind != .tuple) or
+        recursive.linear_assets.len < 2)
+    {
+        return error.UnsupportedMarshalShape;
+    }
+    var root_list_found = false;
+    for (recursive.linear_assets) |asset| {
+        const node = marshal_node_at_path(&plan.root, asset.path) orelse return error.UnsupportedMarshalShape;
+        switch (asset.kind) {
+            .list => {
+                if (asset.path.len == 0) {
+                    if (root_list_found or node.kind != .list or asset.pointer_offset == null or
+                        asset.length_offset == null or asset.element_stride == null)
+                    {
+                        return error.UnsupportedMarshalShape;
+                    }
+                    root_list_found = true;
+                } else if (node.kind != .list or asset.pointer_offset == null or asset.length_offset == null or
+                    asset.element_stride == null)
+                {
+                    return error.UnsupportedMarshalShape;
+                }
+            },
+            .map => {
+                if (asset.path.len == 0 or node.kind != .map or node.children.len != 2 or
+                    asset.pointer_offset == null or asset.length_offset == null or
+                    asset.element_byte_size == null or asset.element_alignment == null or
+                    asset.element_stride == null)
+                {
+                    return error.UnsupportedMarshalShape;
+                }
+                const facts = node.measured orelse return error.MeasuredChildMissing;
+                const pointer_offset = facts.pointer_offset orelse return error.MeasuredResultAreaPointerMissing;
+                const length_offset = facts.length_offset orelse return error.MeasuredResultAreaLengthMissing;
+                const pair_size = facts.map_pair_byte_size orelse return error.MeasuredElementByteSizeMissing;
+                const pair_alignment = facts.map_pair_alignment orelse return error.MeasuredElementAlignmentMissing;
+                const stride = facts.element_stride orelse return error.MeasuredElementStrideMissing;
+                if (pointer_offset != asset.pointer_offset.? or
+                    length_offset != asset.length_offset.? or
+                    pair_size != asset.element_byte_size.? or
+                    pair_alignment != asset.element_alignment.? or
+                    stride != asset.element_stride.?)
+                {
+                    return error.MeasuredFieldMismatch;
+                }
+            },
+            .text, .indirect => return error.UnsupportedMarshalShape,
+        }
+    }
+    if (!root_list_found) return error.MissingRootLinearAsset;
+}
+
+fn emit_list_record_lower(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    plan: *const marshal.SyncValuePlan,
+    memory_plan: *const marshal_ops.MemoryPlan,
+    config: EmitConfig,
+) !void {
+    return emit_list_record_lower_with_naming(allocator, out, plan, memory_plan, config, .{
+        .prefix = "do_list_record",
+        .array_name = "$do_list_record_array",
+    });
+}
+
+fn emit_list_record_lower_with_naming(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    plan: *const marshal.SyncValuePlan,
+    memory_plan: *const marshal_ops.MemoryPlan,
+    config: EmitConfig,
+    naming: ListAggregateNaming,
+) !void {
+    var generated = std.ArrayList(u8).empty;
+    defer generated.deinit(allocator);
+    try emit_list_record_lower_impl(allocator, &generated, plan, memory_plan, config);
+    const renamed = try rewrite_list_aggregate_names(allocator, generated.items, naming);
+    defer allocator.free(renamed);
+    try out.appendSlice(allocator, renamed);
+}
+
+fn emit_list_record_lower_impl(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    plan: *const marshal.SyncValuePlan,
+    memory_plan: *const marshal_ops.MemoryPlan,
+    config: EmitConfig,
+) !void {
+    const element = list_record_element_node(plan) orelse return error.UnsupportedMarshalShape;
+    const alignment = (element.measured orelse return error.MeasuredChildMissing).alignment;
+    const map_count = try list_record_map_count(element);
+    try generated_text.append_fmt_block(allocator, out, 2,
+        \\  (func ${[function_name]s} (param ${[input_local]s} (ref null $do_list_record_array))
+        \\    (local $__list_record_length i32)
+        \\    (local $__list_record_index i32)
+        \\    (local $__list_record_bytes i32)
+        \\    (local $__list_record_bytes64 i64)
+        \\    (local $__list_record_pointer i32)
+        \\    (local $__list_record_array (ref null $do_list_record_array))
+        \\    (local $__memory_bytes i64)
+        \\    (local $__list_record_cleanup_index i32)
+        \\    (local $__list_record_cleanup_pointer i32)
+        \\    (local $__list_record_cleanup_length i32)
+        \\    (local $__list_record_cleanup_bytes i32)
+        \\    (local $__list_record_cleanup_bytes64 i64)
+        \\    (local $__gc_cleanup_trap i32)
+        \\    (local $__list_record_root_valid i32)
+        \\
+    , .{ .function_name = config.function_name, .input_local = config.input_local });
+    const recursive = plan.recursive orelse return error.UnsupportedMarshalShape;
+    var map_index: usize = 0;
+    try emit_list_record_map_locals(allocator, out, &recursive, element, &.{}, &map_index);
+    if (map_index != map_count) return error.MeasuredChildCountMismatch;
+    try generated_text.append_fmt_block(allocator, out, 4,
+        \\    local.get ${[input_local]s}
+        \\    ref.as_non_null
+        \\    array.len
+        \\    local.set $__list_record_length
+        \\    local.get ${[input_local]s}
+        \\    local.set $__list_record_array
+        \\
+    , .{ .input_local = config.input_local });
+    try generated_text.append_block(allocator, out, 4,
+        \\    i32.const 0
+        \\    local.set $__gc_cleanup_trap
+        \\    i32.const 0
+        \\    local.set $__list_record_root_valid
+        \\
+    );
+    try out.appendSlice(allocator, "    block $__list_record_lower_cleanup\n");
+    try append_copy_byte_count_branch_to_cleanup(
+        allocator,
+        out,
+        "__list_record_length",
+        "__list_record_bytes",
+        "__list_record_bytes64",
+        memory_plan.element_stride,
+        "__list_record_lower_cleanup",
+    );
+    try generated_text.append_fmt_block(allocator, out, 4,
+        \\    i32.const 0
+        \\    i32.const 0
+        \\    i32.const {[alignment]d}
+        \\    local.get $__list_record_bytes
+        \\    call ${[realloc_name]s}
+        \\    local.set $__list_record_pointer
+    , .{ .alignment = alignment, .realloc_name = config.realloc_name });
+    try emit_span_guard_branch_to_cleanup(allocator, out, "__list_record_pointer", "__list_record_bytes", "__list_record_lower_cleanup");
+    try generated_text.append_block(allocator, out, 4,
+        \\    i32.const 1
+        \\    local.set $__list_record_root_valid
+        \\    local.get $__list_record_pointer
+        \\    i32.const 0
+        \\    local.get $__list_record_bytes
+        \\    memory.fill
+        \\
+    );
+    try generated_text.append_block(allocator, out, 4,
+        \\    i32.const 0
+        \\    local.set $__list_record_index
+        \\    block $__list_record_done
+        \\      loop $__list_record_copy
+        \\        local.get $__list_record_index
+        \\        local.get $__list_record_length
+        \\        i32.ge_u
+        \\        br_if $__list_record_done
+        \\
+    );
+    var path = std.ArrayList(usize).empty;
+    defer path.deinit(allocator);
+    map_index = 0;
+    try emit_list_record_lower_fields(allocator, out, &recursive, element, element, config, memory_plan.element_stride, 0, &path, &map_index, "__list_record_lower_cleanup");
+    if (map_index != map_count) return error.MeasuredChildCountMismatch;
+    try generated_text.append_fmt_block(allocator, out, 8,
+        \\        local.get $__list_record_index
+        \\        i32.const 1
+        \\        i32.add
+        \\        local.set $__list_record_index
+        \\        br $__list_record_copy
+        \\      end
+        \\    end
+        \\    local.get $__list_record_pointer
+        \\    local.get $__list_record_length
+        \\    call ${[canonical_call_name]s}
+        \\  end
+        \\  local.get $__list_record_root_valid
+        \\  if
+        \\
+    , .{
+        .canonical_call_name = config.canonical_call_name,
+    });
+    if (recursive.linear_assets.len > 1) {
+        try emit_list_record_lower_cleanup_fields(allocator, out, &recursive, element, memory_plan.element_stride, 0, &path, config.realloc_name);
+    }
+    try generated_text.append_fmt_block(allocator, out, 4,
+        \\    local.get $__list_record_pointer
+        \\    local.get $__list_record_bytes
+        \\    i32.const {[alignment]d}
+        \\    i32.const 0
+        \\    call ${[realloc_name]s}
+        \\    drop
+        \\  end
+        \\    local.get $__gc_cleanup_trap
+        \\    if unreachable end
+        \\  )
+        \\
+    , .{ .alignment = alignment, .realloc_name = config.realloc_name });
+}
+
+fn emit_list_record_lower_fields(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    recursive: *const value_plan.ValuePlan,
+    root_record: *const marshal.MarshalNode,
+    node: *const marshal.MarshalNode,
+    config: EmitConfig,
+    stride: u32,
+    base_offset: u32,
+    path: *std.ArrayList(usize),
+    map_index: *usize,
+    cleanup_label: []const u8,
+) !void {
+    return emit_list_record_lower_fields_impl(allocator, out, recursive, root_record, node, config, stride, base_offset, path, map_index, cleanup_label);
+}
+
+fn emit_list_record_lower_fields_impl(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    recursive: *const value_plan.ValuePlan,
+    root_record: *const marshal.MarshalNode,
+    node: *const marshal.MarshalNode,
+    config: EmitConfig,
+    stride: u32,
+    base_offset: u32,
+    path: *std.ArrayList(usize),
+    map_index: *usize,
+    cleanup_label: []const u8,
+) !void {
+    if (node.kind != .record and node.kind != .tuple) return error.UnsupportedMarshalShape;
+    for (node.children, 0..) |*child, index| {
+        try path.append(allocator, index);
+        const facts = child.measured orelse return error.MeasuredChildMissing;
+        const offset = std.math.add(u32, base_offset, facts.offset) catch return error.OffsetOverflow;
+        switch (child.kind) {
+            .record, .tuple => try emit_list_record_lower_fields_impl(allocator, out, recursive, root_record, child, config, stride, offset, path, map_index, cleanup_label),
+            .map => {
+                const index_for_map = try list_record_asset_index(recursive, path.items, .map);
+                map_index.* += 1;
+                try emit_list_record_lower_map(allocator, out, recursive, child, config, stride, offset, path.items, index_for_map, cleanup_label);
+            },
+            .scalar => {
+                try append_list_record_linear_address(allocator, out, "__list_record_pointer", "__list_record_index", stride, offset, 8);
+                try emit_list_record_source_field(allocator, out, path.items);
+                try out.appendSlice(allocator, "        ");
+                try out.appendSlice(allocator, canonical_scalar_list_store_instruction(child.scalar_kind orelse return error.UnsupportedMarshalShape));
+                try out.append(allocator, '\n');
+            },
+            .list => try emit_list_record_lower_scalar_list(
+                allocator,
+                out,
+                recursive,
+                root_record,
+                child,
+                config,
+                stride,
+                offset,
+                path.items,
+                cleanup_label,
+            ),
+            else => return error.UnsupportedMarshalShape,
+        }
+        _ = path.pop();
+    }
+}
+
+fn emit_list_record_lower_scalar_list(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    recursive: *const value_plan.ValuePlan,
+    root_record: *const marshal.MarshalNode,
+    node: *const marshal.MarshalNode,
+    config: EmitConfig,
+    parent_stride: u32,
+    parent_offset: u32,
+    path: []const usize,
+    cleanup_label: []const u8,
+) !void {
+    if (node.kind == .list and node.children.len == 1 and node.children[0].kind == .list) {
+        return emit_list_record_lower_value_recursive(
+            allocator,
+            out,
+            recursive,
+            root_record,
+            node,
+            path,
+            config,
+            .{
+                .pointer_local = "__list_record_pointer",
+                .index_local = "__list_record_index",
+                .stride = parent_stride,
+                .offset = parent_offset,
+            },
+            cleanup_label,
+            8,
+        );
+    }
+    if (node.kind == .list and node.children.len == 1 and
+        (node.children[0].kind == .record or node.children[0].kind == .tuple))
+    {
+        return emit_list_record_lower_record_list(
+            allocator,
+            out,
+            recursive,
+            node,
+            config,
+            parent_stride,
+            parent_offset,
+            path,
+            cleanup_label,
+        );
+    }
+    if (node.kind != .list or node.children.len != 1 or node.children[0].kind != .scalar) return error.UnsupportedMarshalShape;
+    const list_index = try list_record_asset_index(recursive, path, .list);
+    const facts = node.measured orelse return error.MeasuredChildMissing;
+    const pointer_offset = facts.pointer_offset orelse return error.MeasuredResultAreaPointerMissing;
+    const length_offset = facts.length_offset orelse return error.MeasuredResultAreaLengthMissing;
+    const element_stride = facts.element_stride orelse return error.MeasuredElementStrideMissing;
+    const alignment = facts.element_alignment orelse return error.MeasuredElementAlignmentMissing;
+    const pointer_local = try std.fmt.allocPrint(allocator, "__list_record_nested_list_pointer_{d}", .{list_index});
+    defer allocator.free(pointer_local);
+    const length_local = try std.fmt.allocPrint(allocator, "__list_record_nested_list_length_{d}", .{list_index});
+    defer allocator.free(length_local);
+    const bytes_local = try std.fmt.allocPrint(allocator, "__list_record_nested_list_bytes_{d}", .{list_index});
+    defer allocator.free(bytes_local);
+    const bytes64_local = try std.fmt.allocPrint(allocator, "__list_record_nested_list_bytes64_{d}", .{list_index});
+    defer allocator.free(bytes64_local);
+    const index_local = try std.fmt.allocPrint(allocator, "__list_record_nested_list_index_{d}", .{list_index});
+    defer allocator.free(index_local);
+    const pointer_slot = std.math.add(u32, parent_offset, pointer_offset) catch return error.OffsetOverflow;
+    const length_slot = std.math.add(u32, parent_offset, length_offset) catch return error.OffsetOverflow;
+
+    try emit_list_record_source_field(allocator, out, path);
+    try generated_text.append_fmt_block(allocator, out, 8, "        ref.as_non_null\n        array.len\n        local.set ${[length]s}\n", .{ .length = length_local });
+    try append_copy_byte_count_branch_to_cleanup(allocator, out, length_local, bytes_local, bytes64_local, element_stride, cleanup_label);
+    try generated_text.append_fmt_block(allocator, out, 8, "        i32.const 0\n" ++
+        "        i32.const 0\n" ++
+        "        i32.const {[alignment]d}\n" ++
+        "        local.get ${[bytes]s}\n" ++
+        "        call ${[realloc]s}\n" ++
+        "        local.set ${[pointer]s}\n", .{ .alignment = alignment, .bytes = bytes_local, .realloc = config.realloc_name, .pointer = pointer_local });
+    try append_list_record_linear_address(allocator, out, "__list_record_pointer", "__list_record_index", parent_stride, pointer_slot, 8);
+    try generated_text.append_fmt_block(allocator, out, 8, "        local.get ${[pointer]s}\n        i32.store\n", .{ .pointer = pointer_local });
+    try append_list_record_linear_address(allocator, out, "__list_record_pointer", "__list_record_index", parent_stride, length_slot, 8);
+    try generated_text.append_fmt_block(allocator, out, 8, "        local.get ${[length]s}\n        i32.store\n", .{ .length = length_local });
+    try emit_span_guard_branch_to_cleanup(allocator, out, pointer_local, bytes_local, cleanup_label);
+    try generated_text.append_fmt_block(allocator, out, 8, "        i32.const 0\n" ++
+        "        local.set ${[index]s}\n" ++
+        "        block $__list_record_nested_list_done_{[asset]d}\n" ++
+        "          loop $__list_record_nested_list_copy_{[asset]d}\n" ++
+        "            local.get ${[index]s}\n" ++
+        "            local.get ${[length]s}\n" ++
+        "            i32.ge_u\n" ++
+        "            br_if $__list_record_nested_list_done_{[asset]d}\n", .{ .index = index_local, .length = length_local, .asset = list_index });
+    try append_list_record_linear_address(allocator, out, pointer_local, index_local, element_stride, 0, 12);
+    try emit_list_record_source_field(allocator, out, path);
+    const scalar_kind = node.children[0].scalar_kind orelse return error.UnsupportedMarshalShape;
+    try generated_text.append_fmt_block(allocator, out, 12, "            ref.as_non_null\n" ++
+        "            local.get ${[index]s}\n" ++
+        "            {[get]s}\n" ++
+        "            {[store]s}\n", .{
+        .index = index_local,
+        .get = canonical_scalar_list_array_get_instruction(scalar_kind),
+        .store = canonical_scalar_list_store_instruction(scalar_kind),
+    });
+    try generated_text.append_fmt_block(allocator, out, 12, "            local.get ${[index]s}\n" ++
+        "            i32.const 1\n" ++
+        "            i32.add\n" ++
+        "            local.set ${[index]s}\n" ++
+        "            br $__list_record_nested_list_copy_{[asset]d}\n" ++
+        "          end\n" ++
+        "        end\n", .{ .index = index_local, .asset = list_index });
+}
+
+const ListRecordLinearLocation = struct {
+    pointer_local: []const u8,
+    index_local: []const u8,
+    stride: u32,
+    offset: u32,
+};
+
+fn append_list_record_source_value(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    recursive: *const value_plan.ValuePlan,
+    root_record: *const marshal.MarshalNode,
+    path: []const usize,
+    indentation: usize,
+) !void {
+    if (root_record.kind != .record and root_record.kind != .tuple) return error.UnsupportedMarshalShape;
+    try generated_text.append_fmt_block(
+        allocator,
+        out,
+        indentation,
+        "local.get $__list_record_array\nref.as_non_null\nlocal.get $__list_record_index\narray.get $do_list_record_array\nref.as_non_null\n",
+        .{},
+    );
+
+    var node = root_record;
+    var current_path = std.ArrayList(usize).empty;
+    defer current_path.deinit(allocator);
+    for (path, 0..) |child_index, depth| {
+        if (child_index >= node.children.len) return error.UnsupportedMarshalShape;
+        switch (node.kind) {
+            .record, .tuple => {
+                try generated_text.append_fmt_block(
+                    allocator,
+                    out,
+                    indentation,
+                    "struct.get ",
+                    .{},
+                );
+                try append_list_record_type_name(allocator, out, current_path.items);
+                try generated_text.append_fmt_block(allocator, out, indentation, " $field{[index]d}\n", .{ .index = child_index });
+            },
+            .list => {
+                if (child_index != 0) return error.UnsupportedMarshalShape;
+                const list_index = try list_record_asset_index(recursive, current_path.items, .list);
+                const index_local = try std.fmt.allocPrint(allocator, "__list_record_nested_list_index_{d}", .{list_index});
+                defer allocator.free(index_local);
+                const array_type = try list_record_nested_array_type_name(allocator, current_path.items);
+                defer allocator.free(array_type);
+                try generated_text.append_fmt_block(allocator, out, indentation, "local.get ${[index]s}\narray.get {[array]s}\n", .{
+                    .index = index_local,
+                    .array = array_type,
+                });
+            },
+            else => return error.UnsupportedMarshalShape,
+        }
+        node = &node.children[child_index];
+        try current_path.append(allocator, child_index);
+        if (depth + 1 < path.len) {
+            if (node.kind == .scalar) return error.UnsupportedMarshalShape;
+            try generated_text.append_fmt_block(
+                allocator,
+                out,
+                indentation,
+                "ref.as_non_null\n",
+                .{},
+            );
+        }
+    }
+}
+
+fn emit_list_record_lower_value_recursive(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    recursive: *const value_plan.ValuePlan,
+    root_record: *const marshal.MarshalNode,
+    node: *const marshal.MarshalNode,
+    path: []const usize,
+    config: EmitConfig,
+    location: ListRecordLinearLocation,
+    cleanup_label: []const u8,
+    indentation: usize,
+) anyerror!void {
+    switch (node.kind) {
+        .scalar => {
+            try append_list_record_linear_address(allocator, out, location.pointer_local, location.index_local, location.stride, location.offset, indentation);
+            try append_list_record_source_value(allocator, out, recursive, root_record, path, indentation);
+            try generated_text.append_fmt_block(allocator, out, indentation, "{[store]s}\n", .{
+                .store = canonical_scalar_list_store_instruction(node.scalar_kind orelse return error.UnsupportedMarshalShape),
+            });
+        },
+        .record, .tuple => {
+            for (node.children, 0..) |*child, child_index| {
+                const facts = child.measured orelse return error.MeasuredChildMissing;
+                const child_offset = std.math.add(u32, location.offset, facts.offset) catch return error.OffsetOverflow;
+                var child_path = std.ArrayList(usize).empty;
+                defer child_path.deinit(allocator);
+                try child_path.appendSlice(allocator, path);
+                try child_path.append(allocator, child_index);
+                try emit_list_record_lower_value_recursive(
+                    allocator,
+                    out,
+                    recursive,
+                    root_record,
+                    child,
+                    child_path.items,
+                    config,
+                    .{
+                        .pointer_local = location.pointer_local,
+                        .index_local = location.index_local,
+                        .stride = location.stride,
+                        .offset = child_offset,
+                    },
+                    cleanup_label,
+                    indentation,
+                );
+            }
+        },
+        .list => try emit_list_record_lower_list_recursive(
+            allocator,
+            out,
+            recursive,
+            root_record,
+            node,
+            path,
+            config,
+            location,
+            cleanup_label,
+            indentation,
+        ),
+        else => return error.UnsupportedMarshalShape,
+    }
+}
+
+fn emit_list_record_lower_list_recursive(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    recursive: *const value_plan.ValuePlan,
+    root_record: *const marshal.MarshalNode,
+    node: *const marshal.MarshalNode,
+    path: []const usize,
+    config: EmitConfig,
+    location: ListRecordLinearLocation,
+    cleanup_label: []const u8,
+    indentation: usize,
+) !void {
+    if (node.children.len != 1) return error.UnsupportedMarshalShape;
+    const list_index = try list_record_asset_index(recursive, path, .list);
+    const facts = node.measured orelse return error.MeasuredChildMissing;
+    const pointer_offset = facts.pointer_offset orelse return error.MeasuredResultAreaPointerMissing;
+    const length_offset = facts.length_offset orelse return error.MeasuredResultAreaLengthMissing;
+    const element_stride = facts.element_stride orelse return error.MeasuredElementStrideMissing;
+    const alignment = facts.element_alignment orelse return error.MeasuredElementAlignmentMissing;
+    const pointer_local = try std.fmt.allocPrint(allocator, "__list_record_nested_list_pointer_{d}", .{list_index});
+    defer allocator.free(pointer_local);
+    const length_local = try std.fmt.allocPrint(allocator, "__list_record_nested_list_length_{d}", .{list_index});
+    defer allocator.free(length_local);
+    const bytes_local = try std.fmt.allocPrint(allocator, "__list_record_nested_list_bytes_{d}", .{list_index});
+    defer allocator.free(bytes_local);
+    const bytes64_local = try std.fmt.allocPrint(allocator, "__list_record_nested_list_bytes64_{d}", .{list_index});
+    defer allocator.free(bytes64_local);
+    const index_local = try std.fmt.allocPrint(allocator, "__list_record_nested_list_index_{d}", .{list_index});
+    defer allocator.free(index_local);
+    const pointer_slot = std.math.add(u32, location.offset, pointer_offset) catch return error.OffsetOverflow;
+    const length_slot = std.math.add(u32, location.offset, length_offset) catch return error.OffsetOverflow;
+
+    try append_list_record_source_value(allocator, out, recursive, root_record, path, indentation);
+    try generated_text.append_fmt_block(allocator, out, indentation, "ref.as_non_null\narray.len\nlocal.set ${[length]s}\n", .{ .length = length_local });
+    try append_copy_byte_count_branch_to_cleanup(allocator, out, length_local, bytes_local, bytes64_local, element_stride, cleanup_label);
+    try generated_text.append_fmt_block(allocator, out, indentation, "i32.const 0\ni32.const 0\ni32.const {[alignment]d}\nlocal.get ${[bytes]s}\ncall ${[realloc]s}\nlocal.set ${[pointer]s}\n", .{
+        .alignment = alignment,
+        .bytes = bytes_local,
+        .realloc = config.realloc_name,
+        .pointer = pointer_local,
+    });
+    try emit_nonzero_allocation_guard_branch_to_cleanup(allocator, out, pointer_local, bytes_local, cleanup_label);
+    try append_list_record_linear_address(allocator, out, location.pointer_local, location.index_local, location.stride, pointer_slot, indentation);
+    try generated_text.append_fmt_block(allocator, out, indentation, "local.get ${[pointer]s}\ni32.store\n", .{ .pointer = pointer_local });
+    try append_list_record_linear_address(allocator, out, location.pointer_local, location.index_local, location.stride, length_slot, indentation);
+    try generated_text.append_fmt_block(allocator, out, indentation, "local.get ${[length]s}\ni32.store\n", .{ .length = length_local });
+    try emit_span_guard_branch_to_cleanup(allocator, out, pointer_local, bytes_local, cleanup_label);
+    try generated_text.append_fmt_block(allocator, out, indentation, "local.get ${[pointer]s}\ni32.const 0\nlocal.get ${[bytes]s}\nmemory.fill\n", .{
+        .pointer = pointer_local,
+        .bytes = bytes_local,
+    });
+    try generated_text.append_fmt_block(allocator, out, indentation, "i32.const 0\nlocal.set ${[index]s}\nblock $__list_record_nested_list_done_{[asset]d}\n  loop $__list_record_nested_list_copy_{[asset]d}\n    local.get ${[index]s}\n    local.get ${[length]s}\n    i32.ge_u\n    br_if $__list_record_nested_list_done_{[asset]d}\n", .{
+        .index = index_local,
+        .asset = list_index,
+        .length = length_local,
+    });
+    var child_path = std.ArrayList(usize).empty;
+    defer child_path.deinit(allocator);
+    try child_path.appendSlice(allocator, path);
+    try child_path.append(allocator, 0);
+    try emit_list_record_lower_value_recursive(
+        allocator,
+        out,
+        recursive,
+        root_record,
+        &node.children[0],
+        child_path.items,
+        config,
+        .{
+            .pointer_local = pointer_local,
+            .index_local = index_local,
+            .stride = element_stride,
+            .offset = 0,
+        },
+        cleanup_label,
+        indentation + 4,
+    );
+    try generated_text.append_fmt_block(allocator, out, indentation, "local.get ${[index]s}\ni32.const 1\ni32.add\nlocal.set ${[index]s}\nbr $__list_record_nested_list_copy_{[asset]d}\nend\nend\n", .{
+        .index = index_local,
+        .asset = list_index,
+    });
+}
+
+fn emit_list_record_lower_nested_list(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    recursive: *const value_plan.ValuePlan,
+    node: *const marshal.MarshalNode,
+    config: EmitConfig,
+    parent_stride: u32,
+    parent_offset: u32,
+    path: []const usize,
+    cleanup_label: []const u8,
+) anyerror!void {
+    if (node.kind != .list or node.children.len != 1) return error.UnsupportedMarshalShape;
+    if (node.children[0].children.len == 1 and
+        (node.children[0].children[0].kind == .record or node.children[0].children[0].kind == .tuple))
+    {
+        return emit_list_record_lower_nested_record_list(
+            allocator,
+            out,
+            recursive,
+            node,
+            config,
+            parent_stride,
+            parent_offset,
+            path,
+            cleanup_label,
+        );
+    }
+    if (node.children[0].children.len != 1 or node.children[0].children[0].kind != .scalar) return error.UnsupportedMarshalShape;
+    const outer_index = try list_record_asset_index(recursive, path, .list);
+    var inner_path = std.ArrayList(usize).empty;
+    defer inner_path.deinit(allocator);
+    try inner_path.appendSlice(allocator, path);
+    try inner_path.append(allocator, 0);
+    const inner_index = try list_record_asset_index(recursive, inner_path.items, .list);
+    const outer = node.measured orelse return error.MeasuredChildMissing;
+    const inner = node.children[0].measured orelse return error.MeasuredChildMissing;
+    const outer_pointer_offset = outer.pointer_offset orelse return error.MeasuredResultAreaPointerMissing;
+    const outer_stride = outer.element_stride orelse return error.MeasuredElementStrideMissing;
+    const outer_alignment = outer.element_alignment orelse return error.MeasuredElementAlignmentMissing;
+    const inner_stride = inner.element_stride orelse return error.MeasuredElementStrideMissing;
+    const inner_alignment = inner.element_alignment orelse return error.MeasuredElementAlignmentMissing;
+    const outer_pointer = try std.fmt.allocPrint(allocator, "__list_record_nested_list_pointer_{d}", .{outer_index});
+    defer allocator.free(outer_pointer);
+    const outer_length = try std.fmt.allocPrint(allocator, "__list_record_nested_list_length_{d}", .{outer_index});
+    defer allocator.free(outer_length);
+    const outer_bytes = try std.fmt.allocPrint(allocator, "__list_record_nested_list_bytes_{d}", .{outer_index});
+    defer allocator.free(outer_bytes);
+    const outer_bytes64 = try std.fmt.allocPrint(allocator, "__list_record_nested_list_bytes64_{d}", .{outer_index});
+    defer allocator.free(outer_bytes64);
+    const outer_index_local = try std.fmt.allocPrint(allocator, "__list_record_nested_list_index_{d}", .{outer_index});
+    defer allocator.free(outer_index_local);
+    const outer_length_offset = outer.length_offset orelse return error.MeasuredResultAreaLengthMissing;
+    const inner_pointer = try std.fmt.allocPrint(allocator, "__list_record_nested_list_pointer_{d}", .{inner_index});
+    defer allocator.free(inner_pointer);
+    const inner_length = try std.fmt.allocPrint(allocator, "__list_record_nested_list_length_{d}", .{inner_index});
+    defer allocator.free(inner_length);
+    const inner_bytes = try std.fmt.allocPrint(allocator, "__list_record_nested_list_bytes_{d}", .{inner_index});
+    defer allocator.free(inner_bytes);
+    const inner_bytes64 = try std.fmt.allocPrint(allocator, "__list_record_nested_list_bytes64_{d}", .{inner_index});
+    defer allocator.free(inner_bytes64);
+    const inner_index_local = try std.fmt.allocPrint(allocator, "__list_record_nested_list_index_{d}", .{inner_index});
+    defer allocator.free(inner_index_local);
+    const outer_pointer_slot = std.math.add(u32, parent_offset, outer_pointer_offset) catch return error.OffsetOverflow;
+    const outer_length_slot = std.math.add(u32, parent_offset, outer_length_offset) catch return error.OffsetOverflow;
+    const outer_array_type = try list_record_nested_array_type_name(allocator, path);
+    defer allocator.free(outer_array_type);
+    const inner_array_type = canonical_scalar_list_gc_type(node.children[0].children[0].scalar_kind orelse return error.UnsupportedMarshalShape);
+
+    try emit_list_record_source_field(allocator, out, path);
+    try generated_text.append_fmt_block(allocator, out, 8, "        ref.as_non_null\n        array.len\n        local.set ${[length]s}\n", .{ .length = outer_length });
+    try append_copy_byte_count_branch_to_cleanup(allocator, out, outer_length, outer_bytes, outer_bytes64, outer_stride, cleanup_label);
+    try generated_text.append_fmt_block(allocator, out, 8, "        i32.const 0\n        i32.const 0\n        i32.const {[alignment]d}\n        local.get ${[bytes]s}\n        call ${[realloc]s}\n        local.set ${[pointer]s}\n", .{ .alignment = outer_alignment, .bytes = outer_bytes, .realloc = config.realloc_name, .pointer = outer_pointer });
+    try append_list_record_linear_address(allocator, out, "__list_record_pointer", "__list_record_index", parent_stride, outer_pointer_slot, 8);
+    try generated_text.append_fmt_block(allocator, out, 8, "        local.get ${[pointer]s}\n        i32.store\n", .{ .pointer = outer_pointer });
+    try append_list_record_linear_address(allocator, out, "__list_record_pointer", "__list_record_index", parent_stride, outer_length_slot, 8);
+    try generated_text.append_fmt_block(allocator, out, 8, "        local.get ${[length]s}\n        i32.store\n", .{ .length = outer_length });
+    try emit_span_guard_branch_to_cleanup(allocator, out, outer_pointer, outer_bytes, cleanup_label);
+    try generated_text.append_fmt_block(allocator, out, 8, "        i32.const 0\n        local.set ${[index]s}\n        block $__list_record_nested_list_list_done_{[asset]d}\n          loop $__list_record_nested_list_list_copy_{[asset]d}\n            local.get ${[index]s}\n            local.get ${[length]s}\n            i32.ge_u\n            br_if $__list_record_nested_list_list_done_{[asset]d}\n", .{ .index = outer_index_local, .length = outer_length, .asset = outer_index });
+    try emit_list_record_source_field(allocator, out, path);
+    try generated_text.append_fmt_block(allocator, out, 12, "            ref.as_non_null\n            local.get ${[outer_index]s}\n            array.get {[array]s}\n            ref.as_non_null\n            array.len\n            local.set ${[length]s}\n", .{ .outer_index = outer_index_local, .array = outer_array_type, .length = inner_length });
+    try append_copy_byte_count_branch_to_cleanup(allocator, out, inner_length, inner_bytes, inner_bytes64, inner_stride, cleanup_label);
+    try generated_text.append_fmt_block(allocator, out, 12, "            i32.const 0\n            i32.const 0\n            i32.const {[alignment]d}\n            local.get ${[bytes]s}\n            call ${[realloc]s}\n            local.set ${[pointer]s}\n", .{ .alignment = inner_alignment, .bytes = inner_bytes, .realloc = config.realloc_name, .pointer = inner_pointer });
+    try append_list_record_linear_address(allocator, out, outer_pointer, outer_index_local, outer_stride, inner.pointer_offset orelse return error.MeasuredResultAreaPointerMissing, 12);
+    try generated_text.append_fmt_block(allocator, out, 12, "            local.get ${[pointer]s}\n            i32.store\n", .{ .pointer = inner_pointer });
+    try append_list_record_linear_address(allocator, out, outer_pointer, outer_index_local, outer_stride, inner.length_offset orelse return error.MeasuredResultAreaLengthMissing, 12);
+    try generated_text.append_fmt_block(allocator, out, 12, "            local.get ${[length]s}\n            i32.store\n", .{ .length = inner_length });
+    try emit_span_guard_branch_to_cleanup(allocator, out, inner_pointer, inner_bytes, cleanup_label);
+    try generated_text.append_fmt_block(allocator, out, 12, "            i32.const 0\n            local.set ${[index]s}\n            block $__list_record_nested_list_list_inner_done_{[asset]d}\n              loop $__list_record_nested_list_list_inner_copy_{[asset]d}\n                local.get ${[index]s}\n                local.get ${[length]s}\n                i32.ge_u\n                br_if $__list_record_nested_list_list_inner_done_{[asset]d}\n", .{ .index = inner_index_local, .length = inner_length, .asset = inner_index });
+    try append_list_record_linear_address(allocator, out, inner_pointer, inner_index_local, inner_stride, 0, 16);
+    try emit_list_record_source_field(allocator, out, path);
+    try generated_text.append_fmt_block(allocator, out, 16, "                ref.as_non_null\n                local.get ${[outer_index]s}\n                array.get {[array]s}\n                ref.as_non_null\n                local.get ${[inner_index]s}\n                array.get {[inner_array]s}\n                {[store]s}\n", .{ .outer_index = outer_index_local, .array = outer_array_type, .inner_index = inner_index_local, .inner_array = inner_array_type, .store = canonical_scalar_list_store_instruction(node.children[0].children[0].scalar_kind.?) });
+    try generated_text.append_fmt_block(allocator, out, 16, "                local.get ${[index]s}\n                i32.const 1\n                i32.add\n                local.set ${[index]s}\n                br $__list_record_nested_list_list_inner_copy_{[asset]d}\n              end\n            end\n", .{ .index = inner_index_local, .asset = inner_index });
+    try generated_text.append_fmt_block(allocator, out, 16, "            local.get ${[index]s}\n            i32.const 1\n            i32.add\n            local.set ${[index]s}\n            br $__list_record_nested_list_list_copy_{[asset]d}\n          end\n        end\n", .{ .index = outer_index_local, .asset = outer_index });
+}
+
+fn emit_list_record_lower_nested_record_list(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    recursive: *const value_plan.ValuePlan,
+    node: *const marshal.MarshalNode,
+    config: EmitConfig,
+    parent_stride: u32,
+    parent_offset: u32,
+    path: []const usize,
+    cleanup_label: []const u8,
+) !void {
+    const outer_index = try list_record_asset_index(recursive, path, .list);
+    var inner_path = std.ArrayList(usize).empty;
+    defer inner_path.deinit(allocator);
+    try inner_path.appendSlice(allocator, path);
+    try inner_path.append(allocator, 0);
+    const inner_index = try list_record_asset_index(recursive, inner_path.items, .list);
+    const outer = node.measured orelse return error.MeasuredChildMissing;
+    const inner = node.children[0].measured orelse return error.MeasuredChildMissing;
+    const record = &node.children[0].children[0];
+    if (record.kind != .record and record.kind != .tuple) return error.UnsupportedMarshalShape;
+    for (record.children) |*field| if (field.kind != .scalar) return error.UnsupportedMarshalShape;
+    const outer_stride = outer.element_stride orelse return error.MeasuredElementStrideMissing;
+    const outer_alignment = outer.element_alignment orelse return error.MeasuredElementAlignmentMissing;
+    const inner_stride = inner.element_stride orelse return error.MeasuredElementStrideMissing;
+    const inner_alignment = inner.element_alignment orelse return error.MeasuredElementAlignmentMissing;
+    const outer_pointer = try std.fmt.allocPrint(allocator, "__list_record_nested_list_pointer_{d}", .{outer_index});
+    defer allocator.free(outer_pointer);
+    const outer_length = try std.fmt.allocPrint(allocator, "__list_record_nested_list_length_{d}", .{outer_index});
+    defer allocator.free(outer_length);
+    const outer_bytes = try std.fmt.allocPrint(allocator, "__list_record_nested_list_bytes_{d}", .{outer_index});
+    defer allocator.free(outer_bytes);
+    const outer_bytes64 = try std.fmt.allocPrint(allocator, "__list_record_nested_list_bytes64_{d}", .{outer_index});
+    defer allocator.free(outer_bytes64);
+    const outer_i = try std.fmt.allocPrint(allocator, "__list_record_nested_list_index_{d}", .{outer_index});
+    defer allocator.free(outer_i);
+    const inner_pointer = try std.fmt.allocPrint(allocator, "__list_record_nested_list_pointer_{d}", .{inner_index});
+    defer allocator.free(inner_pointer);
+    const inner_length = try std.fmt.allocPrint(allocator, "__list_record_nested_list_length_{d}", .{inner_index});
+    defer allocator.free(inner_length);
+    const inner_bytes = try std.fmt.allocPrint(allocator, "__list_record_nested_list_bytes_{d}", .{inner_index});
+    defer allocator.free(inner_bytes);
+    const inner_bytes64 = try std.fmt.allocPrint(allocator, "__list_record_nested_list_bytes64_{d}", .{inner_index});
+    defer allocator.free(inner_bytes64);
+    const inner_i = try std.fmt.allocPrint(allocator, "__list_record_nested_list_index_{d}", .{inner_index});
+    defer allocator.free(inner_i);
+    const outer_slot = std.math.add(u32, parent_offset, outer.pointer_offset orelse return error.MeasuredResultAreaPointerMissing) catch return error.OffsetOverflow;
+    const outer_len_slot = std.math.add(u32, parent_offset, outer.length_offset orelse return error.MeasuredResultAreaLengthMissing) catch return error.OffsetOverflow;
+    const record_path = try allocator.alloc(usize, inner_path.items.len + 1);
+    defer allocator.free(record_path);
+    @memcpy(record_path[0..inner_path.items.len], inner_path.items);
+    record_path[inner_path.items.len] = 0;
+    var record_type_buffer = std.ArrayList(u8).empty;
+    defer record_type_buffer.deinit(allocator);
+    try append_list_record_type_name(allocator, &record_type_buffer, record_path);
+    const record_type = try record_type_buffer.toOwnedSlice(allocator);
+    defer allocator.free(record_type);
+    const nested_array = try list_record_nested_array_type_name(allocator, path);
+    defer allocator.free(nested_array);
+    const inner_array = try list_record_nested_array_type_name(allocator, inner_path.items);
+    defer allocator.free(inner_array);
+
+    try emit_list_record_source_field(allocator, out, path);
+    try generated_text.append_fmt_block(allocator, out, 8, "        ref.as_non_null\n        array.len\n        local.set ${[length]s}\n", .{ .length = outer_length });
+    try append_copy_byte_count_branch_to_cleanup(allocator, out, outer_length, outer_bytes, outer_bytes64, outer_stride, cleanup_label);
+    try generated_text.append_fmt_block(allocator, out, 8, "        i32.const 0\n        i32.const 0\n        i32.const {[alignment]d}\n        local.get ${[bytes]s}\n        call ${[realloc]s}\n        local.set ${[pointer]s}\n", .{ .alignment = outer_alignment, .bytes = outer_bytes, .realloc = config.realloc_name, .pointer = outer_pointer });
+    try emit_nonzero_allocation_guard_branch_to_cleanup(allocator, out, outer_pointer, outer_bytes, cleanup_label);
+    try append_list_record_linear_address(allocator, out, "__list_record_pointer", "__list_record_index", parent_stride, outer_slot, 8);
+    try generated_text.append_fmt_block(allocator, out, 8, "        local.get ${[pointer]s}\n        i32.store\n", .{ .pointer = outer_pointer });
+    try append_list_record_linear_address(allocator, out, "__list_record_pointer", "__list_record_index", parent_stride, outer_len_slot, 8);
+    try generated_text.append_fmt_block(allocator, out, 8, "        local.get ${[length]s}\n        i32.store\n", .{ .length = outer_length });
+    try emit_span_guard_branch_to_cleanup(allocator, out, outer_pointer, outer_bytes, cleanup_label);
+    try generated_text.append_fmt_block(allocator, out, 8, "        local.get ${[pointer]s}\n        i32.const 0\n        local.get ${[bytes]s}\n        memory.fill\n", .{ .pointer = outer_pointer, .bytes = outer_bytes });
+    try generated_text.append_fmt_block(allocator, out, 8, "        i32.const 0\n        local.set ${[index]s}\n        block $__list_record_nested_list_list_done_{[asset]d}\n          loop $__list_record_nested_list_list_copy_{[asset]d}\n            local.get ${[index]s}\n            local.get ${[length]s}\n            i32.ge_u\n            br_if $__list_record_nested_list_list_done_{[asset]d}\n", .{ .index = outer_i, .length = outer_length, .asset = outer_index });
+    try append_list_record_linear_address(allocator, out, outer_pointer, outer_i, outer_stride, inner.pointer_offset orelse return error.MeasuredResultAreaPointerMissing, 12);
+    try emit_list_record_source_field(allocator, out, path);
+    try generated_text.append_fmt_block(allocator, out, 12, "            ref.as_non_null\n            local.get ${[i]s}\n            array.get {[array]s}\n            ref.as_non_null\n            array.len\n            local.set ${[length]s}\n", .{ .i = outer_i, .array = nested_array, .length = inner_length });
+    try append_copy_byte_count_branch_to_cleanup(allocator, out, inner_length, inner_bytes, inner_bytes64, inner_stride, cleanup_label);
+    try generated_text.append_fmt_block(allocator, out, 12, "            i32.const 0\n            i32.const 0\n            i32.const {[alignment]d}\n            local.get ${[bytes]s}\n            call ${[realloc]s}\n            local.set ${[pointer]s}\n", .{ .alignment = inner_alignment, .bytes = inner_bytes, .realloc = config.realloc_name, .pointer = inner_pointer });
+    try emit_nonzero_allocation_guard_branch_to_cleanup(allocator, out, inner_pointer, inner_bytes, cleanup_label);
+    try append_list_record_linear_address(allocator, out, outer_pointer, outer_i, outer_stride, inner.pointer_offset orelse return error.MeasuredResultAreaPointerMissing, 12);
+    try generated_text.append_fmt_block(allocator, out, 12, "            local.get ${[pointer]s}\n            i32.store\n", .{ .pointer = inner_pointer });
+    try append_list_record_linear_address(allocator, out, outer_pointer, outer_i, outer_stride, inner.length_offset orelse return error.MeasuredResultAreaLengthMissing, 12);
+    try generated_text.append_fmt_block(allocator, out, 12, "            local.get ${[length]s}\n            i32.store\n", .{ .length = inner_length });
+    try emit_span_guard_branch_to_cleanup(allocator, out, inner_pointer, inner_bytes, cleanup_label);
+    try generated_text.append_fmt_block(allocator, out, 12, "            i32.const 0\n            local.set ${[index]s}\n            block $__list_record_nested_list_record_done_{[asset]d}\n              loop $__list_record_nested_list_record_copy_{[asset]d}\n                local.get ${[index]s}\n                local.get ${[length]s}\n                i32.ge_u\n                br_if $__list_record_nested_list_record_done_{[asset]d}\n", .{ .index = inner_i, .length = inner_length, .asset = inner_index });
+    for (record.children, 0..) |*field, field_index| {
+        const field_facts = field.measured orelse return error.MeasuredChildMissing;
+        try append_list_record_linear_address(allocator, out, inner_pointer, inner_i, inner_stride, field_facts.offset, 16);
+        try emit_list_record_source_field(allocator, out, path);
+        try generated_text.append_fmt_block(allocator, out, 16, "                ref.as_non_null\n                local.get ${[outer_i]s}\n                array.get {[array]s}\n                ref.as_non_null\n                local.get ${[inner_i]s}\n                array.get {[record]s}\n                ref.as_non_null\n                struct.get {[type]s} $field{[field]d}\n                {[store]s}\n", .{
+            .outer_i = outer_i,
+            .array = nested_array,
+            .inner_i = inner_i,
+            .record = inner_array,
+            .type = record_type,
+            .field = field_index,
+            .store = canonical_scalar_list_store_instruction(field.scalar_kind orelse return error.UnsupportedMarshalShape),
+        });
+    }
+    try generated_text.append_fmt_block(allocator, out, 16, "                local.get ${[i]s}\n                i32.const 1\n                i32.add\n                local.set ${[i]s}\n                br $__list_record_nested_list_record_copy_{[asset]d}\n              end\n            end\n            local.get ${[outer_i]s}\n            i32.const 1\n            i32.add\n            local.set ${[outer_i]s}\n            br $__list_record_nested_list_list_copy_{[outer]d}\n          end\n        end\n", .{ .i = inner_i, .outer_i = outer_i, .asset = inner_index, .outer = outer_index });
+}
+
+fn emit_list_record_map_locals(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    recursive: *const value_plan.ValuePlan,
+    node: *const marshal.MarshalNode,
+    path: []const usize,
+    map_index: *usize,
+) !void {
+    if (node.kind != .record and node.kind != .tuple) return error.UnsupportedMarshalShape;
+    for (node.children, 0..) |*child, index| {
+        var child_path = std.ArrayList(usize).empty;
+        defer child_path.deinit(allocator);
+        try child_path.appendSlice(allocator, path);
+        try child_path.append(allocator, index);
+        switch (child.kind) {
+            .record, .tuple => try emit_list_record_map_locals(allocator, out, recursive, child, child_path.items, map_index),
+            .map => {
+                if (child.children.len != 2 or child.children[0].kind != .scalar or
+                    (child.children[1].kind != .scalar and child.children[1].kind != .list and
+                        child.children[1].kind != .map and child.children[1].kind != .record and child.children[1].kind != .tuple))
+                {
+                    return error.UnsupportedMarshalShape;
+                }
+                const map_name = try list_record_map_type_name(allocator, child_path.items);
+                defer allocator.free(map_name);
+                const keys_name = try std.fmt.allocPrint(allocator, "{s}_keys", .{map_name});
+                defer allocator.free(keys_name);
+                const values_name = try std.fmt.allocPrint(allocator, "{s}_values", .{map_name});
+                defer allocator.free(values_name);
+                const index_for_map = try list_record_asset_index(recursive, child_path.items, .map);
+                map_index.* += 1;
+                try generated_text.append_fmt_block(allocator, out, 4, "    (local $__list_record_map_pointer_{[index]d} i32)\n" ++
+                    "    (local $__list_record_map_length_{[index]d} i32)\n" ++
+                    "    (local $__list_record_map_bytes_{[index]d} i32)\n" ++
+                    "    (local $__list_record_map_bytes64_{[index]d} i64)\n" ++
+                    "    (local $__list_record_map_index_{[index]d} i32)\n" ++
+                    "    (local $__list_record_map_cleanup_index_{[index]d} i32)\n" ++
+                    "    (local $__list_record_map_valid_{[index]d} i32)\n" ++
+                    "    (local $__list_record_map_keys_{[index]d} (ref null {[keys]s}))\n" ++
+                    "    (local $__list_record_map_values_{[index]d} (ref null {[values]s}))\n", .{ .index = index_for_map, .keys = keys_name, .values = values_name });
+                if (child.children[1].kind == .list) {
+                    const list_array_name = if (child.children[1].children.len == 1 and child.children[1].children[0].kind == .scalar)
+                        try allocator.dupe(u8, canonical_scalar_list_gc_type(child.children[1].children[0].scalar_kind orelse return error.UnsupportedMarshalShape))
+                    else
+                        try list_record_map_value_list_array_type_name(allocator, child_path.items);
+                    defer allocator.free(list_array_name);
+                    var nested_path = std.ArrayList(usize).empty;
+                    defer nested_path.deinit(allocator);
+                    try nested_path.appendSlice(allocator, child_path.items);
+                    try nested_path.append(allocator, 1);
+                    const nested_index = try list_record_asset_index(recursive, nested_path.items, .list);
+                    try generated_text.append_fmt_block(allocator, out, 4, "    (local $__list_record_map_value_list_{[index]d} (ref null {[array]s}))\n" ++
+                        "    (local $__list_record_map_value_list_pointer_{[index]d} i32)\n" ++
+                        "    (local $__list_record_map_value_list_length_{[index]d} i32)\n" ++
+                        "    (local $__list_record_map_value_list_bytes_{[index]d} i32)\n" ++
+                        "    (local $__list_record_map_value_list_bytes64_{[index]d} i64)\n" ++
+                        "    (local $__list_record_map_value_list_index_{[index]d} i32)\n" ++
+                        "    (local $__list_record_map_cleanup_index_{[index]d} i32)\n" ++
+                        "    (local $__list_record_map_value_list_valid_{[index]d} i32)\n", .{ .index = nested_index, .array = list_array_name });
+                    if (child.children[1].children.len == 1 and
+                        (child.children[1].children[0].kind == .record or child.children[1].children[0].kind == .tuple))
+                    {
+                        var element_path = std.ArrayList(usize).empty;
+                        defer element_path.deinit(allocator);
+                        try element_path.appendSlice(allocator, nested_path.items);
+                        try element_path.append(allocator, 0);
+                        try emit_list_record_map_value_list_locals(
+                            allocator,
+                            out,
+                            recursive,
+                            &child.children[1].children[0],
+                            child_path.items,
+                            element_path.items,
+                        );
+                    }
+                } else if (child.children[1].kind == .map) {
+                    var nested_path = std.ArrayList(usize).empty;
+                    defer nested_path.deinit(allocator);
+                    try nested_path.appendSlice(allocator, child_path.items);
+                    try nested_path.append(allocator, 1);
+                    try emit_list_record_nested_map_locals(allocator, out, recursive, &child.children[1], nested_path.items);
+                } else if (child.children[1].kind == .record or child.children[1].kind == .tuple) {
+                    var value_path = std.ArrayList(usize).empty;
+                    defer value_path.deinit(allocator);
+                    try value_path.appendSlice(allocator, child_path.items);
+                    try value_path.append(allocator, 1);
+                    try emit_list_record_map_value_list_locals(allocator, out, recursive, &child.children[1], child_path.items, value_path.items);
+                }
+            },
+            .list => {
+                try emit_list_record_nested_list_node_locals(allocator, out, recursive, child, child_path.items);
+            },
+            else => {},
+        }
+    }
+}
+
+fn emit_list_record_nested_list_element_locals(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    recursive: *const value_plan.ValuePlan,
+    node: *const marshal.MarshalNode,
+    path: []const usize,
+) anyerror!void {
+    if (node.kind != .record and node.kind != .tuple) return error.UnsupportedMarshalShape;
+    for (node.children, 0..) |*child, index| {
+        var child_path = std.ArrayList(usize).empty;
+        defer child_path.deinit(allocator);
+        try child_path.appendSlice(allocator, path);
+        try child_path.append(allocator, index);
+        switch (child.kind) {
+            .record, .tuple => try emit_list_record_nested_list_element_locals(allocator, out, recursive, child, child_path.items),
+            .list => try emit_list_record_nested_list_node_locals(allocator, out, recursive, child, child_path.items),
+            else => {},
+        }
+    }
+}
+
+fn emit_list_record_nested_list_node_locals(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    recursive: *const value_plan.ValuePlan,
+    node: *const marshal.MarshalNode,
+    path: []const usize,
+) anyerror!void {
+    if (node.kind != .list or node.children.len != 1) return error.UnsupportedMarshalShape;
+    const list_index = try list_record_asset_index(recursive, path, .list);
+    const element = &node.children[0];
+    var owned_array_type: ?[]u8 = null;
+    defer if (owned_array_type) |value| allocator.free(value);
+    const array_type: []const u8 = if (element.kind == .scalar)
+        canonical_scalar_list_gc_type(element.scalar_kind orelse return error.UnsupportedMarshalShape)
+    else if (element.kind == .record or element.kind == .tuple or element.kind == .list) blk: {
+        owned_array_type = try list_record_nested_array_type_name(allocator, path);
+        break :blk owned_array_type.?;
+    } else return error.UnsupportedMarshalShape;
+    try generated_text.append_fmt_block(allocator, out, 4, "    (local $__list_record_nested_list_pointer_{[index]d} i32)\n" ++
+        "    (local $__list_record_nested_list_length_{[index]d} i32)\n" ++
+        "    (local $__list_record_nested_list_bytes_{[index]d} i32)\n" ++
+        "    (local $__list_record_nested_list_bytes64_{[index]d} i64)\n" ++
+        "    (local $__list_record_nested_list_index_{[index]d} i32)\n" ++
+        "    (local $__list_record_nested_list_valid_{[index]d} i32)\n" ++
+        "    (local $__list_record_nested_list_array_{[index]d} (ref null {[array_type]s}))\n", .{
+        .index = list_index,
+        .array_type = array_type,
+    });
+    if (element.kind == .record or element.kind == .tuple) {
+        var element_path = std.ArrayList(usize).empty;
+        defer element_path.deinit(allocator);
+        try element_path.appendSlice(allocator, path);
+        try element_path.append(allocator, 0);
+        try emit_list_record_nested_list_element_locals(allocator, out, recursive, element, element_path.items);
+    } else if (element.kind == .list) {
+        var element_path = std.ArrayList(usize).empty;
+        defer element_path.deinit(allocator);
+        try element_path.appendSlice(allocator, path);
+        try element_path.append(allocator, 0);
+        try emit_list_record_nested_list_node_locals(allocator, out, recursive, element, element_path.items);
+    }
+}
+
+fn emit_list_record_map_value_list_locals(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    recursive: *const value_plan.ValuePlan,
+    node: *const marshal.MarshalNode,
+    owner_map_path: []const usize,
+    path: []const usize,
+) !void {
+    if (node.kind != .record and node.kind != .tuple) return error.UnsupportedMarshalShape;
+    for (node.children, 0..) |*child, index| {
+        var child_path = std.ArrayList(usize).empty;
+        defer child_path.deinit(allocator);
+        try child_path.appendSlice(allocator, path);
+        try child_path.append(allocator, index);
+        switch (child.kind) {
+            .record, .tuple => try emit_list_record_map_value_list_locals(allocator, out, recursive, child, owner_map_path, child_path.items),
+            .list => try emit_list_record_map_value_list_node_locals(allocator, out, recursive, child, child_path.items),
+            .map => try emit_list_record_map_value_aggregate_map_locals(allocator, out, recursive, child, owner_map_path, child_path.items[owner_map_path.len + 1 ..]),
+            else => {},
+        }
+    }
+}
+
+fn emit_list_record_map_value_aggregate_map_locals(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    recursive: *const value_plan.ValuePlan,
+    node: *const marshal.MarshalNode,
+    map_path: []const usize,
+    field_path: []const usize,
+) !void {
+    if (node.kind != .map or node.children.len != 2 or node.children[0].kind != .scalar) {
+        return error.UnsupportedMarshalShape;
+    }
+    const map_name = try list_record_map_value_aggregate_map_type_name(allocator, map_path, field_path);
+    defer allocator.free(map_name);
+    const keys_name = try std.fmt.allocPrint(allocator, "{s}_keys", .{map_name});
+    defer allocator.free(keys_name);
+    const values_name = try std.fmt.allocPrint(allocator, "{s}_values", .{map_name});
+    defer allocator.free(values_name);
+    var asset_path = std.ArrayList(usize).empty;
+    defer asset_path.deinit(allocator);
+    try asset_path.appendSlice(allocator, map_path);
+    try asset_path.append(allocator, 1);
+    try asset_path.appendSlice(allocator, field_path);
+    const asset_index = try list_record_asset_index(recursive, asset_path.items, .map);
+    try generated_text.append_fmt_block(allocator, out, 4, "    (local $__list_record_map_value_map_pointer_{[index]d} i32)\n" ++
+        "    (local $__list_record_map_value_map_length_{[index]d} i32)\n" ++
+        "    (local $__list_record_map_value_map_bytes_{[index]d} i32)\n" ++
+        "    (local $__list_record_map_value_map_bytes64_{[index]d} i64)\n" ++
+        "    (local $__list_record_map_value_map_index_{[index]d} i32)\n" ++
+        "    (local $__list_record_map_value_map_cleanup_index_{[index]d} i32)\n" ++
+        "    (local $__list_record_map_value_map_valid_{[index]d} i32)\n" ++
+        "    (local $__list_record_map_value_map_keys_{[index]d} (ref null {[keys]s}))\n" ++
+        "    (local $__list_record_map_value_map_values_{[index]d} (ref null {[values]s}))\n", .{ .index = asset_index, .keys = keys_name, .values = values_name });
+}
+
+fn emit_list_record_map_value_list_node_locals(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    recursive: *const value_plan.ValuePlan,
+    node: *const marshal.MarshalNode,
+    path: []const usize,
+) anyerror!void {
+    if (node.kind != .list or node.children.len != 1) return error.UnsupportedMarshalShape;
+    const list_index = try list_record_asset_index(recursive, path, .list);
+    const element = &node.children[0];
+    var owned_array_type: ?[]u8 = null;
+    defer if (owned_array_type) |value| allocator.free(value);
+    const array_type = if (element.kind == .scalar)
+        canonical_scalar_list_gc_type(element.scalar_kind orelse return error.UnsupportedMarshalShape)
+    else if (element.kind == .list) blk: {
+        owned_array_type = try list_record_nested_array_type_name(allocator, path);
+        break :blk owned_array_type.?;
+    } else if (element.kind == .record or element.kind == .tuple) blk: {
+        if (path.len == 0) return error.UnsupportedMarshalShape;
+        owned_array_type = try list_record_map_value_list_array_type_name(allocator, path[0 .. path.len - 1]);
+        break :blk owned_array_type.?;
+    } else return error.UnsupportedMarshalShape;
+    try generated_text.append_fmt_block(allocator, out, 4, "    (local $__list_record_map_value_list_pointer_{[index]d} i32)\n" ++
+        "    (local $__list_record_map_value_list_length_{[index]d} i32)\n" ++
+        "    (local $__list_record_map_value_list_bytes_{[index]d} i32)\n" ++
+        "    (local $__list_record_map_value_list_bytes64_{[index]d} i64)\n" ++
+        "    (local $__list_record_map_value_list_index_{[index]d} i32)\n" ++
+        "    (local $__list_record_map_value_list_valid_{[index]d} i32)\n" ++
+        "    (local $__list_record_map_value_list_array_{[index]d} (ref null {[array]s}))\n", .{ .index = list_index, .array = array_type });
+
+    if (element.kind == .list) {
+        var child_path = std.ArrayList(usize).empty;
+        defer child_path.deinit(allocator);
+        try child_path.appendSlice(allocator, path);
+        try child_path.append(allocator, 0);
+        try emit_list_record_map_value_list_node_locals(allocator, out, recursive, element, child_path.items);
+    } else if (element.kind == .record or element.kind == .tuple) {
+        var element_path = std.ArrayList(usize).empty;
+        defer element_path.deinit(allocator);
+        try element_path.appendSlice(allocator, path);
+        try element_path.append(allocator, 0);
+        try emit_list_record_map_value_list_locals(allocator, out, recursive, element, path[0 .. path.len - 1], element_path.items);
+    }
+}
+
+fn list_record_nested_array_type_name(allocator: std.mem.Allocator, path: []const usize) ![]u8 {
+    var out = std.ArrayList(u8).empty;
+    errdefer out.deinit(allocator);
+    try out.appendSlice(allocator, "$do_list_nested_array");
+    for (path) |index| try generated_text.append_fmt(allocator, &out, "_{[index]d}", .{ .index = index });
+    return out.toOwnedSlice(allocator);
+}
+
+fn emit_list_record_nested_map_locals(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    recursive: *const value_plan.ValuePlan,
+    node: *const marshal.MarshalNode,
+    path: []const usize,
+) anyerror!void {
+    if (node.kind != .map or node.children.len != 2 or node.children[0].kind != .scalar) {
+        return error.UnsupportedMarshalShape;
+    }
+    const map_name = try list_record_map_type_name(allocator, path);
+    defer allocator.free(map_name);
+    const keys_name = try std.fmt.allocPrint(allocator, "{s}_keys", .{map_name});
+    defer allocator.free(keys_name);
+    const values_name = try std.fmt.allocPrint(allocator, "{s}_values", .{map_name});
+    defer allocator.free(values_name);
+    const asset_index = try list_record_asset_index(recursive, path, .map);
+    try generated_text.append_fmt_block(allocator, out, 4, "    (local $__list_record_map_value_map_pointer_{[index]d} i32)\n" ++
+        "    (local $__list_record_map_value_map_length_{[index]d} i32)\n" ++
+        "    (local $__list_record_map_value_map_bytes_{[index]d} i32)\n" ++
+        "    (local $__list_record_map_value_map_bytes64_{[index]d} i64)\n" ++
+        "    (local $__list_record_map_value_map_index_{[index]d} i32)\n" ++
+        "    (local $__list_record_map_value_map_cleanup_index_{[index]d} i32)\n" ++
+        "    (local $__list_record_map_value_map_valid_{[index]d} i32)\n" ++
+        "    (local $__list_record_map_value_map_keys_{[index]d} (ref null {[keys]s}))\n" ++
+        "    (local $__list_record_map_value_map_values_{[index]d} (ref null {[values]s}))\n", .{ .index = asset_index, .keys = keys_name, .values = values_name });
+
+    const value = &node.children[1];
+    if (value.kind == .map) {
+        var child_path = std.ArrayList(usize).empty;
+        defer child_path.deinit(allocator);
+        try child_path.appendSlice(allocator, path);
+        try child_path.append(allocator, 1);
+        try emit_list_record_nested_map_locals(allocator, out, recursive, value, child_path.items);
+    } else if (value.kind == .record or value.kind == .tuple) {
+        var child_path = std.ArrayList(usize).empty;
+        defer child_path.deinit(allocator);
+        try child_path.appendSlice(allocator, path);
+        try child_path.append(allocator, 1);
+        try emit_list_record_map_value_list_locals(allocator, out, recursive, value, path, child_path.items);
+    }
+}
+
+fn list_record_map_count(node: *const marshal.MarshalNode) !usize {
+    if (node.kind != .record and node.kind != .tuple) return error.UnsupportedMarshalShape;
+    var count: usize = 0;
+    for (node.children) |*child| {
+        count += switch (child.kind) {
+            .record, .tuple => try list_record_map_count(child),
+            .map => 1,
+            else => 0,
+        };
+    }
+    return count;
+}
+
+fn list_record_asset_index(
+    recursive: *const value_plan.ValuePlan,
+    relative_path: []const usize,
+    kind: value_plan.LinearAssetKind,
+) !usize {
+    for (recursive.linear_assets, 0..) |asset, asset_index| {
+        if (asset.kind != kind or asset.path.len != relative_path.len + 1) continue;
+        if (asset.path.len == 0 or asset.path[0] != 0) continue;
+        var matches = true;
+        for (asset.path[1..], relative_path) |actual, expected| {
+            const expected_u32 = std.math.cast(u32, expected) orelse {
+                matches = false;
+                break;
+            };
+            if (actual != expected_u32) {
+                matches = false;
+                break;
+            }
+        }
+        if (matches) return asset_index;
+    }
+    return error.MissingLinearAsset;
+}
+
+fn list_record_map_type_name(allocator: std.mem.Allocator, path: []const usize) ![]u8 {
+    var out = std.ArrayList(u8).empty;
+    errdefer out.deinit(allocator);
+    try out.appendSlice(allocator, "$do_list_record_element");
+    for (path) |index| try generated_text.append_fmt(allocator, &out, "_{[index]d}", .{ .index = index });
+    try out.appendSlice(allocator, "_map");
+    return out.toOwnedSlice(allocator);
+}
+
+fn list_record_map_value_list_array_type_name(allocator: std.mem.Allocator, path: []const usize) ![]u8 {
+    const map_name = try list_record_map_type_name(allocator, path);
+    defer allocator.free(map_name);
+    return std.fmt.allocPrint(allocator, "{s}_values_list_array", .{map_name});
+}
+
+fn list_record_map_value_list_element_type_name(
+    allocator: std.mem.Allocator,
+    map_path: []const usize,
+    nested_path: []const usize,
+) ![]u8 {
+    const map_name = try list_record_map_type_name(allocator, map_path);
+    defer allocator.free(map_name);
+    var out = std.ArrayList(u8).empty;
+    errdefer out.deinit(allocator);
+    try out.appendSlice(allocator, map_name);
+    try out.appendSlice(allocator, "_values_list_element");
+    for (nested_path) |index| try generated_text.append_fmt(allocator, &out, "_{[index]d}", .{ .index = index });
+    return out.toOwnedSlice(allocator);
+}
+
+fn list_record_map_value_aggregate_type_name(
+    allocator: std.mem.Allocator,
+    map_path: []const usize,
+    nested_path: []const usize,
+) ![]u8 {
+    const map_name = try list_record_map_type_name(allocator, map_path);
+    defer allocator.free(map_name);
+    var out = std.ArrayList(u8).empty;
+    errdefer out.deinit(allocator);
+    try out.appendSlice(allocator, map_name);
+    try out.appendSlice(allocator, "_values_value_element");
+    for (nested_path) |index| try generated_text.append_fmt(allocator, &out, "_{[index]d}", .{ .index = index });
+    return out.toOwnedSlice(allocator);
+}
+
+fn list_record_map_value_aggregate_map_type_name(
+    allocator: std.mem.Allocator,
+    map_path: []const usize,
+    nested_path: []const usize,
+) ![]u8 {
+    const map_name = try list_record_map_type_name(allocator, map_path);
+    defer allocator.free(map_name);
+    var out = std.ArrayList(u8).empty;
+    errdefer out.deinit(allocator);
+    try out.appendSlice(allocator, map_name);
+    try out.appendSlice(allocator, "_values_value_element");
+    for (nested_path) |index| try generated_text.append_fmt(allocator, &out, "_{[index]d}", .{ .index = index });
+    try out.appendSlice(allocator, "_map");
+    return out.toOwnedSlice(allocator);
+}
+
+fn emit_list_record_map_value_aggregate_source(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    map_path: []const usize,
+    field_path: []const usize,
+    map_index: usize,
+) !void {
+    if (field_path.len == 0) return error.UnsupportedMarshalShape;
+    try emit_list_record_source_field(allocator, out, map_path);
+    const map_name = try list_record_map_type_name(allocator, map_path);
+    defer allocator.free(map_name);
+    const values_name = try std.fmt.allocPrint(allocator, "{s}_values", .{map_name});
+    defer allocator.free(values_name);
+    try generated_text.append_fmt_block(allocator, out, 12, "            ref.as_non_null\n" ++
+        "            struct.get {[map]s} $values\n" ++
+        "            ref.as_non_null\n" ++
+        "            local.get $__list_record_map_index_{[index]d}\n" ++
+        "            array.get {[values]s}\n" ++
+        "            ref.as_non_null\n", .{ .map = map_name, .index = map_index, .values = values_name });
+    for (field_path, 0..) |field_index, depth| {
+        const aggregate_type = try list_record_map_value_aggregate_type_name(allocator, map_path, field_path[0..depth]);
+        defer allocator.free(aggregate_type);
+        try generated_text.append_fmt_block(allocator, out, 12, "            struct.get {[type]s} $field{[field]d}\n", .{ .type = aggregate_type, .field = field_index });
+        if (depth + 1 < field_path.len) try out.appendSlice(allocator, "            ref.as_non_null\n");
+    }
+}
+
+fn emit_list_record_lower_map_value_aggregate_fields(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    recursive: *const value_plan.ValuePlan,
+    node: *const marshal.MarshalNode,
+    map_path: []const usize,
+    field_path: *std.ArrayList(usize),
+    map_index: usize,
+    map_pointer_local: []const u8,
+    map_stride: u32,
+    base_offset: u32,
+    config: EmitConfig,
+    cleanup_label: []const u8,
+) !void {
+    if (node.kind != .record and node.kind != .tuple) return error.UnsupportedMarshalShape;
+    for (node.children, 0..) |*child, field_index| {
+        try field_path.append(allocator, field_index);
+        const facts = child.measured orelse return error.MeasuredChildMissing;
+        const field_offset = std.math.add(u32, base_offset, facts.offset) catch return error.OffsetOverflow;
+        switch (child.kind) {
+            .record, .tuple => try emit_list_record_lower_map_value_aggregate_fields(
+                allocator,
+                out,
+                recursive,
+                child,
+                map_path,
+                field_path,
+                map_index,
+                map_pointer_local,
+                map_stride,
+                field_offset,
+                config,
+                cleanup_label,
+            ),
+            .scalar => {
+                const index_local = try std.fmt.allocPrint(allocator, "__list_record_map_index_{d}", .{map_index});
+                defer allocator.free(index_local);
+                try append_list_record_linear_address(allocator, out, map_pointer_local, index_local, map_stride, field_offset, 12);
+                try emit_list_record_map_value_aggregate_source(allocator, out, map_path, field_path.items, map_index);
+                try out.appendSlice(allocator, "            ");
+                try out.appendSlice(allocator, canonical_scalar_list_store_instruction(child.scalar_kind orelse return error.UnsupportedMarshalShape));
+                try out.append(allocator, '\n');
+            },
+            .list => try emit_list_record_lower_map_value_aggregate_list(
+                allocator,
+                out,
+                recursive,
+                child,
+                map_path,
+                field_path.items,
+                map_index,
+                map_pointer_local,
+                map_stride,
+                field_offset,
+                config,
+                cleanup_label,
+            ),
+            .map => try emit_list_record_lower_map_value_aggregate_map(
+                allocator,
+                out,
+                recursive,
+                child,
+                map_path,
+                field_path.items,
+                map_index,
+                map_pointer_local,
+                map_stride,
+                field_offset,
+                config,
+                cleanup_label,
+            ),
+            else => return error.UnsupportedMarshalShape,
+        }
+        _ = field_path.pop();
+    }
+}
+
+fn emit_list_record_lower_map_value_aggregate_map(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    recursive: *const value_plan.ValuePlan,
+    node: *const marshal.MarshalNode,
+    map_path: []const usize,
+    field_path: []const usize,
+    map_index: usize,
+    map_pointer_local: []const u8,
+    map_stride: u32,
+    base_offset: u32,
+    config: EmitConfig,
+    cleanup_label: []const u8,
+) !void {
+    if (node.kind != .map or node.children.len != 2 or node.children[0].kind != .scalar or
+        node.children[1].kind != .scalar)
+    {
+        return error.UnsupportedMarshalShape;
+    }
+    var map_asset_path = std.ArrayList(usize).empty;
+    defer map_asset_path.deinit(allocator);
+    try map_asset_path.appendSlice(allocator, map_path);
+    try map_asset_path.append(allocator, 1);
+    try map_asset_path.appendSlice(allocator, field_path);
+    const asset_index = try list_record_asset_index(recursive, map_asset_path.items, .map);
+    const facts = node.measured orelse return error.MeasuredChildMissing;
+    const pair_stride = facts.element_stride orelse return error.MeasuredElementStrideMissing;
+    const alignment = facts.element_alignment orelse return error.MeasuredElementAlignmentMissing;
+    const pointer_offset = facts.pointer_offset orelse return error.MeasuredResultAreaPointerMissing;
+    const length_offset = facts.length_offset orelse return error.MeasuredResultAreaLengthMissing;
+    const pointer_slot = std.math.add(u32, base_offset, pointer_offset) catch return error.OffsetOverflow;
+    const length_slot = std.math.add(u32, base_offset, length_offset) catch return error.OffsetOverflow;
+    const map_name = try list_record_map_value_aggregate_map_type_name(allocator, map_path, field_path);
+    defer allocator.free(map_name);
+    const keys_name = try std.fmt.allocPrint(allocator, "{s}_keys", .{map_name});
+    defer allocator.free(keys_name);
+    const values_name = try std.fmt.allocPrint(allocator, "{s}_values", .{map_name});
+    defer allocator.free(values_name);
+    const pointer_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_map_pointer_{d}", .{asset_index});
+    defer allocator.free(pointer_local);
+    const length_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_map_length_{d}", .{asset_index});
+    defer allocator.free(length_local);
+    const bytes_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_map_bytes_{d}", .{asset_index});
+    defer allocator.free(bytes_local);
+    const bytes64_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_map_bytes64_{d}", .{asset_index});
+    defer allocator.free(bytes64_local);
+    const index_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_map_index_{d}", .{asset_index});
+    defer allocator.free(index_local);
+    const source_index_local = try std.fmt.allocPrint(allocator, "__list_record_map_index_{d}", .{map_index});
+    defer allocator.free(source_index_local);
+    const key_get = try tuple_map_array_get_instruction(allocator, node.children[0].scalar_kind orelse return error.UnsupportedMarshalShape, keys_name);
+    defer allocator.free(key_get);
+    const value_get = try tuple_map_array_get_instruction(allocator, node.children[1].scalar_kind orelse return error.UnsupportedMarshalShape, values_name);
+    defer allocator.free(value_get);
+
+    try emit_list_record_map_value_aggregate_source(allocator, out, map_path, field_path, map_index);
+    try generated_text.append_fmt_block(allocator, out, 12, "            struct.get {[map]s} $len\n            local.set ${[length]s}\n", .{ .map = map_name, .length = length_local });
+    for ([_][]const u8{ "keys", "values" }) |field_name| {
+        try emit_list_record_map_value_aggregate_source(allocator, out, map_path, field_path, map_index);
+        try generated_text.append_fmt_block(allocator, out, 12, "            struct.get {[map]s} ${[field]s}\n            ref.as_non_null\n            array.len\n            local.get ${[length]s}\n            i32.lt_u\n            if unreachable end\n", .{ .map = map_name, .field = field_name, .length = length_local });
+    }
+    try append_copy_byte_count_for_locals(allocator, out, length_local, bytes_local, bytes64_local, pair_stride);
+    try generated_text.append_fmt_block(allocator, out, 12, "            i32.const 0\n            i32.const 0\n            i32.const {[alignment]d}\n            local.get ${[bytes]s}\n            call ${[realloc]s}\n            local.set ${[pointer]s}\n", .{ .alignment = alignment, .bytes = bytes_local, .realloc = config.realloc_name, .pointer = pointer_local });
+    try emit_span_guard_branch_to_cleanup(allocator, out, pointer_local, bytes_local, cleanup_label);
+    try append_list_record_linear_address(allocator, out, map_pointer_local, source_index_local, map_stride, pointer_slot, 12);
+    try generated_text.append_fmt_block(allocator, out, 12, "            local.get ${[pointer]s}\n            i32.store\n", .{ .pointer = pointer_local });
+    try append_list_record_linear_address(allocator, out, map_pointer_local, source_index_local, map_stride, length_slot, 12);
+    try generated_text.append_fmt_block(allocator, out, 12, "            local.get ${[length]s}\n            i32.store\n", .{ .length = length_local });
+    try generated_text.append_fmt_block(allocator, out, 12, "            i32.const 0\n            local.set ${[index]s}\n            block $__list_record_map_value_map_done_{[asset]d}\n              loop $__list_record_map_value_map_copy_{[asset]d}\n                local.get ${[index]s}\n                local.get ${[length]s}\n                i32.ge_u\n                br_if $__list_record_map_value_map_done_{[asset]d}\n", .{ .index = index_local, .length = length_local, .asset = asset_index });
+    try append_list_record_linear_address(allocator, out, pointer_local, index_local, pair_stride, node.children[0].measured.?.offset, 16);
+    try emit_list_record_map_value_aggregate_source(allocator, out, map_path, field_path, map_index);
+    try generated_text.append_fmt_block(allocator, out, 16, "                struct.get {[map]s} $keys\n                ref.as_non_null\n                local.get ${[index]s}\n                {[get]s}\n                {[store]s}\n", .{ .map = map_name, .index = index_local, .get = key_get, .store = canonical_scalar_list_store_instruction(node.children[0].scalar_kind.?) });
+    try append_list_record_linear_address(allocator, out, pointer_local, index_local, pair_stride, node.children[1].measured.?.offset, 16);
+    try emit_list_record_map_value_aggregate_source(allocator, out, map_path, field_path, map_index);
+    try generated_text.append_fmt_block(allocator, out, 16, "                struct.get {[map]s} $values\n                ref.as_non_null\n                local.get ${[index]s}\n                {[get]s}\n                {[store]s}\n", .{ .map = map_name, .index = index_local, .get = value_get, .store = canonical_scalar_list_store_instruction(node.children[1].scalar_kind.?) });
+    try generated_text.append_fmt_block(allocator, out, 16, "                local.get ${[index]s}\n                i32.const 1\n                i32.add\n                local.set ${[index]s}\n                br $__list_record_map_value_map_copy_{[asset]d}\n              end\n            end\n", .{ .index = index_local, .asset = asset_index });
+}
+
+fn emit_list_record_lower_map_value_aggregate_list(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    recursive: *const value_plan.ValuePlan,
+    node: *const marshal.MarshalNode,
+    map_path: []const usize,
+    field_path: []const usize,
+    map_index: usize,
+    map_pointer_local: []const u8,
+    map_stride: u32,
+    base_offset: u32,
+    config: EmitConfig,
+    cleanup_label: []const u8,
+) !void {
+    if (node.kind == .list and node.children.len == 1 and node.children[0].kind == .list) {
+        return emit_list_record_lower_map_value_aggregate_nested_list(
+            allocator,
+            out,
+            recursive,
+            node,
+            map_path,
+            field_path,
+            map_index,
+            map_pointer_local,
+            map_stride,
+            base_offset,
+            config,
+            cleanup_label,
+        );
+    }
+    if (node.kind != .list or node.children.len != 1 or node.children[0].kind != .scalar) return error.UnsupportedMarshalShape;
+    var asset_path = std.ArrayList(usize).empty;
+    defer asset_path.deinit(allocator);
+    try asset_path.appendSlice(allocator, map_path);
+    try asset_path.append(allocator, 1);
+    try asset_path.appendSlice(allocator, field_path);
+    const asset_index = try list_record_asset_index(recursive, asset_path.items, .list);
+    const facts = node.measured orelse return error.MeasuredChildMissing;
+    const pointer_offset = facts.pointer_offset orelse return error.MeasuredResultAreaPointerMissing;
+    const length_offset = facts.length_offset orelse return error.MeasuredResultAreaLengthMissing;
+    const element_stride = facts.element_stride orelse return error.MeasuredElementStrideMissing;
+    const alignment = facts.element_alignment orelse return error.MeasuredElementAlignmentMissing;
+    const pointer_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_pointer_{d}", .{asset_index});
+    defer allocator.free(pointer_local);
+    const length_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_length_{d}", .{asset_index});
+    defer allocator.free(length_local);
+    const bytes_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_bytes_{d}", .{asset_index});
+    defer allocator.free(bytes_local);
+    const bytes64_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_bytes64_{d}", .{asset_index});
+    defer allocator.free(bytes64_local);
+    const index_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_index_{d}", .{asset_index});
+    defer allocator.free(index_local);
+    const map_index_local = try std.fmt.allocPrint(allocator, "__list_record_map_index_{d}", .{map_index});
+    defer allocator.free(map_index_local);
+    const pointer_slot = std.math.add(u32, base_offset, pointer_offset) catch return error.OffsetOverflow;
+    const length_slot = std.math.add(u32, base_offset, length_offset) catch return error.OffsetOverflow;
+    const scalar_kind = node.children[0].scalar_kind orelse return error.UnsupportedMarshalShape;
+    const array_type = canonical_scalar_list_gc_type(scalar_kind);
+
+    try emit_list_record_map_value_aggregate_source(allocator, out, map_path, field_path, map_index);
+    try generated_text.append_fmt_block(allocator, out, 12, "            array.len\n            local.set ${[length]s}\n", .{ .length = length_local });
+    try append_copy_byte_count_branch_to_cleanup(allocator, out, length_local, bytes_local, bytes64_local, element_stride, cleanup_label);
+    try generated_text.append_fmt_block(allocator, out, 12, "            i32.const 0\n" ++
+        "            i32.const 0\n" ++
+        "            i32.const {[alignment]d}\n" ++
+        "            local.get ${[bytes]s}\n" ++
+        "            call ${[realloc]s}\n" ++
+        "            local.set ${[pointer]s}\n", .{ .alignment = alignment, .bytes = bytes_local, .realloc = config.realloc_name, .pointer = pointer_local });
+    try append_list_record_linear_address(allocator, out, map_pointer_local, map_index_local, map_stride, pointer_slot, 12);
+    try generated_text.append_fmt_block(allocator, out, 12, "            local.get ${[pointer]s}\n            i32.store\n", .{ .pointer = pointer_local });
+    try append_list_record_linear_address(allocator, out, map_pointer_local, map_index_local, map_stride, length_slot, 12);
+    try generated_text.append_fmt_block(allocator, out, 12, "            local.get ${[length]s}\n            i32.store\n", .{ .length = length_local });
+    try emit_span_guard_branch_to_cleanup(allocator, out, pointer_local, bytes_local, cleanup_label);
+    try generated_text.append_fmt_block(allocator, out, 12, "            i32.const 0\n" ++
+        "            local.set ${[index]s}\n" ++
+        "            block $__list_record_map_value_list_done_{[asset]d}\n" ++
+        "              loop $__list_record_map_value_list_copy_{[asset]d}\n" ++
+        "                local.get ${[index]s}\n" ++
+        "                local.get ${[length]s}\n" ++
+        "                i32.ge_u\n" ++
+        "                br_if $__list_record_map_value_list_done_{[asset]d}\n", .{ .index = index_local, .length = length_local, .asset = asset_index });
+    try append_list_record_linear_address(allocator, out, pointer_local, index_local, element_stride, 0, 16);
+    try emit_list_record_map_value_aggregate_source(allocator, out, map_path, field_path, map_index);
+    try out.appendSlice(allocator, "                ref.as_non_null\n                local.get $");
+    try out.appendSlice(allocator, index_local);
+    try out.appendSlice(allocator, "\n                array.get ");
+    try out.appendSlice(allocator, array_type);
+    try out.appendSlice(allocator, "\n                ");
+    try out.appendSlice(allocator, canonical_scalar_list_store_instruction(scalar_kind));
+    try out.append(allocator, '\n');
+    try generated_text.append_fmt_block(allocator, out, 16, "                local.get ${[index]s}\n" ++
+        "                i32.const 1\n" ++
+        "                i32.add\n" ++
+        "                local.set ${[index]s}\n" ++
+        "                br $__list_record_map_value_list_copy_{[asset]d}\n" ++
+        "              end\n" ++
+        "            end\n", .{ .index = index_local, .asset = asset_index });
+}
+
+fn emit_list_record_lower_map_value_aggregate_nested_list(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    recursive: *const value_plan.ValuePlan,
+    node: *const marshal.MarshalNode,
+    map_path: []const usize,
+    field_path: []const usize,
+    map_index: usize,
+    map_pointer_local: []const u8,
+    map_stride: u32,
+    base_offset: u32,
+    config: EmitConfig,
+    cleanup_label: []const u8,
+) !void {
+    if (node.kind != .list or node.children.len != 1 or node.children[0].kind != .list or
+        node.children[0].children.len != 1 or node.children[0].children[0].kind != .scalar)
+    {
+        return error.UnsupportedMarshalShape;
+    }
+    var outer_path = std.ArrayList(usize).empty;
+    defer outer_path.deinit(allocator);
+    try outer_path.appendSlice(allocator, map_path);
+    try outer_path.append(allocator, 1);
+    try outer_path.appendSlice(allocator, field_path);
+    const outer_asset = try list_record_asset_index(recursive, outer_path.items, .list);
+    var inner_path = std.ArrayList(usize).empty;
+    defer inner_path.deinit(allocator);
+    try inner_path.appendSlice(allocator, outer_path.items);
+    try inner_path.append(allocator, 0);
+    const inner_asset = try list_record_asset_index(recursive, inner_path.items, .list);
+    const outer = node.measured orelse return error.MeasuredChildMissing;
+    const inner = node.children[0].measured orelse return error.MeasuredChildMissing;
+    const outer_pointer_offset = outer.pointer_offset orelse return error.MeasuredResultAreaPointerMissing;
+    const outer_stride = outer.element_stride orelse return error.MeasuredElementStrideMissing;
+    const outer_alignment = outer.element_alignment orelse return error.MeasuredElementAlignmentMissing;
+    const inner_pointer_offset = inner.pointer_offset orelse return error.MeasuredResultAreaPointerMissing;
+    const inner_length_offset = inner.length_offset orelse return error.MeasuredResultAreaLengthMissing;
+    const inner_stride = inner.element_stride orelse return error.MeasuredElementStrideMissing;
+    const inner_alignment = inner.element_alignment orelse return error.MeasuredElementAlignmentMissing;
+    const scalar_kind = node.children[0].children[0].scalar_kind orelse return error.UnsupportedMarshalShape;
+    const source_array_type = try list_record_nested_array_type_name(allocator, outer_path.items);
+    defer allocator.free(source_array_type);
+    const outer_pointer = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_pointer_{d}", .{outer_asset});
+    defer allocator.free(outer_pointer);
+    const outer_length = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_length_{d}", .{outer_asset});
+    defer allocator.free(outer_length);
+    const outer_bytes = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_bytes_{d}", .{outer_asset});
+    defer allocator.free(outer_bytes);
+    const outer_bytes64 = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_bytes64_{d}", .{outer_asset});
+    defer allocator.free(outer_bytes64);
+    const outer_index = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_index_{d}", .{outer_asset});
+    defer allocator.free(outer_index);
+    const inner_pointer = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_pointer_{d}", .{inner_asset});
+    defer allocator.free(inner_pointer);
+    const inner_length = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_length_{d}", .{inner_asset});
+    defer allocator.free(inner_length);
+    const inner_bytes = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_bytes_{d}", .{inner_asset});
+    defer allocator.free(inner_bytes);
+    const inner_bytes64 = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_bytes64_{d}", .{inner_asset});
+    defer allocator.free(inner_bytes64);
+    const inner_index = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_index_{d}", .{inner_asset});
+    defer allocator.free(inner_index);
+    const map_index_local = try std.fmt.allocPrint(allocator, "__list_record_map_index_{d}", .{map_index});
+    defer allocator.free(map_index_local);
+    const outer_pointer_slot = std.math.add(u32, base_offset, outer_pointer_offset) catch return error.OffsetOverflow;
+    const outer_length_offset = outer.length_offset orelse return error.MeasuredResultAreaLengthMissing;
+    const outer_length_slot = std.math.add(u32, base_offset, outer_length_offset) catch return error.OffsetOverflow;
+
+    try emit_list_record_map_value_aggregate_source(allocator, out, map_path, field_path, map_index);
+    try generated_text.append_fmt_block(allocator, out, 12, "            array.len\n            local.set ${[length]s}\n", .{ .length = outer_length });
+    try append_copy_byte_count_branch_to_cleanup(allocator, out, outer_length, outer_bytes, outer_bytes64, outer_stride, cleanup_label);
+    try generated_text.append_fmt_block(allocator, out, 12, "            i32.const 0\n" ++
+        "            i32.const 0\n" ++
+        "            i32.const {[alignment]d}\n" ++
+        "            local.get ${[bytes]s}\n" ++
+        "            call ${[realloc]s}\n" ++
+        "            local.set ${[pointer]s}\n", .{ .alignment = outer_alignment, .bytes = outer_bytes, .realloc = config.realloc_name, .pointer = outer_pointer });
+    try emit_span_guard_branch_to_cleanup(allocator, out, outer_pointer, outer_bytes, cleanup_label);
+    try generated_text.append_fmt_block(allocator, out, 12, "            local.get ${[pointer]s}\n" ++
+        "            i32.const 0\n" ++
+        "            local.get ${[bytes]s}\n" ++
+        "            memory.fill\n", .{ .pointer = outer_pointer, .bytes = outer_bytes });
+    try append_list_record_linear_address(allocator, out, map_pointer_local, map_index_local, map_stride, outer_pointer_slot, 12);
+    try generated_text.append_fmt_block(allocator, out, 12, "            local.get ${[pointer]s}\n            i32.store\n", .{ .pointer = outer_pointer });
+    try append_list_record_linear_address(allocator, out, map_pointer_local, map_index_local, map_stride, outer_length_slot, 12);
+    try generated_text.append_fmt_block(allocator, out, 12, "            local.get ${[length]s}\n            i32.store\n" ++
+        "            i32.const 0\n            local.set ${[index]s}\n" ++
+        "            block $__list_record_map_value_list_done_{[asset]d}\n" ++
+        "              loop $__list_record_map_value_list_copy_{[asset]d}\n" ++
+        "                local.get ${[index]s}\n" ++
+        "                local.get ${[length]s}\n" ++
+        "                i32.ge_u\n" ++
+        "                br_if $__list_record_map_value_list_done_{[asset]d}\n", .{
+        .length = outer_length,
+        .index = outer_index,
+        .asset = outer_asset,
+    });
+    try append_list_record_linear_address(allocator, out, outer_pointer, outer_index, outer_stride, 0, 16);
+    try emit_list_record_map_value_aggregate_source(allocator, out, map_path, field_path, map_index);
+    try generated_text.append_fmt_block(allocator, out, 16, "                ref.as_non_null\n" ++
+        "                local.get ${[index]s}\n" ++
+        "                array.get {[array]s}\n" ++
+        "                ref.as_non_null\n" ++
+        "                array.len\n" ++
+        "                local.set ${[length]s}\n", .{ .index = outer_index, .array = source_array_type, .length = inner_length });
+    try append_copy_byte_count_branch_to_cleanup(allocator, out, inner_length, inner_bytes, inner_bytes64, inner_stride, cleanup_label);
+    try generated_text.append_fmt_block(allocator, out, 16, "                i32.const 0\n" ++
+        "                i32.const 0\n" ++
+        "                i32.const {[alignment]d}\n" ++
+        "                local.get ${[bytes]s}\n" ++
+        "                call ${[realloc]s}\n" ++
+        "                local.set ${[pointer]s}\n", .{ .alignment = inner_alignment, .bytes = inner_bytes, .realloc = config.realloc_name, .pointer = inner_pointer });
+    try emit_span_guard_branch_to_cleanup(allocator, out, inner_pointer, inner_bytes, cleanup_label);
+    try append_list_record_linear_address(allocator, out, outer_pointer, outer_index, outer_stride, inner_pointer_offset, 16);
+    try generated_text.append_fmt_block(allocator, out, 16, "                local.get ${[pointer]s}\n                i32.store\n", .{ .pointer = inner_pointer });
+    try append_list_record_linear_address(allocator, out, outer_pointer, outer_index, outer_stride, inner_length_offset, 16);
+    try generated_text.append_fmt_block(allocator, out, 16, "                local.get ${[length]s}\n                i32.store\n" ++
+        "                i32.const 0\n                local.set ${[index]s}\n" ++
+        "                block $__list_record_map_value_list_inner_done_{[asset]d}\n" ++
+        "                  loop $__list_record_map_value_list_inner_copy_{[asset]d}\n" ++
+        "                    local.get ${[index]s}\n" ++
+        "                    local.get ${[length]s}\n" ++
+        "                    i32.ge_u\n" ++
+        "                    br_if $__list_record_map_value_list_inner_done_{[asset]d}\n", .{
+        .length = inner_length,
+        .index = inner_index,
+        .asset = inner_asset,
+    });
+    try append_list_record_linear_address(allocator, out, inner_pointer, inner_index, inner_stride, 0, 20);
+    try emit_list_record_map_value_aggregate_source(allocator, out, map_path, field_path, map_index);
+    try generated_text.append_fmt_block(allocator, out, 20, "                    ref.as_non_null\n" ++
+        "                    local.get ${[outer_index]s}\n" ++
+        "                    array.get {[outer_array]s}\n" ++
+        "                    ref.as_non_null\n" ++
+        "                    local.get ${[inner_index]s}\n" ++
+        "                    array.get {[inner_array]s}\n" ++
+        "                    {[store]s}\n", .{
+        .outer_index = outer_index,
+        .outer_array = source_array_type,
+        .inner_index = inner_index,
+        .inner_array = canonical_scalar_list_gc_type(scalar_kind),
+        .store = canonical_scalar_list_store_instruction(scalar_kind),
+    });
+    try generated_text.append_fmt_block(allocator, out, 20, "                    local.get ${[index]s}\n" ++
+        "                    i32.const 1\n" ++
+        "                    i32.add\n" ++
+        "                    local.set ${[index]s}\n" ++
+        "                    br $__list_record_map_value_list_inner_copy_{[asset]d}\n" ++
+        "                  end\n" ++
+        "                end\n" ++
+        "                local.get ${[index]s}\n" ++
+        "                i32.const 1\n" ++
+        "                i32.add\n" ++
+        "                local.set ${[index]s}\n" ++
+        "                br $__list_record_map_value_list_copy_{[outer_asset]d}\n" ++
+        "              end\n" ++
+        "            end\n", .{ .index = inner_index, .asset = inner_asset, .outer_asset = outer_asset });
+}
+
+fn emit_list_record_lift_map_value_aggregate(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    recursive: *const value_plan.ValuePlan,
+    node: *const marshal.MarshalNode,
+    map_path: []const usize,
+    field_path: *std.ArrayList(usize),
+    map_index: usize,
+    map_pointer_local: []const u8,
+    map_stride: u32,
+    base_offset: u32,
+    realloc_name: []const u8,
+    cleanup_label: []const u8,
+) !void {
+    if (node.kind != .record and node.kind != .tuple) return error.UnsupportedMarshalShape;
+    for (node.children, 0..) |*child, field_index| {
+        try field_path.append(allocator, field_index);
+        const facts = child.measured orelse return error.MeasuredChildMissing;
+        const field_offset = std.math.add(u32, base_offset, facts.offset) catch return error.OffsetOverflow;
+        switch (child.kind) {
+            .record, .tuple => try emit_list_record_lift_map_value_aggregate(
+                allocator,
+                out,
+                recursive,
+                child,
+                map_path,
+                field_path,
+                map_index,
+                map_pointer_local,
+                map_stride,
+                field_offset,
+                realloc_name,
+                cleanup_label,
+            ),
+            .scalar => {
+                const index_local = try std.fmt.allocPrint(allocator, "__list_record_map_index_{d}", .{map_index});
+                defer allocator.free(index_local);
+                try append_list_record_linear_address(allocator, out, map_pointer_local, index_local, map_stride, field_offset, 12);
+                try out.appendSlice(allocator, "            ");
+                try out.appendSlice(allocator, canonical_scalar_list_load_instruction(child.scalar_kind orelse return error.UnsupportedMarshalShape));
+                try out.append(allocator, '\n');
+            },
+            .list => try emit_list_record_lift_map_value_aggregate_list(
+                allocator,
+                out,
+                recursive,
+                child,
+                map_path,
+                field_path.items,
+                map_index,
+                map_pointer_local,
+                map_stride,
+                field_offset,
+                realloc_name,
+                cleanup_label,
+            ),
+            .map => try emit_list_record_lift_map_value_aggregate_map(
+                allocator,
+                out,
+                recursive,
+                child,
+                map_path,
+                field_path.items,
+                map_index,
+                map_pointer_local,
+                map_stride,
+                field_offset,
+                realloc_name,
+                cleanup_label,
+            ),
+            else => return error.UnsupportedMarshalShape,
+        }
+        _ = field_path.pop();
+    }
+    const aggregate_type = try list_record_map_value_aggregate_type_name(allocator, map_path, field_path.items);
+    defer allocator.free(aggregate_type);
+    try generated_text.append_fmt_block(allocator, out, 12, "            struct.new {[type]s}\n", .{ .type = aggregate_type });
+}
+
+fn emit_list_record_lift_map_value_aggregate_map(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    recursive: *const value_plan.ValuePlan,
+    node: *const marshal.MarshalNode,
+    map_path: []const usize,
+    field_path: []const usize,
+    map_index: usize,
+    map_pointer_local: []const u8,
+    map_stride: u32,
+    base_offset: u32,
+    realloc_name: []const u8,
+    cleanup_label: []const u8,
+) !void {
+    if (node.kind != .map or node.children.len != 2 or node.children[0].kind != .scalar or
+        node.children[1].kind != .scalar)
+    {
+        return error.UnsupportedMarshalShape;
+    }
+    var map_asset_path = std.ArrayList(usize).empty;
+    defer map_asset_path.deinit(allocator);
+    try map_asset_path.appendSlice(allocator, map_path);
+    try map_asset_path.append(allocator, 1);
+    try map_asset_path.appendSlice(allocator, field_path);
+    const asset_index = try list_record_asset_index(recursive, map_asset_path.items, .map);
+    const facts = node.measured orelse return error.MeasuredChildMissing;
+    const pair_stride = facts.element_stride orelse return error.MeasuredElementStrideMissing;
+    const alignment = facts.element_alignment orelse return error.MeasuredElementAlignmentMissing;
+    const pointer_offset = facts.pointer_offset orelse return error.MeasuredResultAreaPointerMissing;
+    const length_offset = facts.length_offset orelse return error.MeasuredResultAreaLengthMissing;
+    const pointer_slot = std.math.add(u32, base_offset, pointer_offset) catch return error.OffsetOverflow;
+    const length_slot = std.math.add(u32, base_offset, length_offset) catch return error.OffsetOverflow;
+    const map_name = try list_record_map_value_aggregate_map_type_name(allocator, map_path, field_path);
+    defer allocator.free(map_name);
+    const keys_name = try std.fmt.allocPrint(allocator, "{s}_keys", .{map_name});
+    defer allocator.free(keys_name);
+    const values_name = try std.fmt.allocPrint(allocator, "{s}_values", .{map_name});
+    defer allocator.free(values_name);
+    const pointer_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_map_pointer_{d}", .{asset_index});
+    defer allocator.free(pointer_local);
+    const length_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_map_length_{d}", .{asset_index});
+    defer allocator.free(length_local);
+    const bytes_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_map_bytes_{d}", .{asset_index});
+    defer allocator.free(bytes_local);
+    const bytes64_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_map_bytes64_{d}", .{asset_index});
+    defer allocator.free(bytes64_local);
+    const index_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_map_index_{d}", .{asset_index});
+    defer allocator.free(index_local);
+    const parent_index_local = try std.fmt.allocPrint(allocator, "__list_record_map_index_{d}", .{map_index});
+    defer allocator.free(parent_index_local);
+    const keys_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_map_keys_{d}", .{asset_index});
+    defer allocator.free(keys_local);
+    const values_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_map_values_{d}", .{asset_index});
+    defer allocator.free(values_local);
+    const valid_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_map_valid_{d}", .{asset_index});
+    defer allocator.free(valid_local);
+    const key_load = canonical_scalar_list_load_instruction(node.children[0].scalar_kind orelse return error.UnsupportedMarshalShape);
+    const value_load = canonical_scalar_list_load_instruction(node.children[1].scalar_kind orelse return error.UnsupportedMarshalShape);
+
+    try append_list_record_linear_address(allocator, out, map_pointer_local, parent_index_local, map_stride, pointer_slot, 12);
+    try generated_text.append_fmt_block(allocator, out, 12, "            i32.load\n            local.set ${[pointer]s}\n", .{ .pointer = pointer_local });
+    try append_list_record_linear_address(allocator, out, map_pointer_local, parent_index_local, map_stride, length_slot, 12);
+    try generated_text.append_fmt_block(allocator, out, 12, "            i32.load\n            local.set ${[length]s}\n", .{ .length = length_local });
+    try append_copy_byte_count_for_locals(allocator, out, length_local, bytes_local, bytes64_local, pair_stride);
+    try emit_span_guard_branch_to_cleanup(allocator, out, pointer_local, bytes_local, cleanup_label);
+    try generated_text.append_fmt_block(allocator, out, 12, "            i32.const 1\n            local.set ${[valid]s}\n            local.get ${[length]s}\n            array.new_default {[keys]s}\n            local.set ${[keys_local]s}\n            local.get ${[length]s}\n            array.new_default {[values]s}\n            local.set ${[values_local]s}\n            i32.const 0\n            local.set ${[index]s}\n            block $__list_record_map_value_map_lift_done_{[asset]d}\n              loop $__list_record_map_value_map_lift_copy_{[asset]d}\n                local.get ${[index]s}\n                local.get ${[length]s}\n                i32.ge_u\n                br_if $__list_record_map_value_map_lift_done_{[asset]d}\n                local.get ${[keys_local]s}\n                local.get ${[index]s}\n", .{ .valid = valid_local, .length = length_local, .keys = keys_name, .keys_local = keys_local, .values = values_name, .values_local = values_local, .index = index_local, .asset = asset_index });
+    try append_list_record_linear_address(allocator, out, pointer_local, index_local, pair_stride, node.children[0].measured.?.offset, 16);
+    try out.appendSlice(allocator, key_load);
+    try generated_text.append_fmt_block(allocator, out, 16, "                array.set {[keys]s}\n                local.get ${[values_local]s}\n                local.get ${[index]s}\n", .{ .keys = keys_name, .values_local = values_local, .index = index_local });
+    try append_list_record_linear_address(allocator, out, pointer_local, index_local, pair_stride, node.children[1].measured.?.offset, 16);
+    try out.appendSlice(allocator, value_load);
+    try generated_text.append_fmt_block(allocator, out, 16, "                array.set {[values]s}\n                local.get ${[index]s}\n                i32.const 1\n                i32.add\n                local.set ${[index]s}\n                br $__list_record_map_value_map_lift_copy_{[asset]d}\n              end\n            end\n            local.get ${[pointer]s}\n            local.get ${[bytes]s}\n            i32.const {[alignment]d}\n            i32.const 0\n            call ${[realloc]s}\n            drop\n            local.get ${[length]s}\n            local.get ${[keys_local]s}\n            local.get ${[values_local]s}\n            struct.new {[map]s}\n            i32.const 0\n            local.set ${[valid]s}\n", .{ .values = values_name, .index = index_local, .asset = asset_index, .pointer = pointer_local, .bytes = bytes_local, .alignment = alignment, .realloc = realloc_name, .length = length_local, .keys_local = keys_local, .values_local = values_local, .map = map_name, .valid = valid_local });
+}
+
+fn emit_list_record_lift_map_value_aggregate_list(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    recursive: *const value_plan.ValuePlan,
+    node: *const marshal.MarshalNode,
+    map_path: []const usize,
+    field_path: []const usize,
+    map_index: usize,
+    map_pointer_local: []const u8,
+    map_stride: u32,
+    base_offset: u32,
+    realloc_name: []const u8,
+    cleanup_label: []const u8,
+) !void {
+    if (node.kind == .list and node.children.len == 1 and node.children[0].kind == .list) {
+        return emit_list_record_lift_map_value_aggregate_nested_list(
+            allocator,
+            out,
+            recursive,
+            node,
+            map_path,
+            field_path,
+            map_index,
+            map_pointer_local,
+            map_stride,
+            base_offset,
+            realloc_name,
+            cleanup_label,
+        );
+    }
+    if (node.kind != .list or node.children.len != 1 or node.children[0].kind != .scalar) return error.UnsupportedMarshalShape;
+    var asset_path = std.ArrayList(usize).empty;
+    defer asset_path.deinit(allocator);
+    try asset_path.appendSlice(allocator, map_path);
+    try asset_path.append(allocator, 1);
+    try asset_path.appendSlice(allocator, field_path);
+    const asset_index = try list_record_asset_index(recursive, asset_path.items, .list);
+    const facts = node.measured orelse return error.MeasuredChildMissing;
+    const pointer_offset = facts.pointer_offset orelse return error.MeasuredResultAreaPointerMissing;
+    const length_offset = facts.length_offset orelse return error.MeasuredResultAreaLengthMissing;
+    const element_stride = facts.element_stride orelse return error.MeasuredElementStrideMissing;
+    const alignment = facts.element_alignment orelse return error.MeasuredElementAlignmentMissing;
+    const pointer_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_pointer_{d}", .{asset_index});
+    defer allocator.free(pointer_local);
+    const length_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_length_{d}", .{asset_index});
+    defer allocator.free(length_local);
+    const bytes_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_bytes_{d}", .{asset_index});
+    defer allocator.free(bytes_local);
+    const bytes64_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_bytes64_{d}", .{asset_index});
+    defer allocator.free(bytes64_local);
+    const index_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_index_{d}", .{asset_index});
+    defer allocator.free(index_local);
+    const valid_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_valid_{d}", .{asset_index});
+    defer allocator.free(valid_local);
+    const array_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_array_{d}", .{asset_index});
+    defer allocator.free(array_local);
+    const array_type = canonical_scalar_list_gc_type(node.children[0].scalar_kind orelse return error.UnsupportedMarshalShape);
+    const pointer_slot = std.math.add(u32, base_offset, pointer_offset) catch return error.OffsetOverflow;
+    const length_slot = std.math.add(u32, base_offset, length_offset) catch return error.OffsetOverflow;
+    const map_index_local = try std.fmt.allocPrint(allocator, "__list_record_map_index_{d}", .{map_index});
+    defer allocator.free(map_index_local);
+
+    try append_list_record_linear_address(allocator, out, map_pointer_local, map_index_local, map_stride, pointer_slot, 12);
+    try generated_text.append_fmt_block(allocator, out, 12, "            i32.load\n            local.set ${[pointer]s}\n", .{ .pointer = pointer_local });
+    try append_list_record_linear_address(allocator, out, map_pointer_local, map_index_local, map_stride, length_slot, 12);
+    try generated_text.append_fmt_block(allocator, out, 12, "            i32.load\n            local.set ${[length]s}\n", .{ .length = length_local });
+    try append_copy_byte_count_branch_to_cleanup(allocator, out, length_local, bytes_local, bytes64_local, element_stride, cleanup_label);
+    try emit_span_guard_branch_to_cleanup(allocator, out, pointer_local, bytes_local, cleanup_label);
+    try generated_text.append_fmt_block(allocator, out, 12, "            i32.const 1\n            local.set ${[valid]s}\n" ++
+        "            local.get ${[length]s}\n", .{ .valid = valid_local, .length = length_local });
+    try out.appendSlice(allocator, "            array.new_default ");
+    try out.appendSlice(allocator, array_type);
+    try generated_text.append_fmt_block(allocator, out, 12, "\n            local.set ${[array]s}\n" ++
+        "            i32.const 0\n" ++
+        "            local.set ${[index]s}\n" ++
+        "            block $__list_record_map_value_list_lift_done_{[asset]d}\n" ++
+        "              loop $__list_record_map_value_list_lift_copy_{[asset]d}\n" ++
+        "                local.get ${[index]s}\n" ++
+        "                local.get ${[length]s}\n" ++
+        "                i32.ge_u\n" ++
+        "                br_if $__list_record_map_value_list_lift_done_{[asset]d}\n", .{
+        .array = array_local,
+        .index = index_local,
+        .length = length_local,
+        .asset = asset_index,
+    });
+    try generated_text.append_fmt_block(allocator, out, 16, "                local.get ${[array]s}\n                local.get ${[index]s}\n", .{ .array = array_local, .index = index_local });
+    try append_list_record_linear_address(allocator, out, pointer_local, index_local, element_stride, 0, 16);
+    try out.appendSlice(allocator, "                ");
+    try out.appendSlice(allocator, canonical_scalar_list_load_instruction(node.children[0].scalar_kind.?));
+    try out.appendSlice(allocator, "\n                array.set ");
+    try out.appendSlice(allocator, array_type);
+    try out.append(allocator, '\n');
+    try generated_text.append_fmt_block(allocator, out, 16, "                local.get ${[index]s}\n" ++
+        "                i32.const 1\n" ++
+        "                i32.add\n" ++
+        "                local.set ${[index]s}\n" ++
+        "                br $__list_record_map_value_list_lift_copy_{[asset]d}\n" ++
+        "              end\n" ++
+        "            end\n" ++
+        "            local.get ${[pointer]s}\n" ++
+        "            local.get ${[bytes]s}\n" ++
+        "            i32.const {[alignment]d}\n" ++
+        "            i32.const 0\n" ++
+        "            call ${[realloc]s}\n" ++
+        "            drop\n" ++
+        "            i32.const 0\n" ++
+        "            local.set ${[valid]s}\n" ++
+        "            local.get ${[array]s}\n", .{
+        .index = index_local,
+        .asset = asset_index,
+        .pointer = pointer_local,
+        .bytes = bytes_local,
+        .alignment = alignment,
+        .realloc = realloc_name,
+        .valid = valid_local,
+        .array = array_local,
+    });
+}
+
+fn emit_list_record_lower_record_list(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    recursive: *const value_plan.ValuePlan,
+    node: *const marshal.MarshalNode,
+    config: EmitConfig,
+    parent_stride: u32,
+    parent_offset: u32,
+    path: []const usize,
+    cleanup_label: []const u8,
+) !void {
+    if (node.kind != .list or node.children.len != 1 or
+        (node.children[0].kind != .record and node.children[0].kind != .tuple)) return error.UnsupportedMarshalShape;
+    const element = &node.children[0];
+    for (element.children) |*child| if (child.kind != .scalar and child.kind != .list) return error.UnsupportedMarshalShape;
+    const list_index = try list_record_asset_index(recursive, path, .list);
+    const facts = node.measured orelse return error.MeasuredChildMissing;
+    const pointer_offset = facts.pointer_offset orelse return error.MeasuredResultAreaPointerMissing;
+    const length_offset = facts.length_offset orelse return error.MeasuredResultAreaLengthMissing;
+    const element_stride = facts.element_stride orelse return error.MeasuredElementStrideMissing;
+    const alignment = facts.element_alignment orelse return error.MeasuredElementAlignmentMissing;
+    const pointer_local = try std.fmt.allocPrint(allocator, "__list_record_nested_list_pointer_{d}", .{list_index});
+    defer allocator.free(pointer_local);
+    const length_local = try std.fmt.allocPrint(allocator, "__list_record_nested_list_length_{d}", .{list_index});
+    defer allocator.free(length_local);
+    const bytes_local = try std.fmt.allocPrint(allocator, "__list_record_nested_list_bytes_{d}", .{list_index});
+    defer allocator.free(bytes_local);
+    const bytes64_local = try std.fmt.allocPrint(allocator, "__list_record_nested_list_bytes64_{d}", .{list_index});
+    defer allocator.free(bytes64_local);
+    const index_local = try std.fmt.allocPrint(allocator, "__list_record_nested_list_index_{d}", .{list_index});
+    defer allocator.free(index_local);
+    const array_type = try list_record_nested_array_type_name(allocator, path);
+    defer allocator.free(array_type);
+    var element_path = std.ArrayList(usize).empty;
+    defer element_path.deinit(allocator);
+    try element_path.appendSlice(allocator, path);
+    try element_path.append(allocator, 0);
+    var element_type = std.ArrayList(u8).empty;
+    defer element_type.deinit(allocator);
+    try append_list_record_type_name(allocator, &element_type, element_path.items);
+    const pointer_slot = std.math.add(u32, parent_offset, pointer_offset) catch return error.OffsetOverflow;
+    const length_slot = std.math.add(u32, parent_offset, length_offset) catch return error.OffsetOverflow;
+
+    try emit_list_record_source_field(allocator, out, path);
+    try generated_text.append_fmt_block(allocator, out, 8, "        ref.as_non_null\n        array.len\n        local.set ${[length]s}\n", .{ .length = length_local });
+    try append_copy_byte_count_branch_to_cleanup(allocator, out, length_local, bytes_local, bytes64_local, element_stride, cleanup_label);
+    try generated_text.append_fmt_block(allocator, out, 8, "        i32.const 0\n        i32.const 0\n        i32.const {[alignment]d}\n        local.get ${[bytes]s}\n        call ${[realloc]s}\n        local.set ${[pointer]s}\n", .{ .alignment = alignment, .bytes = bytes_local, .realloc = config.realloc_name, .pointer = pointer_local });
+    try append_list_record_linear_address(allocator, out, "__list_record_pointer", "__list_record_index", parent_stride, pointer_slot, 8);
+    try generated_text.append_fmt_block(allocator, out, 8, "        local.get ${[pointer]s}\n        i32.store\n", .{ .pointer = pointer_local });
+    try append_list_record_linear_address(allocator, out, "__list_record_pointer", "__list_record_index", parent_stride, length_slot, 8);
+    try generated_text.append_fmt_block(allocator, out, 8, "        local.get ${[length]s}\n        i32.store\n", .{ .length = length_local });
+    try emit_span_guard_branch_to_cleanup(allocator, out, pointer_local, bytes_local, cleanup_label);
+    try generated_text.append_fmt_block(allocator, out, 8, "        i32.const 0\n        local.set ${[index]s}\n        block $__list_record_nested_record_list_done_{[asset]d}\n        loop $__list_record_nested_record_list_copy_{[asset]d}\n          local.get ${[index]s}\n          local.get ${[length]s}\n          i32.ge_u\n          br_if $__list_record_nested_record_list_done_{[asset]d}\n", .{ .index = index_local, .length = length_local, .asset = list_index });
+    try emit_list_record_lower_record_list_fields(allocator, out, recursive, element, element_path.items, pointer_local, index_local, element_stride, array_type, element_type.items, config, cleanup_label);
+    try generated_text.append_fmt_block(allocator, out, 8, "        local.get ${[index]s}\n        i32.const 1\n        i32.add\n        local.set ${[index]s}\n        br $__list_record_nested_record_list_copy_{[asset]d}\n        end\n        end\n", .{ .index = index_local, .asset = list_index });
+}
+
+fn emit_list_record_lower_record_list_fields(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    recursive: *const value_plan.ValuePlan,
+    node: *const marshal.MarshalNode,
+    element_path: []const usize,
+    pointer_local: []const u8,
+    index_local: []const u8,
+    stride: u32,
+    array_type: []const u8,
+    element_type: []const u8,
+    config: EmitConfig,
+    cleanup_label: []const u8,
+) !void {
+    if (node.kind != .record and node.kind != .tuple) return error.UnsupportedMarshalShape;
+    for (node.children, 0..) |*child, field_index| {
+        const facts = child.measured orelse return error.MeasuredChildMissing;
+        switch (child.kind) {
+            .scalar => {
+                try append_list_record_linear_address(allocator, out, pointer_local, index_local, stride, facts.offset, 12);
+                try emit_list_record_source_field(allocator, out, element_path[0 .. element_path.len - 1]);
+                try generated_text.append_fmt_block(allocator, out, 12, "            ref.as_non_null\n            local.get ${[index]s}\n            array.get {[array]s}\n            ref.as_non_null\n            struct.get {[type]s} $field{[field]d}\n", .{ .index = index_local, .array = array_type, .type = element_type, .field = field_index });
+                try out.appendSlice(allocator, "            ");
+                try out.appendSlice(allocator, canonical_scalar_list_store_instruction(child.scalar_kind orelse return error.UnsupportedMarshalShape));
+                try out.append(allocator, '\n');
+            },
+            .list => try emit_list_record_lower_record_list_field_list(
+                allocator,
+                out,
+                recursive,
+                child,
+                element_path,
+                field_index,
+                pointer_local,
+                index_local,
+                stride,
+                array_type,
+                element_type,
+                config,
+                cleanup_label,
+            ),
+            else => return error.UnsupportedMarshalShape,
+        }
+    }
+}
+
+fn emit_list_record_lower_record_list_field_list(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    recursive: *const value_plan.ValuePlan,
+    node: *const marshal.MarshalNode,
+    element_path: []const usize,
+    field_index: usize,
+    pointer_local: []const u8,
+    index_local: []const u8,
+    stride: u32,
+    array_type: []const u8,
+    element_type: []const u8,
+    config: EmitConfig,
+    cleanup_label: []const u8,
+) !void {
+    if (node.kind != .list or node.children.len != 1 or node.children[0].kind != .scalar) return error.UnsupportedMarshalShape;
+    var field_path = std.ArrayList(usize).empty;
+    defer field_path.deinit(allocator);
+    try field_path.appendSlice(allocator, element_path);
+    try field_path.append(allocator, field_index);
+    const list_index = try list_record_asset_index(recursive, field_path.items, .list);
+    const facts = node.measured orelse return error.MeasuredChildMissing;
+    const pointer_offset = facts.pointer_offset orelse return error.MeasuredResultAreaPointerMissing;
+    const length_offset = facts.length_offset orelse return error.MeasuredResultAreaLengthMissing;
+    const element_stride = facts.element_stride orelse return error.MeasuredElementStrideMissing;
+    const alignment = facts.element_alignment orelse return error.MeasuredElementAlignmentMissing;
+    const pointer_name = try std.fmt.allocPrint(allocator, "__list_record_nested_list_pointer_{d}", .{list_index});
+    defer allocator.free(pointer_name);
+    const length_name = try std.fmt.allocPrint(allocator, "__list_record_nested_list_length_{d}", .{list_index});
+    defer allocator.free(length_name);
+    const bytes_name = try std.fmt.allocPrint(allocator, "__list_record_nested_list_bytes_{d}", .{list_index});
+    defer allocator.free(bytes_name);
+    const bytes64_name = try std.fmt.allocPrint(allocator, "__list_record_nested_list_bytes64_{d}", .{list_index});
+    defer allocator.free(bytes64_name);
+    const index_name = try std.fmt.allocPrint(allocator, "__list_record_nested_list_index_{d}", .{list_index});
+    defer allocator.free(index_name);
+    const pointer_slot = std.math.add(u32, facts.offset, pointer_offset) catch return error.OffsetOverflow;
+    const length_slot = std.math.add(u32, facts.offset, length_offset) catch return error.OffsetOverflow;
+
+    try emit_list_record_source_field(allocator, out, element_path[0 .. element_path.len - 1]);
+    try generated_text.append_fmt_block(allocator, out, 12, "            ref.as_non_null\n            local.get ${[outer_index]s}\n            array.get {[array]s}\n            ref.as_non_null\n            struct.get {[type]s} $field{[field]d}\n            ref.as_non_null\n            array.len\n            local.set ${[length]s}\n", .{
+        .outer_index = index_local,
+        .array = array_type,
+        .type = element_type,
+        .field = field_index,
+        .length = length_name,
+    });
+    try append_copy_byte_count_branch_to_cleanup(allocator, out, length_name, bytes_name, bytes64_name, element_stride, cleanup_label);
+    try generated_text.append_fmt_block(allocator, out, 12, "            i32.const 0\n            i32.const 0\n            i32.const {[alignment]d}\n            local.get ${[bytes]s}\n            call ${[realloc]s}\n            local.set ${[pointer]s}\n", .{
+        .alignment = alignment,
+        .bytes = bytes_name,
+        .realloc = config.realloc_name,
+        .pointer = pointer_name,
+    });
+    try append_list_record_linear_address(allocator, out, pointer_local, index_local, stride, pointer_slot, 12);
+    try generated_text.append_fmt_block(allocator, out, 12, "            local.get ${[pointer]s}\n            i32.store\n", .{ .pointer = pointer_name });
+    try append_list_record_linear_address(allocator, out, pointer_local, index_local, stride, length_slot, 12);
+    try generated_text.append_fmt_block(allocator, out, 12, "            local.get ${[length]s}\n            i32.store\n", .{ .length = length_name });
+    try emit_span_guard_branch_to_cleanup(allocator, out, pointer_name, bytes_name, cleanup_label);
+    try generated_text.append_fmt_block(allocator, out, 12, "            i32.const 0\n            local.set ${[index]s}\n            block $__list_record_nested_record_field_list_done_{[asset]d}\n              loop $__list_record_nested_record_field_list_copy_{[asset]d}\n                local.get ${[index]s}\n                local.get ${[length]s}\n                i32.ge_u\n                br_if $__list_record_nested_record_field_list_done_{[asset]d}\n", .{
+        .index = index_name,
+        .length = length_name,
+        .asset = list_index,
+    });
+    try append_list_record_linear_address(allocator, out, pointer_name, index_name, element_stride, 0, 16);
+    try emit_list_record_source_field(allocator, out, element_path[0 .. element_path.len - 1]);
+    try generated_text.append_fmt_block(allocator, out, 16, "                ref.as_non_null\n                local.get ${[outer_index]s}\n                array.get {[array]s}\n                ref.as_non_null\n                struct.get {[type]s} $field{[field]d}\n                ref.as_non_null\n                local.get ${[index]s}\n                array.get {[scalar_array]s}\n                {[store]s}\n", .{
+        .outer_index = index_local,
+        .array = array_type,
+        .type = element_type,
+        .field = field_index,
+        .index = index_name,
+        .scalar_array = canonical_scalar_list_gc_type(node.children[0].scalar_kind orelse return error.UnsupportedMarshalShape),
+        .store = canonical_scalar_list_store_instruction(node.children[0].scalar_kind.?),
+    });
+    try generated_text.append_fmt_block(allocator, out, 16, "                local.get ${[index]s}\n                i32.const 1\n                i32.add\n                local.set ${[index]s}\n                br $__list_record_nested_record_field_list_copy_{[asset]d}\n              end\n            end\n", .{ .index = index_name, .asset = list_index });
+}
+
+fn emit_list_record_lift_map_value_aggregate_nested_list(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    recursive: *const value_plan.ValuePlan,
+    node: *const marshal.MarshalNode,
+    map_path: []const usize,
+    field_path: []const usize,
+    map_index: usize,
+    map_pointer_local: []const u8,
+    map_stride: u32,
+    base_offset: u32,
+    realloc_name: []const u8,
+    cleanup_label: []const u8,
+) !void {
+    if (node.children.len != 1 or node.children[0].kind != .list or node.children[0].children.len != 1 or node.children[0].children[0].kind != .scalar) return error.UnsupportedMarshalShape;
+    var outer_path = std.ArrayList(usize).empty;
+    defer outer_path.deinit(allocator);
+    try outer_path.appendSlice(allocator, map_path);
+    try outer_path.append(allocator, 1);
+    try outer_path.appendSlice(allocator, field_path);
+    const outer_asset = try list_record_asset_index(recursive, outer_path.items, .list);
+    var inner_path = std.ArrayList(usize).empty;
+    defer inner_path.deinit(allocator);
+    try inner_path.appendSlice(allocator, outer_path.items);
+    try inner_path.append(allocator, 0);
+    const inner_asset = try list_record_asset_index(recursive, inner_path.items, .list);
+    const outer = node.measured orelse return error.MeasuredChildMissing;
+    const inner = node.children[0].measured orelse return error.MeasuredChildMissing;
+    const outer_array_type = try list_record_nested_array_type_name(allocator, outer_path.items);
+    defer allocator.free(outer_array_type);
+    const scalar_kind = node.children[0].children[0].scalar_kind orelse return error.UnsupportedMarshalShape;
+    const inner_array_type = canonical_scalar_list_gc_type(scalar_kind);
+
+    const op = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_pointer_{d}", .{outer_asset});
+    defer allocator.free(op);
+    const ol = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_length_{d}", .{outer_asset});
+    defer allocator.free(ol);
+    const ob = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_bytes_{d}", .{outer_asset});
+    defer allocator.free(ob);
+    const ob64 = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_bytes64_{d}", .{outer_asset});
+    defer allocator.free(ob64);
+    const oi = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_index_{d}", .{outer_asset});
+    defer allocator.free(oi);
+    const ov = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_valid_{d}", .{outer_asset});
+    defer allocator.free(ov);
+    const oa = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_array_{d}", .{outer_asset});
+    defer allocator.free(oa);
+    const ip = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_pointer_{d}", .{inner_asset});
+    defer allocator.free(ip);
+    const il = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_length_{d}", .{inner_asset});
+    defer allocator.free(il);
+    const ib = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_bytes_{d}", .{inner_asset});
+    defer allocator.free(ib);
+    const ib64 = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_bytes64_{d}", .{inner_asset});
+    defer allocator.free(ib64);
+    const ii = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_index_{d}", .{inner_asset});
+    defer allocator.free(ii);
+    const iv = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_valid_{d}", .{inner_asset});
+    defer allocator.free(iv);
+    const ia = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_array_{d}", .{inner_asset});
+    defer allocator.free(ia);
+    const mi = try std.fmt.allocPrint(allocator, "__list_record_map_index_{d}", .{map_index});
+    defer allocator.free(mi);
+    const outer_slot = std.math.add(u32, base_offset, outer.pointer_offset orelse return error.MeasuredResultAreaPointerMissing) catch return error.OffsetOverflow;
+    const outer_len_slot = std.math.add(u32, base_offset, outer.length_offset orelse return error.MeasuredResultAreaLengthMissing) catch return error.OffsetOverflow;
+
+    try append_list_record_linear_address(allocator, out, map_pointer_local, mi, map_stride, outer_slot, 12);
+    try generated_text.append_fmt_block(allocator, out, 12, "            i32.load\n            local.set ${[p]s}\n", .{ .p = op });
+    try append_list_record_linear_address(allocator, out, map_pointer_local, mi, map_stride, outer_len_slot, 12);
+    try generated_text.append_fmt_block(allocator, out, 12, "            i32.load\n            local.set ${[l]s}\n", .{ .l = ol });
+    try append_copy_byte_count_branch_to_cleanup(allocator, out, ol, ob, ob64, outer.element_stride orelse return error.MeasuredElementStrideMissing, cleanup_label);
+    try emit_span_guard_branch_to_cleanup(allocator, out, op, ob, cleanup_label);
+    try generated_text.append_fmt_block(allocator, out, 12, "            i32.const 1\n            local.set ${[v]s}\n" ++
+        "            local.get ${[l]s}\n            array.new_default {[type]s}\n            local.set ${[a]s}\n" ++
+        "            i32.const 0\n            local.set ${[i]s}\n" ++
+        "            block $__list_record_map_value_list_lift_done_{[asset]d}\n" ++
+        "              loop $__list_record_map_value_list_lift_copy_{[asset]d}\n" ++
+        "                local.get ${[i]s}\n                local.get ${[l]s}\n                i32.ge_u\n" ++
+        "                br_if $__list_record_map_value_list_lift_done_{[asset]d}\n", .{ .v = ov, .l = ol, .type = outer_array_type, .a = oa, .i = oi, .asset = outer_asset });
+
+    try append_list_record_linear_address(allocator, out, op, oi, outer.element_stride.?, inner.pointer_offset orelse return error.MeasuredResultAreaPointerMissing, 16);
+    try generated_text.append_fmt_block(allocator, out, 16, "                i32.load\n                local.set ${[p]s}\n", .{ .p = ip });
+    try append_list_record_linear_address(allocator, out, op, oi, outer.element_stride.?, inner.length_offset orelse return error.MeasuredResultAreaLengthMissing, 16);
+    try generated_text.append_fmt_block(allocator, out, 16, "                i32.load\n                local.set ${[l]s}\n", .{ .l = il });
+    try append_copy_byte_count_branch_to_cleanup(allocator, out, il, ib, ib64, inner.element_stride orelse return error.MeasuredElementStrideMissing, cleanup_label);
+    try emit_span_guard_branch_to_cleanup(allocator, out, ip, ib, cleanup_label);
+    try generated_text.append_fmt_block(allocator, out, 16, "                i32.const 1\n                local.set ${[v]s}\n" ++
+        "                local.get ${[l]s}\n            array.new_default {[type]s}\n            local.set ${[a]s}\n" ++
+        "                i32.const 0\n                local.set ${[i]s}\n" ++
+        "                block $__list_record_map_value_list_inner_lift_done_{[asset]d}\n" ++
+        "                  loop $__list_record_map_value_list_inner_lift_copy_{[asset]d}\n" ++
+        "                    local.get ${[i]s}\n                    local.get ${[l]s}\n                    i32.ge_u\n" ++
+        "                    br_if $__list_record_map_value_list_inner_lift_done_{[asset]d}\n" ++
+        "                    local.get ${[a]s}\n                    local.get ${[i]s}\n", .{ .v = iv, .l = il, .type = inner_array_type, .a = ia, .i = ii, .asset = inner_asset });
+    try append_list_record_linear_address(allocator, out, ip, ii, inner.element_stride.?, node.children[0].children[0].measured.?.offset, 20);
+    try out.appendSlice(allocator, "                    ");
+    try out.appendSlice(allocator, canonical_scalar_list_load_instruction(scalar_kind));
+    try out.appendSlice(allocator, "\n                    array.set ");
+    try out.appendSlice(allocator, inner_array_type);
+    try out.append(allocator, '\n');
+    try generated_text.append_fmt_block(allocator, out, 20, "                    local.get ${[i]s}\n                    i32.const 1\n                    i32.add\n                    local.set ${[i]s}\n" ++
+        "                    br $__list_record_map_value_list_inner_lift_copy_{[asset]d}\n                  end\n                end\n" ++
+        "                local.get ${[p]s}\n                local.get ${[b]s}\n                i32.const {[alignment]d}\n" ++
+        "                i32.const 0\n                call ${[realloc]s}\n                drop\n                i32.const 0\n                local.set ${[v]s}\n" ++
+        "                local.get ${[outer]s}\n                local.get ${[outer_i]s}\n                local.get ${[inner]s}\n                array.set {[outer_type]s}\n" ++
+        "                local.get ${[outer_i]s}\n                i32.const 1\n                i32.add\n                local.set ${[outer_i]s}\n" ++
+        "                br $__list_record_map_value_list_lift_copy_{[outer_asset]d}\n              end\n            end\n" ++
+        "            local.get ${[outer_p]s}\n            local.get ${[outer_b]s}\n            i32.const {[outer_align]d}\n" ++
+        "            i32.const 0\n            call ${[realloc]s}\n            drop\n            i32.const 0\n            local.set ${[outer_v]s}\n" ++
+        "            local.get ${[outer]s}\n", .{
+        .i = ii,
+        .asset = inner_asset,
+        .p = ip,
+        .b = ib,
+        .alignment = inner.element_alignment orelse return error.MeasuredElementAlignmentMissing,
+        .realloc = realloc_name,
+        .v = iv,
+        .outer = oa,
+        .outer_i = oi,
+        .inner = ia,
+        .outer_type = outer_array_type,
+        .outer_asset = outer_asset,
+        .outer_p = op,
+        .outer_b = ob,
+        .outer_align = outer.element_alignment orelse return error.MeasuredElementAlignmentMissing,
+        .outer_v = ov,
+    });
+}
+
+fn list_record_map_value_list_node(node: *const marshal.MarshalNode) ?*const marshal.MarshalNode {
+    if (node.kind != .list or node.children.len != 1) return null;
+    const element = &node.children[0];
+    return if (element.kind == .scalar or element.kind == .tuple or element.kind == .record) element else null;
+}
+
+fn list_record_nested_map_type_name(allocator: std.mem.Allocator, path: []const usize) ![]u8 {
+    var nested_path = std.ArrayList(usize).empty;
+    defer nested_path.deinit(allocator);
+    try nested_path.appendSlice(allocator, path);
+    try nested_path.append(allocator, 1);
+    return list_record_map_type_name(allocator, nested_path.items);
+}
+
+fn emit_list_record_map_source_ref(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    recursive: *const value_plan.ValuePlan,
+    root_path: []const usize,
+    target_path: []const usize,
+) !void {
+    if (root_path.len == 0 or target_path.len < root_path.len or
+        !std.mem.eql(usize, root_path, target_path[0..root_path.len]))
+    {
+        return error.UnsupportedMarshalShape;
+    }
+    try emit_list_record_source_field(allocator, out, root_path);
+    var current_path = std.ArrayList(usize).empty;
+    defer current_path.deinit(allocator);
+    try current_path.appendSlice(allocator, root_path);
+    for (target_path[root_path.len..]) |segment| {
+        if (segment != 1) return error.UnsupportedMarshalShape;
+        const map_name = try list_record_map_type_name(allocator, current_path.items);
+        defer allocator.free(map_name);
+        const values_name = try std.fmt.allocPrint(allocator, "{s}_values", .{map_name});
+        defer allocator.free(values_name);
+        const asset_index = try list_record_asset_index(recursive, current_path.items, .map);
+        const index_local = if (current_path.items.len == root_path.len)
+            try std.fmt.allocPrint(allocator, "__list_record_map_index_{d}", .{asset_index})
+        else
+            try std.fmt.allocPrint(allocator, "__list_record_map_value_map_index_{d}", .{asset_index});
+        defer allocator.free(index_local);
+        try generated_text.append_fmt_block(allocator, out, 8, "        ref.as_non_null\n" ++
+            "        struct.get {[map]s} $values\n" ++
+            "        ref.as_non_null\n" ++
+            "        local.get ${[index]s}\n" ++
+            "        array.get {[values]s}\n" ++
+            "        ref.as_non_null\n", .{ .map = map_name, .index = index_local, .values = values_name });
+        try current_path.append(allocator, segment);
+    }
+}
+
+fn emit_list_record_lower_map(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    recursive: *const value_plan.ValuePlan,
+    node: *const marshal.MarshalNode,
+    config: EmitConfig,
+    stride: u32,
+    base_offset: u32,
+    path: []const usize,
+    map_index: usize,
+    cleanup_label: []const u8,
+) !void {
+    if (node.kind != .map or node.children.len != 2 or node.children[0].kind != .scalar or
+        (node.children[1].kind != .scalar and node.children[1].kind != .list and
+            node.children[1].kind != .map and node.children[1].kind != .record and node.children[1].kind != .tuple))
+    {
+        return error.UnsupportedMarshalShape;
+    }
+    const map_name = try list_record_map_type_name(allocator, path);
+    defer allocator.free(map_name);
+    const keys_name = try std.fmt.allocPrint(allocator, "{s}_keys", .{map_name});
+    defer allocator.free(keys_name);
+    const values_name = try std.fmt.allocPrint(allocator, "{s}_values", .{map_name});
+    defer allocator.free(values_name);
+    const key_get = try tuple_map_array_get_instruction(allocator, node.children[0].scalar_kind orelse return error.UnsupportedMarshalShape, keys_name);
+    defer allocator.free(key_get);
+    const value_get = if (node.children[1].kind == .scalar)
+        try tuple_map_array_get_instruction(allocator, node.children[1].scalar_kind orelse return error.UnsupportedMarshalShape, values_name)
+    else
+        try allocator.dupe(u8, "");
+    defer allocator.free(value_get);
+    const map_facts = node.measured orelse return error.MeasuredChildMissing;
+    const pointer_offset = map_facts.pointer_offset orelse return error.MeasuredResultAreaPointerMissing;
+    const length_offset = map_facts.length_offset orelse return error.MeasuredResultAreaLengthMissing;
+    const map_stride = map_facts.element_stride orelse return error.MeasuredElementStrideMissing;
+    const map_alignment = map_facts.element_alignment orelse return error.MeasuredElementAlignmentMissing;
+    const map_index_local = try std.fmt.allocPrint(allocator, "__list_record_map_index_{d}", .{map_index});
+    defer allocator.free(map_index_local);
+    const map_pointer_local = try std.fmt.allocPrint(allocator, "__list_record_map_pointer_{d}", .{map_index});
+    defer allocator.free(map_pointer_local);
+    const map_length_local = try std.fmt.allocPrint(allocator, "__list_record_map_length_{d}", .{map_index});
+    defer allocator.free(map_length_local);
+    const map_bytes_local = try std.fmt.allocPrint(allocator, "__list_record_map_bytes_{d}", .{map_index});
+    defer allocator.free(map_bytes_local);
+    const map_bytes64_local = try std.fmt.allocPrint(allocator, "__list_record_map_bytes64_{d}", .{map_index});
+    defer allocator.free(map_bytes64_local);
+    const slot_pointer_offset = std.math.add(u32, base_offset, pointer_offset) catch return error.OffsetOverflow;
+    const slot_length_offset = std.math.add(u32, base_offset, length_offset) catch return error.OffsetOverflow;
+
+    try emit_list_record_source_field(allocator, out, path);
+    try generated_text.append_fmt_block(allocator, out, 8, "        ref.as_non_null\n" ++
+        "        struct.get {[map]s} $len\n" ++
+        "        local.set ${[length]s}\n", .{ .map = map_name, .length = map_length_local });
+    for ([_][]const u8{ "keys", "values" }) |field_name| {
+        try emit_list_record_source_field(allocator, out, path);
+        try generated_text.append_fmt_block(allocator, out, 8, "        ref.as_non_null\n" ++
+            "        struct.get {[map]s} ${[field]s}\n" ++
+            "        ref.as_non_null\n" ++
+            "        array.len\n" ++
+            "        local.get ${[length]s}\n" ++
+            "        i32.lt_u\n" ++
+            "        if unreachable end\n", .{ .map = map_name, .field = field_name, .length = map_length_local });
+    }
+    try append_copy_byte_count_for_locals(allocator, out, map_length_local, map_bytes_local, map_bytes64_local, map_stride);
+    try generated_text.append_fmt_block(allocator, out, 8, "        i32.const 0\n" ++
+        "        i32.const 0\n" ++
+        "        i32.const {[alignment]d}\n" ++
+        "        local.get ${[bytes]s}\n" ++
+        "        call ${[realloc]s}\n" ++
+        "        local.set ${[pointer]s}\n", .{ .alignment = map_alignment, .bytes = map_bytes_local, .realloc = config.realloc_name, .pointer = map_pointer_local });
+    try emit_span_guard_branch_to_cleanup(allocator, out, map_pointer_local, map_bytes_local, cleanup_label);
+    try generated_text.append_fmt_block(allocator, out, 8, "        local.get ${[pointer]s}\n        i32.const 0\n        local.get ${[bytes]s}\n        memory.fill\n", .{ .pointer = map_pointer_local, .bytes = map_bytes_local });
+    try append_list_record_linear_address(allocator, out, "__list_record_pointer", "__list_record_index", stride, slot_pointer_offset, 8);
+    try generated_text.append_fmt_block(allocator, out, 8, "        local.get ${[pointer]s}\n        i32.store\n", .{ .pointer = map_pointer_local });
+    try append_list_record_linear_address(allocator, out, "__list_record_pointer", "__list_record_index", stride, slot_length_offset, 8);
+    try generated_text.append_fmt_block(allocator, out, 8, "        local.get ${[length]s}\n        i32.store\n", .{ .length = map_length_local });
+    try generated_text.append_fmt_block(allocator, out, 8, "        i32.const 0\n" ++
+        "        local.set ${[index]s}\n" ++
+        "        block $__list_record_map_done_{[map_index]d}\n" ++
+        "          loop $__list_record_map_copy_{[map_index]d}\n" ++
+        "            local.get ${[index]s}\n" ++
+        "            local.get ${[length]s}\n" ++
+        "            i32.ge_u\n" ++
+        "            br_if $__list_record_map_done_{[map_index]d}\n", .{ .index = map_index_local, .length = map_length_local, .map_index = map_index });
+    const key_field = .{
+        .offset = node.children[0].measured.?.offset,
+        .get = key_get,
+        .store = canonical_scalar_list_store_instruction(node.children[0].scalar_kind.?),
+        .name = "keys",
+    };
+    const value_field = .{
+        .offset = node.children[1].measured.?.offset,
+        .get = value_get,
+        .store = if (node.children[1].kind == .scalar)
+            canonical_scalar_list_store_instruction(node.children[1].scalar_kind.?)
+        else
+            "",
+        .name = "values",
+    };
+    for ([_]@TypeOf(key_field){key_field}) |field| {
+        try generated_text.append_fmt_block(allocator, out, 12, "            local.get ${[pointer]s}\n" ++
+            "            local.get ${[index]s}\n" ++
+            "            i32.const {[stride]d}\n" ++
+            "            i32.mul\n" ++
+            "            i32.add\n" ++
+            "            i32.const {[offset]d}\n" ++
+            "            i32.add\n", .{ .pointer = map_pointer_local, .index = map_index_local, .stride = map_stride, .offset = field.offset });
+        try emit_list_record_source_field(allocator, out, path);
+        try generated_text.append_fmt_block(allocator, out, 12, "            ref.as_non_null\n" ++
+            "            struct.get {[map]s} ${[field]s}\n" ++
+            "            ref.as_non_null\n" ++
+            "            local.get ${[index]s}\n" ++
+            "            {[get]s}\n" ++
+            "            {[store]s}\n", .{ .map = map_name, .field = field.name, .index = map_index_local, .get = field.get, .store = field.store });
+    }
+    if (node.children[1].kind == .scalar) {
+        try generated_text.append_fmt_block(allocator, out, 12, "            local.get ${[pointer]s}\n" ++
+            "            local.get ${[index]s}\n" ++
+            "            i32.const {[stride]d}\n" ++
+            "            i32.mul\n" ++
+            "            i32.add\n" ++
+            "            i32.const {[offset]d}\n" ++
+            "            i32.add\n", .{ .pointer = map_pointer_local, .index = map_index_local, .stride = map_stride, .offset = value_field.offset });
+        try emit_list_record_source_field(allocator, out, path);
+        try generated_text.append_fmt_block(allocator, out, 12, "            ref.as_non_null\n" ++
+            "            struct.get {[map]s} $values\n" ++
+            "            ref.as_non_null\n" ++
+            "            local.get ${[index]s}\n" ++
+            "            {[get]s}\n" ++
+            "            {[store]s}\n", .{ .map = map_name, .index = map_index_local, .get = value_get, .store = value_field.store });
+    } else if (node.children[1].kind == .list) {
+        try emit_list_record_lower_map_value_list(
+            allocator,
+            out,
+            recursive,
+            node,
+            config,
+            path,
+            map_index,
+            map_name,
+            map_pointer_local,
+            map_index_local,
+            map_stride,
+            cleanup_label,
+        );
+    } else if (node.children[1].kind == .map) {
+        var nested_path = std.ArrayList(usize).empty;
+        defer nested_path.deinit(allocator);
+        try nested_path.appendSlice(allocator, path);
+        try nested_path.append(allocator, 1);
+        const nested_asset_index = try list_record_asset_index(recursive, nested_path.items, .map);
+        try emit_list_record_lower_map_value_map_recursive(
+            allocator,
+            out,
+            recursive,
+            node,
+            config,
+            path,
+            path,
+            map_index,
+            map_name,
+            map_pointer_local,
+            map_index_local,
+            map_stride,
+            nested_asset_index,
+            cleanup_label,
+        );
+    } else if (node.children[1].kind == .record or node.children[1].kind == .tuple) {
+        var field_path = std.ArrayList(usize).empty;
+        defer field_path.deinit(allocator);
+        const value_offset = node.children[1].measured.?.offset;
+        try emit_list_record_lower_map_value_aggregate_fields(
+            allocator,
+            out,
+            recursive,
+            &node.children[1],
+            path,
+            &field_path,
+            map_index,
+            map_pointer_local,
+            map_stride,
+            value_offset,
+            config,
+            cleanup_label,
+        );
+    } else return error.UnsupportedMarshalShape;
+    try generated_text.append_fmt_block(allocator, out, 12, "            local.get ${[index]s}\n" ++
+        "            i32.const 1\n" ++
+        "            i32.add\n" ++
+        "            local.set ${[index]s}\n" ++
+        "            br $__list_record_map_copy_{[map_index]d}\n" ++
+        "          end\n" ++
+        "        end\n", .{ .index = map_index_local, .map_index = map_index });
+}
+
+fn emit_list_record_lower_map_value_list(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    recursive: *const value_plan.ValuePlan,
+    node: *const marshal.MarshalNode,
+    config: EmitConfig,
+    path: []const usize,
+    map_index: usize,
+    map_name: []const u8,
+    map_pointer_local: []const u8,
+    map_index_local: []const u8,
+    map_stride: u32,
+    cleanup_label: []const u8,
+) !void {
+    const value_list = list_record_map_value_list_node(&node.children[1]) orelse return error.UnsupportedMarshalShape;
+    const value_facts = node.children[1].measured orelse return error.MeasuredChildMissing;
+    const nested_facts = node.children[1].measured orelse return error.MeasuredChildMissing;
+    const nested_stride = nested_facts.element_stride orelse return error.MeasuredElementStrideMissing;
+    const nested_alignment = nested_facts.element_alignment orelse return error.MeasuredElementAlignmentMissing;
+    const nested_pointer_offset = nested_facts.pointer_offset orelse return error.MeasuredResultAreaPointerMissing;
+    const nested_length_offset = nested_facts.length_offset orelse return error.MeasuredResultAreaLengthMissing;
+    var nested_path = std.ArrayList(usize).empty;
+    defer nested_path.deinit(allocator);
+    try nested_path.appendSlice(allocator, path);
+    try nested_path.append(allocator, 1);
+    const nested_asset_index = try list_record_asset_index(recursive, nested_path.items, .list);
+    var owned_array_name: ?[]u8 = null;
+    defer if (owned_array_name) |name| allocator.free(name);
+    const array_name: []const u8 = if (value_list.kind == .scalar)
+        canonical_scalar_list_gc_type(value_list.scalar_kind orelse return error.UnsupportedMarshalShape)
+    else blk: {
+        owned_array_name = try list_record_map_value_list_array_type_name(allocator, path);
+        break :blk owned_array_name.?;
+    };
+    const nested_array_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_{d}", .{nested_asset_index});
+    defer allocator.free(nested_array_local);
+    const nested_pointer_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_pointer_{d}", .{nested_asset_index});
+    defer allocator.free(nested_pointer_local);
+    const nested_length_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_length_{d}", .{nested_asset_index});
+    defer allocator.free(nested_length_local);
+    const nested_bytes_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_bytes_{d}", .{nested_asset_index});
+    defer allocator.free(nested_bytes_local);
+    const nested_bytes64_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_bytes64_{d}", .{nested_asset_index});
+    defer allocator.free(nested_bytes64_local);
+    const nested_index_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_index_{d}", .{nested_asset_index});
+    defer allocator.free(nested_index_local);
+    const value_pointer_slot = std.math.add(u32, value_facts.offset, nested_pointer_offset) catch return error.OffsetOverflow;
+    const value_length_slot = std.math.add(u32, value_facts.offset, nested_length_offset) catch return error.OffsetOverflow;
+
+    const values_name = try std.fmt.allocPrint(allocator, "{s}_values", .{map_name});
+    defer allocator.free(values_name);
+    try emit_list_record_source_field(allocator, out, path);
+    try generated_text.append_fmt_block(allocator, out, 12, "            ref.as_non_null\n" ++
+        "            struct.get {[map]s} $values\n" ++
+        "            ref.as_non_null\n" ++
+        "            local.get ${[index]s}\n" ++
+        "            array.get {[values]s}\n" ++
+        "            ref.as_non_null\n" ++
+        "            local.set ${[array]s}\n" ++
+        "            local.get ${[array]s}\n" ++
+        "            array.len\n" ++
+        "            local.set ${[length]s}\n", .{ .map = map_name, .index = map_index_local, .values = values_name, .array = nested_array_local, .length = nested_length_local });
+
+    try append_copy_byte_count_for_locals(allocator, out, nested_length_local, nested_bytes_local, nested_bytes64_local, nested_stride);
+    try generated_text.append_fmt_block(allocator, out, 12, "            i32.const 0\n" ++
+        "            i32.const 0\n" ++
+        "            i32.const {[alignment]d}\n" ++
+        "            local.get ${[bytes]s}\n" ++
+        "            call ${[realloc]s}\n" ++
+        "            local.set ${[pointer]s}\n", .{ .alignment = nested_alignment, .bytes = nested_bytes_local, .realloc = config.realloc_name, .pointer = nested_pointer_local });
+    try emit_span_guard_branch_to_cleanup(allocator, out, nested_pointer_local, nested_bytes_local, cleanup_label);
+    try append_list_record_linear_address(allocator, out, map_pointer_local, map_index_local, map_stride, value_pointer_slot, 12);
+    try generated_text.append_fmt_block(allocator, out, 12, "            local.get ${[pointer]s}\n            i32.store\n", .{ .pointer = nested_pointer_local });
+    try append_list_record_linear_address(allocator, out, map_pointer_local, map_index_local, map_stride, value_length_slot, 12);
+    try generated_text.append_fmt_block(allocator, out, 12, "            local.get ${[length]s}\n            i32.store\n", .{ .length = nested_length_local });
+    try generated_text.append_fmt_block(allocator, out, 12, "            i32.const 0\n" ++
+        "            local.set ${[index]s}\n" ++
+        "            block $__list_record_map_value_list_done_{[map_index]d}\n" ++
+        "              loop $__list_record_map_value_list_copy_{[map_index]d}\n" ++
+        "                local.get ${[index]s}\n" ++
+        "                local.get ${[length]s}\n" ++
+        "                i32.ge_u\n" ++
+        "                br_if $__list_record_map_value_list_done_{[map_index]d}\n", .{ .map_index = nested_asset_index, .index = nested_index_local, .length = nested_length_local });
+
+    var nested_field_path = std.ArrayList(usize).empty;
+    defer nested_field_path.deinit(allocator);
+    try emit_list_record_map_value_list_lower_fields(
+        allocator,
+        out,
+        recursive,
+        value_list,
+        config,
+        nested_stride,
+        0,
+        path,
+        &nested_field_path,
+        map_index,
+        nested_pointer_local,
+        nested_array_local,
+        nested_index_local,
+        array_name,
+        cleanup_label,
+    );
+    try generated_text.append_fmt_block(allocator, out, 16, "                local.get ${[index]s}\n" ++
+        "                i32.const 1\n" ++
+        "                i32.add\n" ++
+        "                local.set ${[index]s}\n" ++
+        "                br $__list_record_map_value_list_copy_{[map_index]d}\n" ++
+        "              end\n" ++
+        "            end\n", .{ .map_index = nested_asset_index, .index = nested_index_local });
+}
+
+fn emit_list_record_lower_map_value_map_recursive(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    recursive: *const value_plan.ValuePlan,
+    parent_map: *const marshal.MarshalNode,
+    config: EmitConfig,
+    root_path: []const usize,
+    parent_path: []const usize,
+    parent_map_asset_index: usize,
+    parent_map_name: []const u8,
+    parent_pointer_local: []const u8,
+    parent_index_local: []const u8,
+    parent_stride: u32,
+    child_asset_index: usize,
+    cleanup_label: []const u8,
+) !void {
+    if (parent_map.kind != .map or parent_map.children.len != 2 or parent_map.children[0].kind != .scalar) {
+        return error.UnsupportedMarshalShape;
+    }
+    const child_map = &parent_map.children[1];
+    if (child_map.kind != .map or child_map.children.len != 2 or child_map.children[0].kind != .scalar) {
+        return error.UnsupportedMarshalShape;
+    }
+    const facts = child_map.measured orelse return error.MeasuredChildMissing;
+    const child_stride = facts.element_stride orelse return error.MeasuredElementStrideMissing;
+    const child_alignment = facts.element_alignment orelse return error.MeasuredElementAlignmentMissing;
+    const child_pointer_offset = facts.pointer_offset orelse return error.MeasuredResultAreaPointerMissing;
+    const child_length_offset = facts.length_offset orelse return error.MeasuredResultAreaLengthMissing;
+    const slot_pointer_offset = std.math.add(u32, facts.offset, child_pointer_offset) catch return error.OffsetOverflow;
+    const slot_length_offset = std.math.add(u32, facts.offset, child_length_offset) catch return error.OffsetOverflow;
+
+    var child_path = std.ArrayList(usize).empty;
+    defer child_path.deinit(allocator);
+    try child_path.appendSlice(allocator, parent_path);
+    try child_path.append(allocator, 1);
+
+    const child_map_name = try list_record_map_type_name(allocator, child_path.items);
+    defer allocator.free(child_map_name);
+    const child_keys_type = try std.fmt.allocPrint(allocator, "{s}_keys", .{child_map_name});
+    defer allocator.free(child_keys_type);
+    const child_values_type = try std.fmt.allocPrint(allocator, "{s}_values", .{child_map_name});
+    defer allocator.free(child_values_type);
+    const child_pointer_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_map_pointer_{d}", .{child_asset_index});
+    defer allocator.free(child_pointer_local);
+    const child_length_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_map_length_{d}", .{child_asset_index});
+    defer allocator.free(child_length_local);
+    const child_bytes_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_map_bytes_{d}", .{child_asset_index});
+    defer allocator.free(child_bytes_local);
+    const child_bytes64_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_map_bytes64_{d}", .{child_asset_index});
+    defer allocator.free(child_bytes64_local);
+    const child_index_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_map_index_{d}", .{child_asset_index});
+    defer allocator.free(child_index_local);
+    const child_keys_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_map_keys_{d}", .{child_asset_index});
+    defer allocator.free(child_keys_local);
+    const child_values_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_map_values_{d}", .{child_asset_index});
+    defer allocator.free(child_values_local);
+    const child_key_get = try tuple_map_array_get_instruction(allocator, child_map.children[0].scalar_kind orelse return error.UnsupportedMarshalShape, child_keys_type);
+    defer allocator.free(child_key_get);
+    const child_value_get = if (child_map.children[1].kind == .scalar)
+        try tuple_map_array_get_instruction(allocator, child_map.children[1].scalar_kind orelse return error.UnsupportedMarshalShape, child_values_type)
+    else
+        try allocator.dupe(u8, "");
+    defer allocator.free(child_value_get);
+
+    try emit_list_record_map_source_ref(allocator, out, recursive, root_path, child_path.items);
+    try generated_text.append_fmt_block(allocator, out, 12, "            struct.get {[map]s} $len\n" ++
+        "            local.set ${[length]s}\n", .{ .map = child_map_name, .length = child_length_local });
+    try emit_list_record_map_source_ref(allocator, out, recursive, root_path, child_path.items);
+    try generated_text.append_fmt_block(allocator, out, 12, "            struct.get {[map]s} $keys\n            local.set ${[keys]s}\n", .{ .map = child_map_name, .keys = child_keys_local });
+    try emit_list_record_map_source_ref(allocator, out, recursive, root_path, child_path.items);
+    try generated_text.append_fmt_block(allocator, out, 12, "            struct.get {[map]s} $values\n            local.set ${[values]s}\n", .{ .map = child_map_name, .values = child_values_local });
+    try generated_text.append_fmt_block(allocator, out, 12, "            local.get ${[keys]s}\n" ++
+        "            ref.as_non_null\n" ++
+        "            array.len\n" ++
+        "            local.get ${[length]s}\n" ++
+        "            i32.lt_u\n" ++
+        "            if unreachable end\n" ++
+        "            local.get ${[values]s}\n" ++
+        "            ref.as_non_null\n" ++
+        "            array.len\n" ++
+        "            local.get ${[length]s}\n" ++
+        "            i32.lt_u\n" ++
+        "            if unreachable end\n", .{
+        .keys = child_keys_local,
+        .values = child_values_local,
+        .length = child_length_local,
+    });
+    try append_copy_byte_count_for_locals(allocator, out, child_length_local, child_bytes_local, child_bytes64_local, child_stride);
+    try generated_text.append_fmt_block(allocator, out, 12, "            i32.const 0\n" ++
+        "            i32.const 0\n" ++
+        "            i32.const {[alignment]d}\n" ++
+        "            local.get ${[bytes]s}\n" ++
+        "            call ${[realloc]s}\n" ++
+        "            local.set ${[pointer]s}\n", .{
+        .alignment = child_alignment,
+        .bytes = child_bytes_local,
+        .realloc = config.realloc_name,
+        .pointer = child_pointer_local,
+    });
+    try emit_span_guard_branch_to_cleanup(allocator, out, child_pointer_local, child_bytes_local, cleanup_label);
+    try append_list_record_linear_address(allocator, out, parent_pointer_local, parent_index_local, parent_stride, slot_pointer_offset, 12);
+    try generated_text.append_fmt_block(allocator, out, 12, "            local.get ${[pointer]s}\n            i32.store\n", .{ .pointer = child_pointer_local });
+    try append_list_record_linear_address(allocator, out, parent_pointer_local, parent_index_local, parent_stride, slot_length_offset, 12);
+    try generated_text.append_fmt_block(allocator, out, 12, "            local.get ${[length]s}\n            i32.store\n", .{ .length = child_length_local });
+    try generated_text.append_fmt_block(allocator, out, 12, "            local.get ${[pointer]s}\n" ++
+        "            i32.const 0\n" ++
+        "            local.get ${[bytes]s}\n" ++
+        "            memory.fill\n" ++
+        "            i32.const 0\n" ++
+        "            local.set ${[index]s}\n" ++
+        "            block $__list_record_map_value_map_done_{[asset]d}\n" ++
+        "              loop $__list_record_map_value_map_copy_{[asset]d}\n" ++
+        "                local.get ${[index]s}\n" ++
+        "                local.get ${[length]s}\n" ++
+        "                i32.ge_u\n" ++
+        "                br_if $__list_record_map_value_map_done_{[asset]d}\n", .{
+        .pointer = child_pointer_local,
+        .bytes = child_bytes_local,
+        .index = child_index_local,
+        .asset = child_asset_index,
+        .length = child_length_local,
+    });
+    try append_list_record_linear_address(allocator, out, child_pointer_local, child_index_local, child_stride, child_map.children[0].measured.?.offset, 16);
+    try generated_text.append_fmt_block(allocator, out, 16, "                local.get ${[keys]s}\n" ++
+        "                ref.as_non_null\n" ++
+        "                local.get ${[index]s}\n" ++
+        "                {[get]s}\n" ++
+        "                {[store]s}\n", .{
+        .keys = child_keys_local,
+        .index = child_index_local,
+        .get = child_key_get,
+        .store = canonical_scalar_list_store_instruction(child_map.children[0].scalar_kind.?),
+    });
+    if (child_map.children[1].kind == .scalar) {
+        try append_list_record_linear_address(allocator, out, child_pointer_local, child_index_local, child_stride, child_map.children[1].measured.?.offset, 16);
+        try generated_text.append_fmt_block(allocator, out, 16, "                local.get ${[values]s}\n" ++
+            "                ref.as_non_null\n" ++
+            "                local.get ${[index]s}\n" ++
+            "                {[get]s}\n" ++
+            "                {[store]s}\n", .{
+            .values = child_values_local,
+            .index = child_index_local,
+            .get = child_value_get,
+            .store = canonical_scalar_list_store_instruction(child_map.children[1].scalar_kind.?),
+        });
+    } else if (child_map.children[1].kind == .map) {
+        var grandchild_path = std.ArrayList(usize).empty;
+        defer grandchild_path.deinit(allocator);
+        try grandchild_path.appendSlice(allocator, child_path.items);
+        try grandchild_path.append(allocator, 1);
+        const grandchild_asset_index = try list_record_asset_index(recursive, grandchild_path.items, .map);
+        try emit_list_record_lower_map_value_map_recursive(
+            allocator,
+            out,
+            recursive,
+            child_map,
+            config,
+            root_path,
+            child_path.items,
+            child_asset_index,
+            child_map_name,
+            child_pointer_local,
+            child_index_local,
+            child_stride,
+            grandchild_asset_index,
+            cleanup_label,
+        );
+    } else return error.UnsupportedMarshalShape;
+    try generated_text.append_fmt_block(allocator, out, 16, "                local.get ${[index]s}\n" ++
+        "                i32.const 1\n" ++
+        "                i32.add\n" ++
+        "                local.set ${[index]s}\n" ++
+        "                br $__list_record_map_value_map_copy_{[asset]d}\n" ++
+        "              end\n" ++
+        "            end\n", .{ .index = child_index_local, .asset = child_asset_index });
+    _ = parent_map_asset_index;
+    _ = parent_map_name;
+}
+
+fn emit_list_record_lower_map_value_map(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    recursive: *const value_plan.ValuePlan,
+    node: *const marshal.MarshalNode,
+    config: EmitConfig,
+    root_path: []const usize,
+    path: []const usize,
+    map_index: usize,
+    map_name: []const u8,
+    map_pointer_local: []const u8,
+    map_index_local: []const u8,
+    map_stride: u32,
+    nested_asset_index: usize,
+    cleanup_label: []const u8,
+) !void {
+    _ = recursive;
+    _ = root_path;
+    _ = map_index;
+    const value = &node.children[1];
+    if (value.kind != .map or value.children.len != 2 or
+        value.children[0].kind != .scalar or value.children[1].kind != .scalar)
+    {
+        return error.UnsupportedMarshalShape;
+    }
+    const facts = value.measured orelse return error.MeasuredChildMissing;
+    const nested_stride = facts.element_stride orelse return error.MeasuredElementStrideMissing;
+    const nested_alignment = facts.element_alignment orelse return error.MeasuredElementAlignmentMissing;
+    const nested_pointer_offset = facts.pointer_offset orelse return error.MeasuredResultAreaPointerMissing;
+    const nested_length_offset = facts.length_offset orelse return error.MeasuredResultAreaLengthMissing;
+    const nested_map_name = try list_record_nested_map_type_name(allocator, path);
+    defer allocator.free(nested_map_name);
+    const nested_keys_name = try std.fmt.allocPrint(allocator, "{s}_keys", .{nested_map_name});
+    defer allocator.free(nested_keys_name);
+    const nested_values_name = try std.fmt.allocPrint(allocator, "{s}_values", .{nested_map_name});
+    defer allocator.free(nested_values_name);
+    const outer_values_name = try std.fmt.allocPrint(allocator, "{s}_values", .{map_name});
+    defer allocator.free(outer_values_name);
+    const nested_pointer_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_map_pointer_{d}", .{nested_asset_index});
+    defer allocator.free(nested_pointer_local);
+    const nested_length_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_map_length_{d}", .{nested_asset_index});
+    defer allocator.free(nested_length_local);
+    const nested_bytes_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_map_bytes_{d}", .{nested_asset_index});
+    defer allocator.free(nested_bytes_local);
+    const nested_bytes64_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_map_bytes64_{d}", .{nested_asset_index});
+    defer allocator.free(nested_bytes64_local);
+    const nested_index_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_map_index_{d}", .{nested_asset_index});
+    defer allocator.free(nested_index_local);
+    const nested_key = &value.children[0];
+    const nested_value = &value.children[1];
+    const value_pointer_slot = std.math.add(u32, facts.offset, nested_pointer_offset) catch return error.OffsetOverflow;
+    const value_length_slot = std.math.add(u32, facts.offset, nested_length_offset) catch return error.OffsetOverflow;
+    const nested_key_get = try tuple_map_array_get_instruction(allocator, nested_key.scalar_kind orelse return error.UnsupportedMarshalShape, nested_keys_name);
+    defer allocator.free(nested_key_get);
+    const nested_value_get = try tuple_map_array_get_instruction(allocator, nested_value.scalar_kind orelse return error.UnsupportedMarshalShape, nested_values_name);
+    defer allocator.free(nested_value_get);
+
+    try emit_list_record_source_field(allocator, out, path);
+    try generated_text.append_fmt_block(allocator, out, 12, "            ref.as_non_null\n" ++
+        "            struct.get {[map]s} $values\n" ++
+        "            ref.as_non_null\n" ++
+        "            local.get ${[index]s}\n" ++
+        "            array.get {[values]s}\n" ++
+        "            ref.as_non_null\n" ++
+        "            struct.get {[nested]s} $len\n" ++
+        "            local.set ${[length]s}\n", .{ .map = map_name, .index = map_index_local, .values = outer_values_name, .nested = nested_map_name, .length = nested_length_local });
+    for ([_][]const u8{ "keys", "values" }) |field_name| {
+        try emit_list_record_source_field(allocator, out, path);
+        try generated_text.append_fmt_block(allocator, out, 12, "            ref.as_non_null\n" ++
+            "            struct.get {[map]s} $values\n" ++
+            "            ref.as_non_null\n" ++
+            "            local.get ${[index]s}\n" ++
+            "            array.get {[values]s}\n" ++
+            "            ref.as_non_null\n" ++
+            "            struct.get {[nested]s} ${[field]s}\n" ++
+            "            ref.as_non_null\n" ++
+            "            array.len\n" ++
+            "            local.get ${[length]s}\n" ++
+            "            i32.lt_u\n" ++
+            "            if unreachable end\n", .{ .map = map_name, .index = map_index_local, .values = outer_values_name, .nested = nested_map_name, .field = field_name, .length = nested_length_local });
+    }
+    try append_copy_byte_count_for_locals(allocator, out, nested_length_local, nested_bytes_local, nested_bytes64_local, nested_stride);
+    try generated_text.append_fmt_block(allocator, out, 12, "            i32.const 0\n" ++
+        "            i32.const 0\n" ++
+        "            i32.const {[alignment]d}\n" ++
+        "            local.get ${[bytes]s}\n" ++
+        "            call ${[realloc]s}\n" ++
+        "            local.set ${[pointer]s}\n", .{ .alignment = nested_alignment, .bytes = nested_bytes_local, .realloc = config.realloc_name, .pointer = nested_pointer_local });
+    try emit_span_guard_branch_to_cleanup(allocator, out, nested_pointer_local, nested_bytes_local, cleanup_label);
+    try generated_text.append_fmt_block(allocator, out, 12, "            local.get ${[pointer]s}\n            i32.const 0\n            local.get ${[bytes]s}\n            memory.fill\n", .{ .pointer = nested_pointer_local, .bytes = nested_bytes_local });
+    try append_list_record_linear_address(allocator, out, map_pointer_local, map_index_local, map_stride, value_pointer_slot, 12);
+    try generated_text.append_fmt_block(allocator, out, 12, "            local.get ${[pointer]s}\n            i32.store\n", .{ .pointer = nested_pointer_local });
+    try append_list_record_linear_address(allocator, out, map_pointer_local, map_index_local, map_stride, value_length_slot, 12);
+    try generated_text.append_fmt_block(allocator, out, 12, "            local.get ${[length]s}\n            i32.store\n", .{ .length = nested_length_local });
+    try generated_text.append_fmt_block(allocator, out, 12, "            i32.const 0\n" ++
+        "            local.set ${[index]s}\n" ++
+        "            block $__list_record_map_value_map_done_{[nested_index]d}\n" ++
+        "              loop $__list_record_map_value_map_copy_{[nested_index]d}\n" ++
+        "                local.get ${[index]s}\n" ++
+        "                local.get ${[length]s}\n" ++
+        "                i32.ge_u\n" ++
+        "                br_if $__list_record_map_value_map_done_{[nested_index]d}\n", .{ .index = nested_index_local, .length = nested_length_local, .nested_index = nested_asset_index });
+    try append_list_record_linear_address(allocator, out, nested_pointer_local, nested_index_local, nested_stride, nested_key.measured.?.offset, 16);
+    try emit_list_record_source_field(allocator, out, path);
+    try generated_text.append_fmt_block(allocator, out, 16, "                ref.as_non_null\n" ++
+        "                struct.get {[map]s} $values\n" ++
+        "                ref.as_non_null\n" ++
+        "                local.get ${[index]s}\n" ++
+        "                array.get {[values]s}\n" ++
+        "                ref.as_non_null\n" ++
+        "                struct.get {[nested]s} $keys\n" ++
+        "                ref.as_non_null\n" ++
+        "                local.get ${[nested_index]s}\n" ++
+        "                {[get]s}\n" ++
+        "                {[store]s}\n", .{ .map = map_name, .index = map_index_local, .values = outer_values_name, .nested = nested_map_name, .nested_index = nested_index_local, .get = nested_key_get, .store = canonical_scalar_list_store_instruction(nested_key.scalar_kind.?) });
+    try append_list_record_linear_address(allocator, out, nested_pointer_local, nested_index_local, nested_stride, nested_value.measured.?.offset, 16);
+    try emit_list_record_source_field(allocator, out, path);
+    try generated_text.append_fmt_block(allocator, out, 16, "                ref.as_non_null\n" ++
+        "                struct.get {[map]s} $values\n" ++
+        "                ref.as_non_null\n" ++
+        "                local.get ${[index]s}\n" ++
+        "                array.get {[values]s}\n" ++
+        "                ref.as_non_null\n" ++
+        "                struct.get {[nested]s} $values\n" ++
+        "                ref.as_non_null\n" ++
+        "                local.get ${[nested_index]s}\n" ++
+        "                {[get]s}\n" ++
+        "                {[store]s}\n", .{ .map = map_name, .index = map_index_local, .values = outer_values_name, .nested = nested_map_name, .nested_index = nested_index_local, .get = nested_value_get, .store = canonical_scalar_list_store_instruction(nested_value.scalar_kind.?) });
+    try generated_text.append_fmt_block(allocator, out, 16, "                local.get ${[index]s}\n" ++
+        "                i32.const 1\n" ++
+        "                i32.add\n" ++
+        "                local.set ${[index]s}\n" ++
+        "                br $__list_record_map_value_map_copy_{[nested_index]d}\n" ++
+        "              end\n" ++
+        "            end\n", .{ .index = nested_index_local, .nested_index = nested_asset_index });
+}
+
+fn emit_list_record_map_value_list_lower_fields(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    recursive: *const value_plan.ValuePlan,
+    node: *const marshal.MarshalNode,
+    config: EmitConfig,
+    stride: u32,
+    base_offset: u32,
+    map_path: []const usize,
+    nested_path: *std.ArrayList(usize),
+    map_index: usize,
+    pointer_local: []const u8,
+    array_local: []const u8,
+    index_local: []const u8,
+    array_name: []const u8,
+    cleanup_label: []const u8,
+) !void {
+    if (node.kind == .scalar) {
+        try append_list_record_linear_address(allocator, out, pointer_local, index_local, stride, base_offset, 16);
+        try generated_text.append_fmt_block(allocator, out, 16, "                local.get ${[array]s}\n" ++
+            "                ref.as_non_null\n" ++
+            "                local.get ${[index]s}\n" ++
+            "                array.get {[array_name]s}\n" ++
+            "                {[store]s}\n", .{
+            .array = array_local,
+            .index = index_local,
+            .array_name = array_name,
+            .store = canonical_scalar_list_store_instruction(node.scalar_kind orelse return error.UnsupportedMarshalShape),
+        });
+        return;
+    }
+    if (node.kind != .record and node.kind != .tuple) return error.UnsupportedMarshalShape;
+    for (node.children, 0..) |*child, index| {
+        try nested_path.append(allocator, index);
+        const facts = child.measured orelse return error.MeasuredChildMissing;
+        const offset = std.math.add(u32, base_offset, facts.offset) catch return error.OffsetOverflow;
+        switch (child.kind) {
+            .record, .tuple => try emit_list_record_map_value_list_lower_fields(allocator, out, recursive, child, config, stride, offset, map_path, nested_path, map_index, pointer_local, array_local, index_local, array_name, cleanup_label),
+            .list => try emit_list_record_map_value_list_lower_field_list(allocator, out, recursive, child, config, stride, offset, map_path, nested_path.items, map_index, pointer_local, array_local, index_local, array_name, cleanup_label),
+            .scalar => {
+                try append_list_record_linear_address(allocator, out, pointer_local, index_local, stride, offset, 16);
+                try emit_list_record_map_value_list_source_field(allocator, out, map_path, nested_path.items, map_index, array_local, index_local, array_name);
+                try out.appendSlice(allocator, "                ");
+                try out.appendSlice(allocator, canonical_scalar_list_store_instruction(child.scalar_kind orelse return error.UnsupportedMarshalShape));
+                try out.append(allocator, '\n');
+            },
+            else => return error.UnsupportedMarshalShape,
+        }
+        _ = nested_path.pop();
+    }
+}
+
+fn emit_list_record_map_value_list_lower_field_list(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    recursive: *const value_plan.ValuePlan,
+    node: *const marshal.MarshalNode,
+    config: EmitConfig,
+    stride: u32,
+    base_offset: u32,
+    map_path: []const usize,
+    nested_path: []const usize,
+    map_index: usize,
+    pointer_local: []const u8,
+    array_local: []const u8,
+    record_index_local: []const u8,
+    record_array_name: []const u8,
+    cleanup_label: []const u8,
+) !void {
+    if (node.kind != .list or node.children.len != 1 or node.children[0].kind != .scalar) {
+        return error.UnsupportedMarshalShape;
+    }
+    var asset_path = std.ArrayList(usize).empty;
+    defer asset_path.deinit(allocator);
+    try asset_path.appendSlice(allocator, map_path);
+    try asset_path.append(allocator, 1);
+    try asset_path.append(allocator, 0);
+    try asset_path.appendSlice(allocator, nested_path);
+    const list_index = try list_record_asset_index(recursive, asset_path.items, .list);
+    const facts = node.measured orelse return error.MeasuredChildMissing;
+    const pointer_offset = facts.pointer_offset orelse return error.MeasuredResultAreaPointerMissing;
+    const length_offset = facts.length_offset orelse return error.MeasuredResultAreaLengthMissing;
+    const element_stride = facts.element_stride orelse return error.MeasuredElementStrideMissing;
+    const alignment = facts.element_alignment orelse return error.MeasuredElementAlignmentMissing;
+    const pointer_name = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_pointer_{d}", .{list_index});
+    defer allocator.free(pointer_name);
+    const length_name = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_length_{d}", .{list_index});
+    defer allocator.free(length_name);
+    const bytes_name = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_bytes_{d}", .{list_index});
+    defer allocator.free(bytes_name);
+    const bytes64_name = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_bytes64_{d}", .{list_index});
+    defer allocator.free(bytes64_name);
+    const index_name = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_index_{d}", .{list_index});
+    defer allocator.free(index_name);
+    const array_name = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_array_{d}", .{list_index});
+    defer allocator.free(array_name);
+    const array_type = canonical_scalar_list_gc_type(node.children[0].scalar_kind orelse return error.UnsupportedMarshalShape);
+    const pointer_slot = std.math.add(u32, base_offset, pointer_offset) catch return error.OffsetOverflow;
+    const length_slot = std.math.add(u32, base_offset, length_offset) catch return error.OffsetOverflow;
+
+    try emit_list_record_map_value_list_source_field(allocator, out, map_path, nested_path, map_index, array_local, record_index_local, record_array_name);
+    try generated_text.append_fmt_block(allocator, out, 16, "                array.len\n                local.set ${[length]s}\n", .{ .length = length_name });
+    try append_copy_byte_count_branch_to_cleanup(allocator, out, length_name, bytes_name, bytes64_name, element_stride, cleanup_label);
+    try generated_text.append_fmt_block(allocator, out, 16, "                i32.const 0\n                i32.const 0\n                i32.const {[alignment]d}\n                local.get ${[bytes]s}\n                call ${[realloc]s}\n                local.set ${[pointer]s}\n", .{
+        .alignment = alignment,
+        .bytes = bytes_name,
+        .realloc = config.realloc_name,
+        .pointer = pointer_name,
+    });
+    try append_list_record_linear_address(allocator, out, pointer_local, record_index_local, stride, pointer_slot, 16);
+    try generated_text.append_fmt_block(allocator, out, 16, "                local.get ${[pointer]s}\n                i32.store\n", .{ .pointer = pointer_name });
+    try append_list_record_linear_address(allocator, out, pointer_local, record_index_local, stride, length_slot, 16);
+    try generated_text.append_fmt_block(allocator, out, 16, "                local.get ${[length]s}\n                i32.store\n", .{ .length = length_name });
+    try emit_span_guard_branch_to_cleanup(allocator, out, pointer_name, bytes_name, cleanup_label);
+    try generated_text.append_fmt_block(allocator, out, 16, "                i32.const 0\n                local.set ${[index]s}\n                block $__list_record_nested_list_copy_done_{[asset]d}\n                  loop $__list_record_nested_list_copy_{[asset]d}\n                    local.get ${[index]s}\n                    local.get ${[length]s}\n                    i32.ge_u\n                    br_if $__list_record_nested_list_copy_done_{[asset]d}\n", .{
+        .index = index_name,
+        .length = length_name,
+        .asset = list_index,
+    });
+    try append_list_record_linear_address(allocator, out, pointer_name, index_name, element_stride, 0, 20);
+    try emit_list_record_map_value_list_source_field(allocator, out, map_path, nested_path, map_index, array_local, record_index_local, record_array_name);
+    try generated_text.append_fmt_block(allocator, out, 20, "                    local.get ${[index]s}\n                    array.get {[array]s}\n                    {[store]s}\n", .{
+        .index = index_name,
+        .array = array_type,
+        .store = canonical_scalar_list_store_instruction(node.children[0].scalar_kind.?),
+    });
+    try generated_text.append_fmt_block(allocator, out, 20, "                    local.get ${[index]s}\n                    i32.const 1\n                    i32.add\n                    local.set ${[index]s}\n                    br $__list_record_nested_list_copy_{[asset]d}\n                  end\n                end\n", .{ .index = index_name, .asset = list_index });
+}
+
+fn emit_list_record_map_value_list_source_field(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    map_path: []const usize,
+    nested_path: []const usize,
+    map_index: usize,
+    array_local: []const u8,
+    index_local: []const u8,
+    array_name: []const u8,
+) !void {
+    if (nested_path.len == 0) return error.UnsupportedMarshalShape;
+    try generated_text.append_fmt_block(allocator, out, 16, "                local.get ${[array]s}\n" ++
+        "                ref.as_non_null\n" ++
+        "                local.get ${[index]s}\n" ++
+        "                array.get {[array_name]s}\n" ++
+        "                ref.as_non_null\n", .{ .array = array_local, .index = index_local, .array_name = array_name });
+    for (nested_path, 0..) |field_index, depth| {
+        const element_type = try list_record_map_value_list_element_type_name(allocator, map_path, nested_path[0..depth]);
+        defer allocator.free(element_type);
+        try generated_text.append_fmt_block(allocator, out, 16, "                struct.get {[type]s} $field{[field]d}\n", .{ .type = element_type, .field = field_index });
+        if (depth + 1 < nested_path.len) try out.appendSlice(allocator, "                ref.as_non_null\n");
+    }
+    _ = map_index;
+}
+
+fn emit_list_record_lower_cleanup_fields(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    recursive: *const value_plan.ValuePlan,
+    node: *const marshal.MarshalNode,
+    stride: u32,
+    base_offset: u32,
+    path: *std.ArrayList(usize),
+    realloc_name: []const u8,
+) !void {
+    if (node.kind == .scalar) return;
+    if (node.kind != .record and node.kind != .tuple) return error.UnsupportedMarshalShape;
+    var child_index = node.children.len;
+    while (child_index != 0) {
+        child_index -= 1;
+        const child = &node.children[child_index];
+        try path.append(allocator, child_index);
+        const facts = child.measured orelse return error.MeasuredChildMissing;
+        const offset = std.math.add(u32, base_offset, facts.offset) catch return error.OffsetOverflow;
+        switch (child.kind) {
+            .record, .tuple => try emit_list_record_lower_cleanup_fields(allocator, out, recursive, child, stride, offset, path, realloc_name),
+            .map => {
+                const map_index = try list_record_asset_index(recursive, path.items, .map);
+                const map_facts = child.measured orelse return error.MeasuredChildMissing;
+                const pointer_offset = map_facts.pointer_offset orelse return error.MeasuredResultAreaPointerMissing;
+                const length_offset = map_facts.length_offset orelse return error.MeasuredResultAreaLengthMissing;
+                const map_stride = map_facts.element_stride orelse return error.MeasuredElementStrideMissing;
+                const alignment = map_facts.element_alignment orelse return error.MeasuredElementAlignmentMissing;
+                const absolute_pointer_offset = std.math.add(u32, offset, pointer_offset) catch return error.OffsetOverflow;
+                const absolute_length_offset = std.math.add(u32, offset, length_offset) catch return error.OffsetOverflow;
+                try generated_text.append_fmt_block(allocator, out, 4, "    local.get $__list_record_length\n" ++
+                    "    local.set $__list_record_cleanup_index\n" ++
+                    "    block $__list_record_map_cleanup_done_{[index]d}\n" ++
+                    "      loop $__list_record_map_cleanup_{[index]d}\n" ++
+                    "        local.get $__list_record_cleanup_index\n" ++
+                    "        i32.eqz\n" ++
+                    "        br_if $__list_record_map_cleanup_done_{[index]d}\n" ++
+                    "        local.get $__list_record_cleanup_index\n" ++
+                    "        i32.const 1\n" ++
+                    "        i32.sub\n" ++
+                    "        local.set $__list_record_cleanup_index\n", .{ .index = map_index });
+                const map_pointer_local = try std.fmt.allocPrint(allocator, "__list_record_map_pointer_{d}", .{map_index});
+                defer allocator.free(map_pointer_local);
+                const map_length_local = try std.fmt.allocPrint(allocator, "__list_record_map_length_{d}", .{map_index});
+                defer allocator.free(map_length_local);
+                try append_list_record_linear_address(allocator, out, "__list_record_pointer", "__list_record_cleanup_index", stride, absolute_pointer_offset, 8);
+                try generated_text.append_fmt_block(allocator, out, 8, "        i32.load\n        local.tee ${[map_pointer]s}\n        local.set $__list_record_cleanup_pointer\n", .{ .map_pointer = map_pointer_local });
+                try append_list_record_linear_address(allocator, out, "__list_record_pointer", "__list_record_cleanup_index", stride, absolute_length_offset, 8);
+                try generated_text.append_fmt_block(allocator, out, 8, "        i32.load\n        local.tee ${[map_length]s}\n        local.set $__list_record_cleanup_length\n", .{ .map_length = map_length_local });
+                try append_copy_byte_count_for_locals(allocator, out, "__list_record_cleanup_length", "__list_record_cleanup_bytes", "__list_record_cleanup_bytes64", map_stride);
+                if (child.children.len == 2 and child.children[1].kind == .list) {
+                    try emit_list_record_lower_cleanup_map_value_list(allocator, out, recursive, child, map_index, map_pointer_local, map_length_local, map_stride, realloc_name, path.items);
+                } else if (child.children.len == 2 and (child.children[1].kind == .map or child.children[1].kind == .record or child.children[1].kind == .tuple)) {
+                    try emit_list_record_lower_cleanup_map_children(allocator, out, recursive, child, path.items, map_pointer_local, map_length_local, map_stride, realloc_name);
+                }
+                try generated_text.append_fmt_block(allocator, out, 8, "        local.get $__list_record_cleanup_pointer\n" ++
+                    "        local.get $__list_record_cleanup_bytes\n" ++
+                    "        i32.const {[alignment]d}\n" ++
+                    "        i32.const 0\n" ++
+                    "        call ${[realloc]s}\n" ++
+                    "        drop\n" ++
+                    "        br $__list_record_map_cleanup_{[index]d}\n" ++
+                    "      end\n" ++
+                    "    end\n", .{ .alignment = alignment, .realloc = realloc_name, .index = map_index });
+            },
+            .list => {
+                const list_index = try list_record_asset_index(recursive, path.items, .list);
+                const list_facts = child.measured orelse return error.MeasuredChildMissing;
+                const pointer_offset = list_facts.pointer_offset orelse return error.MeasuredResultAreaPointerMissing;
+                const length_offset = list_facts.length_offset orelse return error.MeasuredResultAreaLengthMissing;
+                const list_stride = list_facts.element_stride orelse return error.MeasuredElementStrideMissing;
+                const alignment = list_facts.element_alignment orelse return error.MeasuredElementAlignmentMissing;
+                const pointer_local = try std.fmt.allocPrint(allocator, "__list_record_nested_list_pointer_{d}", .{list_index});
+                defer allocator.free(pointer_local);
+                const length_local = try std.fmt.allocPrint(allocator, "__list_record_nested_list_length_{d}", .{list_index});
+                defer allocator.free(length_local);
+                const bytes_local = try std.fmt.allocPrint(allocator, "__list_record_nested_list_bytes_{d}", .{list_index});
+                defer allocator.free(bytes_local);
+                const bytes64_local = try std.fmt.allocPrint(allocator, "__list_record_nested_list_bytes64_{d}", .{list_index});
+                defer allocator.free(bytes64_local);
+                const absolute_pointer = std.math.add(u32, offset, pointer_offset) catch return error.OffsetOverflow;
+                const absolute_length = std.math.add(u32, offset, length_offset) catch return error.OffsetOverflow;
+                try generated_text.append_fmt_block(allocator, out, 4, "    local.get $__list_record_length\n" ++
+                    "    local.set $__list_record_cleanup_index\n" ++
+                    "    block $__list_record_nested_list_cleanup_done_{[index]d}\n" ++
+                    "      loop $__list_record_nested_list_cleanup_{[index]d}\n" ++
+                    "        local.get $__list_record_cleanup_index\n" ++
+                    "        i32.eqz\n" ++
+                    "        br_if $__list_record_nested_list_cleanup_done_{[index]d}\n" ++
+                    "        local.get $__list_record_cleanup_index\n" ++
+                    "        i32.const 1\n" ++
+                    "        i32.sub\n" ++
+                    "        local.tee $__list_record_cleanup_index\n", .{ .index = list_index });
+                try append_list_record_linear_address(allocator, out, "__list_record_pointer", "__list_record_cleanup_index", stride, absolute_pointer, 8);
+                try generated_text.append_fmt_block(allocator, out, 8, "        i32.load\n        local.set ${[pointer]s}\n", .{ .pointer = pointer_local });
+                try append_list_record_linear_address(allocator, out, "__list_record_pointer", "__list_record_cleanup_index", stride, absolute_length, 8);
+                try generated_text.append_fmt_block(allocator, out, 8, "        i32.load\n        local.set ${[length]s}\n", .{ .length = length_local });
+                try append_copy_byte_count_for_locals(allocator, out, length_local, bytes_local, bytes64_local, list_stride);
+                if (child.children.len == 1 and child.children[0].kind == .list) {
+                    try emit_list_record_lower_cleanup_nested_list(
+                        allocator,
+                        out,
+                        recursive,
+                        child,
+                        path.items,
+                        pointer_local,
+                        length_local,
+                        list_stride,
+                        realloc_name,
+                    );
+                } else if (child.children.len == 1 and (child.children[0].kind == .record or child.children[0].kind == .tuple)) {
+                    var element_path = std.ArrayList(usize).empty;
+                    defer element_path.deinit(allocator);
+                    try element_path.appendSlice(allocator, path.items);
+                    try element_path.append(allocator, 0);
+                    try emit_list_record_lower_cleanup_nested_record_list_fields(
+                        allocator,
+                        out,
+                        recursive,
+                        &child.children[0],
+                        element_path.items,
+                        pointer_local,
+                        "__list_record_cleanup_index",
+                        list_stride,
+                        0,
+                        realloc_name,
+                    );
+                }
+                try generated_text.append_fmt_block(allocator, out, 8, "        local.get ${[pointer]s}\n" ++
+                    "        local.get ${[bytes]s}\n" ++
+                    "        i32.const {[alignment]d}\n" ++
+                    "        i32.const 0\n" ++
+                    "        call ${[realloc]s}\n" ++
+                    "        drop\n" ++
+                    "        br $__list_record_nested_list_cleanup_{[index]d}\n" ++
+                    "      end\n" ++
+                    "    end\n", .{ .pointer = pointer_local, .bytes = bytes_local, .alignment = alignment, .realloc = realloc_name, .index = list_index });
+            },
+            else => {},
+        }
+        _ = path.pop();
+    }
+}
+
+fn emit_list_record_lower_cleanup_nested_list(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    recursive: *const value_plan.ValuePlan,
+    node: *const marshal.MarshalNode,
+    path: []const usize,
+    pointer_local: []const u8,
+    length_local: []const u8,
+    outer_stride: u32,
+    realloc_name: []const u8,
+) !void {
+    if (node.kind != .list or node.children.len != 1 or node.children[0].kind != .list) {
+        return error.UnsupportedMarshalShape;
+    }
+    var inner_path = std.ArrayList(usize).empty;
+    defer inner_path.deinit(allocator);
+    try inner_path.appendSlice(allocator, path);
+    try inner_path.append(allocator, 0);
+    const inner_asset = try list_record_asset_index(recursive, inner_path.items, .list);
+    const inner = node.children[0].measured orelse return error.MeasuredChildMissing;
+    const inner_pointer_offset = inner.pointer_offset orelse return error.MeasuredResultAreaPointerMissing;
+    const inner_length_offset = inner.length_offset orelse return error.MeasuredResultAreaLengthMissing;
+    const inner_stride = inner.element_stride orelse return error.MeasuredElementStrideMissing;
+    const inner_alignment = inner.element_alignment orelse return error.MeasuredElementAlignmentMissing;
+    const inner_pointer = try std.fmt.allocPrint(allocator, "__list_record_nested_list_pointer_{d}", .{inner_asset});
+    defer allocator.free(inner_pointer);
+    const inner_length = try std.fmt.allocPrint(allocator, "__list_record_nested_list_length_{d}", .{inner_asset});
+    defer allocator.free(inner_length);
+    const inner_bytes = try std.fmt.allocPrint(allocator, "__list_record_nested_list_bytes_{d}", .{inner_asset});
+    defer allocator.free(inner_bytes);
+    const inner_bytes64 = try std.fmt.allocPrint(allocator, "__list_record_nested_list_bytes64_{d}", .{inner_asset});
+    defer allocator.free(inner_bytes64);
+    const inner_index = try std.fmt.allocPrint(allocator, "__list_record_nested_list_index_{d}", .{inner_asset});
+    defer allocator.free(inner_index);
+
+    try generated_text.append_fmt_block(allocator, out, 8, "        local.get ${[length]s}\n" ++
+        "        local.set ${[index]s}\n" ++
+        "        block $list_record_nested_list_inner_cleanup_done_{[asset]d}\n" ++
+        "          loop $list_record_nested_list_inner_cleanup_{[asset]d}\n" ++
+        "            local.get ${[index]s}\n" ++
+        "            i32.eqz\n" ++
+        "            br_if $list_record_nested_list_inner_cleanup_done_{[asset]d}\n" ++
+        "            local.get ${[index]s}\n" ++
+        "            i32.const 1\n" ++
+        "            i32.sub\n" ++
+        "            local.tee ${[index]s}\n", .{ .length = length_local, .index = inner_index, .asset = inner_asset });
+    try append_list_record_linear_address(allocator, out, pointer_local, inner_index, outer_stride, inner_pointer_offset, 8);
+    try generated_text.append_fmt_block(allocator, out, 8, "            i32.load\n            local.set ${[pointer]s}\n", .{ .pointer = inner_pointer });
+    try append_list_record_linear_address(allocator, out, pointer_local, inner_index, outer_stride, inner_length_offset, 8);
+    try generated_text.append_fmt_block(allocator, out, 8, "            i32.load\n            local.set ${[length]s}\n", .{ .length = inner_length });
+    try append_copy_byte_count_for_locals(allocator, out, inner_length, inner_bytes, inner_bytes64, inner_stride);
+    const inner_node = &node.children[0];
+    if (inner_node.children.len == 1 and inner_node.children[0].kind == .list) {
+        try emit_list_record_lower_cleanup_nested_list(
+            allocator,
+            out,
+            recursive,
+            inner_node,
+            inner_path.items,
+            inner_pointer,
+            inner_length,
+            inner_stride,
+            realloc_name,
+        );
+    }
+    try generated_text.append_fmt_block(allocator, out, 8, "            local.get ${[pointer]s}\n" ++
+        "            local.get ${[bytes]s}\n" ++
+        "            i32.const {[alignment]d}\n" ++
+        "            i32.const 0\n" ++
+        "            call ${[realloc]s}\n" ++
+        "            drop\n" ++
+        "            br $list_record_nested_list_inner_cleanup_{[asset]d}\n" ++
+        "          end\n" ++
+        "        end\n", .{
+        .pointer = inner_pointer,
+        .bytes = inner_bytes,
+        .alignment = inner_alignment,
+        .realloc = realloc_name,
+        .asset = inner_asset,
+    });
+}
+
+fn emit_list_record_lower_cleanup_nested_record_list_fields(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    recursive: *const value_plan.ValuePlan,
+    node: *const marshal.MarshalNode,
+    element_path: []const usize,
+    pointer_local: []const u8,
+    index_local: []const u8,
+    stride: u32,
+    base_offset: u32,
+    realloc_name: []const u8,
+) anyerror!void {
+    if (node.kind != .record and node.kind != .tuple) return error.UnsupportedMarshalShape;
+    var child_index = node.children.len;
+    while (child_index != 0) {
+        child_index -= 1;
+        const child = &node.children[child_index];
+        const facts = child.measured orelse return error.MeasuredChildMissing;
+        const offset = std.math.add(u32, base_offset, facts.offset) catch return error.OffsetOverflow;
+        switch (child.kind) {
+            .record, .tuple => {
+                var child_path = std.ArrayList(usize).empty;
+                defer child_path.deinit(allocator);
+                try child_path.appendSlice(allocator, element_path);
+                try child_path.append(allocator, child_index);
+                try emit_list_record_lower_cleanup_nested_record_list_fields(
+                    allocator,
+                    out,
+                    recursive,
+                    child,
+                    child_path.items,
+                    pointer_local,
+                    index_local,
+                    stride,
+                    offset,
+                    realloc_name,
+                );
+            },
+            .list => {
+                if (child.children.len != 1 or child.children[0].kind != .scalar) return error.UnsupportedMarshalShape;
+                var child_path = std.ArrayList(usize).empty;
+                defer child_path.deinit(allocator);
+                try child_path.appendSlice(allocator, element_path);
+                try child_path.append(allocator, child_index);
+                const asset_index = try list_record_asset_index(recursive, child_path.items, .list);
+                const list_facts = child.measured orelse return error.MeasuredChildMissing;
+                const pointer_offset = list_facts.pointer_offset orelse return error.MeasuredResultAreaPointerMissing;
+                const length_offset = list_facts.length_offset orelse return error.MeasuredResultAreaLengthMissing;
+                const list_stride = list_facts.element_stride orelse return error.MeasuredElementStrideMissing;
+                const alignment = list_facts.element_alignment orelse return error.MeasuredElementAlignmentMissing;
+                const child_pointer = try std.fmt.allocPrint(allocator, "__list_record_nested_list_pointer_{d}", .{asset_index});
+                defer allocator.free(child_pointer);
+                const child_length = try std.fmt.allocPrint(allocator, "__list_record_nested_list_length_{d}", .{asset_index});
+                defer allocator.free(child_length);
+                const child_bytes = try std.fmt.allocPrint(allocator, "__list_record_nested_list_bytes_{d}", .{asset_index});
+                defer allocator.free(child_bytes);
+                const child_bytes64 = try std.fmt.allocPrint(allocator, "__list_record_nested_list_bytes64_{d}", .{asset_index});
+                defer allocator.free(child_bytes64);
+                const pointer_slot = std.math.add(u32, offset, pointer_offset) catch return error.OffsetOverflow;
+                const length_slot = std.math.add(u32, offset, length_offset) catch return error.OffsetOverflow;
+                try append_list_record_linear_address(allocator, out, pointer_local, index_local, stride, pointer_slot, 12);
+                try generated_text.append_fmt_block(allocator, out, 12, "            i32.load\n            local.set ${[pointer]s}\n", .{ .pointer = child_pointer });
+                try append_list_record_linear_address(allocator, out, pointer_local, index_local, stride, length_slot, 12);
+                try generated_text.append_fmt_block(allocator, out, 12, "            i32.load\n            local.set ${[length]s}\n", .{ .length = child_length });
+                try append_copy_byte_count_for_locals(allocator, out, child_length, child_bytes, child_bytes64, list_stride);
+                try generated_text.append_fmt_block(allocator, out, 12, "            local.get ${[pointer]s}\n            local.get ${[bytes]s}\n            i32.const {[alignment]d}\n            i32.const 0\n            call ${[realloc]s}\n            drop\n", .{
+                    .pointer = child_pointer,
+                    .bytes = child_bytes,
+                    .alignment = alignment,
+                    .realloc = realloc_name,
+                });
+            },
+            else => {},
+        }
+    }
+}
+
+fn emit_list_record_lower_cleanup_map_children(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    recursive: *const value_plan.ValuePlan,
+    map_node: *const marshal.MarshalNode,
+    map_path: []const usize,
+    map_pointer_local: []const u8,
+    map_length_local: []const u8,
+    map_stride: u32,
+    realloc_name: []const u8,
+) anyerror!void {
+    if (map_node.kind != .map or map_node.children.len != 2) return error.UnsupportedMarshalShape;
+    const value = &map_node.children[1];
+    if (value.kind == .scalar) return;
+    if (value.kind == .list) {
+        const map_index = try list_record_asset_index(recursive, map_path, .map);
+        return emit_list_record_lower_cleanup_map_value_list(allocator, out, recursive, map_node, map_index, map_pointer_local, map_length_local, map_stride, realloc_name, map_path);
+    }
+    if (value.kind == .record or value.kind == .tuple) {
+        const map_index = try list_record_asset_index(recursive, map_path, .map);
+        var value_path = std.ArrayList(usize).empty;
+        defer value_path.deinit(allocator);
+        try value_path.appendSlice(allocator, map_path);
+        try value_path.append(allocator, 1);
+        return emit_list_record_lower_cleanup_map_value_aggregate_lists(
+            allocator,
+            out,
+            recursive,
+            value,
+            map_path,
+            value_path.items,
+            map_index,
+            map_pointer_local,
+            map_length_local,
+            map_stride,
+            value.measured.?.offset,
+            realloc_name,
+        );
+    }
+    if (value.kind != .map) return error.UnsupportedMarshalShape;
+
+    const value_facts = value.measured orelse return error.MeasuredChildMissing;
+    const child_stride = value_facts.element_stride orelse return error.MeasuredElementStrideMissing;
+    const child_alignment = value_facts.element_alignment orelse return error.MeasuredElementAlignmentMissing;
+    const child_pointer_offset = value_facts.pointer_offset orelse return error.MeasuredResultAreaPointerMissing;
+    const child_length_offset = value_facts.length_offset orelse return error.MeasuredResultAreaLengthMissing;
+    const pointer_slot = std.math.add(u32, value_facts.offset, child_pointer_offset) catch return error.OffsetOverflow;
+    const length_slot = std.math.add(u32, value_facts.offset, child_length_offset) catch return error.OffsetOverflow;
+    var child_path = std.ArrayList(usize).empty;
+    defer child_path.deinit(allocator);
+    try child_path.appendSlice(allocator, map_path);
+    try child_path.append(allocator, 1);
+    const child_index = try list_record_asset_index(recursive, child_path.items, .map);
+    const pointer_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_map_pointer_{d}", .{child_index});
+    defer allocator.free(pointer_local);
+    const length_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_map_length_{d}", .{child_index});
+    defer allocator.free(length_local);
+    const bytes_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_map_bytes_{d}", .{child_index});
+    defer allocator.free(bytes_local);
+    const bytes64_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_map_bytes64_{d}", .{child_index});
+    defer allocator.free(bytes64_local);
+    const cleanup_index_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_map_cleanup_index_{d}", .{child_index});
+    defer allocator.free(cleanup_index_local);
+
+    try generated_text.append_fmt_block(allocator, out, 8, "        local.get ${[length]s}\n" ++
+        "        local.set ${[index]s}\n" ++
+        "        block $__list_record_map_value_map_cleanup_done_{[asset]d}\n" ++
+        "          loop $__list_record_map_value_map_cleanup_{[asset]d}\n" ++
+        "            local.get ${[index]s}\n" ++
+        "            i32.eqz\n" ++
+        "            br_if $__list_record_map_value_map_cleanup_done_{[asset]d}\n" ++
+        "            local.get ${[index]s}\n" ++
+        "            i32.const 1\n" ++
+        "            i32.sub\n" ++
+        "            local.set ${[index]s}\n", .{
+        .length = map_length_local,
+        .index = cleanup_index_local,
+        .asset = child_index,
+    });
+    try append_list_record_linear_address(allocator, out, map_pointer_local, cleanup_index_local, map_stride, pointer_slot, 12);
+    try generated_text.append_fmt_block(allocator, out, 12, "            i32.load\n            local.set ${[pointer]s}\n", .{ .pointer = pointer_local });
+    try append_list_record_linear_address(allocator, out, map_pointer_local, cleanup_index_local, map_stride, length_slot, 12);
+    try generated_text.append_fmt_block(allocator, out, 12, "            i32.load\n            local.set ${[length]s}\n", .{ .length = length_local });
+    try emit_list_record_lower_cleanup_map_children(allocator, out, recursive, value, child_path.items, pointer_local, length_local, child_stride, realloc_name);
+    try append_copy_byte_count_for_locals(allocator, out, length_local, bytes_local, bytes64_local, child_stride);
+    try generated_text.append_fmt_block(allocator, out, 12, "            local.get ${[pointer]s}\n" ++
+        "            local.get ${[bytes]s}\n" ++
+        "            i32.const {[alignment]d}\n" ++
+        "            i32.const 0\n" ++
+        "            call ${[realloc]s}\n" ++
+        "            drop\n" ++
+        "            br $__list_record_map_value_map_cleanup_{[asset]d}\n" ++
+        "          end\n" ++
+        "        end\n", .{
+        .pointer = pointer_local,
+        .bytes = bytes_local,
+        .alignment = child_alignment,
+        .realloc = realloc_name,
+        .asset = child_index,
+    });
+}
+
+fn emit_list_record_lower_cleanup_map_value_aggregate_lists(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    recursive: *const value_plan.ValuePlan,
+    node: *const marshal.MarshalNode,
+    map_path: []const usize,
+    field_path: []const usize,
+    map_index: usize,
+    map_pointer_local: []const u8,
+    map_length_local: []const u8,
+    map_stride: u32,
+    base_offset: u32,
+    realloc_name: []const u8,
+) anyerror!void {
+    if (node.kind != .record and node.kind != .tuple) return error.UnsupportedMarshalShape;
+    var field_index = node.children.len;
+    while (field_index != 0) {
+        field_index -= 1;
+        const child = &node.children[field_index];
+        var child_path = std.ArrayList(usize).empty;
+        defer child_path.deinit(allocator);
+        try child_path.appendSlice(allocator, field_path);
+        try child_path.append(allocator, field_index);
+        const facts = child.measured orelse return error.MeasuredChildMissing;
+        const offset = std.math.add(u32, base_offset, facts.offset) catch return error.OffsetOverflow;
+        switch (child.kind) {
+            .record, .tuple => try emit_list_record_lower_cleanup_map_value_aggregate_lists(
+                allocator,
+                out,
+                recursive,
+                child,
+                map_path,
+                child_path.items,
+                map_index,
+                map_pointer_local,
+                map_length_local,
+                map_stride,
+                offset,
+                realloc_name,
+            ),
+            .list => {
+                if (child.children.len == 1 and child.children[0].kind == .list) {
+                    try emit_list_record_lower_cleanup_map_value_nested_list(
+                        allocator,
+                        out,
+                        recursive,
+                        child,
+                        child_path.items,
+                        map_index,
+                        map_pointer_local,
+                        map_length_local,
+                        map_stride,
+                        offset,
+                        realloc_name,
+                    );
+                    continue;
+                }
+                const asset_index = try list_record_asset_index(recursive, child_path.items, .list);
+                const list_facts = child.measured orelse return error.MeasuredChildMissing;
+                const pointer_offset = list_facts.pointer_offset orelse return error.MeasuredResultAreaPointerMissing;
+                const length_offset = list_facts.length_offset orelse return error.MeasuredResultAreaLengthMissing;
+                const list_stride = list_facts.element_stride orelse return error.MeasuredElementStrideMissing;
+                const alignment = list_facts.element_alignment orelse return error.MeasuredElementAlignmentMissing;
+                const pointer_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_pointer_{d}", .{asset_index});
+                defer allocator.free(pointer_local);
+                const length_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_length_{d}", .{asset_index});
+                defer allocator.free(length_local);
+                const bytes_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_bytes_{d}", .{asset_index});
+                defer allocator.free(bytes_local);
+                const bytes64_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_bytes64_{d}", .{asset_index});
+                defer allocator.free(bytes64_local);
+                const cleanup_index_local = try std.fmt.allocPrint(allocator, "__list_record_map_cleanup_index_{d}", .{map_index});
+                defer allocator.free(cleanup_index_local);
+                const pointer_slot = std.math.add(u32, offset, pointer_offset) catch return error.OffsetOverflow;
+                const length_slot = std.math.add(u32, offset, length_offset) catch return error.OffsetOverflow;
+                try generated_text.append_fmt_block(allocator, out, 8, "        local.get ${[length]s}\n        local.set ${[index]s}\n" ++
+                    "        block $__list_record_map_value_field_list_cleanup_done_{[asset]d}\n" ++
+                    "          loop $__list_record_map_value_field_list_cleanup_{[asset]d}\n" ++
+                    "            local.get ${[index]s}\n" ++
+                    "            i32.eqz\n" ++
+                    "            br_if $__list_record_map_value_field_list_cleanup_done_{[asset]d}\n" ++
+                    "            local.get ${[index]s}\n" ++
+                    "            i32.const 1\n" ++
+                    "            i32.sub\n" ++
+                    "            local.set ${[index]s}\n", .{ .length = map_length_local, .index = cleanup_index_local, .asset = asset_index });
+                try append_list_record_linear_address(allocator, out, map_pointer_local, cleanup_index_local, map_stride, pointer_slot, 12);
+                try generated_text.append_fmt_block(allocator, out, 12, "            i32.load\n            local.set ${[pointer]s}\n", .{ .pointer = pointer_local });
+                try append_list_record_linear_address(allocator, out, map_pointer_local, cleanup_index_local, map_stride, length_slot, 12);
+                try generated_text.append_fmt_block(allocator, out, 12, "            i32.load\n            local.set ${[length]s}\n", .{ .length = length_local });
+                try append_copy_byte_count_for_locals(allocator, out, length_local, bytes_local, bytes64_local, list_stride);
+                try generated_text.append_fmt_block(allocator, out, 12, "            local.get ${[pointer]s}\n" ++
+                    "            local.get ${[bytes]s}\n" ++
+                    "            i32.const {[alignment]d}\n" ++
+                    "            i32.const 0\n" ++
+                    "            call ${[realloc]s}\n" ++
+                    "            drop\n" ++
+                    "            br $__list_record_map_value_field_list_cleanup_{[asset]d}\n" ++
+                    "          end\n" ++
+                    "        end\n", .{ .pointer = pointer_local, .bytes = bytes_local, .alignment = alignment, .realloc = realloc_name, .asset = asset_index });
+            },
+            .map => try emit_list_record_lower_cleanup_map_value_aggregate_map(
+                allocator,
+                out,
+                recursive,
+                child,
+                child_path.items,
+                map_length_local,
+                map_pointer_local,
+                map_stride,
+                offset,
+                realloc_name,
+            ),
+            else => {},
+        }
+    }
+}
+
+fn emit_list_record_lower_cleanup_map_value_aggregate_map(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    recursive: *const value_plan.ValuePlan,
+    node: *const marshal.MarshalNode,
+    field_path: []const usize,
+    parent_length_local: []const u8,
+    parent_pointer_local: []const u8,
+    parent_stride: u32,
+    field_offset: u32,
+    realloc_name: []const u8,
+) anyerror!void {
+    if (node.kind != .map or node.children.len != 2) return error.UnsupportedMarshalShape;
+    const asset_index = try list_record_asset_index(recursive, field_path, .map);
+    const facts = node.measured orelse return error.MeasuredChildMissing;
+    const pair_stride = facts.element_stride orelse return error.MeasuredElementStrideMissing;
+    const alignment = facts.element_alignment orelse return error.MeasuredElementAlignmentMissing;
+    const pointer_offset = facts.pointer_offset orelse return error.MeasuredResultAreaPointerMissing;
+    const length_offset = facts.length_offset orelse return error.MeasuredResultAreaLengthMissing;
+    const pointer_slot = std.math.add(u32, field_offset, pointer_offset) catch return error.OffsetOverflow;
+    const length_slot = std.math.add(u32, field_offset, length_offset) catch return error.OffsetOverflow;
+    const pointer_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_map_pointer_{d}", .{asset_index});
+    defer allocator.free(pointer_local);
+    const length_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_map_length_{d}", .{asset_index});
+    defer allocator.free(length_local);
+    const bytes_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_map_bytes_{d}", .{asset_index});
+    defer allocator.free(bytes_local);
+    const bytes64_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_map_bytes64_{d}", .{asset_index});
+    defer allocator.free(bytes64_local);
+    const cleanup_index_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_map_cleanup_index_{d}", .{asset_index});
+    defer allocator.free(cleanup_index_local);
+
+    try generated_text.append_fmt_block(allocator, out, 8, "        local.get ${[parent_length]s}\n" ++
+        "        local.set ${[cleanup_index]s}\n" ++
+        "        block $__list_record_map_value_field_map_cleanup_done_{[asset]d}\n" ++
+        "          loop $__list_record_map_value_field_map_cleanup_{[asset]d}\n" ++
+        "            local.get ${[cleanup_index]s}\n" ++
+        "            i32.eqz\n" ++
+        "            br_if $__list_record_map_value_field_map_cleanup_done_{[asset]d}\n" ++
+        "            local.get ${[cleanup_index]s}\n" ++
+        "            i32.const 1\n" ++
+        "            i32.sub\n" ++
+        "            local.set ${[cleanup_index]s}\n", .{ .parent_length = parent_length_local, .cleanup_index = cleanup_index_local, .asset = asset_index });
+    try append_list_record_linear_address(allocator, out, parent_pointer_local, cleanup_index_local, parent_stride, pointer_slot, 12);
+    try generated_text.append_fmt_block(allocator, out, 12, "            i32.load\n            local.set ${[pointer]s}\n", .{ .pointer = pointer_local });
+    try append_list_record_linear_address(allocator, out, parent_pointer_local, cleanup_index_local, parent_stride, length_slot, 12);
+    try generated_text.append_fmt_block(allocator, out, 12, "            i32.load\n            local.set ${[length]s}\n", .{ .length = length_local });
+    try emit_list_record_lower_cleanup_map_children(allocator, out, recursive, node, field_path, pointer_local, length_local, pair_stride, realloc_name);
+    try append_copy_byte_count_for_locals(allocator, out, length_local, bytes_local, bytes64_local, pair_stride);
+    try generated_text.append_fmt_block(allocator, out, 12, "            local.get ${[pointer]s}\n" ++
+        "            local.get ${[bytes]s}\n" ++
+        "            i32.const {[alignment]d}\n" ++
+        "            i32.const 0\n" ++
+        "            call ${[realloc]s}\n" ++
+        "            drop\n" ++
+        "            br $__list_record_map_value_field_map_cleanup_{[asset]d}\n" ++
+        "          end\n" ++
+        "        end\n", .{ .pointer = pointer_local, .bytes = bytes_local, .alignment = alignment, .realloc = realloc_name, .asset = asset_index });
+}
+
+fn emit_list_record_lower_cleanup_map_value_nested_list(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    recursive: *const value_plan.ValuePlan,
+    node: *const marshal.MarshalNode,
+    field_path: []const usize,
+    map_index: usize,
+    map_pointer_local: []const u8,
+    map_length_local: []const u8,
+    map_stride: u32,
+    base_offset: u32,
+    realloc_name: []const u8,
+) !void {
+    if (node.children.len != 1 or node.children[0].kind != .list) return error.UnsupportedMarshalShape;
+    var outer_path = std.ArrayList(usize).empty;
+    defer outer_path.deinit(allocator);
+    try outer_path.appendSlice(allocator, field_path);
+    const outer_asset = try list_record_asset_index(recursive, outer_path.items, .list);
+    var inner_path = std.ArrayList(usize).empty;
+    defer inner_path.deinit(allocator);
+    try inner_path.appendSlice(allocator, outer_path.items);
+    try inner_path.append(allocator, 0);
+    const inner_asset = try list_record_asset_index(recursive, inner_path.items, .list);
+    const outer = node.measured orelse return error.MeasuredChildMissing;
+    const inner = node.children[0].measured orelse return error.MeasuredChildMissing;
+    const op = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_pointer_{d}", .{outer_asset});
+    defer allocator.free(op);
+    const ol = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_length_{d}", .{outer_asset});
+    defer allocator.free(ol);
+    const ob = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_bytes_{d}", .{outer_asset});
+    defer allocator.free(ob);
+    const ob64 = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_bytes64_{d}", .{outer_asset});
+    defer allocator.free(ob64);
+    const oi = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_index_{d}", .{outer_asset});
+    defer allocator.free(oi);
+    const ip = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_pointer_{d}", .{inner_asset});
+    defer allocator.free(ip);
+    const il = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_length_{d}", .{inner_asset});
+    defer allocator.free(il);
+    const ib = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_bytes_{d}", .{inner_asset});
+    defer allocator.free(ib);
+    const ib64 = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_bytes64_{d}", .{inner_asset});
+    defer allocator.free(ib64);
+    const ii = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_index_{d}", .{inner_asset});
+    defer allocator.free(ii);
+    const mi = try std.fmt.allocPrint(allocator, "__list_record_map_index_{d}", .{map_index});
+    defer allocator.free(mi);
+    const outer_pointer_slot = std.math.add(u32, base_offset, outer.pointer_offset orelse return error.MeasuredResultAreaPointerMissing) catch return error.OffsetOverflow;
+    const outer_length_slot = std.math.add(u32, base_offset, outer.length_offset orelse return error.MeasuredResultAreaLengthMissing) catch return error.OffsetOverflow;
+
+    try generated_text.append_fmt_block(allocator, out, 8, "        local.get ${[map_length]s}\n        local.set ${[map_index]s}\n" ++
+        "        block $__list_record_map_value_field_list_cleanup_done_{[asset]d}\n" ++
+        "          loop $__list_record_map_value_field_list_cleanup_{[asset]d}\n" ++
+        "            local.get ${[map_index]s}\n            i32.eqz\n" ++
+        "            br_if $__list_record_map_value_field_list_cleanup_done_{[asset]d}\n" ++
+        "            local.get ${[map_index]s}\n            i32.const 1\n            i32.sub\n            local.set ${[map_index]s}\n", .{
+        .map_length = map_length_local,
+        .map_index = mi,
+        .asset = outer_asset,
+    });
+    try append_list_record_linear_address(allocator, out, map_pointer_local, mi, map_stride, outer_pointer_slot, 12);
+    try generated_text.append_fmt_block(allocator, out, 12, "            i32.load\n            local.set ${[p]s}\n", .{ .p = op });
+    try append_list_record_linear_address(allocator, out, map_pointer_local, mi, map_stride, outer_length_slot, 12);
+    try generated_text.append_fmt_block(allocator, out, 12, "            i32.load\n            local.set ${[l]s}\n", .{ .l = ol });
+    try append_copy_byte_count_for_locals(allocator, out, ol, ob, ob64, outer.element_stride orelse return error.MeasuredElementStrideMissing);
+    try generated_text.append_fmt_block(allocator, out, 12, "            local.get ${[l]s}\n            local.set ${[i]s}\n" ++
+        "            block $__list_record_map_value_field_inner_list_done_{[asset]d}\n" ++
+        "              loop $__list_record_map_value_field_inner_list_cleanup_{[asset]d}\n" ++
+        "                local.get ${[i]s}\n                i32.eqz\n" ++
+        "                br_if $__list_record_map_value_field_inner_list_done_{[asset]d}\n" ++
+        "                local.get ${[i]s}\n                i32.const 1\n                i32.sub\n                local.tee ${[i]s}\n", .{ .l = ol, .i = oi, .asset = outer_asset });
+    try append_list_record_linear_address(allocator, out, op, oi, outer.element_stride.?, inner.pointer_offset orelse return error.MeasuredResultAreaPointerMissing, 16);
+    try generated_text.append_fmt_block(allocator, out, 16, "                i32.load\n                local.set ${[p]s}\n", .{ .p = ip });
+    try append_list_record_linear_address(allocator, out, op, oi, outer.element_stride.?, inner.length_offset orelse return error.MeasuredResultAreaLengthMissing, 16);
+    try generated_text.append_fmt_block(allocator, out, 16, "                i32.load\n                local.set ${[l]s}\n", .{ .l = il });
+    try append_copy_byte_count_for_locals(allocator, out, il, ib, ib64, inner.element_stride orelse return error.MeasuredElementStrideMissing);
+    try generated_text.append_fmt_block(allocator, out, 16, "                local.get ${[p]s}\n                local.get ${[b]s}\n                i32.const {[alignment]d}\n" ++
+        "                i32.const 0\n                call ${[realloc]s}\n                drop\n" ++
+        "                br $__list_record_map_value_field_inner_list_cleanup_{[asset]d}\n" ++
+        "              end\n            end\n" ++
+        "            local.get ${[p_outer]s}\n            local.get ${[b_outer]s}\n            i32.const {[outer_alignment]d}\n" ++
+        "            i32.const 0\n            call ${[realloc]s}\n            drop\n" ++
+        "            br $__list_record_map_value_field_list_cleanup_{[asset]d}\n" ++
+        "          end\n        end\n", .{
+        .p = ip,
+        .b = ib,
+        .alignment = inner.element_alignment orelse return error.MeasuredElementAlignmentMissing,
+        .realloc = realloc_name,
+        .asset = outer_asset,
+        .p_outer = op,
+        .b_outer = ob,
+        .outer_alignment = outer.element_alignment orelse return error.MeasuredElementAlignmentMissing,
+    });
+}
+
+fn emit_list_record_lower_cleanup_map_value_list(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    recursive: *const value_plan.ValuePlan,
+    node: *const marshal.MarshalNode,
+    map_index: usize,
+    map_pointer_local: []const u8,
+    map_length_local: []const u8,
+    map_stride: u32,
+    realloc_name: []const u8,
+    map_path: []const usize,
+) !void {
+    _ = map_index;
+    const value = &node.children[1];
+    const value_facts = value.measured orelse return error.MeasuredChildMissing;
+    const nested_stride = value_facts.element_stride orelse return error.MeasuredElementStrideMissing;
+    const nested_alignment = value_facts.element_alignment orelse return error.MeasuredElementAlignmentMissing;
+    const nested_pointer_offset = value_facts.pointer_offset orelse return error.MeasuredResultAreaPointerMissing;
+    const nested_length_offset = value_facts.length_offset orelse return error.MeasuredResultAreaLengthMissing;
+    var nested_path = std.ArrayList(usize).empty;
+    defer nested_path.deinit(allocator);
+    try nested_path.appendSlice(allocator, map_path);
+    try nested_path.append(allocator, 1);
+    const nested_asset_index = try list_record_asset_index(recursive, nested_path.items, .list);
+    const nested_pointer_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_pointer_{d}", .{nested_asset_index});
+    defer allocator.free(nested_pointer_local);
+    const nested_length_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_length_{d}", .{nested_asset_index});
+    defer allocator.free(nested_length_local);
+    const nested_bytes_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_bytes_{d}", .{nested_asset_index});
+    defer allocator.free(nested_bytes_local);
+    const nested_bytes64_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_bytes64_{d}", .{nested_asset_index});
+    defer allocator.free(nested_bytes64_local);
+    const map_cleanup_index_local = try std.fmt.allocPrint(allocator, "__list_record_map_cleanup_index_{d}", .{nested_asset_index});
+    defer allocator.free(map_cleanup_index_local);
+    const record_cleanup_index_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_index_{d}", .{nested_asset_index});
+    defer allocator.free(record_cleanup_index_local);
+    const value_pointer_slot = std.math.add(u32, value_facts.offset, nested_pointer_offset) catch return error.OffsetOverflow;
+    const value_length_slot = std.math.add(u32, value_facts.offset, nested_length_offset) catch return error.OffsetOverflow;
+
+    try generated_text.append_fmt_block(allocator, out, 8, "        local.get ${[map_length]s}\n" ++
+        "        local.set ${[cleanup_index]s}\n" ++
+        "        block $__list_record_map_value_list_cleanup_done_{[nested_index]d}\n" ++
+        "          loop $__list_record_map_value_list_cleanup_{[nested_index]d}\n" ++
+        "            local.get ${[cleanup_index]s}\n" ++
+        "            i32.eqz\n" ++
+        "            br_if $__list_record_map_value_list_cleanup_done_{[nested_index]d}\n" ++
+        "            local.get ${[cleanup_index]s}\n" ++
+        "            i32.const 1\n" ++
+        "            i32.sub\n" ++
+        "            local.set ${[cleanup_index]s}\n", .{ .map_length = map_length_local, .cleanup_index = map_cleanup_index_local, .nested_index = nested_asset_index });
+    try append_list_record_linear_address(allocator, out, map_pointer_local, map_cleanup_index_local, map_stride, value_pointer_slot, 12);
+    try generated_text.append_fmt_block(allocator, out, 12, "            i32.load\n            local.set ${[pointer]s}\n", .{ .pointer = nested_pointer_local });
+    try append_list_record_linear_address(allocator, out, map_pointer_local, map_cleanup_index_local, map_stride, value_length_slot, 12);
+    try generated_text.append_fmt_block(allocator, out, 12, "            i32.load\n            local.set ${[length]s}\n", .{ .length = nested_length_local });
+    try append_copy_byte_count_for_locals(allocator, out, nested_length_local, nested_bytes_local, nested_bytes64_local, nested_stride);
+    if (value.children.len == 1 and (value.children[0].kind == .record or value.children[0].kind == .tuple)) {
+        try generated_text.append_fmt_block(allocator, out, 12, "            local.get ${[length]s}\n            local.set ${[index_local]s}\n            block $__list_record_map_value_list_element_cleanup_done_{[asset]d}\n              loop $__list_record_map_value_list_element_cleanup_{[asset]d}\n                local.get ${[index_local]s}\n                i32.eqz\n                br_if $__list_record_map_value_list_element_cleanup_done_{[asset]d}\n                local.get ${[index_local]s}\n                i32.const 1\n                i32.sub\n                local.set ${[index_local]s}\n", .{ .length = nested_length_local, .index_local = record_cleanup_index_local, .asset = nested_asset_index });
+        var field_path = std.ArrayList(usize).empty;
+        defer field_path.deinit(allocator);
+        try emit_list_record_lower_cleanup_map_value_list_fields(
+            allocator,
+            out,
+            recursive,
+            &value.children[0],
+            nested_stride,
+            0,
+            map_path,
+            &field_path,
+            nested_pointer_local,
+            record_cleanup_index_local,
+            realloc_name,
+        );
+        try generated_text.append_fmt_block(allocator, out, 12, "                br $__list_record_map_value_list_element_cleanup_{[asset]d}\n              end\n            end\n", .{ .asset = nested_asset_index });
+    }
+    try generated_text.append_fmt_block(allocator, out, 12, "            local.get ${[pointer]s}\n" ++
+        "            local.get ${[bytes]s}\n" ++
+        "            i32.const {[alignment]d}\n" ++
+        "            i32.const 0\n" ++
+        "            call ${[realloc]s}\n" ++
+        "            drop\n" ++
+        "            br $__list_record_map_value_list_cleanup_{[nested_index]d}\n" ++
+        "          end\n" ++
+        "        end\n", .{ .pointer = nested_pointer_local, .bytes = nested_bytes_local, .alignment = nested_alignment, .realloc = realloc_name, .nested_index = nested_asset_index });
+}
+
+fn emit_list_record_lower_cleanup_map_value_list_fields(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    recursive: *const value_plan.ValuePlan,
+    node: *const marshal.MarshalNode,
+    parent_stride: u32,
+    base_offset: u32,
+    map_path: []const usize,
+    field_path: *std.ArrayList(usize),
+    parent_pointer_local: []const u8,
+    parent_index_local: []const u8,
+    realloc_name: []const u8,
+) anyerror!void {
+    if (node.kind != .record and node.kind != .tuple) return error.UnsupportedMarshalShape;
+    var child_index = node.children.len;
+    while (child_index != 0) {
+        child_index -= 1;
+        const child = &node.children[child_index];
+        try field_path.append(allocator, child_index);
+        const child_facts = child.measured orelse return error.MeasuredChildMissing;
+        const child_offset = std.math.add(u32, base_offset, child_facts.offset) catch return error.OffsetOverflow;
+        switch (child.kind) {
+            .record, .tuple => try emit_list_record_lower_cleanup_map_value_list_fields(
+                allocator,
+                out,
+                recursive,
+                child,
+                parent_stride,
+                child_offset,
+                map_path,
+                field_path,
+                parent_pointer_local,
+                parent_index_local,
+                realloc_name,
+            ),
+            .list => {
+                if (child.children.len != 1 or child.children[0].kind != .scalar) return error.UnsupportedMarshalShape;
+                var asset_path = std.ArrayList(usize).empty;
+                defer asset_path.deinit(allocator);
+                try asset_path.appendSlice(allocator, map_path);
+                try asset_path.append(allocator, 1);
+                try asset_path.append(allocator, 0);
+                try asset_path.appendSlice(allocator, field_path.items);
+                const asset_index = try list_record_asset_index(recursive, asset_path.items, .list);
+                const list_facts = child.measured orelse return error.MeasuredChildMissing;
+                const pointer_offset = list_facts.pointer_offset orelse return error.MeasuredResultAreaPointerMissing;
+                const length_offset = list_facts.length_offset orelse return error.MeasuredResultAreaLengthMissing;
+                const element_stride = list_facts.element_stride orelse return error.MeasuredElementStrideMissing;
+                const alignment = list_facts.element_alignment orelse return error.MeasuredElementAlignmentMissing;
+                const pointer_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_pointer_{d}", .{asset_index});
+                defer allocator.free(pointer_local);
+                const length_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_length_{d}", .{asset_index});
+                defer allocator.free(length_local);
+                const bytes_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_bytes_{d}", .{asset_index});
+                defer allocator.free(bytes_local);
+                const bytes64_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_bytes64_{d}", .{asset_index});
+                defer allocator.free(bytes64_local);
+                const pointer_slot = std.math.add(u32, child_offset, pointer_offset) catch return error.OffsetOverflow;
+                const length_slot = std.math.add(u32, child_offset, length_offset) catch return error.OffsetOverflow;
+                try append_list_record_linear_address(allocator, out, parent_pointer_local, parent_index_local, parent_stride, pointer_slot, 16);
+                try generated_text.append_fmt_block(allocator, out, 16, "                i32.load\n                local.set ${[pointer]s}\n", .{ .pointer = pointer_local });
+                try append_list_record_linear_address(allocator, out, parent_pointer_local, parent_index_local, parent_stride, length_slot, 16);
+                try generated_text.append_fmt_block(allocator, out, 16, "                i32.load\n                local.set ${[length]s}\n", .{ .length = length_local });
+                try append_copy_byte_count_for_locals(allocator, out, length_local, bytes_local, bytes64_local, element_stride);
+                try generated_text.append_fmt_block(allocator, out, 16, "                local.get ${[pointer]s}\n                local.get ${[bytes]s}\n                i32.const {[alignment]d}\n                i32.const 0\n                call ${[realloc]s}\n                drop\n", .{
+                    .pointer = pointer_local,
+                    .bytes = bytes_local,
+                    .alignment = alignment,
+                    .realloc = realloc_name,
+                });
+            },
+            else => {},
+        }
+        _ = field_path.pop();
+    }
+}
+
+fn emit_list_record_lower_cleanup_map_value_map(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    node: *const marshal.MarshalNode,
+    map_index: usize,
+    map_pointer_local: []const u8,
+    map_length_local: []const u8,
+    map_stride: u32,
+    realloc_name: []const u8,
+    nested_asset_index: usize,
+) !void {
+    _ = map_index;
+    const value = &node.children[1];
+    if (value.kind != .map or value.children.len != 2) return error.UnsupportedMarshalShape;
+    const value_facts = value.measured orelse return error.MeasuredChildMissing;
+    const nested_stride = value_facts.element_stride orelse return error.MeasuredElementStrideMissing;
+    const nested_alignment = value_facts.element_alignment orelse return error.MeasuredElementAlignmentMissing;
+    const nested_pointer_offset = value_facts.pointer_offset orelse return error.MeasuredResultAreaPointerMissing;
+    const nested_length_offset = value_facts.length_offset orelse return error.MeasuredResultAreaLengthMissing;
+    const nested_pointer_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_map_pointer_{d}", .{nested_asset_index});
+    defer allocator.free(nested_pointer_local);
+    const nested_length_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_map_length_{d}", .{nested_asset_index});
+    defer allocator.free(nested_length_local);
+    const nested_bytes_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_map_bytes_{d}", .{nested_asset_index});
+    defer allocator.free(nested_bytes_local);
+    const nested_bytes64_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_map_bytes64_{d}", .{nested_asset_index});
+    defer allocator.free(nested_bytes64_local);
+    const nested_cleanup_index_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_map_cleanup_index_{d}", .{nested_asset_index});
+    defer allocator.free(nested_cleanup_index_local);
+    const value_pointer_slot = std.math.add(u32, value_facts.offset, nested_pointer_offset) catch return error.OffsetOverflow;
+    const value_length_slot = std.math.add(u32, value_facts.offset, nested_length_offset) catch return error.OffsetOverflow;
+
+    try generated_text.append_fmt_block(allocator, out, 8, "        local.get ${[map_length]s}\n" ++
+        "        local.set ${[cleanup_index]s}\n" ++
+        "        block $__list_record_map_value_map_cleanup_done_{[nested_index]d}\n" ++
+        "          loop $__list_record_map_value_map_cleanup_{[nested_index]d}\n" ++
+        "            local.get ${[cleanup_index]s}\n" ++
+        "            i32.eqz\n" ++
+        "            br_if $__list_record_map_value_map_cleanup_done_{[nested_index]d}\n" ++
+        "            local.get ${[cleanup_index]s}\n" ++
+        "            i32.const 1\n" ++
+        "            i32.sub\n" ++
+        "            local.set ${[cleanup_index]s}\n", .{ .map_length = map_length_local, .cleanup_index = nested_cleanup_index_local, .nested_index = nested_asset_index });
+    try append_list_record_linear_address(allocator, out, map_pointer_local, nested_cleanup_index_local, map_stride, value_pointer_slot, 12);
+    try generated_text.append_fmt_block(allocator, out, 12, "            i32.load\n            local.set ${[pointer]s}\n", .{ .pointer = nested_pointer_local });
+    try append_list_record_linear_address(allocator, out, map_pointer_local, nested_cleanup_index_local, map_stride, value_length_slot, 12);
+    try generated_text.append_fmt_block(allocator, out, 12, "            i32.load\n            local.set ${[length]s}\n", .{ .length = nested_length_local });
+    try append_copy_byte_count_for_locals(allocator, out, nested_length_local, nested_bytes_local, nested_bytes64_local, nested_stride);
+    try generated_text.append_fmt_block(allocator, out, 12, "            local.get ${[pointer]s}\n" ++
+        "            local.get ${[bytes]s}\n" ++
+        "            i32.const {[alignment]d}\n" ++
+        "            i32.const 0\n" ++
+        "            call ${[realloc]s}\n" ++
+        "            drop\n" ++
+        "            br $__list_record_map_value_map_cleanup_{[nested_index]d}\n" ++
+        "          end\n" ++
+        "        end\n", .{ .pointer = nested_pointer_local, .bytes = nested_bytes_local, .alignment = nested_alignment, .realloc = realloc_name, .nested_index = nested_asset_index });
+}
+
+fn emit_list_record_lift(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    plan: *const marshal.SyncValuePlan,
+    memory_plan: *const marshal_ops.MemoryPlan,
+    config: EmitConfig,
+) !void {
+    return emit_list_record_lift_with_naming(allocator, out, plan, memory_plan, config, .{
+        .prefix = "do_list_record",
+        .array_name = "$do_list_record_array",
+    });
+}
+
+fn emit_list_record_lift_with_naming(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    plan: *const marshal.SyncValuePlan,
+    memory_plan: *const marshal_ops.MemoryPlan,
+    config: EmitConfig,
+    naming: ListAggregateNaming,
+) !void {
+    var generated = std.ArrayList(u8).empty;
+    defer generated.deinit(allocator);
+    try emit_list_record_lift_impl(allocator, &generated, plan, memory_plan, config);
+    const renamed = try rewrite_list_aggregate_names(allocator, generated.items, naming);
+    defer allocator.free(renamed);
+    try out.appendSlice(allocator, renamed);
+}
+
+fn emit_list_record_lift_impl(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    plan: *const marshal.SyncValuePlan,
+    memory_plan: *const marshal_ops.MemoryPlan,
+    config: EmitConfig,
+) !void {
+    const element = list_record_element_node(plan) orelse return error.UnsupportedMarshalShape;
+    const map_count = try list_record_map_count(element);
+    const recursive = plan.recursive orelse return error.UnsupportedMarshalShape;
+    const pointer_offset = memory_plan.result_area_pointer_offset orelse return error.MeasuredResultAreaPointerMissing;
+    const length_offset = memory_plan.result_area_length_offset orelse return error.MeasuredResultAreaLengthMissing;
+    const alignment = (element.measured orelse return error.MeasuredChildMissing).alignment;
+    try generated_text.append_fmt_block(allocator, out, 2,
+        \\  (func ${[function_name]s} (result (ref null $do_list_record_array))
+        \\    (local $__result_area i32)
+        \\    (local $__list_record_pointer i32)
+        \\    (local $__list_record_length i32)
+        \\    (local $__list_record_index i32)
+        \\    (local $__list_record_bytes i32)
+        \\    (local $__list_record_bytes64 i64)
+        \\    (local $__memory_bytes i64)
+        \\    (local $__list_record_array (ref null $do_list_record_array))
+        \\    (local $__gc_cleanup_trap i32)
+        \\    (local $__list_record_root_valid i32)
+        \\
+    , .{
+        .function_name = config.function_name,
+    });
+    var declared_map_count: usize = 0;
+    try emit_list_record_map_locals(allocator, out, &recursive, element, &.{}, &declared_map_count);
+    if (declared_map_count != map_count) return error.MeasuredChildCountMismatch;
+    try generated_text.append_fmt_block(allocator, out, 4,
+        \\    i32.const 0
+        \\    local.set $__result_area
+        \\    local.get $__result_area
+        \\    call ${[canonical_call_name]s}
+        \\    local.get $__result_area
+        \\    i32.const {[pointer_offset]d}
+        \\    i32.add
+        \\    i32.load
+        \\    local.set $__list_record_pointer
+        \\    local.get $__result_area
+        \\    i32.const {[length_offset]d}
+        \\    i32.add
+        \\    i32.load
+        \\    local.set $__list_record_length
+        \\
+    , .{
+        .canonical_call_name = config.canonical_call_name,
+        .pointer_offset = pointer_offset,
+        .length_offset = length_offset,
+    });
+    try append_copy_byte_count_for_locals(allocator, out, "__list_record_length", "__list_record_bytes", "__list_record_bytes64", memory_plan.element_stride);
+    try generated_text.append_block(allocator, out, 4,
+        \\    i32.const 0
+        \\    local.set $__gc_cleanup_trap
+        \\    i32.const 0
+        \\    local.set $__list_record_root_valid
+        \\
+    );
+    try out.appendSlice(allocator, "    block $__list_record_lift_cleanup\n");
+    try emit_span_guard_branch_to_cleanup(allocator, out, "__list_record_pointer", "__list_record_bytes", "__list_record_lift_cleanup");
+    try generated_text.append_block(allocator, out, 4,
+        \\    i32.const 1
+        \\    local.set $__list_record_root_valid
+        \\
+    );
+    try generated_text.append_fmt_block(allocator, out, 4,
+        \\    local.get $__list_record_length
+        \\    array.new_default $do_list_record_array
+        \\    local.set $__list_record_array
+        \\    i32.const 0
+        \\    local.set $__list_record_index
+        \\    block $__list_record_lift_done
+        \\      loop $__list_record_lift_copy
+        \\        local.get $__list_record_index
+        \\        local.get $__list_record_length
+        \\        i32.ge_u
+        \\        br_if $__list_record_lift_done
+        \\        local.get $__list_record_array
+        \\        local.get $__list_record_index
+        \\
+    , .{});
+    var path = std.ArrayList(usize).empty;
+    defer path.deinit(allocator);
+    var map_index: usize = 0;
+    try emit_list_record_lift_value(allocator, out, &recursive, element, memory_plan.element_stride, 0, &path, &map_index, config.realloc_name, "__list_record_lift_cleanup");
+    if (map_index != try list_record_map_count(element)) return error.MeasuredChildCountMismatch;
+    try generated_text.append_fmt_block(allocator, out, 8,
+        \\        array.set $do_list_record_array
+        \\        local.get $__list_record_index
+        \\        i32.const 1
+        \\        i32.add
+        \\        local.set $__list_record_index
+        \\        br $__list_record_lift_copy
+        \\      end
+        \\    end
+        \\    end
+        \\
+    , .{});
+    try emit_list_record_lift_cleanup(allocator, out, plan, &recursive, config.realloc_name);
+    try generated_text.append_fmt_block(allocator, out, 4,
+        \\  local.get $__list_record_root_valid
+        \\  if
+        \\    local.get $__list_record_pointer
+        \\    local.get $__list_record_bytes
+        \\    i32.const {[alignment]d}
+        \\    i32.const 0
+        \\    call ${[realloc_name]s}
+        \\    drop
+        \\    i32.const 0
+        \\    local.set $__list_record_root_valid
+        \\  end
+        \\  local.get $__gc_cleanup_trap
+        \\  if unreachable end
+        \\  local.get $__list_record_array)
+        \\
+    , .{ .alignment = alignment, .realloc_name = config.realloc_name });
+}
+
+fn emit_list_record_lift_cleanup(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    plan: *const marshal.SyncValuePlan,
+    recursive: *const value_plan.ValuePlan,
+    realloc_name: []const u8,
+) !void {
+    for (recursive.cleanup_ledger.entries) |entry| {
+        if (entry.kind != .linear) continue;
+        const asset_index: usize = @intCast(entry.index);
+        const asset = recursive.linear_assets[asset_index];
+        if (asset.kind == .list and asset.path.len == 0) continue;
+        const parent = if (asset.path.len == 0)
+            null
+        else
+            marshal_node_at_path(&plan.root, asset.path[0 .. asset.path.len - 1]);
+        var in_map_value = false;
+        var prefix_len: usize = 0;
+        while (prefix_len < asset.path.len) : (prefix_len += 1) {
+            const ancestor = marshal_node_at_path(&plan.root, asset.path[0..prefix_len]) orelse continue;
+            if (ancestor.kind == .map and prefix_len + 1 < asset.path.len and asset.path[prefix_len] == 1) {
+                in_map_value = true;
+                break;
+            }
+        }
+        const nested = parent != null and parent.?.kind == .map and asset.path[asset.path.len - 1] == 1;
+        const prefix = switch (asset.kind) {
+            .map => if (nested or in_map_value) "__list_record_map_value_map" else "__list_record_map",
+            .list => if (nested or in_map_value) "__list_record_map_value_list" else if (parent != null and
+                (parent.?.kind == .record or parent.?.kind == .tuple or parent.?.kind == .list)) "__list_record_nested_list" else return error.UnsupportedMarshalShape,
+            else => return error.UnsupportedMarshalShape,
+        };
+        const pointer_local = try std.fmt.allocPrint(allocator, "{s}_pointer_{d}", .{ prefix, asset_index });
+        defer allocator.free(pointer_local);
+        const bytes_local = try std.fmt.allocPrint(allocator, "{s}_bytes_{d}", .{ prefix, asset_index });
+        defer allocator.free(bytes_local);
+        const valid_local = try std.fmt.allocPrint(allocator, "{s}_valid_{d}", .{ prefix, asset_index });
+        defer allocator.free(valid_local);
+        const alignment = asset.element_alignment orelse return error.MeasuredElementAlignmentMissing;
+        try generated_text.append_fmt_block(allocator, out, 4, "    local.get ${[valid]s}\n" ++
+            "    if\n" ++
+            "      local.get ${[pointer]s}\n" ++
+            "      local.get ${[bytes]s}\n" ++
+            "      i32.const {[alignment]d}\n" ++
+            "      i32.const 0\n" ++
+            "      call ${[realloc]s}\n" ++
+            "      drop\n" ++
+            "      i32.const 0\n" ++
+            "      local.set ${[valid]s}\n" ++
+            "    end\n", .{ .valid = valid_local, .pointer = pointer_local, .bytes = bytes_local, .alignment = alignment, .realloc = realloc_name });
+    }
+}
+
+fn emit_list_record_lift_value(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    recursive: *const value_plan.ValuePlan,
+    node: *const marshal.MarshalNode,
+    stride: u32,
+    base_offset: u32,
+    path: *std.ArrayList(usize),
+    map_index: *usize,
+    realloc_name: []const u8,
+    cleanup_label: []const u8,
+) !void {
+    if (node.kind != .record and node.kind != .tuple) return error.UnsupportedMarshalShape;
+    for (node.children, 0..) |*child, index| {
+        try path.append(allocator, index);
+        const facts = child.measured orelse return error.MeasuredChildMissing;
+        const offset = std.math.add(u32, base_offset, facts.offset) catch return error.OffsetOverflow;
+        switch (child.kind) {
+            .record, .tuple => try emit_list_record_lift_value(allocator, out, recursive, child, stride, offset, path, map_index, realloc_name, cleanup_label),
+            .map => {
+                const index_for_map = try list_record_asset_index(recursive, path.items, .map);
+                map_index.* += 1;
+                try emit_list_record_lift_map(allocator, out, recursive, child, stride, offset, path.items, index_for_map, realloc_name, cleanup_label);
+            },
+            .scalar => {
+                try append_list_record_linear_address(allocator, out, "__list_record_pointer", "__list_record_index", stride, offset, 8);
+                try out.appendSlice(allocator, "        ");
+                try out.appendSlice(allocator, canonical_scalar_list_load_instruction(child.scalar_kind orelse return error.UnsupportedMarshalShape));
+                try out.append(allocator, '\n');
+            },
+            .list => try emit_list_record_lift_scalar_list(
+                allocator,
+                out,
+                recursive,
+                child,
+                stride,
+                offset,
+                path.items,
+                realloc_name,
+                cleanup_label,
+            ),
+            else => return error.UnsupportedMarshalShape,
+        }
+        _ = path.pop();
+    }
+    try out.appendSlice(allocator, "        struct.new ");
+    try append_list_record_type_name(allocator, out, path.items);
+    try out.append(allocator, '\n');
+}
+
+fn emit_list_record_lift_scalar_list(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    recursive: *const value_plan.ValuePlan,
+    node: *const marshal.MarshalNode,
+    parent_stride: u32,
+    parent_offset: u32,
+    path: []const usize,
+    realloc_name: []const u8,
+    cleanup_label: []const u8,
+) !void {
+    if (node.kind == .list and node.children.len == 1 and node.children[0].kind == .list) {
+        return emit_list_record_lift_value_recursive(
+            allocator,
+            out,
+            recursive,
+            node,
+            path,
+            .{
+                .pointer_local = "__list_record_pointer",
+                .index_local = "__list_record_index",
+                .stride = parent_stride,
+                .offset = parent_offset,
+            },
+            realloc_name,
+            cleanup_label,
+            8,
+        );
+    }
+    if (node.kind == .list and node.children.len == 1 and
+        (node.children[0].kind == .record or node.children[0].kind == .tuple))
+    {
+        return emit_list_record_lift_record_list(
+            allocator,
+            out,
+            recursive,
+            node,
+            parent_stride,
+            parent_offset,
+            path,
+            realloc_name,
+            cleanup_label,
+        );
+    }
+    if (node.kind != .list or node.children.len != 1 or node.children[0].kind != .scalar) return error.UnsupportedMarshalShape;
+    const list_index = try list_record_asset_index(recursive, path, .list);
+    const facts = node.measured orelse return error.MeasuredChildMissing;
+    const pointer_offset = facts.pointer_offset orelse return error.MeasuredResultAreaPointerMissing;
+    const length_offset = facts.length_offset orelse return error.MeasuredResultAreaLengthMissing;
+    const element_stride = facts.element_stride orelse return error.MeasuredElementStrideMissing;
+    const alignment = facts.element_alignment orelse return error.MeasuredElementAlignmentMissing;
+    const pointer_local = try std.fmt.allocPrint(allocator, "__list_record_nested_list_pointer_{d}", .{list_index});
+    defer allocator.free(pointer_local);
+    const length_local = try std.fmt.allocPrint(allocator, "__list_record_nested_list_length_{d}", .{list_index});
+    defer allocator.free(length_local);
+    const bytes_local = try std.fmt.allocPrint(allocator, "__list_record_nested_list_bytes_{d}", .{list_index});
+    defer allocator.free(bytes_local);
+    const bytes64_local = try std.fmt.allocPrint(allocator, "__list_record_nested_list_bytes64_{d}", .{list_index});
+    defer allocator.free(bytes64_local);
+    const index_local = try std.fmt.allocPrint(allocator, "__list_record_nested_list_index_{d}", .{list_index});
+    defer allocator.free(index_local);
+    const valid_local = try std.fmt.allocPrint(allocator, "__list_record_nested_list_valid_{d}", .{list_index});
+    defer allocator.free(valid_local);
+    const array_local = try std.fmt.allocPrint(allocator, "__list_record_nested_list_array_{d}", .{list_index});
+    defer allocator.free(array_local);
+    const array_type = canonical_scalar_list_gc_type(node.children[0].scalar_kind orelse return error.UnsupportedMarshalShape);
+    const pointer_slot = std.math.add(u32, parent_offset, pointer_offset) catch return error.OffsetOverflow;
+    const length_slot = std.math.add(u32, parent_offset, length_offset) catch return error.OffsetOverflow;
+
+    try append_list_record_linear_address(allocator, out, "__list_record_pointer", "__list_record_index", parent_stride, pointer_slot, 8);
+    try generated_text.append_fmt_block(allocator, out, 8, "        i32.load\n        local.set ${[pointer]s}\n", .{ .pointer = pointer_local });
+    try append_list_record_linear_address(allocator, out, "__list_record_pointer", "__list_record_index", parent_stride, length_slot, 8);
+    try generated_text.append_fmt_block(allocator, out, 8, "        i32.load\n        local.set ${[length]s}\n", .{ .length = length_local });
+    try append_copy_byte_count_branch_to_cleanup(allocator, out, length_local, bytes_local, bytes64_local, element_stride, cleanup_label);
+    try emit_span_guard_branch_to_cleanup(allocator, out, pointer_local, bytes_local, cleanup_label);
+    try generated_text.append_fmt_block(allocator, out, 8, "        i32.const 1\n        local.set ${[valid]s}\n" ++
+        "        local.get ${[length]s}\n", .{ .valid = valid_local, .length = length_local });
+    try out.appendSlice(allocator, "        array.new_default ");
+    try out.appendSlice(allocator, array_type);
+    try generated_text.append_fmt_block(allocator, out, 8, "\n        local.set ${[array]s}\n" ++
+        "        i32.const 0\n" ++
+        "        local.set ${[index]s}\n" ++
+        "        block $__list_record_nested_list_lift_done_{[asset]d}\n" ++
+        "          loop $__list_record_nested_list_lift_copy_{[asset]d}\n" ++
+        "            local.get ${[index]s}\n" ++
+        "            local.get ${[length]s}\n" ++
+        "            i32.ge_u\n" ++
+        "            br_if $__list_record_nested_list_lift_done_{[asset]d}\n", .{
+        .array = array_local,
+        .index = index_local,
+        .length = length_local,
+        .asset = list_index,
+    });
+    try generated_text.append_fmt_block(allocator, out, 12, "            local.get ${[array]s}\n            local.get ${[index]s}\n", .{ .array = array_local, .index = index_local });
+    try append_list_record_linear_address(allocator, out, pointer_local, index_local, element_stride, 0, 12);
+    try out.appendSlice(allocator, "            ");
+    try out.appendSlice(allocator, canonical_scalar_list_load_instruction(node.children[0].scalar_kind.?));
+    try out.appendSlice(allocator, "\n            array.set ");
+    try out.appendSlice(allocator, array_type);
+    try out.append(allocator, '\n');
+    try generated_text.append_fmt_block(allocator, out, 12, "            local.get ${[index]s}\n" ++
+        "            i32.const 1\n" ++
+        "            i32.add\n" ++
+        "            local.set ${[index]s}\n" ++
+        "            br $__list_record_nested_list_lift_copy_{[asset]d}\n" ++
+        "          end\n" ++
+        "        end\n" ++
+        "        local.get ${[pointer]s}\n" ++
+        "        local.get ${[bytes]s}\n" ++
+        "        i32.const {[alignment]d}\n" ++
+        "        i32.const 0\n" ++
+        "        call ${[realloc]s}\n" ++
+        "        drop\n" ++
+        "        i32.const 0\n" ++
+        "        local.set ${[valid]s}\n" ++
+        "        local.get ${[array]s}\n", .{
+        .index = index_local,
+        .asset = list_index,
+        .pointer = pointer_local,
+        .bytes = bytes_local,
+        .alignment = alignment,
+        .realloc = realloc_name,
+        .valid = valid_local,
+        .array = array_local,
+    });
+}
+
+fn emit_list_record_lift_value_recursive(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    recursive: *const value_plan.ValuePlan,
+    node: *const marshal.MarshalNode,
+    path: []const usize,
+    location: ListRecordLinearLocation,
+    realloc_name: []const u8,
+    cleanup_label: []const u8,
+    indentation: usize,
+) anyerror!void {
+    switch (node.kind) {
+        .scalar => {
+            try append_list_record_linear_address(allocator, out, location.pointer_local, location.index_local, location.stride, location.offset, indentation);
+            try generated_text.append_fmt_block(allocator, out, indentation, "{[load]s}\n", .{
+                .load = canonical_scalar_list_load_instruction(node.scalar_kind orelse return error.UnsupportedMarshalShape),
+            });
+        },
+        .record, .tuple => {
+            for (node.children, 0..) |*child, child_index| {
+                const facts = child.measured orelse return error.MeasuredChildMissing;
+                const child_offset = std.math.add(u32, location.offset, facts.offset) catch return error.OffsetOverflow;
+                var child_path = std.ArrayList(usize).empty;
+                defer child_path.deinit(allocator);
+                try child_path.appendSlice(allocator, path);
+                try child_path.append(allocator, child_index);
+                try emit_list_record_lift_value_recursive(
+                    allocator,
+                    out,
+                    recursive,
+                    child,
+                    child_path.items,
+                    .{
+                        .pointer_local = location.pointer_local,
+                        .index_local = location.index_local,
+                        .stride = location.stride,
+                        .offset = child_offset,
+                    },
+                    realloc_name,
+                    cleanup_label,
+                    indentation,
+                );
+            }
+            try out.appendSlice(allocator, "struct.new ");
+            try append_list_record_type_name(allocator, out, path);
+            try out.append(allocator, '\n');
+        },
+        .list => try emit_list_record_lift_list_recursive(
+            allocator,
+            out,
+            recursive,
+            node,
+            path,
+            location,
+            realloc_name,
+            cleanup_label,
+            indentation,
+        ),
+        else => return error.UnsupportedMarshalShape,
+    }
+}
+
+fn emit_list_record_lift_list_recursive(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    recursive: *const value_plan.ValuePlan,
+    node: *const marshal.MarshalNode,
+    path: []const usize,
+    location: ListRecordLinearLocation,
+    realloc_name: []const u8,
+    cleanup_label: []const u8,
+    indentation: usize,
+) !void {
+    if (node.children.len != 1) return error.UnsupportedMarshalShape;
+    const list_index = try list_record_asset_index(recursive, path, .list);
+    const facts = node.measured orelse return error.MeasuredChildMissing;
+    const pointer_offset = facts.pointer_offset orelse return error.MeasuredResultAreaPointerMissing;
+    const length_offset = facts.length_offset orelse return error.MeasuredResultAreaLengthMissing;
+    const element_stride = facts.element_stride orelse return error.MeasuredElementStrideMissing;
+    const alignment = facts.element_alignment orelse return error.MeasuredElementAlignmentMissing;
+    const pointer_local = try std.fmt.allocPrint(allocator, "__list_record_nested_list_pointer_{d}", .{list_index});
+    defer allocator.free(pointer_local);
+    const length_local = try std.fmt.allocPrint(allocator, "__list_record_nested_list_length_{d}", .{list_index});
+    defer allocator.free(length_local);
+    const bytes_local = try std.fmt.allocPrint(allocator, "__list_record_nested_list_bytes_{d}", .{list_index});
+    defer allocator.free(bytes_local);
+    const bytes64_local = try std.fmt.allocPrint(allocator, "__list_record_nested_list_bytes64_{d}", .{list_index});
+    defer allocator.free(bytes64_local);
+    const index_local = try std.fmt.allocPrint(allocator, "__list_record_nested_list_index_{d}", .{list_index});
+    defer allocator.free(index_local);
+    const valid_local = try std.fmt.allocPrint(allocator, "__list_record_nested_list_valid_{d}", .{list_index});
+    defer allocator.free(valid_local);
+    const array_local = try std.fmt.allocPrint(allocator, "__list_record_nested_list_array_{d}", .{list_index});
+    defer allocator.free(array_local);
+    const pointer_slot = std.math.add(u32, location.offset, pointer_offset) catch return error.OffsetOverflow;
+    const length_slot = std.math.add(u32, location.offset, length_offset) catch return error.OffsetOverflow;
+    var owned_array_type: ?[]u8 = null;
+    defer if (owned_array_type) |array_type| allocator.free(array_type);
+    const array_type = if (node.children[0].kind == .scalar)
+        canonical_scalar_list_gc_type(node.children[0].scalar_kind orelse return error.UnsupportedMarshalShape)
+    else if (node.children[0].kind == .record or node.children[0].kind == .tuple or node.children[0].kind == .list) blk: {
+        owned_array_type = try list_record_nested_array_type_name(allocator, path);
+        break :blk owned_array_type.?;
+    } else return error.UnsupportedMarshalShape;
+
+    try append_list_record_linear_address(allocator, out, location.pointer_local, location.index_local, location.stride, pointer_slot, indentation);
+    try generated_text.append_fmt_block(allocator, out, indentation, "i32.load\nlocal.set ${[pointer]s}\n", .{ .pointer = pointer_local });
+    try append_list_record_linear_address(allocator, out, location.pointer_local, location.index_local, location.stride, length_slot, indentation);
+    try generated_text.append_fmt_block(allocator, out, indentation, "i32.load\nlocal.set ${[length]s}\n", .{ .length = length_local });
+    try append_copy_byte_count_branch_to_cleanup(allocator, out, length_local, bytes_local, bytes64_local, element_stride, cleanup_label);
+    try emit_span_guard_branch_to_cleanup(allocator, out, pointer_local, bytes_local, cleanup_label);
+    try generated_text.append_fmt_block(allocator, out, indentation, "i32.const 1\nlocal.set ${[valid]s}\nlocal.get ${[length]s}\narray.new_default {[array_type]s}\nlocal.set ${[array]s}\ni32.const 0\nlocal.set ${[index]s}\nblock $__list_record_nested_list_lift_done_{[asset]d}\n  loop $__list_record_nested_list_lift_copy_{[asset]d}\n    local.get ${[index]s}\n    local.get ${[length]s}\n    i32.ge_u\n    br_if $__list_record_nested_list_lift_done_{[asset]d}\n    local.get ${[array]s}\n    local.get ${[index]s}\n", .{
+        .valid = valid_local,
+        .length = length_local,
+        .array_type = array_type,
+        .array = array_local,
+        .index = index_local,
+        .asset = list_index,
+    });
+    var child_path = std.ArrayList(usize).empty;
+    defer child_path.deinit(allocator);
+    try child_path.appendSlice(allocator, path);
+    try child_path.append(allocator, 0);
+    try emit_list_record_lift_value_recursive(
+        allocator,
+        out,
+        recursive,
+        &node.children[0],
+        child_path.items,
+        .{
+            .pointer_local = pointer_local,
+            .index_local = index_local,
+            .stride = element_stride,
+            .offset = 0,
+        },
+        realloc_name,
+        cleanup_label,
+        indentation + 4,
+    );
+    try generated_text.append_fmt_block(allocator, out, indentation, "array.set {[array_type]s}\nlocal.get ${[index]s}\ni32.const 1\ni32.add\nlocal.set ${[index]s}\nbr $__list_record_nested_list_lift_copy_{[asset]d}\nend\nend\nlocal.get ${[pointer]s}\nlocal.get ${[bytes]s}\ni32.const {[alignment]d}\ni32.const 0\ncall ${[realloc]s}\ndrop\ni32.const 0\nlocal.set ${[valid]s}\nlocal.get ${[array]s}\n", .{
+        .array_type = array_type,
+        .index = index_local,
+        .asset = list_index,
+        .pointer = pointer_local,
+        .bytes = bytes_local,
+        .alignment = alignment,
+        .realloc = realloc_name,
+        .valid = valid_local,
+        .array = array_local,
+    });
+}
+
+fn emit_list_record_lift_nested_list(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    recursive: *const value_plan.ValuePlan,
+    node: *const marshal.MarshalNode,
+    parent_stride: u32,
+    parent_offset: u32,
+    path: []const usize,
+    realloc_name: []const u8,
+    cleanup_label: []const u8,
+) anyerror!void {
+    if (node.kind != .list or node.children.len != 1 or node.children[0].kind != .list) return error.UnsupportedMarshalShape;
+    if (node.children[0].children.len == 1 and
+        (node.children[0].children[0].kind == .record or node.children[0].children[0].kind == .tuple))
+    {
+        return emit_list_record_lift_nested_record_list(
+            allocator,
+            out,
+            recursive,
+            node,
+            parent_stride,
+            parent_offset,
+            path,
+            realloc_name,
+            cleanup_label,
+        );
+    }
+    if (node.children[0].children.len != 1 or node.children[0].children[0].kind != .scalar) return error.UnsupportedMarshalShape;
+    const outer_index = try list_record_asset_index(recursive, path, .list);
+    var inner_path = std.ArrayList(usize).empty;
+    defer inner_path.deinit(allocator);
+    try inner_path.appendSlice(allocator, path);
+    try inner_path.append(allocator, 0);
+    const inner_index = try list_record_asset_index(recursive, inner_path.items, .list);
+    const outer = node.measured orelse return error.MeasuredChildMissing;
+    const inner = node.children[0].measured orelse return error.MeasuredChildMissing;
+    const outer_pointer_offset = outer.pointer_offset orelse return error.MeasuredResultAreaPointerMissing;
+    const outer_stride = outer.element_stride orelse return error.MeasuredElementStrideMissing;
+    const outer_alignment = outer.element_alignment orelse return error.MeasuredElementAlignmentMissing;
+    const inner_stride = inner.element_stride orelse return error.MeasuredElementStrideMissing;
+    const inner_alignment = inner.element_alignment orelse return error.MeasuredElementAlignmentMissing;
+    const outer_pointer = try std.fmt.allocPrint(allocator, "__list_record_nested_list_pointer_{d}", .{outer_index});
+    defer allocator.free(outer_pointer);
+    const outer_length = try std.fmt.allocPrint(allocator, "__list_record_nested_list_length_{d}", .{outer_index});
+    defer allocator.free(outer_length);
+    const outer_bytes = try std.fmt.allocPrint(allocator, "__list_record_nested_list_bytes_{d}", .{outer_index});
+    defer allocator.free(outer_bytes);
+    const outer_bytes64 = try std.fmt.allocPrint(allocator, "__list_record_nested_list_bytes64_{d}", .{outer_index});
+    defer allocator.free(outer_bytes64);
+    const outer_index_local = try std.fmt.allocPrint(allocator, "__list_record_nested_list_index_{d}", .{outer_index});
+    defer allocator.free(outer_index_local);
+    const outer_valid = try std.fmt.allocPrint(allocator, "__list_record_nested_list_valid_{d}", .{outer_index});
+    defer allocator.free(outer_valid);
+    const outer_array = try std.fmt.allocPrint(allocator, "__list_record_nested_list_array_{d}", .{outer_index});
+    defer allocator.free(outer_array);
+    const inner_pointer = try std.fmt.allocPrint(allocator, "__list_record_nested_list_pointer_{d}", .{inner_index});
+    defer allocator.free(inner_pointer);
+    const inner_length = try std.fmt.allocPrint(allocator, "__list_record_nested_list_length_{d}", .{inner_index});
+    defer allocator.free(inner_length);
+    const inner_bytes = try std.fmt.allocPrint(allocator, "__list_record_nested_list_bytes_{d}", .{inner_index});
+    defer allocator.free(inner_bytes);
+    const inner_bytes64 = try std.fmt.allocPrint(allocator, "__list_record_nested_list_bytes64_{d}", .{inner_index});
+    defer allocator.free(inner_bytes64);
+    const inner_index_local = try std.fmt.allocPrint(allocator, "__list_record_nested_list_index_{d}", .{inner_index});
+    defer allocator.free(inner_index_local);
+    const inner_valid = try std.fmt.allocPrint(allocator, "__list_record_nested_list_valid_{d}", .{inner_index});
+    defer allocator.free(inner_valid);
+    const inner_array = try std.fmt.allocPrint(allocator, "__list_record_nested_list_array_{d}", .{inner_index});
+    defer allocator.free(inner_array);
+    const outer_array_type = try list_record_nested_array_type_name(allocator, path);
+    defer allocator.free(outer_array_type);
+    const inner_array_type = canonical_scalar_list_gc_type(node.children[0].children[0].scalar_kind orelse return error.UnsupportedMarshalShape);
+    const outer_pointer_slot = std.math.add(u32, parent_offset, outer_pointer_offset) catch return error.OffsetOverflow;
+    const outer_length_slot = std.math.add(u32, parent_offset, outer.length_offset orelse return error.MeasuredResultAreaLengthMissing) catch return error.OffsetOverflow;
+
+    try append_list_record_linear_address(allocator, out, "__list_record_pointer", "__list_record_index", parent_stride, outer_pointer_slot, 8);
+    try generated_text.append_fmt_block(allocator, out, 8, "        i32.load\n        local.set ${[pointer]s}\n", .{ .pointer = outer_pointer });
+    try append_list_record_linear_address(allocator, out, "__list_record_pointer", "__list_record_index", parent_stride, outer_length_slot, 8);
+    try generated_text.append_fmt_block(allocator, out, 8, "        i32.load\n        local.set ${[length]s}\n", .{ .length = outer_length });
+    try append_copy_byte_count_branch_to_cleanup(allocator, out, outer_length, outer_bytes, outer_bytes64, outer_stride, cleanup_label);
+    try emit_span_guard_branch_to_cleanup(allocator, out, outer_pointer, outer_bytes, cleanup_label);
+    try generated_text.append_fmt_block(allocator, out, 8, "        i32.const 1\n        local.set ${[valid]s}\n        local.get ${[length]s}\n        array.new_default {[array]s}\n        local.set ${[array_local]s}\n        i32.const 0\n        local.set ${[index]s}\n        block $__list_record_nested_list_list_lift_done_{[asset]d}\n          loop $__list_record_nested_list_list_lift_copy_{[asset]d}\n            local.get ${[index]s}\n            local.get ${[length]s}\n            i32.ge_u\n            br_if $__list_record_nested_list_list_lift_done_{[asset]d}\n            local.get ${[array_local]s}\n            local.get ${[index]s}\n", .{ .valid = outer_valid, .length = outer_length, .array = outer_array_type, .array_local = outer_array, .index = outer_index_local, .asset = outer_index });
+    try append_list_record_linear_address(allocator, out, outer_pointer, outer_index_local, outer_stride, inner.pointer_offset orelse return error.MeasuredResultAreaPointerMissing, 12);
+    try generated_text.append_fmt_block(allocator, out, 12, "            i32.load\n            local.set ${[pointer]s}\n", .{ .pointer = inner_pointer });
+    try append_list_record_linear_address(allocator, out, outer_pointer, outer_index_local, outer_stride, inner.length_offset orelse return error.MeasuredResultAreaLengthMissing, 12);
+    try generated_text.append_fmt_block(allocator, out, 12, "            i32.load\n            local.set ${[length]s}\n", .{ .length = inner_length });
+    try append_copy_byte_count_branch_to_cleanup(allocator, out, inner_length, inner_bytes, inner_bytes64, inner_stride, cleanup_label);
+    try emit_span_guard_branch_to_cleanup(allocator, out, inner_pointer, inner_bytes, cleanup_label);
+    try generated_text.append_fmt_block(allocator, out, 12, "            i32.const 1\n            local.set ${[valid]s}\n            local.get ${[length]s}\n            array.new_default {[array]s}\n            local.set ${[array_local]s}\n            i32.const 0\n            local.set ${[index]s}\n            block $__list_record_nested_list_list_inner_lift_done_{[asset]d}\n              loop $__list_record_nested_list_list_inner_lift_copy_{[asset]d}\n                local.get ${[index]s}\n                local.get ${[length]s}\n                i32.ge_u\n                br_if $__list_record_nested_list_list_inner_lift_done_{[asset]d}\n                local.get ${[array_local]s}\n                local.get ${[index]s}\n", .{ .valid = inner_valid, .length = inner_length, .array = inner_array_type, .array_local = inner_array, .index = inner_index_local, .asset = inner_index });
+    try append_list_record_linear_address(allocator, out, inner_pointer, inner_index_local, inner_stride, 0, 16);
+    try generated_text.append_fmt_block(allocator, out, 16, "                {[load]s}\n                array.set {[array]s}\n                local.get ${[index]s}\n                i32.const 1\n                i32.add\n                local.set ${[index]s}\n                br $__list_record_nested_list_list_inner_lift_copy_{[asset]d}\n              end\n            end\n            local.get ${[pointer]s}\n            local.get ${[bytes]s}\n            i32.const {[alignment]d}\n            i32.const 0\n            call ${[realloc]s}\n            drop\n            i32.const 0\n            local.set ${[valid]s}\n            local.get ${[array_local]s}\n            array.set {[outer_array]s}\n            local.get ${[index]s}\n            i32.const 1\n            i32.add\n            local.set ${[index]s}\n            br $__list_record_nested_list_list_lift_copy_{[outer_asset]d}\n", .{ .load = canonical_scalar_list_load_instruction(node.children[0].children[0].scalar_kind.?), .array = inner_array_type, .index = inner_index_local, .asset = inner_index, .pointer = inner_pointer, .bytes = inner_bytes, .alignment = inner_alignment, .realloc = realloc_name, .valid = inner_valid, .array_local = inner_array, .outer_array = outer_array_type, .outer_asset = outer_index });
+    try generated_text.append_fmt_block(allocator, out, 8, "          end\n        end\n        local.get ${[pointer]s}\n        local.get ${[bytes]s}\n        i32.const {[alignment]d}\n        i32.const 0\n        call ${[realloc]s}\n        drop\n        i32.const 0\n        local.set ${[valid]s}\n        local.get ${[array]s}\n", .{ .pointer = outer_pointer, .bytes = outer_bytes, .alignment = outer_alignment, .realloc = realloc_name, .valid = outer_valid, .array = outer_array });
+}
+
+fn emit_list_record_lift_nested_record_list(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    recursive: *const value_plan.ValuePlan,
+    node: *const marshal.MarshalNode,
+    parent_stride: u32,
+    parent_offset: u32,
+    path: []const usize,
+    realloc_name: []const u8,
+    cleanup_label: []const u8,
+) !void {
+    const outer_index = try list_record_asset_index(recursive, path, .list);
+    var inner_path = std.ArrayList(usize).empty;
+    defer inner_path.deinit(allocator);
+    try inner_path.appendSlice(allocator, path);
+    try inner_path.append(allocator, 0);
+    const inner_index = try list_record_asset_index(recursive, inner_path.items, .list);
+    const outer = node.measured orelse return error.MeasuredChildMissing;
+    const inner = node.children[0].measured orelse return error.MeasuredChildMissing;
+    const record = &node.children[0].children[0];
+    if (record.kind != .record and record.kind != .tuple) return error.UnsupportedMarshalShape;
+    for (record.children) |*field| if (field.kind != .scalar) return error.UnsupportedMarshalShape;
+    const outer_stride = outer.element_stride orelse return error.MeasuredElementStrideMissing;
+    const inner_stride = inner.element_stride orelse return error.MeasuredElementStrideMissing;
+    const outer_alignment = outer.element_alignment orelse return error.MeasuredElementAlignmentMissing;
+    const inner_alignment = inner.element_alignment orelse return error.MeasuredElementAlignmentMissing;
+    const op = try std.fmt.allocPrint(allocator, "__list_record_nested_list_pointer_{d}", .{outer_index});
+    defer allocator.free(op);
+    const ol = try std.fmt.allocPrint(allocator, "__list_record_nested_list_length_{d}", .{outer_index});
+    defer allocator.free(ol);
+    const ob = try std.fmt.allocPrint(allocator, "__list_record_nested_list_bytes_{d}", .{outer_index});
+    defer allocator.free(ob);
+    const ob64 = try std.fmt.allocPrint(allocator, "__list_record_nested_list_bytes64_{d}", .{outer_index});
+    defer allocator.free(ob64);
+    const oi = try std.fmt.allocPrint(allocator, "__list_record_nested_list_index_{d}", .{outer_index});
+    defer allocator.free(oi);
+    const ov = try std.fmt.allocPrint(allocator, "__list_record_nested_list_valid_{d}", .{outer_index});
+    defer allocator.free(ov);
+    const oa = try std.fmt.allocPrint(allocator, "__list_record_nested_list_array_{d}", .{outer_index});
+    defer allocator.free(oa);
+    const ip = try std.fmt.allocPrint(allocator, "__list_record_nested_list_pointer_{d}", .{inner_index});
+    defer allocator.free(ip);
+    const il = try std.fmt.allocPrint(allocator, "__list_record_nested_list_length_{d}", .{inner_index});
+    defer allocator.free(il);
+    const ib = try std.fmt.allocPrint(allocator, "__list_record_nested_list_bytes_{d}", .{inner_index});
+    defer allocator.free(ib);
+    const ib64 = try std.fmt.allocPrint(allocator, "__list_record_nested_list_bytes64_{d}", .{inner_index});
+    defer allocator.free(ib64);
+    const ii = try std.fmt.allocPrint(allocator, "__list_record_nested_list_index_{d}", .{inner_index});
+    defer allocator.free(ii);
+    const iv = try std.fmt.allocPrint(allocator, "__list_record_nested_list_valid_{d}", .{inner_index});
+    defer allocator.free(iv);
+    const ia = try std.fmt.allocPrint(allocator, "__list_record_nested_list_array_{d}", .{inner_index});
+    defer allocator.free(ia);
+    const outer_type = try list_record_nested_array_type_name(allocator, path);
+    defer allocator.free(outer_type);
+    const inner_type = try list_record_nested_array_type_name(allocator, inner_path.items);
+    defer allocator.free(inner_type);
+    const record_path = try allocator.alloc(usize, inner_path.items.len + 1);
+    defer allocator.free(record_path);
+    @memcpy(record_path[0..inner_path.items.len], inner_path.items);
+    record_path[inner_path.items.len] = 0;
+    var record_type_buffer = std.ArrayList(u8).empty;
+    defer record_type_buffer.deinit(allocator);
+    try append_list_record_type_name(allocator, &record_type_buffer, record_path);
+    const record_type = try record_type_buffer.toOwnedSlice(allocator);
+    defer allocator.free(record_type);
+    const pointer_slot = std.math.add(u32, parent_offset, outer.pointer_offset orelse return error.MeasuredResultAreaPointerMissing) catch return error.OffsetOverflow;
+    const length_slot = std.math.add(u32, parent_offset, outer.length_offset orelse return error.MeasuredResultAreaLengthMissing) catch return error.OffsetOverflow;
+
+    try append_list_record_linear_address(allocator, out, "__list_record_pointer", "__list_record_index", parent_stride, pointer_slot, 8);
+    try generated_text.append_fmt_block(allocator, out, 8, "        i32.load\n        local.set ${[p]s}\n", .{ .p = op });
+    try append_list_record_linear_address(allocator, out, "__list_record_pointer", "__list_record_index", parent_stride, length_slot, 8);
+    try generated_text.append_fmt_block(allocator, out, 8, "        i32.load\n        local.set ${[l]s}\n", .{ .l = ol });
+    try append_copy_byte_count_branch_to_cleanup(allocator, out, ol, ob, ob64, outer_stride, cleanup_label);
+    try emit_span_guard_branch_to_cleanup(allocator, out, op, ob, cleanup_label);
+    try generated_text.append_fmt_block(allocator, out, 8, "        i32.const 1\n        local.set ${[v]s}\n        local.get ${[l]s}\n        array.new_default {[type]s}\n        local.set ${[a]s}\n        i32.const 0\n        local.set ${[i]s}\n        block $__list_record_nested_list_record_outer_done_{[asset]d}\n          loop $__list_record_nested_list_record_outer_copy_{[asset]d}\n            local.get ${[i]s}\n            local.get ${[l]s}\n            i32.ge_u\n            br_if $__list_record_nested_list_record_outer_done_{[asset]d}\n", .{ .v = ov, .l = ol, .type = outer_type, .a = oa, .i = oi, .asset = outer_index });
+    try append_list_record_linear_address(allocator, out, op, oi, outer_stride, inner.pointer_offset orelse return error.MeasuredResultAreaPointerMissing, 12);
+    try generated_text.append_fmt_block(allocator, out, 12, "            i32.load\n            local.set ${[p]s}\n", .{ .p = ip });
+    try append_list_record_linear_address(allocator, out, op, oi, outer_stride, inner.length_offset orelse return error.MeasuredResultAreaLengthMissing, 12);
+    try generated_text.append_fmt_block(allocator, out, 12, "            i32.load\n            local.set ${[l]s}\n", .{ .l = il });
+    try append_copy_byte_count_branch_to_cleanup(allocator, out, il, ib, ib64, inner_stride, cleanup_label);
+    try emit_span_guard_branch_to_cleanup(allocator, out, ip, ib, cleanup_label);
+    try generated_text.append_fmt_block(allocator, out, 12, "            i32.const 1\n            local.set ${[v]s}\n            local.get ${[l]s}\n            array.new_default {[type]s}\n            local.set ${[a]s}\n            i32.const 0\n            local.set ${[i]s}\n            block $__list_record_nested_list_record_inner_done_{[asset]d}\n              loop $__list_record_nested_list_record_inner_copy_{[asset]d}\n                local.get ${[i]s}\n                local.get ${[l]s}\n                i32.ge_u\n                br_if $__list_record_nested_list_record_inner_done_{[asset]d}\n                local.get ${[a]s}\n                local.get ${[i]s}\n", .{ .v = iv, .l = il, .type = inner_type, .a = ia, .i = ii, .asset = inner_index });
+    for (record.children, 0..) |*field, field_index| {
+        const field_facts = field.measured orelse return error.MeasuredChildMissing;
+        try append_list_record_linear_address(allocator, out, ip, ii, inner_stride, field_facts.offset, 16);
+        try out.appendSlice(allocator, canonical_scalar_list_load_instruction(field.scalar_kind orelse return error.UnsupportedMarshalShape));
+        try out.append(allocator, '\n');
+        _ = field_index;
+    }
+    try generated_text.append_fmt_block(allocator, out, 16, "                struct.new {[type]s}\n                array.set {[inner_array]s}\n                local.get ${[i]s}\n                i32.const 1\n                i32.add\n                local.set ${[i]s}\n                br $__list_record_nested_list_record_inner_copy_{[asset]d}\n              end\n            end\n            local.get ${[p]s}\n            local.get ${[b]s}\n            i32.const {[alignment]d}\n            i32.const 0\n            call ${[realloc]s}\n            drop\n            i32.const 0\n            local.set ${[valid]s}\n            local.get ${[outer_array]s}\n            local.get ${[outer_i]s}\n            local.get ${[array]s}\n            array.set {[outer_type]s}\n            local.get ${[outer_i]s}\n            i32.const 1\n            i32.add\n            local.set ${[outer_i]s}\n            br $__list_record_nested_list_record_outer_copy_{[outer]d}\n          end\n        end\n        local.get ${[p_outer]s}\n        local.get ${[b_outer]s}\n        i32.const {[outer_alignment]d}\n        i32.const 0\n        call ${[realloc]s}\n        drop\n        i32.const 0\n        local.set ${[outer_valid]s}\n        local.get ${[outer_array]s}\n", .{
+        .type = record_type,
+        .inner_array = inner_type,
+        .i = ii,
+        .outer_array = oa,
+        .outer_i = oi,
+        .asset = inner_index,
+        .p = ip,
+        .b = ib,
+        .alignment = inner_alignment,
+        .realloc = realloc_name,
+        .valid = iv,
+        .array = ia,
+        .outer_type = outer_type,
+        .outer = outer_index,
+        .p_outer = op,
+        .b_outer = ob,
+        .outer_alignment = outer_alignment,
+        .outer_valid = ov,
+    });
+}
+
+fn emit_list_record_lift_record_list(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    recursive: *const value_plan.ValuePlan,
+    node: *const marshal.MarshalNode,
+    parent_stride: u32,
+    parent_offset: u32,
+    path: []const usize,
+    realloc_name: []const u8,
+    cleanup_label: []const u8,
+) !void {
+    if (node.kind != .list or node.children.len != 1 or
+        (node.children[0].kind != .record and node.children[0].kind != .tuple)) return error.UnsupportedMarshalShape;
+    const element = &node.children[0];
+    for (element.children) |*child| if (child.kind != .scalar and child.kind != .list) return error.UnsupportedMarshalShape;
+    const list_index = try list_record_asset_index(recursive, path, .list);
+    const facts = node.measured orelse return error.MeasuredChildMissing;
+    const pointer_offset = facts.pointer_offset orelse return error.MeasuredResultAreaPointerMissing;
+    const length_offset = facts.length_offset orelse return error.MeasuredResultAreaLengthMissing;
+    const element_stride = facts.element_stride orelse return error.MeasuredElementStrideMissing;
+    const alignment = facts.element_alignment orelse return error.MeasuredElementAlignmentMissing;
+    const pointer_local = try std.fmt.allocPrint(allocator, "__list_record_nested_list_pointer_{d}", .{list_index});
+    defer allocator.free(pointer_local);
+    const length_local = try std.fmt.allocPrint(allocator, "__list_record_nested_list_length_{d}", .{list_index});
+    defer allocator.free(length_local);
+    const bytes_local = try std.fmt.allocPrint(allocator, "__list_record_nested_list_bytes_{d}", .{list_index});
+    defer allocator.free(bytes_local);
+    const bytes64_local = try std.fmt.allocPrint(allocator, "__list_record_nested_list_bytes64_{d}", .{list_index});
+    defer allocator.free(bytes64_local);
+    const index_local = try std.fmt.allocPrint(allocator, "__list_record_nested_list_index_{d}", .{list_index});
+    defer allocator.free(index_local);
+    const valid_local = try std.fmt.allocPrint(allocator, "__list_record_nested_list_valid_{d}", .{list_index});
+    defer allocator.free(valid_local);
+    const array_local = try std.fmt.allocPrint(allocator, "__list_record_nested_list_array_{d}", .{list_index});
+    defer allocator.free(array_local);
+    const array_type = try list_record_nested_array_type_name(allocator, path);
+    defer allocator.free(array_type);
+    var element_path = std.ArrayList(usize).empty;
+    defer element_path.deinit(allocator);
+    try element_path.appendSlice(allocator, path);
+    try element_path.append(allocator, 0);
+    var element_type = std.ArrayList(u8).empty;
+    defer element_type.deinit(allocator);
+    try append_list_record_type_name(allocator, &element_type, element_path.items);
+    const pointer_slot = std.math.add(u32, parent_offset, pointer_offset) catch return error.OffsetOverflow;
+    const length_slot = std.math.add(u32, parent_offset, length_offset) catch return error.OffsetOverflow;
+
+    try append_list_record_linear_address(allocator, out, "__list_record_pointer", "__list_record_index", parent_stride, pointer_slot, 8);
+    try generated_text.append_fmt_block(allocator, out, 8, "        i32.load\n        local.set ${[pointer]s}\n", .{ .pointer = pointer_local });
+    try append_list_record_linear_address(allocator, out, "__list_record_pointer", "__list_record_index", parent_stride, length_slot, 8);
+    try generated_text.append_fmt_block(allocator, out, 8, "        i32.load\n        local.set ${[length]s}\n", .{ .length = length_local });
+    try append_copy_byte_count_branch_to_cleanup(allocator, out, length_local, bytes_local, bytes64_local, element_stride, cleanup_label);
+    try emit_span_guard_branch_to_cleanup(allocator, out, pointer_local, bytes_local, cleanup_label);
+    try generated_text.append_fmt_block(allocator, out, 8, "        i32.const 1\n        local.set ${[valid]s}\n        local.get ${[length]s}\n        array.new_default {[array]s}\n        local.set ${[array_local]s}\n        i32.const 0\n        local.set ${[index]s}\n        block $__list_record_nested_record_list_lift_done_{[asset]d}\n        loop $__list_record_nested_record_list_lift_copy_{[asset]d}\n          local.get ${[index]s}\n          local.get ${[length]s}\n          i32.ge_u\n          br_if $__list_record_nested_record_list_lift_done_{[asset]d}\n          local.get ${[array_local]s}\n          local.get ${[index]s}\n", .{ .valid = valid_local, .length = length_local, .array = array_type, .array_local = array_local, .index = index_local, .asset = list_index });
+    try emit_list_record_lift_record_list_fields(allocator, out, recursive, element, element_path.items, pointer_local, index_local, element_stride, realloc_name, cleanup_label);
+    try generated_text.append_fmt_block(allocator, out, 8, "          struct.new {[type]s}\n          array.set {[array]s}\n          local.get ${[index]s}\n          i32.const 1\n          i32.add\n          local.set ${[index]s}\n          br $__list_record_nested_record_list_lift_copy_{[asset]d}\n        end\n        end\n        local.get ${[pointer]s}\n        local.get ${[bytes]s}\n        i32.const {[alignment]d}\n        i32.const 0\n        call ${[realloc]s}\n        drop\n        i32.const 0\n        local.set ${[valid]s}\n        local.get ${[array_local]s}\n", .{ .type = element_type.items, .array = array_type, .index = index_local, .asset = list_index, .pointer = pointer_local, .bytes = bytes_local, .alignment = alignment, .realloc = realloc_name, .valid = valid_local, .array_local = array_local });
+}
+
+fn emit_list_record_lift_record_list_fields(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    recursive: *const value_plan.ValuePlan,
+    node: *const marshal.MarshalNode,
+    element_path: []const usize,
+    pointer_local: []const u8,
+    index_local: []const u8,
+    stride: u32,
+    realloc_name: []const u8,
+    cleanup_label: []const u8,
+) !void {
+    if (node.kind != .record and node.kind != .tuple) return error.UnsupportedMarshalShape;
+    for (node.children, 0..) |*child, field_index| {
+        const facts = child.measured orelse return error.MeasuredChildMissing;
+        switch (child.kind) {
+            .scalar => {
+                try append_list_record_linear_address(allocator, out, pointer_local, index_local, stride, facts.offset, 12);
+                try out.appendSlice(allocator, "            ");
+                try out.appendSlice(allocator, canonical_scalar_list_load_instruction(child.scalar_kind orelse return error.UnsupportedMarshalShape));
+                try out.append(allocator, '\n');
+            },
+            .list => try emit_list_record_lift_record_list_field_list(
+                allocator,
+                out,
+                recursive,
+                child,
+                element_path,
+                field_index,
+                pointer_local,
+                index_local,
+                stride,
+                realloc_name,
+                cleanup_label,
+            ),
+            else => return error.UnsupportedMarshalShape,
+        }
+    }
+}
+
+fn emit_list_record_lift_record_list_field_list(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    recursive: *const value_plan.ValuePlan,
+    node: *const marshal.MarshalNode,
+    element_path: []const usize,
+    field_index: usize,
+    pointer_local: []const u8,
+    index_local: []const u8,
+    stride: u32,
+    realloc_name: []const u8,
+    cleanup_label: []const u8,
+) !void {
+    if (node.kind != .list or node.children.len != 1 or node.children[0].kind != .scalar) return error.UnsupportedMarshalShape;
+    var field_path = std.ArrayList(usize).empty;
+    defer field_path.deinit(allocator);
+    try field_path.appendSlice(allocator, element_path);
+    try field_path.append(allocator, field_index);
+    const list_index = try list_record_asset_index(recursive, field_path.items, .list);
+    const facts = node.measured orelse return error.MeasuredChildMissing;
+    const pointer_offset = facts.pointer_offset orelse return error.MeasuredResultAreaPointerMissing;
+    const length_offset = facts.length_offset orelse return error.MeasuredResultAreaLengthMissing;
+    const element_stride = facts.element_stride orelse return error.MeasuredElementStrideMissing;
+    const alignment = facts.element_alignment orelse return error.MeasuredElementAlignmentMissing;
+    const pointer_name = try std.fmt.allocPrint(allocator, "__list_record_nested_list_pointer_{d}", .{list_index});
+    defer allocator.free(pointer_name);
+    const length_name = try std.fmt.allocPrint(allocator, "__list_record_nested_list_length_{d}", .{list_index});
+    defer allocator.free(length_name);
+    const bytes_name = try std.fmt.allocPrint(allocator, "__list_record_nested_list_bytes_{d}", .{list_index});
+    defer allocator.free(bytes_name);
+    const bytes64_name = try std.fmt.allocPrint(allocator, "__list_record_nested_list_bytes64_{d}", .{list_index});
+    defer allocator.free(bytes64_name);
+    const index_name = try std.fmt.allocPrint(allocator, "__list_record_nested_list_index_{d}", .{list_index});
+    defer allocator.free(index_name);
+    const valid_name = try std.fmt.allocPrint(allocator, "__list_record_nested_list_valid_{d}", .{list_index});
+    defer allocator.free(valid_name);
+    const array_name = try std.fmt.allocPrint(allocator, "__list_record_nested_list_array_{d}", .{list_index});
+    defer allocator.free(array_name);
+    const array_type = canonical_scalar_list_gc_type(node.children[0].scalar_kind orelse return error.UnsupportedMarshalShape);
+    const pointer_slot = std.math.add(u32, facts.offset, pointer_offset) catch return error.OffsetOverflow;
+    const length_slot = std.math.add(u32, facts.offset, length_offset) catch return error.OffsetOverflow;
+
+    try append_list_record_linear_address(allocator, out, pointer_local, index_local, stride, pointer_slot, 12);
+    try generated_text.append_fmt_block(allocator, out, 12, "            i32.load\n            local.set ${[pointer]s}\n", .{ .pointer = pointer_name });
+    try append_list_record_linear_address(allocator, out, pointer_local, index_local, stride, length_slot, 12);
+    try generated_text.append_fmt_block(allocator, out, 12, "            i32.load\n            local.set ${[length]s}\n", .{ .length = length_name });
+    try append_copy_byte_count_branch_to_cleanup(allocator, out, length_name, bytes_name, bytes64_name, element_stride, cleanup_label);
+    try emit_span_guard_branch_to_cleanup(allocator, out, pointer_name, bytes_name, cleanup_label);
+    try generated_text.append_fmt_block(allocator, out, 12, "            i32.const 1\n            local.set ${[valid]s}\n            local.get ${[length]s}\n            array.new_default {[array]s}\n            local.set ${[array_local]s}\n            i32.const 0\n            local.set ${[index]s}\n            block $__list_record_nested_record_field_list_lift_done_{[asset]d}\n              loop $__list_record_nested_record_field_list_lift_copy_{[asset]d}\n                local.get ${[index]s}\n                local.get ${[length]s}\n                i32.ge_u\n                br_if $__list_record_nested_record_field_list_lift_done_{[asset]d}\n                local.get ${[array_local]s}\n                local.get ${[index]s}\n", .{
+        .valid = valid_name,
+        .length = length_name,
+        .array = array_type,
+        .array_local = array_name,
+        .index = index_name,
+        .asset = list_index,
+    });
+    try append_list_record_linear_address(allocator, out, pointer_name, index_name, element_stride, 0, 16);
+    try generated_text.append_fmt_block(allocator, out, 16, "                {[load]s}\n                array.set {[array]s}\n                local.get ${[index]s}\n                i32.const 1\n                i32.add\n                local.set ${[index]s}\n                br $__list_record_nested_record_field_list_lift_copy_{[asset]d}\n              end\n            end\n            local.get ${[pointer]s}\n            local.get ${[bytes]s}\n            i32.const {[alignment]d}\n            i32.const 0\n            call ${[realloc]s}\n            drop\n            i32.const 0\n            local.set ${[valid]s}\n            local.get ${[array_local]s}\n", .{
+        .load = canonical_scalar_list_load_instruction(node.children[0].scalar_kind.?),
+        .array = array_type,
+        .index = index_name,
+        .asset = list_index,
+        .pointer = pointer_name,
+        .bytes = bytes_name,
+        .alignment = alignment,
+        .realloc = realloc_name,
+        .valid = valid_name,
+        .array_local = array_name,
+    });
+}
+
+fn emit_list_record_lift_map(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    recursive: *const value_plan.ValuePlan,
+    node: *const marshal.MarshalNode,
+    stride: u32,
+    base_offset: u32,
+    path: []const usize,
+    map_index: usize,
+    realloc_name: []const u8,
+    cleanup_label: []const u8,
+) !void {
+    if (node.kind != .map or node.children.len != 2 or node.children[0].kind != .scalar or
+        (node.children[1].kind != .scalar and node.children[1].kind != .list and
+            node.children[1].kind != .map and node.children[1].kind != .record and node.children[1].kind != .tuple))
+    {
+        return error.UnsupportedMarshalShape;
+    }
+    const map_name = try list_record_map_type_name(allocator, path);
+    defer allocator.free(map_name);
+    const keys_name = try std.fmt.allocPrint(allocator, "{s}_keys", .{map_name});
+    defer allocator.free(keys_name);
+    const values_name = try std.fmt.allocPrint(allocator, "{s}_values", .{map_name});
+    defer allocator.free(values_name);
+    const map_facts = node.measured orelse return error.MeasuredChildMissing;
+    const pointer_offset = map_facts.pointer_offset orelse return error.MeasuredResultAreaPointerMissing;
+    const length_offset = map_facts.length_offset orelse return error.MeasuredResultAreaLengthMissing;
+    const map_stride = map_facts.element_stride orelse return error.MeasuredElementStrideMissing;
+    const alignment = map_facts.element_alignment orelse return error.MeasuredElementAlignmentMissing;
+    const pointer_local = try std.fmt.allocPrint(allocator, "__list_record_map_pointer_{d}", .{map_index});
+    defer allocator.free(pointer_local);
+    const length_local = try std.fmt.allocPrint(allocator, "__list_record_map_length_{d}", .{map_index});
+    defer allocator.free(length_local);
+    const bytes_local = try std.fmt.allocPrint(allocator, "__list_record_map_bytes_{d}", .{map_index});
+    defer allocator.free(bytes_local);
+    const bytes64_local = try std.fmt.allocPrint(allocator, "__list_record_map_bytes64_{d}", .{map_index});
+    defer allocator.free(bytes64_local);
+    const index_local = try std.fmt.allocPrint(allocator, "__list_record_map_index_{d}", .{map_index});
+    defer allocator.free(index_local);
+    const pointer_slot_offset = std.math.add(u32, base_offset, pointer_offset) catch return error.OffsetOverflow;
+    const length_slot_offset = std.math.add(u32, base_offset, length_offset) catch return error.OffsetOverflow;
+    try append_list_record_linear_address(allocator, out, "__list_record_pointer", "__list_record_index", stride, pointer_slot_offset, 8);
+    try generated_text.append_fmt_block(allocator, out, 8, "        i32.load\n        local.set ${[pointer]s}\n", .{ .pointer = pointer_local });
+    try append_list_record_linear_address(allocator, out, "__list_record_pointer", "__list_record_index", stride, length_slot_offset, 8);
+    try generated_text.append_fmt_block(allocator, out, 8, "        i32.load\n        local.set ${[length]s}\n", .{ .length = length_local });
+    try append_copy_byte_count_for_locals(allocator, out, length_local, bytes_local, bytes64_local, map_stride);
+    try emit_span_guard_branch_to_cleanup(allocator, out, pointer_local, bytes_local, cleanup_label);
+    try generated_text.append_fmt_block(allocator, out, 8, "        i32.const 1\n        local.set $__list_record_map_valid_{[index]d}\n", .{ .index = map_index });
+    try generated_text.append_fmt_block(allocator, out, 8, "        local.get ${[length]s}\n" ++
+        "        array.new_default {[keys]s}\n" ++
+        "        local.set $__list_record_map_keys_{[index]d}\n" ++
+        "        local.get ${[length]s}\n" ++
+        "        array.new_default {[values]s}\n" ++
+        "        local.set $__list_record_map_values_{[index]d}\n" ++
+        "        i32.const 0\n" ++
+        "        local.set ${[index_local]s}\n" ++
+        "        block $__list_record_map_lift_done_{[index]d}\n" ++
+        "          loop $__list_record_map_lift_copy_{[index]d}\n" ++
+        "            local.get ${[index_local]s}\n" ++
+        "            local.get ${[length]s}\n" ++
+        "            i32.ge_u\n" ++
+        "            br_if $__list_record_map_lift_done_{[index]d}\n", .{ .length = length_local, .keys = keys_name, .values = values_name, .index = map_index, .index_local = index_local });
+    const fields = [_]struct { name: []const u8, offset: u32, load: []const u8, set: []const u8 }{
+        .{ .name = "keys", .offset = node.children[0].measured.?.offset, .load = canonical_scalar_list_load_instruction(node.children[0].scalar_kind.?), .set = "array.set" },
+    };
+    for (fields) |field| {
+        const array_local = if (std.mem.eql(u8, field.name, "keys"))
+            try std.fmt.allocPrint(allocator, "__list_record_map_keys_{d}", .{map_index})
+        else
+            try std.fmt.allocPrint(allocator, "__list_record_map_values_{d}", .{map_index});
+        defer allocator.free(array_local);
+        try generated_text.append_fmt_block(allocator, out, 12, "            local.get ${[array]s}\n" ++
+            "            local.get ${[index]s}\n" ++
+            "            local.get ${[pointer]s}\n" ++
+            "            local.get ${[index]s}\n" ++
+            "            i32.const {[stride]d}\n" ++
+            "            i32.mul\n" ++
+            "            i32.add\n" ++
+            "            i32.const {[offset]d}\n" ++
+            "            i32.add\n" ++
+            "            {[load]s}\n" ++
+            "            {[set]s} {[array_type]s}\n", .{ .array = array_local, .index = index_local, .pointer = pointer_local, .stride = map_stride, .offset = field.offset, .load = field.load, .set = field.set, .array_type = if (std.mem.eql(u8, field.name, "keys")) keys_name else values_name });
+    }
+    if (node.children[1].kind == .scalar) {
+        const value_field = .{
+            .offset = node.children[1].measured.?.offset,
+            .load = canonical_scalar_list_load_instruction(node.children[1].scalar_kind.?),
+        };
+        try generated_text.append_fmt_block(allocator, out, 12, "            local.get $__list_record_map_values_{[index]d}\n" ++
+            "            local.get ${[index_local]s}\n" ++
+            "            local.get ${[pointer]s}\n" ++
+            "            local.get ${[index_local]s}\n" ++
+            "            i32.const {[stride]d}\n" ++
+            "            i32.mul\n" ++
+            "            i32.add\n" ++
+            "            i32.const {[offset]d}\n" ++
+            "            i32.add\n" ++
+            "            {[load]s}\n" ++
+            "            array.set {[values]s}\n", .{ .index = map_index, .index_local = index_local, .pointer = pointer_local, .stride = map_stride, .offset = value_field.offset, .load = value_field.load, .values = values_name });
+    } else if (node.children[1].kind == .list) {
+        try emit_list_record_lift_map_value_list(
+            allocator,
+            out,
+            recursive,
+            node,
+            stride,
+            path,
+            map_index,
+            pointer_local,
+            index_local,
+            realloc_name,
+            cleanup_label,
+            values_name,
+        );
+    } else if (node.children[1].kind == .map) {
+        var nested_path = std.ArrayList(usize).empty;
+        defer nested_path.deinit(allocator);
+        try nested_path.appendSlice(allocator, path);
+        try nested_path.append(allocator, 1);
+        const nested_asset_index = try list_record_asset_index(recursive, nested_path.items, .map);
+        const parent_values_local = try std.fmt.allocPrint(allocator, "__list_record_map_values_{d}", .{map_index});
+        defer allocator.free(parent_values_local);
+        try emit_list_record_lift_map_value_map_recursive(
+            allocator,
+            out,
+            recursive,
+            node,
+            path,
+            pointer_local,
+            index_local,
+            map_stride,
+            realloc_name,
+            parent_values_local,
+            values_name,
+            nested_asset_index,
+            cleanup_label,
+        );
+    } else if (node.children[1].kind == .record or node.children[1].kind == .tuple) {
+        try generated_text.append_fmt_block(allocator, out, 12, "            local.get $__list_record_map_values_{[index]d}\n" ++
+            "            local.get ${[index_local]s}\n", .{ .index = map_index, .index_local = index_local });
+        var field_path = std.ArrayList(usize).empty;
+        defer field_path.deinit(allocator);
+        try emit_list_record_lift_map_value_aggregate(
+            allocator,
+            out,
+            recursive,
+            &node.children[1],
+            path,
+            &field_path,
+            map_index,
+            pointer_local,
+            map_stride,
+            node.children[1].measured.?.offset,
+            realloc_name,
+            cleanup_label,
+        );
+        try generated_text.append_fmt_block(allocator, out, 12, "            array.set {[values]s}\n", .{ .values = values_name });
+    } else return error.UnsupportedMarshalShape;
+    try generated_text.append_fmt_block(allocator, out, 12, "            local.get ${[index_local]s}\n" ++
+        "            i32.const 1\n" ++
+        "            i32.add\n" ++
+        "            local.set ${[index_local]s}\n" ++
+        "            br $__list_record_map_lift_copy_{[map_index]d}\n" ++
+        "          end\n" ++
+        "        end\n" ++
+        "        local.get ${[pointer]s}\n" ++
+        "        local.get ${[bytes]s}\n" ++
+        "        i32.const {[alignment]d}\n" ++
+        "        i32.const 0\n" ++
+        "        call ${[realloc]s}\n" ++
+        "        drop\n" ++
+        "        i32.const 0\n" ++
+        "        local.set $__list_record_map_valid_{[map_index]d}\n" ++
+        "        local.get ${[length]s}\n" ++
+        "        local.get $__list_record_map_keys_{[map_index]d}\n" ++
+        "        local.get $__list_record_map_values_{[map_index]d}\n" ++
+        "        struct.new {[map]s}\n", .{ .index_local = index_local, .map_index = map_index, .pointer = pointer_local, .bytes = bytes_local, .alignment = alignment, .realloc = realloc_name, .length = length_local, .map = map_name });
+}
+
+fn emit_list_record_lift_map_value_list(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    recursive: *const value_plan.ValuePlan,
+    node: *const marshal.MarshalNode,
+    outer_stride: u32,
+    path: []const usize,
+    map_index: usize,
+    map_pointer_local: []const u8,
+    map_index_local: []const u8,
+    realloc_name: []const u8,
+    cleanup_label: []const u8,
+    values_name: []const u8,
+) !void {
+    const value_list = list_record_map_value_list_node(&node.children[1]) orelse return error.UnsupportedMarshalShape;
+    const value_facts = node.children[1].measured orelse return error.MeasuredChildMissing;
+    const nested_stride = value_facts.element_stride orelse return error.MeasuredElementStrideMissing;
+    const nested_alignment = value_facts.element_alignment orelse return error.MeasuredElementAlignmentMissing;
+    const nested_pointer_offset = value_facts.pointer_offset orelse return error.MeasuredResultAreaPointerMissing;
+    const nested_length_offset = value_facts.length_offset orelse return error.MeasuredResultAreaLengthMissing;
+    var nested_path = std.ArrayList(usize).empty;
+    defer nested_path.deinit(allocator);
+    try nested_path.appendSlice(allocator, path);
+    try nested_path.append(allocator, 1);
+    const nested_asset_index = try list_record_asset_index(recursive, nested_path.items, .list);
+    var owned_nested_array_name: ?[]u8 = null;
+    defer if (owned_nested_array_name) |name| allocator.free(name);
+    const nested_array_name: []const u8 = if (value_list.kind == .scalar)
+        canonical_scalar_list_gc_type(value_list.scalar_kind orelse return error.UnsupportedMarshalShape)
+    else blk: {
+        owned_nested_array_name = try list_record_map_value_list_array_type_name(allocator, path);
+        break :blk owned_nested_array_name.?;
+    };
+    const nested_pointer_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_pointer_{d}", .{nested_asset_index});
+    defer allocator.free(nested_pointer_local);
+    const nested_length_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_length_{d}", .{nested_asset_index});
+    defer allocator.free(nested_length_local);
+    const nested_bytes_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_bytes_{d}", .{nested_asset_index});
+    defer allocator.free(nested_bytes_local);
+    const nested_bytes64_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_bytes64_{d}", .{nested_asset_index});
+    defer allocator.free(nested_bytes64_local);
+    const nested_index_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_index_{d}", .{nested_asset_index});
+    defer allocator.free(nested_index_local);
+    const nested_array_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_{d}", .{nested_asset_index});
+    defer allocator.free(nested_array_local);
+    const nested_valid_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_valid_{d}", .{nested_asset_index});
+    defer allocator.free(nested_valid_local);
+
+    const value_pointer_slot = std.math.add(u32, value_facts.offset, nested_pointer_offset) catch return error.OffsetOverflow;
+    const value_length_slot = std.math.add(u32, value_facts.offset, nested_length_offset) catch return error.OffsetOverflow;
+    try append_list_record_linear_address(allocator, out, map_pointer_local, map_index_local, outer_stride, value_pointer_slot, 12);
+    try generated_text.append_fmt_block(allocator, out, 12, "            i32.load\n            local.set ${[pointer]s}\n", .{ .pointer = nested_pointer_local });
+    try append_list_record_linear_address(allocator, out, map_pointer_local, map_index_local, outer_stride, value_length_slot, 12);
+    try generated_text.append_fmt_block(allocator, out, 12, "            i32.load\n            local.set ${[length]s}\n", .{ .length = nested_length_local });
+    try append_copy_byte_count_for_locals(allocator, out, nested_length_local, nested_bytes_local, nested_bytes64_local, nested_stride);
+    try emit_span_guard_branch_to_cleanup(allocator, out, nested_pointer_local, nested_bytes_local, cleanup_label);
+    try generated_text.append_fmt_block(allocator, out, 12, "            i32.const 1\n            local.set ${[valid]s}\n", .{ .valid = nested_valid_local });
+    try generated_text.append_fmt_block(allocator, out, 12, "            local.get ${[length]s}\n" ++
+        "            array.new_default {[array]s}\n" ++
+        "            local.set ${[array_local]s}\n" ++
+        "            i32.const 0\n" ++
+        "            local.set ${[index]s}\n" ++
+        "            block $__list_record_map_value_list_lift_done_{[nested_asset_index]d}\n" ++
+        "              loop $__list_record_map_value_list_lift_copy_{[nested_asset_index]d}\n" ++
+        "                local.get ${[index]s}\n" ++
+        "                local.get ${[length]s}\n" ++
+        "                i32.ge_u\n" ++
+        "                br_if $__list_record_map_value_list_lift_done_{[nested_asset_index]d}\n" ++
+        "                local.get ${[array_local]s}\n" ++
+        "                local.get ${[index]s}\n", .{ .length = nested_length_local, .array = nested_array_name, .array_local = nested_array_local, .index = nested_index_local, .nested_asset_index = nested_asset_index });
+    var nested_field_path = std.ArrayList(usize).empty;
+    defer nested_field_path.deinit(allocator);
+    try emit_list_record_map_value_list_lift_value(
+        allocator,
+        out,
+        recursive,
+        value_list,
+        nested_stride,
+        0,
+        path,
+        &nested_field_path,
+        map_index,
+        nested_pointer_local,
+        nested_index_local,
+        nested_array_name,
+        realloc_name,
+        cleanup_label,
+    );
+    try generated_text.append_fmt_block(allocator, out, 16, "                array.set {[array]s}\n" ++
+        "                local.get ${[index]s}\n" ++
+        "                i32.const 1\n" ++
+        "                i32.add\n" ++
+        "                local.set ${[index]s}\n" ++
+        "                br $__list_record_map_value_list_lift_copy_{[nested_asset_index]d}\n" ++
+        "              end\n" ++
+        "            end\n", .{ .array = nested_array_name, .index = nested_index_local, .nested_asset_index = nested_asset_index });
+    try generated_text.append_fmt_block(allocator, out, 12, "            local.get ${[pointer]s}\n" ++
+        "            local.get ${[bytes]s}\n" ++
+        "            i32.const {[alignment]d}\n" ++
+        "            i32.const 0\n" ++
+        "            call ${[realloc]s}\n" ++
+        "            drop\n" ++
+        "            local.get $__list_record_map_values_{[map_index]d}\n" ++
+        "            local.get ${[map_index_local]s}\n" ++
+        "            local.get ${[array_local]s}\n" ++
+        "            array.set {[values]s}\n", .{ .pointer = nested_pointer_local, .bytes = nested_bytes_local, .alignment = nested_alignment, .realloc = realloc_name, .map_index = map_index, .map_index_local = map_index_local, .array_local = nested_array_local, .values = values_name });
+    try generated_text.append_fmt_block(allocator, out, 12, "            i32.const 0\n            local.set ${[valid]s}\n", .{ .valid = nested_valid_local });
+}
+
+fn emit_list_record_lift_map_value_map_recursive(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    recursive: *const value_plan.ValuePlan,
+    parent_map: *const marshal.MarshalNode,
+    parent_path: []const usize,
+    parent_pointer_local: []const u8,
+    parent_index_local: []const u8,
+    parent_stride: u32,
+    realloc_name: []const u8,
+    parent_values_local: []const u8,
+    parent_values_type: []const u8,
+    child_asset_index: usize,
+    cleanup_label: []const u8,
+) !void {
+    if (parent_map.kind != .map or parent_map.children.len != 2 or parent_map.children[0].kind != .scalar) {
+        return error.UnsupportedMarshalShape;
+    }
+    const child_map = &parent_map.children[1];
+    if (child_map.kind != .map or child_map.children.len != 2 or child_map.children[0].kind != .scalar) {
+        return error.UnsupportedMarshalShape;
+    }
+    const facts = child_map.measured orelse return error.MeasuredChildMissing;
+    const child_stride = facts.element_stride orelse return error.MeasuredElementStrideMissing;
+    const child_alignment = facts.element_alignment orelse return error.MeasuredElementAlignmentMissing;
+    const child_pointer_offset = facts.pointer_offset orelse return error.MeasuredResultAreaPointerMissing;
+    const child_length_offset = facts.length_offset orelse return error.MeasuredResultAreaLengthMissing;
+    const pointer_slot = std.math.add(u32, facts.offset, child_pointer_offset) catch return error.OffsetOverflow;
+    const length_slot = std.math.add(u32, facts.offset, child_length_offset) catch return error.OffsetOverflow;
+
+    var child_path = std.ArrayList(usize).empty;
+    defer child_path.deinit(allocator);
+    try child_path.appendSlice(allocator, parent_path);
+    try child_path.append(allocator, 1);
+    const child_map_name = try list_record_map_type_name(allocator, child_path.items);
+    defer allocator.free(child_map_name);
+    const child_keys_type = try std.fmt.allocPrint(allocator, "{s}_keys", .{child_map_name});
+    defer allocator.free(child_keys_type);
+    const child_values_type = try std.fmt.allocPrint(allocator, "{s}_values", .{child_map_name});
+    defer allocator.free(child_values_type);
+    const child_pointer_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_map_pointer_{d}", .{child_asset_index});
+    defer allocator.free(child_pointer_local);
+    const child_length_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_map_length_{d}", .{child_asset_index});
+    defer allocator.free(child_length_local);
+    const child_bytes_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_map_bytes_{d}", .{child_asset_index});
+    defer allocator.free(child_bytes_local);
+    const child_bytes64_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_map_bytes64_{d}", .{child_asset_index});
+    defer allocator.free(child_bytes64_local);
+    const child_index_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_map_index_{d}", .{child_asset_index});
+    defer allocator.free(child_index_local);
+    const child_keys_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_map_keys_{d}", .{child_asset_index});
+    defer allocator.free(child_keys_local);
+    const child_values_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_map_values_{d}", .{child_asset_index});
+    defer allocator.free(child_values_local);
+    const child_valid_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_map_valid_{d}", .{child_asset_index});
+    defer allocator.free(child_valid_local);
+    const child_key_load = canonical_scalar_list_load_instruction(child_map.children[0].scalar_kind orelse return error.UnsupportedMarshalShape);
+    const child_value_load = if (child_map.children[1].kind == .scalar)
+        canonical_scalar_list_load_instruction(child_map.children[1].scalar_kind orelse return error.UnsupportedMarshalShape)
+    else
+        "";
+
+    try append_list_record_linear_address(allocator, out, parent_pointer_local, parent_index_local, parent_stride, pointer_slot, 12);
+    try generated_text.append_fmt_block(allocator, out, 12, "            i32.load\n            local.set ${[pointer]s}\n", .{ .pointer = child_pointer_local });
+    try append_list_record_linear_address(allocator, out, parent_pointer_local, parent_index_local, parent_stride, length_slot, 12);
+    try generated_text.append_fmt_block(allocator, out, 12, "            i32.load\n            local.set ${[length]s}\n", .{ .length = child_length_local });
+    try append_copy_byte_count_for_locals(allocator, out, child_length_local, child_bytes_local, child_bytes64_local, child_stride);
+    try emit_span_guard_branch_to_cleanup(allocator, out, child_pointer_local, child_bytes_local, cleanup_label);
+    try generated_text.append_fmt_block(allocator, out, 12, "            i32.const 1\n            local.set ${[valid]s}\n", .{ .valid = child_valid_local });
+    try generated_text.append_fmt_block(allocator, out, 12, "            local.get ${[length]s}\n" ++
+        "            array.new_default {[keys]s}\n" ++
+        "            local.set ${[keys_local]s}\n" ++
+        "            local.get ${[length]s}\n" ++
+        "            array.new_default {[values]s}\n" ++
+        "            local.set ${[values_local]s}\n" ++
+        "            i32.const 0\n" ++
+        "            local.set ${[index]s}\n" ++
+        "            block $__list_record_map_value_map_lift_done_{[asset]d}\n" ++
+        "              loop $__list_record_map_value_map_lift_copy_{[asset]d}\n" ++
+        "                local.get ${[index]s}\n" ++
+        "                local.get ${[length]s}\n" ++
+        "                i32.ge_u\n" ++
+        "                br_if $__list_record_map_value_map_lift_done_{[asset]d}\n" ++
+        "                local.get ${[keys_local]s}\n" ++
+        "                local.get ${[index]s}\n", .{
+        .length = child_length_local,
+        .keys = child_keys_type,
+        .keys_local = child_keys_local,
+        .values = child_values_type,
+        .values_local = child_values_local,
+        .index = child_index_local,
+        .asset = child_asset_index,
+    });
+    try append_list_record_linear_address(allocator, out, child_pointer_local, child_index_local, child_stride, child_map.children[0].measured.?.offset, 16);
+    try out.appendSlice(allocator, child_key_load);
+    try generated_text.append_fmt_block(allocator, out, 16, "                array.set {[type]s}\n", .{ .type = child_keys_type });
+    if (child_map.children[1].kind == .scalar) {
+        try generated_text.append_fmt_block(allocator, out, 16, "                local.get ${[values]s}\n                local.get ${[index]s}\n", .{ .values = child_values_local, .index = child_index_local });
+        try append_list_record_linear_address(allocator, out, child_pointer_local, child_index_local, child_stride, child_map.children[1].measured.?.offset, 16);
+        try out.appendSlice(allocator, child_value_load);
+        try generated_text.append_fmt_block(allocator, out, 16, "                array.set {[type]s}\n", .{ .type = child_values_type });
+    } else if (child_map.children[1].kind == .map) {
+        var grandchild_path = std.ArrayList(usize).empty;
+        defer grandchild_path.deinit(allocator);
+        try grandchild_path.appendSlice(allocator, child_path.items);
+        try grandchild_path.append(allocator, 1);
+        const grandchild_asset_index = try list_record_asset_index(recursive, grandchild_path.items, .map);
+        const grandchild_values_array_type = try std.fmt.allocPrint(allocator, "{s}_values", .{child_map_name});
+        defer allocator.free(grandchild_values_array_type);
+        try emit_list_record_lift_map_value_map_recursive(
+            allocator,
+            out,
+            recursive,
+            child_map,
+            child_path.items,
+            child_pointer_local,
+            child_index_local,
+            child_stride,
+            realloc_name,
+            child_values_local,
+            grandchild_values_array_type,
+            grandchild_asset_index,
+            cleanup_label,
+        );
+    } else return error.UnsupportedMarshalShape;
+    try generated_text.append_fmt_block(allocator, out, 16, "                local.get ${[index]s}\n" ++
+        "                i32.const 1\n" ++
+        "                i32.add\n" ++
+        "                local.set ${[index]s}\n" ++
+        "                br $__list_record_map_value_map_lift_copy_{[asset]d}\n" ++
+        "              end\n" ++
+        "            end\n", .{ .index = child_index_local, .asset = child_asset_index });
+    try generated_text.append_fmt_block(allocator, out, 12, "            local.get ${[pointer]s}\n" ++
+        "            local.get ${[bytes]s}\n" ++
+        "            i32.const {[alignment]d}\n" ++
+        "            i32.const 0\n" ++
+        "            call ${[realloc]s}\n" ++
+        "            drop\n" ++
+        "            local.get ${[parent_values]s}\n" ++
+        "            local.get ${[parent_index]s}\n" ++
+        "            local.get ${[length]s}\n" ++
+        "            local.get ${[keys]s}\n" ++
+        "            local.get ${[values]s}\n" ++
+        "            struct.new {[map]s}\n" ++
+        "            array.set {[parent_type]s}\n" ++
+        "            i32.const 0\n" ++
+        "            local.set ${[valid]s}\n", .{
+        .pointer = child_pointer_local,
+        .bytes = child_bytes_local,
+        .alignment = child_alignment,
+        .realloc = realloc_name,
+        .parent_values = parent_values_local,
+        .parent_index = parent_index_local,
+        .length = child_length_local,
+        .keys = child_keys_local,
+        .values = child_values_local,
+        .map = child_map_name,
+        .parent_type = parent_values_type,
+        .valid = child_valid_local,
+    });
+    try append_list_record_linear_address(allocator, out, parent_pointer_local, parent_index_local, parent_stride, pointer_slot, 12);
+    try generated_text.append_fmt_block(allocator, out, 12, "            local.get ${[pointer]s}\n            i32.store\n", .{ .pointer = child_pointer_local });
+    try append_list_record_linear_address(allocator, out, parent_pointer_local, parent_index_local, parent_stride, length_slot, 12);
+    try generated_text.append_fmt_block(allocator, out, 12, "            local.get ${[length]s}\n            i32.store\n", .{ .length = child_length_local });
+}
+
+fn emit_list_record_lift_map_value_map(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    node: *const marshal.MarshalNode,
+    outer_stride: u32,
+    path: []const usize,
+    map_index: usize,
+    map_pointer_local: []const u8,
+    map_index_local: []const u8,
+    realloc_name: []const u8,
+    values_name: []const u8,
+    nested_asset_index: usize,
+    cleanup_label: []const u8,
+) !void {
+    const value = &node.children[1];
+    if (value.kind != .map or value.children.len != 2 or
+        value.children[0].kind != .scalar or value.children[1].kind != .scalar)
+    {
+        return error.UnsupportedMarshalShape;
+    }
+    const facts = value.measured orelse return error.MeasuredChildMissing;
+    const nested_stride = facts.element_stride orelse return error.MeasuredElementStrideMissing;
+    const nested_alignment = facts.element_alignment orelse return error.MeasuredElementAlignmentMissing;
+    const nested_pointer_offset = facts.pointer_offset orelse return error.MeasuredResultAreaPointerMissing;
+    const nested_length_offset = facts.length_offset orelse return error.MeasuredResultAreaLengthMissing;
+    const nested_map_name = try list_record_nested_map_type_name(allocator, path);
+    defer allocator.free(nested_map_name);
+    const nested_keys_name = try std.fmt.allocPrint(allocator, "{s}_keys", .{nested_map_name});
+    defer allocator.free(nested_keys_name);
+    const nested_values_name = try std.fmt.allocPrint(allocator, "{s}_values", .{nested_map_name});
+    defer allocator.free(nested_values_name);
+    const nested_pointer_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_map_pointer_{d}", .{nested_asset_index});
+    defer allocator.free(nested_pointer_local);
+    const nested_length_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_map_length_{d}", .{nested_asset_index});
+    defer allocator.free(nested_length_local);
+    const nested_bytes_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_map_bytes_{d}", .{nested_asset_index});
+    defer allocator.free(nested_bytes_local);
+    const nested_bytes64_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_map_bytes64_{d}", .{nested_asset_index});
+    defer allocator.free(nested_bytes64_local);
+    const nested_index_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_map_index_{d}", .{nested_asset_index});
+    defer allocator.free(nested_index_local);
+    const nested_key = &value.children[0];
+    const nested_value = &value.children[1];
+    const nested_key_load = canonical_scalar_list_load_instruction(nested_key.scalar_kind orelse return error.UnsupportedMarshalShape);
+    const nested_value_load = canonical_scalar_list_load_instruction(nested_value.scalar_kind orelse return error.UnsupportedMarshalShape);
+    const value_pointer_slot = std.math.add(u32, facts.offset, nested_pointer_offset) catch return error.OffsetOverflow;
+    const value_length_slot = std.math.add(u32, facts.offset, nested_length_offset) catch return error.OffsetOverflow;
+    const outer_map_name = try list_record_map_type_name(allocator, path);
+    defer allocator.free(outer_map_name);
+
+    try emit_list_record_source_field(allocator, out, path);
+    try generated_text.append_fmt_block(allocator, out, 12, "            ref.as_non_null\n" ++
+        "            struct.get {[map]s} $values\n" ++
+        "            ref.as_non_null\n" ++
+        "            local.get ${[index]s}\n" ++
+        "            array.get {[values]s}\n" ++
+        "            ref.as_non_null\n" ++
+        "            struct.get {[nested]s} $len\n" ++
+        "            local.set ${[length]s}\n", .{ .map = outer_map_name, .index = map_index_local, .values = values_name, .nested = nested_map_name, .length = nested_length_local });
+    for ([_][]const u8{ "keys", "values" }) |field_name| {
+        try emit_list_record_source_field(allocator, out, path);
+        try generated_text.append_fmt_block(allocator, out, 12, "            ref.as_non_null\n" ++
+            "            struct.get {[map]s} $values\n" ++
+            "            ref.as_non_null\n" ++
+            "            local.get ${[index]s}\n" ++
+            "            array.get {[values]s}\n" ++
+            "            ref.as_non_null\n" ++
+            "            struct.get {[nested]s} ${[field]s}\n" ++
+            "            ref.as_non_null\n" ++
+            "            array.len\n" ++
+            "            local.get ${[length]s}\n" ++
+            "            i32.lt_u\n" ++
+            "            if unreachable end\n", .{ .map = outer_map_name, .index = map_index_local, .values = values_name, .nested = nested_map_name, .field = field_name, .length = nested_length_local });
+    }
+    try append_copy_byte_count_for_locals(allocator, out, nested_length_local, nested_bytes_local, nested_bytes64_local, nested_stride);
+    try emit_span_guard_branch_to_cleanup(allocator, out, nested_pointer_local, nested_bytes_local, cleanup_label);
+    try generated_text.append_fmt_block(allocator, out, 12, "            i32.const 1\n            local.set $__list_record_map_value_map_valid_{[index]d}\n", .{ .index = nested_asset_index });
+    try generated_text.append_fmt_block(allocator, out, 12, "            local.get ${[length]s}\n" ++
+        "            array.new_default {[keys]s}\n" ++
+        "            local.set $__list_record_map_value_map_keys_{[index]d}\n" ++
+        "            local.get ${[length]s}\n" ++
+        "            array.new_default {[values]s}\n" ++
+        "            local.set $__list_record_map_value_map_values_{[index]d}\n" ++
+        "            i32.const 0\n" ++
+        "            local.set ${[nested_index]s}\n" ++
+        "            block $__list_record_map_value_map_lift_done_{[nested_asset_index]d}\n" ++
+        "              loop $__list_record_map_value_map_lift_copy_{[nested_asset_index]d}\n" ++
+        "                local.get ${[nested_index]s}\n" ++
+        "                local.get ${[length]s}\n" ++
+        "                i32.ge_u\n" ++
+        "                br_if $__list_record_map_value_map_lift_done_{[nested_asset_index]d}\n", .{ .index = nested_asset_index, .keys = nested_keys_name, .values = nested_values_name, .length = nested_length_local, .nested_index = nested_index_local, .nested_asset_index = nested_asset_index });
+    try generated_text.append_fmt_block(allocator, out, 16, "                local.get $__list_record_map_value_map_keys_{[index]d}\n                local.get ${[nested_index]s}\n", .{ .index = nested_asset_index, .nested_index = nested_index_local });
+    try append_list_record_linear_address(allocator, out, nested_pointer_local, nested_index_local, nested_stride, nested_key.measured.?.offset, 16);
+    try out.appendSlice(allocator, nested_key_load);
+    try generated_text.append_fmt_block(allocator, out, 16, "                array.set {[keys]s}\n", .{ .keys = nested_keys_name });
+    try generated_text.append_fmt_block(allocator, out, 16, "                local.get $__list_record_map_value_map_values_{[index]d}\n                local.get ${[nested_index]s}\n", .{ .index = nested_asset_index, .nested_index = nested_index_local });
+    try append_list_record_linear_address(allocator, out, nested_pointer_local, nested_index_local, nested_stride, nested_value.measured.?.offset, 16);
+    try out.appendSlice(allocator, nested_value_load);
+    try generated_text.append_fmt_block(allocator, out, 16, "                array.set {[values]s}\n", .{ .values = nested_values_name });
+    try generated_text.append_fmt_block(allocator, out, 16, "                local.get ${[nested_index]s}\n                i32.const 1\n                i32.add\n                local.set ${[nested_index]s}\n                br $__list_record_map_value_map_lift_copy_{[nested_asset_index]d}\n              end\n            end\n", .{ .nested_index = nested_index_local, .nested_asset_index = nested_asset_index });
+    try generated_text.append_fmt_block(allocator, out, 12, "            local.get ${[pointer]s}\n" ++
+        "            local.get ${[bytes]s}\n" ++
+        "            i32.const {[alignment]d}\n" ++
+        "            i32.const 0\n" ++
+        "            call ${[realloc]s}\n" ++
+        "            drop\n" ++
+        "            local.get $__list_record_map_values_{[outer_map_index]d}\n" ++
+        "            local.get ${[outer_index]s}\n" ++
+        "            local.get ${[length]s}\n" ++
+        "            local.get $__list_record_map_value_map_keys_{[nested_asset_index]d}\n" ++
+        "            local.get $__list_record_map_value_map_values_{[nested_asset_index]d}\n" ++
+        "            struct.new {[nested]s}\n" ++
+        "            array.set {[values]s}\n", .{ .pointer = nested_pointer_local, .bytes = nested_bytes_local, .alignment = nested_alignment, .realloc = realloc_name, .outer_map_index = map_index, .outer_index = map_index_local, .length = nested_length_local, .nested = nested_map_name, .nested_asset_index = nested_asset_index, .values = values_name });
+    try generated_text.append_fmt_block(allocator, out, 12, "            i32.const 0\n            local.set $__list_record_map_value_map_valid_{[index]d}\n", .{ .index = nested_asset_index });
+    try append_list_record_linear_address(allocator, out, map_pointer_local, map_index_local, outer_stride, value_pointer_slot, 12);
+    try generated_text.append_fmt_block(allocator, out, 12, "            local.get ${[pointer]s}\n            i32.store\n", .{ .pointer = nested_pointer_local });
+    try append_list_record_linear_address(allocator, out, map_pointer_local, map_index_local, outer_stride, value_length_slot, 12);
+    try generated_text.append_fmt_block(allocator, out, 12, "            local.get ${[length]s}\n            i32.store\n", .{ .length = nested_length_local });
+}
+
+fn emit_list_record_map_value_list_lift_value(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    recursive: *const value_plan.ValuePlan,
+    node: *const marshal.MarshalNode,
+    stride: u32,
+    base_offset: u32,
+    map_path: []const usize,
+    nested_path: *std.ArrayList(usize),
+    map_index: usize,
+    pointer_local: []const u8,
+    index_local: []const u8,
+    array_name: []const u8,
+    realloc_name: []const u8,
+    cleanup_label: []const u8,
+) !void {
+    if (node.kind == .scalar) {
+        try append_list_record_linear_address(allocator, out, pointer_local, index_local, stride, base_offset, 16);
+        try out.appendSlice(allocator, canonical_scalar_list_load_instruction(node.scalar_kind orelse return error.UnsupportedMarshalShape));
+        try out.append(allocator, '\n');
+        return;
+    }
+    if (node.kind != .record and node.kind != .tuple) return error.UnsupportedMarshalShape;
+    for (node.children, 0..) |*child, index| {
+        try nested_path.append(allocator, index);
+        const facts = child.measured orelse return error.MeasuredChildMissing;
+        const offset = std.math.add(u32, base_offset, facts.offset) catch return error.OffsetOverflow;
+        switch (child.kind) {
+            .record, .tuple => try emit_list_record_map_value_list_lift_value(allocator, out, recursive, child, stride, offset, map_path, nested_path, map_index, pointer_local, index_local, array_name, realloc_name, cleanup_label),
+            .scalar => {
+                try append_list_record_linear_address(allocator, out, pointer_local, index_local, stride, offset, 16);
+                try out.appendSlice(allocator, canonical_scalar_list_load_instruction(child.scalar_kind orelse return error.UnsupportedMarshalShape));
+                try out.append(allocator, '\n');
+            },
+            .list => try emit_list_record_map_value_list_lift_scalar_list(
+                allocator,
+                out,
+                recursive,
+                child,
+                stride,
+                offset,
+                map_path,
+                nested_path.items,
+                pointer_local,
+                index_local,
+                cleanup_label,
+                realloc_name,
+            ),
+            else => return error.UnsupportedMarshalShape,
+        }
+        _ = nested_path.pop();
+    }
+    try out.appendSlice(allocator, "                struct.new ");
+    const element_type = try list_record_map_value_list_element_type_name(allocator, map_path, nested_path.items);
+    defer allocator.free(element_type);
+    try out.appendSlice(allocator, element_type);
+    try out.append(allocator, '\n');
+}
+
+fn emit_list_record_map_value_list_lift_scalar_list(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    recursive: *const value_plan.ValuePlan,
+    node: *const marshal.MarshalNode,
+    parent_stride: u32,
+    parent_offset: u32,
+    map_path: []const usize,
+    field_path: []const usize,
+    parent_pointer_local: []const u8,
+    parent_index_local: []const u8,
+    cleanup_label: []const u8,
+    realloc_name: []const u8,
+) !void {
+    if (node.kind != .list or node.children.len != 1 or node.children[0].kind != .scalar) {
+        return error.UnsupportedMarshalShape;
+    }
+    var asset_path = std.ArrayList(usize).empty;
+    defer asset_path.deinit(allocator);
+    try asset_path.appendSlice(allocator, map_path);
+    try asset_path.append(allocator, 1);
+    try asset_path.append(allocator, 0);
+    try asset_path.appendSlice(allocator, field_path);
+    const asset_index = try list_record_asset_index(recursive, asset_path.items, .list);
+    const facts = node.measured orelse return error.MeasuredChildMissing;
+    const pointer_offset = facts.pointer_offset orelse return error.MeasuredResultAreaPointerMissing;
+    const length_offset = facts.length_offset orelse return error.MeasuredResultAreaLengthMissing;
+    const element_stride = facts.element_stride orelse return error.MeasuredElementStrideMissing;
+    const alignment = facts.element_alignment orelse return error.MeasuredElementAlignmentMissing;
+    const pointer_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_pointer_{d}", .{asset_index});
+    defer allocator.free(pointer_local);
+    const length_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_length_{d}", .{asset_index});
+    defer allocator.free(length_local);
+    const bytes_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_bytes_{d}", .{asset_index});
+    defer allocator.free(bytes_local);
+    const bytes64_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_bytes64_{d}", .{asset_index});
+    defer allocator.free(bytes64_local);
+    const index_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_index_{d}", .{asset_index});
+    defer allocator.free(index_local);
+    const valid_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_valid_{d}", .{asset_index});
+    defer allocator.free(valid_local);
+    const array_local = try std.fmt.allocPrint(allocator, "__list_record_map_value_list_array_{d}", .{asset_index});
+    defer allocator.free(array_local);
+    const array_type = canonical_scalar_list_gc_type(node.children[0].scalar_kind orelse return error.UnsupportedMarshalShape);
+    const pointer_slot = std.math.add(u32, parent_offset, pointer_offset) catch return error.OffsetOverflow;
+    const length_slot = std.math.add(u32, parent_offset, length_offset) catch return error.OffsetOverflow;
+
+    try append_list_record_linear_address(allocator, out, parent_pointer_local, parent_index_local, parent_stride, pointer_slot, 16);
+    try generated_text.append_fmt_block(allocator, out, 16, "                i32.load\n                local.set ${[pointer]s}\n", .{ .pointer = pointer_local });
+    try append_list_record_linear_address(allocator, out, parent_pointer_local, parent_index_local, parent_stride, length_slot, 16);
+    try generated_text.append_fmt_block(allocator, out, 16, "                i32.load\n                local.set ${[length]s}\n", .{ .length = length_local });
+    try append_copy_byte_count_branch_to_cleanup(allocator, out, length_local, bytes_local, bytes64_local, element_stride, cleanup_label);
+    try emit_span_guard_branch_to_cleanup(allocator, out, pointer_local, bytes_local, cleanup_label);
+    try generated_text.append_fmt_block(allocator, out, 16, "                i32.const 1\n                local.set ${[valid]s}\n                local.get ${[length]s}\n                array.new_default {[array_type]s}\n                local.set ${[array_local]s}\n                i32.const 0\n                local.set ${[index]s}\n                block $__list_record_map_value_list_field_lift_done_{[asset]d}\n                  loop $__list_record_map_value_list_field_lift_copy_{[asset]d}\n                    local.get ${[index]s}\n                    local.get ${[length]s}\n                    i32.ge_u\n                    br_if $__list_record_map_value_list_field_lift_done_{[asset]d}\n                    local.get ${[array_local]s}\n                    local.get ${[index]s}\n", .{
+        .valid = valid_local,
+        .length = length_local,
+        .array_type = array_type,
+        .array_local = array_local,
+        .index = index_local,
+        .asset = asset_index,
+    });
+    try append_list_record_linear_address(allocator, out, pointer_local, index_local, element_stride, 0, 20);
+    try out.appendSlice(allocator, "                    ");
+    try out.appendSlice(allocator, canonical_scalar_list_load_instruction(node.children[0].scalar_kind.?));
+    try generated_text.append_fmt_block(allocator, out, 20, "\n                    array.set {[array_type]s}\n                    local.get ${[index]s}\n                    i32.const 1\n                    i32.add\n                    local.set ${[index]s}\n                    br $__list_record_map_value_list_field_lift_copy_{[asset]d}\n                  end\n                end\n                local.get ${[pointer]s}\n                local.get ${[bytes]s}\n                i32.const {[alignment]d}\n                i32.const 0\n                call ${[realloc]s}\n                drop\n                i32.const 0\n                local.set ${[valid]s}\n                local.get ${[array_local]s}\n", .{
+        .array_type = array_type,
+        .index = index_local,
+        .asset = asset_index,
+        .pointer = pointer_local,
+        .bytes = bytes_local,
+        .alignment = alignment,
+        .realloc = realloc_name,
+        .valid = valid_local,
+        .array_local = array_local,
+    });
+}
+
+fn append_list_record_linear_address(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    pointer_local: []const u8,
+    index_local: []const u8,
+    stride: u32,
+    offset: u32,
+    indentation: usize,
+) !void {
+    try generated_text.append_fmt_block(allocator, out, indentation,
+        \\        local.get ${[pointer_local]s}
+        \\        local.get ${[index_local]s}
+        \\        i32.const {[stride]d}
+        \\        i32.mul
+        \\        i32.add
+        \\
+    , .{ .pointer_local = pointer_local, .index_local = index_local, .stride = stride });
+    if (offset != 0) {
+        try generated_text.append_fmt(allocator, out, "        i32.const {[offset]d}\n        i32.add\n", .{ .offset = offset });
+    }
+}
+
+fn emit_list_record_source_field(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    path: []const usize,
+) !void {
+    if (path.len == 0) return error.UnsupportedMarshalShape;
+    try generated_text.append_block(allocator, out, 8,
+        \\        local.get $__list_record_array
+        \\        ref.as_non_null
+        \\        local.get $__list_record_index
+        \\        array.get $do_list_record_array
+        \\        ref.as_non_null
+        \\
+    );
+    for (path, 0..) |field_index, depth| {
+        try out.appendSlice(allocator, "        struct.get ");
+        try append_list_record_type_name(allocator, out, path[0..depth]);
+        try generated_text.append_fmt(allocator, out, " $field{[field_index]d}\n", .{ .field_index = field_index });
+        if (depth + 1 < path.len) try out.appendSlice(allocator, "        ref.as_non_null\n");
+    }
+}
+
+fn list_record_element_node(plan: *const marshal.SyncValuePlan) ?*const marshal.MarshalNode {
+    if (plan.root.kind != .list or plan.root.children.len != 1) return null;
+    const element = &plan.root.children[0];
+    return if (element.kind == .record or element.kind == .tuple) element else null;
+}
+
+fn emit_list_variant_lower(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    plan: *const marshal.SyncValuePlan,
+    memory_plan: *const marshal_ops.MemoryPlan,
+    config: EmitConfig,
+) !void {
+    const element = list_variant_element_node(plan) orelse return error.UnsupportedMarshalShape;
+    const element_facts = element.measured orelse return error.MeasuredChildMissing;
+    const tag_offset = try list_variant_relative_offset(element, element.variant_tag_offset orelse return error.MeasuredChildMissing);
+    const alignment = element_facts.alignment;
+    const capacity = (plan.root.measured orelse return error.MeasuredRootMissing).capacity orelse return error.MeasuredCapacityMissing;
+
+    try generated_text.append_fmt_block(allocator, out, 2,
+        \\  (func ${[function_name]s} (param ${[input_local]s} (ref null $do_list_variant_array))
+        \\    (local $__list_variant_length i32)
+        \\    (local $__list_variant_index i32)
+        \\    (local $__list_variant_bytes i32)
+        \\    (local $__list_variant_bytes64 i64)
+        \\    (local $__list_variant_pointer i32)
+        \\    (local $__list_variant_tag i32)
+        \\    (local $__list_variant_array (ref null $do_list_variant_array))
+        \\    (local $__memory_bytes i64)
+        \\    local.get ${[input_local]s}
+        \\    ref.as_non_null
+        \\    array.len
+        \\    local.set $__list_variant_length
+        \\    local.get $__list_variant_length
+        \\    i32.const {[capacity]d}
+        \\    i32.gt_u
+        \\    if unreachable end
+        \\
+    , .{
+        .function_name = config.function_name,
+        .input_local = config.input_local,
+        .capacity = capacity,
+    });
+    try append_copy_byte_count_for_locals(
+        allocator,
+        out,
+        "__list_variant_length",
+        "__list_variant_bytes",
+        "__list_variant_bytes64",
+        memory_plan.element_stride,
+    );
+    try generated_text.append_fmt_block(allocator, out, 4,
+        \\    i32.const 0
+        \\    i32.const 0
+        \\    i32.const {[alignment]d}
+        \\    local.get $__list_variant_bytes
+        \\    call ${[realloc_name]s}
+        \\    local.set $__list_variant_pointer
+        \\
+    , .{ .alignment = alignment, .realloc_name = config.realloc_name });
+    try emit_span_guard(allocator, out, "__list_variant_pointer", "__list_variant_bytes");
+    try generated_text.append_fmt_block(allocator, out, 4,
+        \\    i32.const 0
+        \\    local.set $__list_variant_index
+        \\    local.get ${[input_local]s}
+        \\    local.set $__list_variant_array
+        \\    block $__list_variant_done
+        \\      loop $__list_variant_copy
+        \\        local.get $__list_variant_array
+        \\        ref.as_non_null
+        \\        local.get $__list_variant_index
+        \\        array.get $do_list_variant_array
+        \\        ref.as_non_null
+        \\        struct.get $do_variant $tag
+        \\        local.set $__list_variant_tag
+        \\
+    , .{ .input_local = config.input_local });
+    try append_list_variant_linear_address(allocator, out, memory_plan.element_stride, tag_offset, 8);
+    try out.appendSlice(allocator, "        local.get $__list_variant_tag\n        i32.store\n");
+    for (element.variant_cases) |case| {
+        const child_index = case.payload_child orelse continue;
+        const child = &element.children[child_index];
+        const payload_offset = try list_variant_relative_offset(element, case.payload_offset orelse child.measured.?.offset);
+        try generated_text.append_fmt_block(allocator, out, 8,
+            \\        local.get $__list_variant_tag
+            \\        i32.const {[tag]d}
+            \\        i32.eq
+            \\        if
+        , .{ .tag = case.tag });
+        if (child.kind == .scalar) {
+            const core_type = (child.measured orelse return error.MeasuredChildMissing).core_type orelse return error.MeasuredScalarCoreTypeMissing;
+            try append_list_variant_linear_address(allocator, out, memory_plan.element_stride, payload_offset, 10);
+            try append_list_variant_source_payload(allocator, out, config.input_local, "__list_variant_array", "__list_variant_index", core_type);
+            try out.appendSlice(allocator, "          ");
+            try out.appendSlice(allocator, variant_core_store_instruction(core_type));
+        } else {
+            var payload_path = std.ArrayList(usize).empty;
+            defer payload_path.deinit(allocator);
+            const child_offset = (child.measured orelse return error.MeasuredChildMissing).offset;
+            if (payload_offset < child_offset) return error.OffsetOverflow;
+            try emit_list_variant_lower_payload(allocator, out, child, child, payload_offset - child_offset, memory_plan.element_stride, &payload_path);
+        }
+        try out.appendSlice(allocator, "\n        end\n");
+    }
+    try generated_text.append_fmt_block(allocator, out, 8,
+        \\        local.get $__list_variant_index
+        \\        i32.const 1
+        \\        i32.add
+        \\        local.set $__list_variant_index
+        \\        local.get $__list_variant_index
+        \\        local.get $__list_variant_length
+        \\        i32.ge_u
+        \\        br_if $__list_variant_done
+        \\        br $__list_variant_copy
+        \\      end
+        \\    end
+        \\    local.get $__list_variant_pointer
+        \\    local.get $__list_variant_length
+        \\    call ${[canonical_call_name]s}
+        \\    local.get $__list_variant_pointer
+        \\    local.get $__list_variant_bytes
+        \\    i32.const {[alignment]d}
+        \\    i32.const 0
+        \\    call ${[realloc_name]s}
+        \\    drop)
+        \\
+    , .{
+        .canonical_call_name = config.canonical_call_name,
+        .realloc_name = config.realloc_name,
+        .alignment = alignment,
+    });
+}
+
+fn emit_list_variant_lift(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    plan: *const marshal.SyncValuePlan,
+    memory_plan: *const marshal_ops.MemoryPlan,
+    config: EmitConfig,
+) !void {
+    const element = list_variant_element_node(plan) orelse return error.UnsupportedMarshalShape;
+    const element_facts = element.measured orelse return error.MeasuredChildMissing;
+    const tag_offset = try list_variant_relative_offset(element, element.variant_tag_offset orelse return error.MeasuredChildMissing);
+    const pointer_offset = memory_plan.result_area_pointer_offset orelse return error.MeasuredResultAreaPointerMissing;
+    const length_offset = memory_plan.result_area_length_offset orelse return error.MeasuredResultAreaLengthMissing;
+    const alignment = element_facts.alignment;
+
+    try generated_text.append_fmt_block(allocator, out, 2,
+        \\  (func ${[function_name]s} (result (ref null $do_list_variant_array))
+        \\    (local $__result_area i32)
+        \\    (local $__list_variant_pointer i32)
+        \\    (local $__list_variant_length i32)
+        \\    (local $__list_variant_index i32)
+        \\    (local $__list_variant_bytes i32)
+        \\    (local $__list_variant_bytes64 i64)
+        \\    (local $__list_variant_tag i32)
+        \\    (local $__list_variant_payload (ref null any))
+        \\    (local $__list_variant_array (ref null $do_list_variant_array))
+        \\    (local $__memory_bytes i64)
+        \\    i32.const 0
+        \\    local.set $__result_area
+        \\    local.get $__result_area
+        \\    call ${[canonical_call_name]s}
+        \\    local.get $__result_area
+        \\    i32.const {[pointer_offset]d}
+        \\    i32.add
+        \\    i32.load
+        \\    local.set $__list_variant_pointer
+        \\    local.get $__result_area
+        \\    i32.const {[length_offset]d}
+        \\    i32.add
+        \\    i32.load
+        \\    local.set $__list_variant_length
+    , .{
+        .function_name = config.function_name,
+        .canonical_call_name = config.canonical_call_name,
+        .pointer_offset = pointer_offset,
+        .length_offset = length_offset,
+    });
+    try append_copy_byte_count_for_locals(
+        allocator,
+        out,
+        "__list_variant_length",
+        "__list_variant_bytes",
+        "__list_variant_bytes64",
+        memory_plan.element_stride,
+    );
+    try emit_span_guard(allocator, out, "__list_variant_pointer", "__list_variant_bytes");
+    try generated_text.append_fmt_block(allocator, out, 4,
+        \\    local.get $__list_variant_length
+        \\    array.new_default $do_list_variant_array
+        \\    local.set $__list_variant_array
+        \\    i32.const 0
+        \\    local.set $__list_variant_index
+        \\    block $__list_variant_lift_done
+        \\      loop $__list_variant_lift_copy
+        \\        local.get $__list_variant_pointer
+        \\        local.get $__list_variant_index
+        \\        i32.const {[stride]d}
+        \\        i32.mul
+        \\        i32.add
+        \\
+    , .{ .stride = memory_plan.element_stride });
+    if (tag_offset != 0) {
+        try generated_text.append_fmt_block(allocator, out, 8, "        i32.const {[offset]d}\n        i32.add\n", .{ .offset = tag_offset });
+    }
+    try out.appendSlice(allocator, "        i32.load\n        local.set $__list_variant_tag\n        ref.null any\n        local.set $__list_variant_payload\n");
+    for (element.variant_cases) |case| {
+        const child_index = case.payload_child orelse continue;
+        const child = &element.children[child_index];
+        const payload_offset = try list_variant_relative_offset(element, case.payload_offset orelse child.measured.?.offset);
+        try generated_text.append_fmt_block(allocator, out, 8,
+            \\        local.get $__list_variant_tag
+            \\        i32.const {[tag]d}
+            \\        i32.eq
+            \\        if
+        , .{ .tag = case.tag });
+        if (child.kind == .scalar) {
+            const core_type = (child.measured orelse return error.MeasuredChildMissing).core_type orelse return error.MeasuredScalarCoreTypeMissing;
+            try append_list_variant_linear_address(allocator, out, memory_plan.element_stride, payload_offset, 10);
+            try out.appendSlice(allocator, "          ");
+            try out.appendSlice(allocator, variant_core_load_instruction(core_type));
+            try out.appendSlice(allocator, "\n          struct.new ");
+            try out.appendSlice(allocator, variant_core_box_type(core_type));
+        } else {
+            const child_offset = (child.measured orelse return error.MeasuredChildMissing).offset;
+            if (payload_offset < child_offset) return error.OffsetOverflow;
+            try emit_list_variant_lift_payload(allocator, out, child, child, payload_offset - child_offset, memory_plan.element_stride, &.{});
+        }
+        try out.appendSlice(allocator, "          local.set $__list_variant_payload\n        end\n");
+    }
+    try generated_text.append_fmt_block(allocator, out, 8,
+        \\        local.get $__list_variant_array
+        \\        local.get $__list_variant_index
+        \\        local.get $__list_variant_tag
+        \\        local.get $__list_variant_payload
+        \\        struct.new $do_variant
+        \\        array.set $do_list_variant_array
+        \\        local.get $__list_variant_index
+        \\        i32.const 1
+        \\        i32.add
+        \\        local.set $__list_variant_index
+        \\        local.get $__list_variant_index
+        \\        local.get $__list_variant_length
+        \\        i32.ge_u
+        \\        br_if $__list_variant_lift_done
+        \\        br $__list_variant_lift_copy
+        \\      end
+        \\    end
+        \\    local.get $__list_variant_pointer
+        \\    local.get $__list_variant_bytes
+        \\    i32.const {[alignment]d}
+        \\    i32.const 0
+        \\    call ${[realloc_name]s}
+        \\    drop
+        \\    local.get $__list_variant_array)
+        \\
+    , .{ .alignment = alignment, .realloc_name = config.realloc_name });
+}
+
+fn list_variant_element_node(plan: *const marshal.SyncValuePlan) ?*const marshal.MarshalNode {
+    if (plan.root.kind != .list or plan.root.children.len != 1) return null;
+    const element = &plan.root.children[0];
+    return if (element.kind == .option or element.kind == .result or element.kind == .variant) element else null;
+}
+
+fn list_variant_relative_offset(node: *const marshal.MarshalNode, absolute: u32) !u32 {
+    const base = (node.measured orelse return error.MeasuredChildMissing).offset;
+    if (absolute < base) return error.OffsetOverflow;
+    return absolute - base;
+}
+
+fn append_list_variant_linear_address(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    stride: u32,
+    offset: u32,
+    indentation: usize,
+) !void {
+    try generated_text.append_fmt_block(allocator, out, indentation,
+        \\        local.get $__list_variant_pointer
+        \\        local.get $__list_variant_index
+        \\        i32.const {[stride]d}
+        \\        i32.mul
+        \\        i32.add
+        \\
+    , .{ .stride = stride });
+    if (offset != 0) {
+        try generated_text.append_fmt_block(allocator, out, indentation, "        i32.const {[offset]d}\n        i32.add\n", .{ .offset = offset });
+    }
+}
+
+fn append_list_variant_source_payload(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    input_local: []const u8,
+    array_local: []const u8,
+    index_local: []const u8,
+    core_type: wit_layout.CoreWord,
+) !void {
+    try generated_text.append_fmt_block(allocator, out, 0, "local.get ${[array]s}\nref.as_non_null\nlocal.get ${[index]s}\narray.get $do_list_variant_array\nref.as_non_null\nstruct.get $do_variant $payload\nref.as_non_null\nref.cast (ref null {[box]s})\nref.as_non_null\nstruct.get {[box]s} $value\n", .{
+        .array = array_local,
+        .index = index_local,
+        .box = variant_core_box_type(core_type),
+    });
+    _ = input_local;
+}
+
+fn emit_list_variant_lower_payload(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    aggregate_root: *const marshal.MarshalNode,
+    node: *const marshal.MarshalNode,
+    base_offset: u32,
+    stride: u32,
+    path: *std.ArrayList(usize),
+) !void {
+    switch (node.kind) {
+        .scalar => {
+            const facts = node.measured orelse return error.MeasuredChildMissing;
+            const core_type = facts.core_type orelse return error.MeasuredScalarCoreTypeMissing;
+            const offset = std.math.add(u32, base_offset, facts.offset) catch return error.OffsetOverflow;
+            try append_list_variant_linear_address(allocator, out, stride, offset, 10);
+            try append_list_variant_source_aggregate_field(allocator, out, aggregate_root, path.items, core_type);
+            try out.appendSlice(allocator, "          ");
+            try out.appendSlice(allocator, variant_core_store_instruction(core_type));
+        },
+        .tuple, .record => {
+            const node_offset = if (node == aggregate_root) 0 else (node.measured orelse return error.MeasuredChildMissing).offset;
+            const next_base = std.math.add(u32, base_offset, node_offset) catch return error.OffsetOverflow;
+            for (node.children, 0..) |*child, index| {
+                try path.append(allocator, index);
+                try emit_list_variant_lower_payload(allocator, out, aggregate_root, child, next_base, stride, path);
+                _ = path.pop();
+            }
+        },
+        else => return error.UnsupportedMarshalShape,
+    }
+}
+
+fn append_list_variant_source_aggregate_field(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    node: *const marshal.MarshalNode,
+    path: []const usize,
+    core_type: wit_layout.CoreWord,
+) !void {
+    try generated_text.append_block(allocator, out, 0,
+        \\local.get $__list_variant_array
+        \\ref.as_non_null
+        \\local.get $__list_variant_index
+        \\array.get $do_list_variant_array
+        \\ref.as_non_null
+        \\struct.get $do_variant $payload
+        \\ref.as_non_null
+    );
+    try out.append(allocator, '\n');
+    const root_name = node.aggregate_type_name orelse return error.UnsupportedMarshalShape;
+    try generated_text.append_fmt(allocator, out, "ref.cast (ref null $do_{[name]s})\nref.as_non_null\n", .{ .name = root_name });
+    var current = node;
+    for (path, 0..) |index, depth| {
+        const field = &current.children[index];
+        const current_name = current.aggregate_type_name orelse return error.UnsupportedMarshalShape;
+        try generated_text.append_fmt(allocator, out, "struct.get $do_{[name]s} $field{[index]d}\n", .{ .name = current_name, .index = index });
+        if (depth + 1 < path.len) {
+            try out.appendSlice(allocator, "ref.as_non_null\n");
+            current = field;
+        }
+    }
+    if (path.len == 0) return error.UnsupportedMarshalShape;
+    _ = core_type;
+}
+
+fn emit_list_variant_lift_payload(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    aggregate_root: *const marshal.MarshalNode,
+    node: *const marshal.MarshalNode,
+    base_offset: u32,
+    stride: u32,
+    path: []const usize,
+) !void {
+    switch (node.kind) {
+        .scalar => {
+            const facts = node.measured orelse return error.MeasuredChildMissing;
+            const core_type = facts.core_type orelse return error.MeasuredScalarCoreTypeMissing;
+            const offset = std.math.add(u32, base_offset, facts.offset) catch return error.OffsetOverflow;
+            try append_list_variant_linear_address(allocator, out, stride, offset, 10);
+            try out.appendSlice(allocator, "          ");
+            try out.appendSlice(allocator, variant_core_load_instruction(core_type));
+        },
+        .tuple, .record => {
+            const node_offset = (node.measured orelse return error.MeasuredChildMissing).offset;
+            const next_base = std.math.add(u32, base_offset, node_offset) catch return error.OffsetOverflow;
+            for (node.children, 0..) |*child, index| {
+                var child_path = std.ArrayList(usize).empty;
+                defer child_path.deinit(allocator);
+                try child_path.appendSlice(allocator, path);
+                try child_path.append(allocator, index);
+                try emit_list_variant_lift_payload(allocator, out, aggregate_root, child, next_base, stride, child_path.items);
+            }
+            const name = node.aggregate_type_name orelse return error.UnsupportedMarshalShape;
+            try generated_text.append_fmt_block(allocator, out, 10, "struct.new $do_{[name]s}\n", .{ .name = name });
+        },
+        else => return error.UnsupportedMarshalShape,
+    }
+}
+
+fn variant_core_box_type(core_type: wit_layout.CoreWord) []const u8 {
+    return switch (core_type) {
+        .i32 => "$do_variant_i32",
+        .i64 => "$do_variant_i64",
+        .f32 => "$do_variant_f32",
+        .f64 => "$do_variant_f64",
+    };
+}
+
+fn variant_core_load_instruction(core_type: wit_layout.CoreWord) []const u8 {
+    return switch (core_type) {
+        .i32 => "i32.load",
+        .i64 => "i64.load",
+        .f32 => "f32.load",
+        .f64 => "f64.load",
+    };
+}
+
+fn variant_core_store_instruction(core_type: wit_layout.CoreWord) []const u8 {
+    return switch (core_type) {
+        .i32 => "i32.store",
+        .i64 => "i64.store",
+        .f32 => "f32.store",
+        .f64 => "f64.store",
+    };
+}
+
+fn append_list_record_type_name(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    path: []const usize,
+) !void {
+    try out.appendSlice(allocator, "$do_list_record_element");
+    for (path) |index| try generated_text.append_fmt(allocator, out, "_{[index]d}", .{ .index = index });
+}
+
 fn list_tuple_element_node(plan: *const marshal.SyncValuePlan) ?*const marshal.MarshalNode {
     if (plan.root.kind != .list or plan.root.children.len != 1) return null;
     const element = &plan.root.children[0];
@@ -1499,20 +7693,32 @@ fn list_tuple_store_instruction(kind: wit_abi_types.ScalarKind) []const u8 {
 fn emit_tuple_lower_values(
     allocator: std.mem.Allocator,
     out: *std.ArrayList(u8),
+    root: *const marshal.MarshalNode,
     node: *const marshal.MarshalNode,
     memory_plan: *const marshal_ops.MemoryPlan,
     config: EmitConfig,
     path: *std.ArrayList(usize),
+    variant_id: *usize,
 ) !void {
-    if (node.kind != .tuple) return error.UnsupportedMarshalShape;
+    if (node.kind != .tuple and node.kind != .record) return error.UnsupportedMarshalShape;
     for (node.children, 0..) |*child, index| {
         try path.append(allocator, index);
         switch (child.kind) {
-            .scalar => try emit_tuple_input_path(allocator, out, config.input_local, config.root_type_name, path.items),
-            .tuple => try emit_tuple_lower_values(allocator, out, child, memory_plan, config, path),
+            .scalar => try emit_tuple_input_path(allocator, out, root, config.input_local, config.root_type_name, path.items),
+            .record => try emit_tuple_lower_values(allocator, out, root, child, memory_plan, config, path, variant_id),
+            .tuple => try emit_tuple_lower_values(allocator, out, root, child, memory_plan, config, path, variant_id),
             .list => {
                 const list_index = tuple_list_index_for_path(memory_plan, path.items) orelse return error.UnsupportedMarshalShape;
-                try emit_tuple_list_lower(allocator, out, child, memory_plan.tuple_linear_lists[list_index], list_index, config, path.items);
+                try emit_tuple_list_lower(allocator, out, root, child, memory_plan.tuple_linear_lists[list_index], list_index, config, path.items);
+            },
+            .map => {
+                const map_index = tuple_map_index_for_path(memory_plan, path.items) orelse return error.UnsupportedMarshalShape;
+                try emit_tuple_map_lower(allocator, out, root, child, memory_plan.tuple_linear_maps[map_index], map_index, config, path.items);
+            },
+            .option, .result, .variant => {
+                const id = variant_id.*;
+                try emit_tuple_variant_lower_value(allocator, out, root, child, config, path.items, id);
+                variant_id.* += try variant_node_count(child);
             },
             else => return error.UnsupportedMarshalShape,
         }
@@ -1520,9 +7726,457 @@ fn emit_tuple_lower_values(
     }
 }
 
+fn emit_tuple_variant_lower_locals(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    node: *const marshal.MarshalNode,
+    next_id: *usize,
+) !void {
+    switch (node.kind) {
+        .tuple, .record => {
+            for (node.children, 0..) |*child, index| {
+                _ = index;
+                try emit_tuple_variant_lower_locals(allocator, out, child, next_id);
+            }
+        },
+        .option, .result, .variant => {
+            const id = next_id.*;
+            next_id.* += 1;
+            try out.appendSlice(allocator, "    (local ");
+            try append_tuple_variant_local_name(allocator, out, "tag", id);
+            try out.appendSlice(allocator, " i32)\n");
+            try out.appendSlice(allocator, "    (local ");
+            try append_tuple_variant_local_name(allocator, out, "payload_ref", id);
+            try out.appendSlice(allocator, " (ref null any))\n");
+            const payload_count = try variant_payload_core_word_count(node);
+            for (0..payload_count) |word_index| {
+                try out.appendSlice(allocator, "    (local ");
+                try append_tuple_variant_payload_local_name(allocator, out, id, word_index);
+                try out.append(allocator, ' ');
+                try append_core_type_name(allocator, out, try node_core_word_at(try variant_payload_node(node) orelse return error.UnsupportedMarshalShape, word_index));
+                try out.appendSlice(allocator, ")\n");
+            }
+            for (node.variant_cases) |case| {
+                if (case.payload_child) |child_index| {
+                    if (child_index >= node.children.len) return error.MeasuredChildCountMismatch;
+                    try emit_tuple_variant_aggregate_ref_locals(allocator, out, &node.children[child_index]);
+                    try emit_tuple_variant_lower_locals(allocator, out, &node.children[child_index], next_id);
+                }
+            }
+        },
+        else => {},
+    }
+}
+
+fn emit_tuple_variant_aggregate_ref_locals(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    node: *const marshal.MarshalNode,
+) anyerror!void {
+    switch (node.kind) {
+        .tuple, .record => {
+            const name = node.aggregate_type_name orelse return error.UnsupportedMarshalShape;
+            try out.appendSlice(allocator, "    (local ");
+            try append_tuple_variant_aggregate_ref_local_name(allocator, out, name);
+            try out.appendSlice(allocator, " (ref null any))\n");
+            for (node.children) |*child| try emit_tuple_variant_aggregate_ref_locals(allocator, out, child);
+        },
+        else => {},
+    }
+}
+
+fn emit_tuple_variant_lift_locals(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    node: *const marshal.MarshalNode,
+    next_id: *usize,
+) !void {
+    switch (node.kind) {
+        .tuple, .record => {
+            for (node.children, 0..) |*child, index| {
+                _ = index;
+                try emit_tuple_variant_lift_locals(allocator, out, child, next_id);
+            }
+        },
+        .option, .result, .variant => {
+            const id = next_id.*;
+            next_id.* += 1;
+            try out.appendSlice(allocator, "    (local ");
+            try append_tuple_variant_local_name(allocator, out, "tag", id);
+            try out.appendSlice(allocator, " i32)\n    (local ");
+            try append_tuple_variant_local_name(allocator, out, "payload_ref", id);
+            try out.appendSlice(allocator, " (ref null any))\n");
+            for (node.variant_cases) |case| {
+                if (case.payload_child) |child_index| {
+                    if (child_index >= node.children.len) return error.MeasuredChildCountMismatch;
+                    try emit_tuple_variant_lift_locals(allocator, out, &node.children[child_index], next_id);
+                }
+            }
+        },
+        else => {},
+    }
+}
+
+fn variant_node_count(node: *const marshal.MarshalNode) anyerror!usize {
+    return switch (node.kind) {
+        .tuple, .record => blk: {
+            var count: usize = 0;
+            for (node.children) |*child| {
+                count = std.math.add(usize, count, try variant_node_count(child)) catch return error.OffsetOverflow;
+            }
+            break :blk count;
+        },
+        .option, .result, .variant => blk: {
+            var count: usize = 1;
+            for (node.variant_cases) |case| {
+                if (case.payload_child) |child_index| {
+                    if (child_index >= node.children.len) return error.MeasuredChildCountMismatch;
+                    count = std.math.add(usize, count, try variant_node_count(&node.children[child_index])) catch return error.OffsetOverflow;
+                }
+            }
+            break :blk count;
+        },
+        else => 0,
+    };
+}
+
+fn variant_child_id(node: *const marshal.MarshalNode, parent_id: usize, case_index: usize) anyerror!usize {
+    if (node.kind != .option and node.kind != .result and node.kind != .variant) return error.UnsupportedMarshalShape;
+    var id = std.math.add(usize, parent_id, 1) catch return error.OffsetOverflow;
+    for (node.variant_cases, 0..) |case, index| {
+        if (index == case_index) return id;
+        if (case.payload_child) |child_index| {
+            if (child_index >= node.children.len) return error.MeasuredChildCountMismatch;
+            id = std.math.add(usize, id, try variant_node_count(&node.children[child_index])) catch return error.OffsetOverflow;
+        }
+    }
+    return error.MeasuredChildCountMismatch;
+}
+
+fn append_tuple_variant_local_name(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    stem: []const u8,
+    id: usize,
+) !void {
+    try out.appendSlice(allocator, "$__tuple_variant_");
+    try out.appendSlice(allocator, stem);
+    try generated_text.append_fmt(allocator, out, "_{[id]d}", .{ .id = id });
+}
+
+fn append_tuple_variant_payload_local_name(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    id: usize,
+    word_index: usize,
+) !void {
+    try generated_text.append_fmt(allocator, out, "$__tuple_variant_payload_{[id]d}_{[word]d}", .{
+        .id = id,
+        .word = word_index,
+    });
+}
+
+fn append_tuple_variant_aggregate_ref_local_name(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    aggregate_name: []const u8,
+) !void {
+    try out.appendSlice(allocator, "$__tuple_variant_aggregate_ref_");
+    try out.appendSlice(allocator, aggregate_name);
+}
+
+fn append_tuple_variant_aggregate_type_name(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    node: *const marshal.MarshalNode,
+) !void {
+    const name = node.aggregate_type_name orelse return error.UnsupportedMarshalShape;
+    try out.appendSlice(allocator, "$do_");
+    try out.appendSlice(allocator, name);
+}
+
+fn append_core_type_name(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    core_type: wit_layout.CoreWord,
+) !void {
+    try out.appendSlice(allocator, switch (core_type) {
+        .i32 => "i32",
+        .i64 => "i64",
+        .f32 => "f32",
+        .f64 => "f64",
+    });
+}
+
+fn append_core_zero(allocator: std.mem.Allocator, out: *std.ArrayList(u8), core_type: wit_layout.CoreWord) !void {
+    try generated_text.append_fmt(allocator, out, "{[type]s}.const 0\n", .{
+        .type = switch (core_type) {
+            .i32 => "i32",
+            .i64 => "i64",
+            .f32 => "f32",
+            .f64 => "f64",
+        },
+    });
+}
+
+fn emit_tuple_variant_tag_guard(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    node: *const marshal.MarshalNode,
+    tag_local_stem: []const u8,
+    id: usize,
+) !void {
+    if (node.variant_cases.len == 0) return error.UnsupportedMarshalShape;
+    for (node.variant_cases, 0..) |case, index| {
+        try out.appendSlice(allocator, "    local.get ");
+        try append_tuple_variant_local_name(allocator, out, tag_local_stem, id);
+        try generated_text.append_fmt(allocator, out, "\n    i32.const {[tag]d}\n    i32.eq\n", .{ .tag = case.tag });
+        if (index != 0) try out.appendSlice(allocator, "    i32.or\n");
+    }
+    try out.appendSlice(allocator, "    if\n    else\n      unreachable\n    end\n");
+}
+
+fn emit_tuple_variant_lower_value(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    root: *const marshal.MarshalNode,
+    node: *const marshal.MarshalNode,
+    config: EmitConfig,
+    path: []const usize,
+    id: usize,
+) !void {
+    try emit_tuple_input_path(allocator, out, root, config.input_local, config.root_type_name, path);
+    try out.appendSlice(allocator, "    local.set ");
+    try append_tuple_variant_local_name(allocator, out, "payload_ref", id);
+    try out.append(allocator, '\n');
+    try emit_tuple_variant_lower_from_ref(allocator, out, node, id, true);
+}
+
+fn emit_tuple_variant_lower_from_ref(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    node: *const marshal.MarshalNode,
+    id: usize,
+    emit_result: bool,
+) anyerror!void {
+    try out.appendSlice(allocator, "    local.get ");
+    try append_tuple_variant_local_name(allocator, out, "payload_ref", id);
+    try out.appendSlice(allocator, "\n    ref.as_non_null\n    struct.get $do_variant $tag\n    local.set ");
+    try append_tuple_variant_local_name(allocator, out, "tag", id);
+    try out.append(allocator, '\n');
+    try emit_tuple_variant_tag_guard(allocator, out, node, "tag", id);
+    const payload_count = try variant_payload_core_word_count(node);
+    for (0..payload_count) |word_index| {
+        try append_core_zero(allocator, out, try node_core_word_at(try variant_payload_node(node) orelse return error.UnsupportedMarshalShape, word_index));
+        try out.appendSlice(allocator, "    local.set ");
+        try append_tuple_variant_payload_local_name(allocator, out, id, word_index);
+        try out.append(allocator, '\n');
+    }
+    for (node.variant_cases, 0..) |case, case_index| {
+        const child_index = case.payload_child orelse continue;
+        if (child_index >= node.children.len) return error.MeasuredChildCountMismatch;
+        const child = &node.children[child_index];
+        try out.appendSlice(allocator, "    local.get ");
+        try append_tuple_variant_local_name(allocator, out, "tag", id);
+        try generated_text.append_fmt(allocator, out, "\n    i32.const {[tag]d}\n    i32.eq\n    if\n", .{ .tag = case.tag });
+        try out.appendSlice(allocator, "      local.get ");
+        try append_tuple_variant_local_name(allocator, out, "payload_ref", id);
+        try out.appendSlice(allocator, "\n      ref.as_non_null\n      struct.get $do_variant $payload\n      ref.as_non_null\n");
+        try emit_tuple_variant_lower_payload(allocator, out, child, id, try variant_child_id(node, id, case_index));
+        try out.appendSlice(allocator, "    end\n");
+    }
+    if (!emit_result) return;
+    try out.appendSlice(allocator, "    local.get ");
+    try append_tuple_variant_local_name(allocator, out, "tag", id);
+    try out.append(allocator, '\n');
+    for (0..payload_count) |word_index| {
+        try out.appendSlice(allocator, "    local.get ");
+        try append_tuple_variant_payload_local_name(allocator, out, id, word_index);
+        try out.append(allocator, '\n');
+    }
+}
+
+fn emit_tuple_variant_lower_payload(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    child: *const marshal.MarshalNode,
+    parent_id: usize,
+    child_id: usize,
+) anyerror!void {
+    switch (child.kind) {
+        .scalar => {
+            const core_type = (child.measured orelse return error.MeasuredChildMissing).core_type orelse return error.MeasuredScalarCoreTypeMissing;
+            try out.appendSlice(allocator, "ref.cast (ref null ");
+            try out.appendSlice(allocator, switch (core_type) {
+                .i32 => "$do_variant_i32",
+                .i64 => "$do_variant_i64",
+                .f32 => "$do_variant_f32",
+                .f64 => "$do_variant_f64",
+            });
+            try out.appendSlice(allocator, ")\nref.as_non_null\nstruct.get ");
+            try out.appendSlice(allocator, switch (core_type) {
+                .i32 => "$do_variant_i32",
+                .i64 => "$do_variant_i64",
+                .f32 => "$do_variant_f32",
+                .f64 => "$do_variant_f64",
+            });
+            try out.appendSlice(allocator, " $value\n    local.set ");
+            try append_tuple_variant_payload_local_name(allocator, out, parent_id, 0);
+            try out.append(allocator, '\n');
+        },
+        .option, .result, .variant => {
+            try out.appendSlice(allocator, "ref.cast (ref null $do_variant)\n    local.set ");
+            try append_tuple_variant_local_name(allocator, out, "payload_ref", child_id);
+            try out.append(allocator, '\n');
+            try emit_tuple_variant_lower_from_ref(allocator, out, child, child_id, false);
+            const child_count = try node_core_word_count(child);
+            for (0..child_count) |word_index| {
+                try out.appendSlice(allocator, "    local.get ");
+                if (word_index == 0) {
+                    try append_tuple_variant_local_name(allocator, out, "tag", child_id);
+                } else {
+                    try append_tuple_variant_payload_local_name(allocator, out, child_id, word_index - 1);
+                }
+                try out.appendSlice(allocator, "\n    local.set ");
+                try append_tuple_variant_payload_local_name(allocator, out, parent_id, word_index);
+                try out.append(allocator, '\n');
+            }
+        },
+        .tuple, .record => {
+            var word_index: usize = 0;
+            var next_variant_id = child_id;
+            try out.appendSlice(allocator, "local.set ");
+            try append_tuple_variant_aggregate_ref_local_name(allocator, out, child.aggregate_type_name orelse return error.UnsupportedMarshalShape);
+            try out.append(allocator, '\n');
+            try emit_tuple_variant_lower_aggregate_fields(allocator, out, child, parent_id, &word_index, &next_variant_id);
+            if (word_index != try node_core_word_count(child)) return error.UnsupportedMarshalShape;
+        },
+        else => return error.UnsupportedMarshalShape,
+    }
+}
+
+fn emit_tuple_variant_lower_aggregate_fields(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    node: *const marshal.MarshalNode,
+    parent_id: usize,
+    word_index: *usize,
+    next_variant_id: *usize,
+) anyerror!void {
+    if (node.kind != .tuple and node.kind != .record) return error.UnsupportedMarshalShape;
+    const node_name = node.aggregate_type_name orelse return error.UnsupportedMarshalShape;
+    for (node.children, 0..) |*child, field_index| {
+        try out.appendSlice(allocator, "local.get ");
+        try append_tuple_variant_aggregate_ref_local_name(allocator, out, node_name);
+        try out.appendSlice(allocator, "\nref.cast (ref null ");
+        try append_tuple_variant_aggregate_type_name(allocator, out, node);
+        try out.appendSlice(allocator, ")\nref.as_non_null\nstruct.get ");
+        try append_tuple_variant_aggregate_type_name(allocator, out, node);
+        try generated_text.append_fmt(allocator, out, " $field{[index]d}\n", .{ .index = field_index });
+        switch (child.kind) {
+            .scalar => {
+                try out.appendSlice(allocator, "local.set ");
+                try append_tuple_variant_payload_local_name(allocator, out, parent_id, word_index.*);
+                try out.append(allocator, '\n');
+                word_index.* += 1;
+            },
+            .tuple, .record => {
+                const child_name = child.aggregate_type_name orelse return error.UnsupportedMarshalShape;
+                try out.appendSlice(allocator, "local.set ");
+                try append_tuple_variant_aggregate_ref_local_name(allocator, out, child_name);
+                try out.append(allocator, '\n');
+                try emit_tuple_variant_lower_aggregate_fields(allocator, out, child, parent_id, word_index, next_variant_id);
+            },
+            .option, .result, .variant => {
+                const child_id = next_variant_id.*;
+                next_variant_id.* += try variant_node_count(child);
+                try out.appendSlice(allocator, "local.set ");
+                try append_tuple_variant_local_name(allocator, out, "payload_ref", child_id);
+                try out.append(allocator, '\n');
+                try emit_tuple_variant_lower_from_ref(allocator, out, child, child_id, false);
+                const child_count = try node_core_word_count(child);
+                for (0..child_count) |child_word_index| {
+                    try out.appendSlice(allocator, "local.get ");
+                    if (child_word_index == 0) {
+                        try append_tuple_variant_local_name(allocator, out, "tag", child_id);
+                    } else {
+                        try append_tuple_variant_payload_local_name(allocator, out, child_id, child_word_index - 1);
+                    }
+                    try out.appendSlice(allocator, "\nlocal.set ");
+                    try append_tuple_variant_payload_local_name(allocator, out, parent_id, word_index.*);
+                    try out.append(allocator, '\n');
+                    word_index.* += 1;
+                }
+            },
+            else => return error.UnsupportedMarshalShape,
+        }
+    }
+}
+
+fn emit_tuple_map_lower(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    root: *const marshal.MarshalNode,
+    node: *const marshal.MarshalNode,
+    map: marshal_ops.TupleLinearMap,
+    map_index: usize,
+    config: EmitConfig,
+    path: []const usize,
+) !void {
+    if (node.kind != .map or node.children.len != 2 or !tuple_path_matches(map.path, path)) return error.UnsupportedMarshalShape;
+    const map_name = try aggregate_map_type_name(allocator, map.path, config.root_type_name);
+    defer allocator.free(map_name);
+    const key_array = try std.fmt.allocPrint(allocator, "{s}_keys", .{map_name});
+    defer allocator.free(key_array);
+    const value_array = try std.fmt.allocPrint(allocator, "{s}_values", .{map_name});
+    defer allocator.free(value_array);
+    const key_get = try tuple_map_array_get_instruction(allocator, map.key_kind, key_array);
+    defer allocator.free(key_get);
+    const value_get = try tuple_map_array_get_instruction(allocator, map.value_kind, value_array);
+    defer allocator.free(value_get);
+    const key_store = canonical_scalar_list_store_instruction(map.key_kind);
+    const value_store = canonical_scalar_list_store_instruction(map.value_kind);
+    try emit_tuple_input_path(allocator, out, root, config.input_local, config.root_type_name, path);
+    try generated_text.append_fmt_block(allocator, out, 4, "ref.as_non_null\nlocal.tee $__tuple_map_value_{[index]d}\nstruct.get {[map_name]s} $len\nlocal.set $__tuple_map_length_{[index]d}\n" ++
+        "local.get $__tuple_map_value_{[index]d}\nstruct.get {[map_name]s} $keys\nlocal.tee $__tuple_map_keys_{[index]d}\narray.len\nlocal.get $__tuple_map_length_{[index]d}\ni32.lt_u\nif unreachable end\n" ++
+        "local.get $__tuple_map_value_{[index]d}\nstruct.get {[map_name]s} $values\nlocal.tee $__tuple_map_values_{[index]d}\narray.len\nlocal.get $__tuple_map_length_{[index]d}\ni32.lt_u\nif unreachable end\n", .{ .index = map_index, .map_name = map_name });
+    const length_local = try std.fmt.allocPrint(allocator, "__tuple_map_length_{d}", .{map_index});
+    defer allocator.free(length_local);
+    const bytes_local = try std.fmt.allocPrint(allocator, "__tuple_map_bytes_{d}", .{map_index});
+    defer allocator.free(bytes_local);
+    const bytes64_local = try std.fmt.allocPrint(allocator, "__tuple_map_bytes64_{d}", .{map_index});
+    defer allocator.free(bytes64_local);
+    const pointer_local = try std.fmt.allocPrint(allocator, "__tuple_map_pointer_{d}", .{map_index});
+    defer allocator.free(pointer_local);
+    try append_copy_byte_count_for_locals(allocator, out, length_local, bytes_local, bytes64_local, map.element_stride);
+    try generated_text.append_fmt_block(allocator, out, 4, "i32.const 0\ni32.const 0\ni32.const {[alignment]d}\nlocal.get ${[bytes]s}\ncall ${[realloc_name]s}\nlocal.set ${[pointer]s}\n", .{
+        .alignment = map.element_alignment,
+        .bytes = bytes_local,
+        .pointer = pointer_local,
+        .realloc_name = config.realloc_name,
+    });
+    try emit_span_guard(allocator, out, pointer_local, bytes_local);
+    try generated_text.append_fmt_block(allocator, out, 4, "i32.const 0\nlocal.set $__tuple_map_index\nblock $__tuple_map_done_{[index]}\n  loop $__tuple_map_copy_{[index]}\n    local.get $__tuple_map_index\n    local.get $__tuple_map_length_{[index]}\n    i32.ge_u\n    br_if $__tuple_map_done_{[index]}\n", .{ .index = map_index });
+    const fields = [_]struct {
+        offset: u32,
+        array: []const u8,
+        get: []const u8,
+        store: []const u8,
+    }{
+        .{ .offset = map.key_offset, .array = "keys", .get = key_get, .store = key_store },
+        .{ .offset = map.value_offset, .array = "values", .get = value_get, .store = value_store },
+    };
+    for (fields) |field| {
+        try generated_text.append_fmt_block(allocator, out, 8, "local.get ${[pointer]s}\nlocal.get $__tuple_map_index\ni32.const {[stride]d}\ni32.mul\ni32.add\ni32.const {[offset]d}\ni32.add\n" ++
+            "local.get $__tuple_map_{[array]s}_{[index]d}\nref.as_non_null\nlocal.get $__tuple_map_index\n{[get]s}\n{[store]s}\n", .{ .pointer = pointer_local, .index = map_index, .stride = map.element_stride, .offset = field.offset, .array = field.array, .get = field.get, .store = field.store });
+    }
+    try generated_text.append_fmt_block(allocator, out, 8, "local.get $__tuple_map_index\ni32.const 1\ni32.add\nlocal.set $__tuple_map_index\nbr $__tuple_map_copy_{[index]}\n  end\nend\nlocal.get ${[pointer]s}\nlocal.get ${[length]s}\n", .{ .index = map_index, .pointer = pointer_local, .length = length_local });
+}
+
 fn emit_tuple_list_lower(
     allocator: std.mem.Allocator,
     out: *std.ArrayList(u8),
+    root: *const marshal.MarshalNode,
     node: *const marshal.MarshalNode,
     list: marshal_ops.TupleLinearList,
     list_index: usize,
@@ -1530,9 +8184,12 @@ fn emit_tuple_list_lower(
     path: []const usize,
 ) !void {
     if (node.children.len != 1 or !tuple_path_matches(list.path, path)) return error.UnsupportedMarshalShape;
+    if (list.element_shape == .tuple) {
+        return emit_tuple_list_tuple_lower(allocator, out, root, node, list, list_index, config, path);
+    }
     const get_instruction = tuple_list_array_get_instruction(list.scalar_kind);
     const store_instruction = tuple_list_array_store_instruction(list.scalar_kind);
-    try emit_tuple_input_path(allocator, out, config.input_local, config.root_type_name, path);
+    try emit_tuple_input_path(allocator, out, root, config.input_local, config.root_type_name, path);
     const array_local = try std.fmt.allocPrint(allocator, "__tuple_list_array_{d}", .{list_index});
     defer allocator.free(array_local);
     const length_local = try std.fmt.allocPrint(allocator, "__tuple_list_length_{d}", .{list_index});
@@ -1604,9 +8261,151 @@ fn emit_tuple_list_lower(
     });
 }
 
+fn emit_tuple_list_tuple_lower(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    root: *const marshal.MarshalNode,
+    node: *const marshal.MarshalNode,
+    list: marshal_ops.TupleLinearList,
+    list_index: usize,
+    config: EmitConfig,
+    path: []const usize,
+) !void {
+    const element = &node.children[0];
+    if (element.kind != .tuple) return error.UnsupportedMarshalShape;
+    const array_type = try aggregate_list_type_name(allocator, list.path, config.root_type_name);
+    defer allocator.free(array_type);
+    const array_local = try std.fmt.allocPrint(allocator, "__tuple_list_array_{d}", .{list_index});
+    defer allocator.free(array_local);
+    const length_local = try std.fmt.allocPrint(allocator, "__tuple_list_length_{d}", .{list_index});
+    defer allocator.free(length_local);
+    const bytes_local = try std.fmt.allocPrint(allocator, "__tuple_list_bytes_{d}", .{list_index});
+    defer allocator.free(bytes_local);
+    const bytes64_local = try std.fmt.allocPrint(allocator, "__tuple_list_bytes64_{d}", .{list_index});
+    defer allocator.free(bytes64_local);
+    const pointer_local = try std.fmt.allocPrint(allocator, "__tuple_list_pointer_{d}", .{list_index});
+    defer allocator.free(pointer_local);
+
+    try emit_tuple_input_path(allocator, out, root, config.input_local, config.root_type_name, path);
+    try generated_text.append_fmt_block(allocator, out, 4, "ref.as_non_null\nlocal.tee ${[array_local]s}\narray.len\nlocal.set ${[length_local]s}\n", .{
+        .array_local = array_local,
+        .length_local = length_local,
+    });
+    try append_copy_byte_count_for_locals(allocator, out, length_local, bytes_local, bytes64_local, list.element_stride);
+    try generated_text.append_fmt_block(allocator, out, 4, "i32.const 0\ni32.const 0\ni32.const {[alignment]d}\nlocal.get ${[bytes]s}\ncall ${[realloc]s}\nlocal.set ${[pointer]s}\n", .{
+        .alignment = list.element_alignment,
+        .bytes = bytes_local,
+        .realloc = config.realloc_name,
+        .pointer = pointer_local,
+    });
+    try emit_span_guard(allocator, out, pointer_local, bytes_local);
+    try generated_text.append_fmt_block(allocator, out, 4, "i32.const 0\nlocal.set $__tuple_list_index\nblock $__tuple_list_tuple_done_{[index]d}\n  loop $__tuple_list_tuple_copy_{[index]d}\n    local.get $__tuple_list_index\n    local.get ${[length]s}\n    i32.ge_u\n    br_if $__tuple_list_tuple_done_{[index]d}\n", .{
+        .index = list_index,
+        .length = length_local,
+    });
+    try emit_tuple_list_tuple_lower_fields(allocator, out, element, list, list_index, config.root_type_name, &.{}, 0);
+    try generated_text.append_fmt_block(allocator, out, 8, "local.get $__tuple_list_index\ni32.const 1\ni32.add\nlocal.set $__tuple_list_index\nbr $__tuple_list_tuple_copy_{[index]d}\n  end\nend\nlocal.get ${[pointer]s}\nlocal.get ${[length]s}\n", .{
+        .index = list_index,
+        .pointer = pointer_local,
+        .length = length_local,
+    });
+}
+
+fn emit_tuple_list_tuple_lower_fields(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    node: *const marshal.MarshalNode,
+    list: marshal_ops.TupleLinearList,
+    list_index: usize,
+    root_type_name: []const u8,
+    tuple_path: []const usize,
+    base_offset: u32,
+) anyerror!void {
+    if (node.kind != .tuple) return error.UnsupportedMarshalShape;
+    for (node.children, 0..) |*child, field_index| {
+        var child_path = std.ArrayList(usize).empty;
+        try child_path.appendSlice(allocator, tuple_path);
+        defer child_path.deinit(allocator);
+        try child_path.append(allocator, field_index);
+        const facts = child.measured orelse return error.MeasuredChildMissing;
+        const offset = std.math.add(u32, base_offset, facts.offset) catch return error.OffsetOverflow;
+        if (child.kind == .tuple) {
+            try emit_tuple_list_tuple_lower_fields(allocator, out, child, list, list_index, root_type_name, child_path.items, offset);
+            continue;
+        }
+        if (child.kind != .scalar) return error.UnsupportedMarshalShape;
+
+        const array_type = try aggregate_list_type_name(allocator, list.path, root_type_name);
+        defer allocator.free(array_type);
+        try generated_text.append_fmt_block(allocator, out, 8, "local.get $__tuple_list_pointer_{[index]d}\nlocal.get $__tuple_list_index\ni32.const {[stride]d}\ni32.mul\ni32.add\ni32.const {[offset]d}\ni32.add\n", .{
+            .index = list_index,
+            .stride = list.element_stride,
+            .offset = offset,
+        });
+        try generated_text.append_fmt_block(allocator, out, 8, "local.get $__tuple_list_array_{[index]d}\nref.as_non_null\nlocal.get $__tuple_list_index\narray.get {[array_type]s}\nref.as_non_null\n", .{ .index = list_index, .array_type = array_type });
+        for (child_path.items, 0..) |index, depth| {
+            const tuple_type = try aggregate_list_element_type_name(allocator, list.path, child_path.items[0..depth], root_type_name);
+            defer allocator.free(tuple_type);
+            try generated_text.append_fmt_block(allocator, out, 8, "struct.get {[tuple_type]s} $field{[index]d}\n", .{ .tuple_type = tuple_type, .index = index });
+            if (depth + 1 < child_path.items.len) try out.appendSlice(allocator, "        ref.as_non_null\n");
+        }
+        try out.appendSlice(allocator, "        ");
+        try out.appendSlice(allocator, canonical_scalar_list_store_instruction(child.scalar_kind orelse return error.UnsupportedMarshalShape));
+        try out.append(allocator, '\n');
+    }
+}
+
+fn emit_tuple_list_lift_value(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    node: *const marshal.MarshalNode,
+    list: marshal_ops.TupleLinearList,
+    list_index: usize,
+    root_type_name: []const u8,
+    tuple_path: *std.ArrayList(usize),
+    base_offset: u32,
+) anyerror!void {
+    if (node.kind != .tuple) return error.UnsupportedMarshalShape;
+    for (node.children, 0..) |*child, field_index| {
+        try tuple_path.append(allocator, field_index);
+        const facts = child.measured orelse return error.MeasuredChildMissing;
+        const offset = std.math.add(u32, base_offset, facts.offset) catch return error.OffsetOverflow;
+        if (child.kind == .tuple) {
+            try emit_tuple_list_lift_value(
+                allocator,
+                out,
+                child,
+                list,
+                list_index,
+                root_type_name,
+                tuple_path,
+                offset,
+            );
+            _ = tuple_path.pop();
+            continue;
+        }
+        if (child.kind != .scalar) return error.UnsupportedMarshalShape;
+        const scalar_kind = child.scalar_kind orelse return error.UnsupportedMarshalShape;
+        const load = canonical_scalar_list_load_instruction(scalar_kind);
+        try generated_text.append_fmt_block(allocator, out, 8, "local.get $__tuple_list_pointer_{[index]d}\nlocal.get $__tuple_list_index_{[index]d}\ni32.const {[stride]d}\ni32.mul\ni32.add\ni32.const {[offset]d}\ni32.add\n{[load]s}\n", .{
+            .index = list_index,
+            .stride = list.element_stride,
+            .offset = offset,
+            .load = load,
+        });
+        _ = tuple_path.pop();
+    }
+    try out.appendSlice(allocator, "        struct.new ");
+    const type_name = try aggregate_list_element_type_name(allocator, list.path, tuple_path.items, root_type_name);
+    defer allocator.free(type_name);
+    try out.appendSlice(allocator, type_name);
+    try out.append(allocator, '\n');
+}
+
 fn emit_tuple_input_path(
     allocator: std.mem.Allocator,
     out: *std.ArrayList(u8),
+    root: *const marshal.MarshalNode,
     input_local: []const u8,
     root_type_name: []const u8,
     path: []const usize,
@@ -1615,7 +8414,7 @@ fn emit_tuple_input_path(
     try generated_text.append_fmt(allocator, out, "    local.get ${[input_local]s}\n    ref.as_non_null\n", .{ .input_local = input_local });
     for (path, 0..) |field_index, depth| {
         try out.appendSlice(allocator, "    struct.get ");
-        try append_tuple_type_name(allocator, out, root_type_name, path[0..depth]);
+        try append_tuple_value_type_name(allocator, out, root_type_name, root, path[0..depth]);
         try generated_text.append_fmt(allocator, out, " $field{[field_index]d}\n", .{ .field_index = field_index });
         if (depth + 1 < path.len) try out.appendSlice(allocator, "    ref.as_non_null\n");
     }
@@ -1628,8 +8427,77 @@ fn tuple_list_index_for_path(memory_plan: *const marshal_ops.MemoryPlan, path: [
     return null;
 }
 
+fn tuple_map_index_for_path(memory_plan: *const marshal_ops.MemoryPlan, path: []const usize) ?usize {
+    for (memory_plan.tuple_linear_maps, 0..) |map, index| {
+        if (tuple_path_matches(map.path, path)) return index;
+    }
+    return null;
+}
+
+fn tuple_map_type_name(allocator: std.mem.Allocator, path: []const u32) ![]u8 {
+    return aggregate_map_type_name(allocator, path, "do_tuple");
+}
+
+fn aggregate_map_type_name(allocator: std.mem.Allocator, path: []const u32, root_type_name: []const u8) ![]u8 {
+    var out = std.ArrayList(u8).empty;
+    errdefer out.deinit(allocator);
+    try out.append(allocator, '$');
+    try out.appendSlice(allocator, root_type_name);
+    for (path) |index| try generated_text.append_fmt(allocator, &out, "_{[index]d}", .{ .index = index });
+    try out.appendSlice(allocator, "_map");
+    return out.toOwnedSlice(allocator);
+}
+
+fn tuple_map_array_get_instruction(
+    allocator: std.mem.Allocator,
+    kind: wit_abi_types.ScalarKind,
+    array_name: []const u8,
+) ![]u8 {
+    const operation = switch (kind) {
+        .bool, .u32, .u64, .i32, .i64, .f32, .f64 => "array.get",
+        .u8, .u16 => "array.get_u",
+        .i8, .i16 => "array.get_s",
+    };
+    return std.fmt.allocPrint(allocator, "{s} {s}", .{ operation, array_name });
+}
+
 fn tuple_list_array_type(kind: wit_abi_types.ScalarKind) []const u8 {
     return canonical_scalar_list_gc_type(kind);
+}
+
+fn tuple_list_array_type_name(
+    allocator: std.mem.Allocator,
+    list: marshal_ops.TupleLinearList,
+    root_type_name: []const u8,
+) ![]u8 {
+    if (list.element_shape == .scalar) return allocator.dupe(u8, tuple_list_array_type(list.scalar_kind));
+    return aggregate_list_type_name(allocator, list.path, root_type_name);
+}
+
+fn aggregate_list_type_name(allocator: std.mem.Allocator, path: []const u32, root_type_name: []const u8) ![]u8 {
+    var out = std.ArrayList(u8).empty;
+    errdefer out.deinit(allocator);
+    try out.append(allocator, '$');
+    try out.appendSlice(allocator, root_type_name);
+    for (path) |index| try generated_text.append_fmt(allocator, &out, "_{[index]d}", .{ .index = index });
+    try out.appendSlice(allocator, "_list_array");
+    return out.toOwnedSlice(allocator);
+}
+
+fn aggregate_list_element_type_name(
+    allocator: std.mem.Allocator,
+    list_path: []const u32,
+    tuple_path: []const usize,
+    root_type_name: []const u8,
+) ![]u8 {
+    var out = std.ArrayList(u8).empty;
+    errdefer out.deinit(allocator);
+    try out.append(allocator, '$');
+    try out.appendSlice(allocator, root_type_name);
+    for (list_path) |index| try generated_text.append_fmt(allocator, &out, "_{[index]d}", .{ .index = index });
+    try out.appendSlice(allocator, "_list_element");
+    for (tuple_path) |index| try generated_text.append_fmt(allocator, &out, "_{[index]d}", .{ .index = index });
+    return out.toOwnedSlice(allocator);
 }
 
 fn tuple_list_array_get_instruction(kind: wit_abi_types.ScalarKind) []const u8 {
@@ -1672,15 +8540,24 @@ fn emit_tuple_lift(
     memory_plan: *const marshal_ops.MemoryPlan,
     config: EmitConfig,
 ) !void {
-    if (plan.root.kind != .tuple or plan.root.children.len == 0) return error.UnsupportedMarshalShape;
-    if (memory_plan.tuple_linear_lists.len != 0) {
-        return emit_tuple_lift_linear(allocator, out, plan, memory_plan.tuple_linear_lists, config);
+    if ((plan.root.kind != .tuple and plan.root.kind != .record) or plan.root.children.len == 0) return error.UnsupportedMarshalShape;
+    if (memory_plan.tuple_linear_lists.len != 0 or memory_plan.tuple_linear_maps.len != 0) {
+        return emit_tuple_lift_linear(
+            allocator,
+            out,
+            plan,
+            memory_plan.tuple_linear_lists,
+            memory_plan.tuple_linear_maps,
+            config,
+        );
     }
     const leaf_count = try tuple_scalar_leaf_count(&plan.root);
     try generated_text.append_fmt(allocator, out, "  (func ${[function_name]s} (result (ref null ${[root_type_name]s}))\n", .{
         .function_name = config.function_name,
         .root_type_name = config.root_type_name,
     });
+    var variant_id: usize = 0;
+    try emit_tuple_variant_lift_locals(allocator, out, &plan.root, &variant_id);
     for (0..leaf_count) |index| {
         const core_type = try tuple_scalar_leaf_core_type(&plan.root, index);
         try generated_text.append_fmt(allocator, out, "    (local $__tuple_result_{[index]d} {[core_type]s})\n", .{
@@ -1696,7 +8573,8 @@ fn emit_tuple_lift(
     }
     var path = std.ArrayList(usize).empty;
     defer path.deinit(allocator);
-    _ = try emit_tuple_lift_value(allocator, out, &plan.root, config, &path, 0);
+    variant_id = 0;
+    _ = try emit_tuple_lift_value(allocator, out, &plan.root, &plan.root, config, &path, 0, &variant_id);
     try out.appendSlice(allocator, "  )\n");
 }
 
@@ -1705,6 +8583,7 @@ fn emit_tuple_lift_linear(
     out: *std.ArrayList(u8),
     plan: *const marshal.SyncValuePlan,
     lists: []const marshal_ops.TupleLinearList,
+    maps: []const marshal_ops.TupleLinearMap,
     config: EmitConfig,
 ) !void {
     const root_facts = plan.root.measured orelse return error.MeasuredRootMissing;
@@ -1713,21 +8592,31 @@ fn emit_tuple_lift_linear(
         .root_type_name = config.root_type_name,
     });
     for (lists, 0..) |list, list_index| {
-        const array_type = tuple_list_array_type(list.scalar_kind);
-        const load_instruction = tuple_list_linear_load_instruction(list.scalar_kind);
-        const array_set_instruction = tuple_list_array_set_instruction(list.scalar_kind);
+        const array_type = try tuple_list_array_type_name(allocator, list, config.root_type_name);
+        defer allocator.free(array_type);
         try generated_text.append_fmt(allocator, out, "    (local $__tuple_list_pointer_{[index]d} i32)\n    (local $__tuple_list_length_{[index]d} i32)\n    (local $__tuple_list_bytes_{[index]d} i32)\n    (local $__tuple_list_bytes64_{[index]d} i64)\n    (local $__tuple_list_index_{[index]d} i32)\n    (local $__tuple_list_array_{[index]d} (ref {[array_type]s}))\n", .{ .index = list_index, .array_type = array_type });
-        _ = load_instruction;
-        _ = array_set_instruction;
+    }
+    for (maps, 0..) |map, map_index| {
+        const map_name = try aggregate_map_type_name(allocator, map.path, config.root_type_name);
+        defer allocator.free(map_name);
+        const keys_name = try std.fmt.allocPrint(allocator, "{s}_keys", .{map_name});
+        defer allocator.free(keys_name);
+        const values_name = try std.fmt.allocPrint(allocator, "{s}_values", .{map_name});
+        defer allocator.free(values_name);
+        try generated_text.append_fmt(allocator, out, "    (local $__tuple_map_value_{[index]d} (ref null {[map_name]s}))\n    (local $__tuple_map_keys_{[index]d} (ref null {[keys_name]s}))\n    (local $__tuple_map_values_{[index]d} (ref null {[values_name]s}))\n    (local $__tuple_map_pointer_{[index]d} i32)\n    (local $__tuple_map_length_{[index]d} i32)\n    (local $__tuple_map_bytes_{[index]d} i32)\n    (local $__tuple_map_bytes64_{[index]d} i64)\n    (local $__tuple_map_index_{[index]d} i32)\n", .{
+            .index = map_index,
+            .map_name = map_name,
+            .keys_name = keys_name,
+            .values_name = values_name,
+        });
     }
     try generated_text.append_fmt(allocator, out, "    i32.const {[result_area_offset]d}\n    local.set $__result_area\n    local.get $__result_area\n    call ${[canonical_call_name]s}\n", .{
         .result_area_offset = root_facts.offset,
         .canonical_call_name = config.canonical_call_name,
     });
     for (lists, 0..) |list, list_index| {
-        const array_type = tuple_list_array_type(list.scalar_kind);
-        const load_instruction = tuple_list_linear_load_instruction(list.scalar_kind);
-        const array_set_instruction = tuple_list_array_set_instruction(list.scalar_kind);
+        const array_type = try tuple_list_array_type_name(allocator, list, config.root_type_name);
+        defer allocator.free(array_type);
         const pointer_local = try std.fmt.allocPrint(allocator, "__tuple_list_pointer_{d}", .{list_index});
         defer allocator.free(pointer_local);
         const length_local = try std.fmt.allocPrint(allocator, "__tuple_list_length_{d}", .{list_index});
@@ -1740,6 +8629,11 @@ fn emit_tuple_lift_linear(
         defer allocator.free(index_local);
         const array_local = try std.fmt.allocPrint(allocator, "__tuple_list_array_{d}", .{list_index});
         defer allocator.free(array_local);
+        const array_set_instruction = if (list.element_shape == .tuple)
+            try std.fmt.allocPrint(allocator, "array.set {s}", .{array_type})
+        else
+            try std.fmt.allocPrint(allocator, "{s}", .{tuple_list_array_set_instruction(list.scalar_kind)});
+        defer allocator.free(array_set_instruction);
         const list_offset = try tuple_absolute_offset(&plan.root, list.path);
         try generated_text.append_fmt(allocator, out, "    local.get $__result_area\n    i32.const {[pointer_offset]d}\n    i32.add\n    i32.load\n    local.set ${[pointer_local]s}\n    local.get $__result_area\n    i32.const {[length_offset]d}\n    i32.add\n    i32.load\n    local.set ${[length_local]s}\n", .{
             .pointer_local = pointer_local,
@@ -1756,25 +8650,126 @@ fn emit_tuple_lift_linear(
             list.element_stride,
         );
         try emit_span_guard(allocator, out, pointer_local, bytes_local);
-        try generated_text.append_fmt(allocator, out, "    local.get ${[length_local]s}\n    array.new_default {[array_type]s}\n    local.set ${[array_local]s}\n    i32.const 0\n    local.set ${[index_local]s}\n    block $__tuple_list_lift_done_{[index]d}\n      loop $__tuple_list_lift_copy_{[index]d}\n        local.get ${[index_local]s}\n        local.get ${[length_local]s}\n        i32.ge_u\n        br_if $__tuple_list_lift_done_{[index]d}\n        local.get ${[array_local]s}\n        local.get ${[index_local]s}\n        local.get ${[pointer_local]s}\n        local.get ${[index_local]s}\n        i32.const {[stride]d}\n        i32.mul\n        i32.add\n        {[load_instruction]s}\n        {[array_set_instruction]s}\n        local.get ${[index_local]s}\n        i32.const 1\n        i32.add\n        local.set ${[index_local]s}\n        br $__tuple_list_lift_copy_{[index]d}\n      end\n    end\n    local.get ${[pointer_local]s}\n    local.get ${[bytes_local]s}\n    i32.const {[alignment]d}\n    i32.const 0\n    call ${[realloc_name]s}\n    drop\n", .{
+        try generated_text.append_fmt_block(allocator, out, 4, "local.get ${[length_local]s}\narray.new_default {[array_type]s}\nlocal.set ${[array_local]s}\ni32.const 0\nlocal.set ${[index_local]s}\nblock $__tuple_list_lift_done_{[index]d}\n  loop $__tuple_list_lift_copy_{[index]d}\n    local.get ${[index_local]s}\n    local.get ${[length_local]s}\ni32.ge_u\nbr_if $__tuple_list_lift_done_{[index]d}\nlocal.get ${[array_local]s}\nlocal.get ${[index_local]s}\n", .{
             .array_type = array_type,
             .index = list_index,
-            .pointer_local = pointer_local,
             .length_local = length_local,
-            .bytes_local = bytes_local,
             .index_local = index_local,
             .array_local = array_local,
-            .stride = list.element_stride,
-            .load_instruction = load_instruction,
+        });
+        if (list.element_shape == .tuple) {
+            const list_node = tuple_node_at_path(&plan.root, list.path) orelse return error.UnsupportedMarshalShape;
+            if (list_node.kind != .list or list_node.children.len != 1) return error.UnsupportedMarshalShape;
+            var tuple_path = std.ArrayList(usize).empty;
+            defer tuple_path.deinit(allocator);
+            try emit_tuple_list_lift_value(
+                allocator,
+                out,
+                &list_node.children[0],
+                list,
+                list_index,
+                config.root_type_name,
+                &tuple_path,
+                0,
+            );
+        } else {
+            const load_instruction = tuple_list_linear_load_instruction(list.scalar_kind);
+            try generated_text.append_fmt_block(allocator, out, 8, "local.get ${[pointer_local]s}\nlocal.get ${[index_local]s}\ni32.const {[stride]d}\ni32.mul\ni32.add\n{[load_instruction]s}\n", .{
+                .pointer_local = pointer_local,
+                .index_local = index_local,
+                .stride = list.element_stride,
+                .load_instruction = load_instruction,
+            });
+        }
+        try generated_text.append_fmt_block(allocator, out, 8, "{[array_set_instruction]s}\nlocal.get ${[index_local]s}\ni32.const 1\ni32.add\nlocal.set ${[index_local]s}\nbr $__tuple_list_lift_copy_{[index]d}\n  end\nend\nlocal.get ${[pointer_local]s}\nlocal.get ${[bytes_local]s}\ni32.const {[alignment]d}\ni32.const 0\ncall ${[realloc_name]s}\ndrop\n", .{
             .array_set_instruction = array_set_instruction,
+            .index = list_index,
+            .index_local = index_local,
+            .pointer_local = pointer_local,
+            .bytes_local = bytes_local,
             .alignment = list.element_alignment,
             .realloc_name = config.realloc_name,
         });
     }
+    for (maps, 0..) |map, map_index| {
+        try emit_tuple_map_lift(allocator, out, plan, map, map_index, config);
+    }
     var path = std.ArrayList(usize).empty;
     defer path.deinit(allocator);
-    try emit_tuple_lift_linear_value(allocator, out, &plan.root, &plan.root, &path, lists, config.root_type_name);
+    try emit_tuple_lift_linear_value(allocator, out, &plan.root, &plan.root, &path, lists, maps, config.root_type_name);
     try out.appendSlice(allocator, "  )\n");
+}
+
+fn emit_tuple_map_lift(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    plan: *const marshal.SyncValuePlan,
+    map: marshal_ops.TupleLinearMap,
+    map_index: usize,
+    config: EmitConfig,
+) !void {
+    const map_name = try aggregate_map_type_name(allocator, map.path, config.root_type_name);
+    defer allocator.free(map_name);
+    const keys_name = try std.fmt.allocPrint(allocator, "{s}_keys", .{map_name});
+    defer allocator.free(keys_name);
+    const values_name = try std.fmt.allocPrint(allocator, "{s}_values", .{map_name});
+    defer allocator.free(values_name);
+    const map_offset = try tuple_absolute_offset(&plan.root, map.path);
+    const pointer_offset = std.math.add(u32, map_offset, map.pointer_offset) catch return error.OffsetOverflow;
+    const length_offset = std.math.add(u32, map_offset, map.length_offset) catch return error.OffsetOverflow;
+    const pointer_local = try std.fmt.allocPrint(allocator, "__tuple_map_pointer_{d}", .{map_index});
+    defer allocator.free(pointer_local);
+    const length_local = try std.fmt.allocPrint(allocator, "__tuple_map_length_{d}", .{map_index});
+    defer allocator.free(length_local);
+    const bytes_local = try std.fmt.allocPrint(allocator, "__tuple_map_bytes_{d}", .{map_index});
+    defer allocator.free(bytes_local);
+    const bytes64_local = try std.fmt.allocPrint(allocator, "__tuple_map_bytes64_{d}", .{map_index});
+    defer allocator.free(bytes64_local);
+    const index_local = try std.fmt.allocPrint(allocator, "__tuple_map_index_{d}", .{map_index});
+    defer allocator.free(index_local);
+    const keys_local = try std.fmt.allocPrint(allocator, "__tuple_map_keys_{d}", .{map_index});
+    defer allocator.free(keys_local);
+    const values_local = try std.fmt.allocPrint(allocator, "__tuple_map_values_{d}", .{map_index});
+    defer allocator.free(values_local);
+    const key_set = try tuple_map_array_set_instruction(allocator, keys_name);
+    defer allocator.free(key_set);
+    const value_set = try tuple_map_array_set_instruction(allocator, values_name);
+    defer allocator.free(value_set);
+
+    try generated_text.append_fmt_block(allocator, out, 4, "local.get $__result_area\ni32.const {[pointer_offset]d}\ni32.add\ni32.load\nlocal.set ${[pointer]s}\n" ++
+        "local.get $__result_area\ni32.const {[length_offset]d}\ni32.add\ni32.load\nlocal.set ${[length]s}\n", .{ .pointer_offset = pointer_offset, .pointer = pointer_local, .length_offset = length_offset, .length = length_local });
+    try append_copy_byte_count_for_locals(allocator, out, length_local, bytes_local, bytes64_local, map.element_stride);
+    try emit_span_guard(allocator, out, pointer_local, bytes_local);
+    try generated_text.append_fmt_block(allocator, out, 4, "local.get ${[length]s}\narray.new_default {[keys]s}\nlocal.set ${[keys_local]s}\n" ++
+        "local.get ${[length]s}\narray.new_default {[values]s}\nlocal.set ${[values_local]s}\n" ++
+        "i32.const 0\nlocal.set ${[index]s}\nblock $__tuple_map_lift_done_{[map_index]d}\n  loop $__tuple_map_lift_copy_{[map_index]d}\n" ++
+        "local.get ${[index]s}\nlocal.get ${[length]s}\ni32.ge_u\nbr_if $__tuple_map_lift_done_{[map_index]d}\n", .{ .length = length_local, .keys = keys_name, .keys_local = keys_local, .values = values_name, .values_local = values_local, .index = index_local, .map_index = map_index });
+    const fields = [_]struct {
+        offset: u32,
+        local: []const u8,
+        load: []const u8,
+        set: []const u8,
+    }{
+        .{ .offset = map.key_offset, .local = keys_local, .load = canonical_scalar_list_load_instruction(map.key_kind), .set = key_set },
+        .{ .offset = map.value_offset, .local = values_local, .load = canonical_scalar_list_load_instruction(map.value_kind), .set = value_set },
+    };
+    for (fields) |field| {
+        try generated_text.append_fmt_block(allocator, out, 8, "local.get ${[local]s}\nlocal.get ${[index]s}\nlocal.get ${[pointer]s}\nlocal.get ${[index]s}\ni32.const {[stride]d}\ni32.mul\ni32.add\ni32.const {[offset]d}\ni32.add\n{[load]s}\n{[set]s}\n", .{ .local = field.local, .index = index_local, .pointer = pointer_local, .stride = map.element_stride, .offset = field.offset, .load = field.load, .set = field.set });
+    }
+    try generated_text.append_fmt_block(allocator, out, 8, "local.get ${[index]s}\ni32.const 1\ni32.add\nlocal.set ${[index]s}\nbr $__tuple_map_lift_copy_{[map_index]d}\n  end\nend\n" ++
+        "local.get ${[pointer]s}\nlocal.get ${[bytes]s}\ni32.const {[alignment]d}\ni32.const 0\ncall ${[realloc]s}\ndrop\n" ++
+        "local.get ${[length]s}\nlocal.get ${[keys]s}\nlocal.get ${[values]s}\nstruct.new {[map]s}\nlocal.set $__tuple_map_value_{[map_index]d}\n", .{ .index = index_local, .map_index = map_index, .pointer = pointer_local, .bytes = bytes_local, .alignment = map.element_alignment, .realloc = config.realloc_name, .length = length_local, .keys = keys_local, .values = values_local, .map = map_name });
+}
+
+fn tuple_map_array_set_instruction(allocator: std.mem.Allocator, array_name: []const u8) ![]u8 {
+    return std.fmt.allocPrint(allocator, "array.set {s}", .{array_name});
+}
+
+fn tuple_map_index_for_field_slice(maps: []const marshal_ops.TupleLinearMap, path: []const usize) ?usize {
+    for (maps, 0..) |map, index| {
+        if (tuple_path_matches(map.path, path)) return index;
+    }
+    return null;
 }
 
 fn emit_tuple_lift_linear_value(
@@ -1784,6 +8779,7 @@ fn emit_tuple_lift_linear_value(
     node: *const marshal.MarshalNode,
     path: *std.ArrayList(usize),
     lists: []const marshal_ops.TupleLinearList,
+    maps: []const marshal_ops.TupleLinearMap,
     root_type_name: []const u8,
 ) !void {
     switch (node.kind) {
@@ -1806,16 +8802,35 @@ fn emit_tuple_lift_linear_value(
         .tuple => {
             for (node.children, 0..) |*child, index| {
                 try path.append(allocator, index);
-                try emit_tuple_lift_linear_value(allocator, out, root, child, path, lists, root_type_name);
+                try emit_tuple_lift_linear_value(allocator, out, root, child, path, lists, maps, root_type_name);
                 _ = path.pop();
             }
             try out.appendSlice(allocator, "    struct.new ");
-            try append_tuple_type_name(allocator, out, root_type_name, path.items);
+            try append_tuple_value_type_name(allocator, out, root_type_name, root, path.items);
             try out.append(allocator, '\n');
+        },
+        .record => {
+            for (node.children, 0..) |*child, index| {
+                try path.append(allocator, index);
+                try emit_tuple_lift_linear_value(allocator, out, root, child, path, lists, maps, root_type_name);
+                _ = path.pop();
+            }
+            if (path.items.len == 0) {
+                if (!valid_wat_name(root_type_name)) return error.InvalidWatName;
+                try generated_text.append_fmt(allocator, out, "    struct.new ${[name]s}\n", .{ .name = root_type_name });
+            } else {
+                const name = node.record_type_name orelse return error.UnsupportedMarshalShape;
+                if (!valid_wat_name(name)) return error.InvalidWatName;
+                try generated_text.append_fmt(allocator, out, "    struct.new $do_{[name]s}\n", .{ .name = name });
+            }
         },
         .list => {
             const list_index = tuple_list_index_for_field_slice(lists, path.items) orelse return error.UnsupportedMarshalShape;
             try generated_text.append_fmt(allocator, out, "    local.get $__tuple_list_array_{[index]d}\n", .{ .index = list_index });
+        },
+        .map => {
+            const map_index = tuple_map_index_for_field_slice(maps, path.items) orelse return error.UnsupportedMarshalShape;
+            try generated_text.append_fmt(allocator, out, "    local.get $__tuple_map_value_{[index]d}\n", .{ .index = map_index });
         },
         else => return error.UnsupportedMarshalShape,
     }
@@ -1831,7 +8846,7 @@ fn tuple_list_index_for_field_slice(lists: []const marshal_ops.TupleLinearList, 
 fn tuple_node_at_path(root: *const marshal.MarshalNode, path: []const u32) ?*const marshal.MarshalNode {
     var node = root;
     for (path) |field_index| {
-        if (node.kind != .tuple or field_index >= node.children.len) return null;
+        if ((node.kind != .tuple and node.kind != .record) or field_index >= node.children.len) return null;
         node = &node.children[field_index];
     }
     return node;
@@ -1842,7 +8857,7 @@ fn tuple_absolute_offset(root: *const marshal.MarshalNode, path: anytype) !u32 {
     var offset: u32 = 0;
     for (path) |field_index| {
         const index: usize = @intCast(field_index);
-        if (node.kind != .tuple or index >= node.children.len) return error.MeasuredChildMissing;
+        if ((node.kind != .tuple and node.kind != .record) or index >= node.children.len) return error.MeasuredChildMissing;
         const child = &node.children[index];
         const facts = child.measured orelse return error.MeasuredChildMissing;
         offset = std.math.add(u32, offset, facts.offset) catch return error.OffsetOverflow;
@@ -1852,15 +8867,7 @@ fn tuple_absolute_offset(root: *const marshal.MarshalNode, path: anytype) !u32 {
 }
 
 fn tuple_scalar_leaf_count(node: *const marshal.MarshalNode) !usize {
-    return switch (node.kind) {
-        .scalar => 1,
-        .tuple => blk: {
-            var count: usize = 0;
-            for (node.children) |*child| count = std.math.add(usize, count, try tuple_scalar_leaf_count(child)) catch return error.OffsetOverflow;
-            break :blk count;
-        },
-        else => error.UnsupportedMarshalShape,
-    };
+    return node_core_word_count(node);
 }
 
 fn tuple_scalar_leaf_core_type(node: *const marshal.MarshalNode, target: usize) !wit_layout.CoreWord {
@@ -1869,27 +8876,96 @@ fn tuple_scalar_leaf_core_type(node: *const marshal.MarshalNode, target: usize) 
 }
 
 fn tuple_scalar_leaf_core_type_at(node: *const marshal.MarshalNode, target: usize, index: *usize) ?wit_layout.CoreWord {
+    const count = node_core_word_count(node) catch return null;
+    if (target < index.* or target >= index.* + count) return null;
+    const word = node_core_word_at(node, target - index.*) catch return null;
+    index.* += count;
+    return word;
+}
+
+fn node_core_word_count(node: *const marshal.MarshalNode) anyerror!usize {
+    if (node.measured) |facts| {
+        if (facts.indirect != null) return 1;
+    }
+    return switch (node.kind) {
+        .scalar => 1,
+        .text, .list, .map => 2,
+        .tuple, .record => blk: {
+            var count: usize = 0;
+            for (node.children) |*child| {
+                count = std.math.add(usize, count, try node_core_word_count(child)) catch return error.OffsetOverflow;
+            }
+            break :blk count;
+        },
+        .option, .result, .variant => std.math.add(usize, 1, try variant_payload_core_word_count(node)) catch return error.OffsetOverflow,
+    };
+}
+
+fn variant_payload_node(node: *const marshal.MarshalNode) anyerror!?*const marshal.MarshalNode {
+    if (node.kind != .option and node.kind != .result and node.kind != .variant) return error.UnsupportedMarshalShape;
+    var selected: ?*const marshal.MarshalNode = null;
+    var selected_count: usize = 0;
+    for (node.variant_cases) |case| {
+        if (case.payload_child) |child_index| {
+            if (child_index >= node.children.len) return error.MeasuredChildCountMismatch;
+            const child = &node.children[child_index];
+            const count = try node_core_word_count(child);
+            if (selected == null or count > selected_count) {
+                selected = child;
+                selected_count = count;
+            }
+        }
+    }
+    return selected;
+}
+
+fn variant_payload_core_word_count(node: *const marshal.MarshalNode) anyerror!usize {
+    const payload = try variant_payload_node(node) orelse return 0;
+    return node_core_word_count(payload);
+}
+
+fn node_core_word_at(node: *const marshal.MarshalNode, target: usize) anyerror!wit_layout.CoreWord {
+    if (node.measured) |facts| {
+        if (facts.indirect != null) {
+            if (target != 0) return error.MeasuredScalarCoreTypeMissing;
+            return .i32;
+        }
+    }
     switch (node.kind) {
         .scalar => {
-            if (index.* == target) return node.measured.?.core_type;
-            index.* += 1;
-            return null;
+            if (target != 0) return error.MeasuredScalarCoreTypeMissing;
+            return (node.measured orelse return error.MeasuredChildMissing).core_type orelse return error.MeasuredScalarCoreTypeMissing;
         },
-        .tuple => for (node.children) |*child| {
-            if (tuple_scalar_leaf_core_type_at(child, target, index)) |value| return value;
+        .text, .list, .map => {
+            if (target >= 2) return error.MeasuredScalarCoreTypeMissing;
+            return .i32;
         },
-        else => return null,
+        .tuple, .record => {
+            var remaining = target;
+            for (node.children) |*child| {
+                const count = try node_core_word_count(child);
+                if (remaining < count) return node_core_word_at(child, remaining);
+                remaining -= count;
+            }
+            return error.MeasuredScalarCoreTypeMissing;
+        },
+        .option, .result, .variant => {
+            if (target == 0) return .i32;
+            const payload = try variant_payload_node(node) orelse return error.MeasuredScalarCoreTypeMissing;
+            return node_core_word_at(payload, target - 1);
+        },
     }
-    return null;
 }
 
 fn emit_tuple_lift_value(
     allocator: std.mem.Allocator,
     out: *std.ArrayList(u8),
+    root: *const marshal.MarshalNode,
     node: *const marshal.MarshalNode,
     config: EmitConfig,
     path: *std.ArrayList(usize),
     leaf_index: usize,
+    variant_id: *usize,
 ) !usize {
     switch (node.kind) {
         .scalar => {
@@ -1900,16 +8976,137 @@ fn emit_tuple_lift_value(
             var next = leaf_index;
             for (node.children, 0..) |*child, index| {
                 try path.append(allocator, index);
-                next = try emit_tuple_lift_value(allocator, out, child, config, path, next);
+                next = try emit_tuple_lift_value(allocator, out, root, child, config, path, next, variant_id);
                 _ = path.pop();
             }
             try out.appendSlice(allocator, "    struct.new ");
-            try append_tuple_type_name(allocator, out, config.root_type_name, path.items);
+            try append_tuple_value_type_name(allocator, out, config.root_type_name, root, path.items);
             try out.appendSlice(allocator, "\n");
+            return next;
+        },
+        .record => {
+            var next = leaf_index;
+            for (node.children, 0..) |*child, index| {
+                try path.append(allocator, index);
+                next = try emit_tuple_lift_value(allocator, out, root, child, config, path, next, variant_id);
+                _ = path.pop();
+            }
+            if (path.items.len == 0) {
+                if (!valid_wat_name(config.root_type_name)) return error.InvalidWatName;
+                try generated_text.append_fmt(allocator, out, "    struct.new ${[name]s}\n", .{ .name = config.root_type_name });
+            } else {
+                const name = node.record_type_name orelse return error.UnsupportedMarshalShape;
+                if (!valid_wat_name(name)) return error.InvalidWatName;
+                try generated_text.append_fmt(allocator, out, "    struct.new $do_{[name]s}\n", .{ .name = name });
+            }
+            return next;
+        },
+        .option, .result, .variant => {
+            const id = variant_id.*;
+            const count = try variant_node_count(node);
+            const next = try emit_tuple_variant_lift_value(allocator, out, node, id, leaf_index);
+            variant_id.* += count;
             return next;
         },
         else => return error.UnsupportedMarshalShape,
     }
+}
+
+fn emit_tuple_variant_lift_value(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    node: *const marshal.MarshalNode,
+    id: usize,
+    leaf_index: usize,
+) !usize {
+    try generated_text.append_fmt(allocator, out, "    local.get $__tuple_result_{[index]d}\n    local.set ", .{ .index = leaf_index });
+    try append_tuple_variant_local_name(allocator, out, "tag", id);
+    try out.append(allocator, '\n');
+    try emit_tuple_variant_tag_guard(allocator, out, node, "tag", id);
+    try out.appendSlice(allocator, "    ref.null any\n    local.set ");
+    try append_tuple_variant_local_name(allocator, out, "payload_ref", id);
+    try out.append(allocator, '\n');
+
+    const payload_count = try variant_payload_core_word_count(node);
+    for (node.variant_cases, 0..) |case, case_index| {
+        const child_index = case.payload_child orelse continue;
+        if (child_index >= node.children.len) return error.MeasuredChildCountMismatch;
+        const child = &node.children[child_index];
+        try out.appendSlice(allocator, "    local.get ");
+        try append_tuple_variant_local_name(allocator, out, "tag", id);
+        try generated_text.append_fmt(allocator, out, "\n    i32.const {[tag]d}\n    i32.eq\n    if\n", .{ .tag = case.tag });
+        switch (child.kind) {
+            .scalar => {
+                const core_type = (child.measured orelse return error.MeasuredChildMissing).core_type orelse return error.MeasuredScalarCoreTypeMissing;
+                try generated_text.append_fmt(allocator, out, "      local.get $__tuple_result_{[index]d}\n      struct.new {[box_type]s}\n      local.set ", .{
+                    .index = leaf_index + 1,
+                    .box_type = switch (core_type) {
+                        .i32 => "$do_variant_i32",
+                        .i64 => "$do_variant_i64",
+                        .f32 => "$do_variant_f32",
+                        .f64 => "$do_variant_f64",
+                    },
+                });
+                try append_tuple_variant_local_name(allocator, out, "payload_ref", id);
+                try out.append(allocator, '\n');
+            },
+            .option, .result, .variant => {
+                const child_id = try variant_child_id(node, id, case_index);
+                if (try node_core_word_count(child) > payload_count) return error.UnsupportedMarshalShape;
+                _ = try emit_tuple_variant_lift_value(allocator, out, child, child_id, leaf_index + 1);
+                try out.appendSlice(allocator, "      local.set ");
+                try append_tuple_variant_local_name(allocator, out, "payload_ref", id);
+                try out.append(allocator, '\n');
+            },
+            .tuple, .record => {
+                var next_variant_id = try variant_child_id(node, id, case_index);
+                const next_leaf = try emit_tuple_variant_lift_aggregate_payload(allocator, out, child, leaf_index + 1, &next_variant_id);
+                if (next_leaf > leaf_index + 1 + payload_count) return error.UnsupportedMarshalShape;
+                try out.appendSlice(allocator, "      local.set ");
+                try append_tuple_variant_local_name(allocator, out, "payload_ref", id);
+                try out.append(allocator, '\n');
+            },
+            else => return error.UnsupportedMarshalShape,
+        }
+        try out.appendSlice(allocator, "    end\n");
+    }
+
+    try out.appendSlice(allocator, "    local.get ");
+    try append_tuple_variant_local_name(allocator, out, "tag", id);
+    try out.appendSlice(allocator, "\n    local.get ");
+    try append_tuple_variant_local_name(allocator, out, "payload_ref", id);
+    try out.appendSlice(allocator, "\n    struct.new $do_variant\n");
+    return leaf_index + 1 + payload_count;
+}
+
+fn emit_tuple_variant_lift_aggregate_payload(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    node: *const marshal.MarshalNode,
+    leaf_index: usize,
+    next_variant_id: *usize,
+) anyerror!usize {
+    if (node.kind != .tuple and node.kind != .record) return error.UnsupportedMarshalShape;
+    var next_leaf = leaf_index;
+    for (node.children) |*child| {
+        switch (child.kind) {
+            .scalar => {
+                try generated_text.append_fmt(allocator, out, "      local.get $__tuple_result_{[index]d}\n", .{ .index = next_leaf });
+                next_leaf += 1;
+            },
+            .tuple, .record => next_leaf = try emit_tuple_variant_lift_aggregate_payload(allocator, out, child, next_leaf, next_variant_id),
+            .option, .result, .variant => {
+                const child_id = next_variant_id.*;
+                next_variant_id.* += try variant_node_count(child);
+                next_leaf = try emit_tuple_variant_lift_value(allocator, out, child, child_id, next_leaf);
+            },
+            else => return error.UnsupportedMarshalShape,
+        }
+    }
+    try out.appendSlice(allocator, "      struct.new ");
+    try append_tuple_variant_aggregate_type_name(allocator, out, node);
+    try out.append(allocator, '\n');
+    return next_leaf;
 }
 
 fn append_tuple_type_name(
@@ -1921,6 +9118,37 @@ fn append_tuple_type_name(
     try out.append(allocator, '$');
     try out.appendSlice(allocator, root_type_name);
     for (path) |index| try generated_text.append_fmt(allocator, out, "_{[index]d}", .{ .index = index });
+}
+
+fn append_tuple_value_type_name(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    root_type_name: []const u8,
+    root: *const marshal.MarshalNode,
+    path: []const usize,
+) !void {
+    if (path.len == 0) {
+        try append_tuple_type_name(allocator, out, root_type_name, &.{});
+        return;
+    }
+    var node = root;
+    for (path) |index| {
+        if ((node.kind != .tuple and node.kind != .record) or index >= node.children.len) return error.UnsupportedMarshalShape;
+        node = &node.children[index];
+    }
+    if (node.kind == .record) {
+        const name = node.record_type_name orelse return error.UnsupportedMarshalShape;
+        if (!valid_wat_name(name)) return error.InvalidWatName;
+        try out.appendSlice(allocator, "$do_");
+        try out.appendSlice(allocator, name);
+        return;
+    }
+    if (root.kind == .record) {
+        try out.appendSlice(allocator, "$do_record");
+        for (path) |index| try generated_text.append_fmt(allocator, out, "_{[index]d}", .{ .index = index });
+        return;
+    }
+    try append_tuple_type_name(allocator, out, root_type_name, path);
 }
 
 fn validate_config(config: EmitConfig) !void {
@@ -1963,6 +9191,8 @@ fn emit_lower(
         .text_bytes => "(ref null $do_text)",
         .list_elements => canonical_scalar_list_ref_type(element_kind),
         .list_tuple_elements => return error.UnsupportedMarshalShape,
+        .list_record_elements => return error.UnsupportedMarshalShape,
+        .list_variant_elements => return error.UnsupportedMarshalShape,
         .map_entries => return error.UnsupportedMarshalShape,
         .record_fields => return error.UnsupportedMarshalShape,
         .tuple_fields => return error.UnsupportedMarshalShape,
@@ -2072,6 +9302,8 @@ fn emit_lift(
         .text_bytes => "(ref null $do_text)",
         .list_elements => canonical_scalar_list_ref_type(element_kind),
         .list_tuple_elements => return error.UnsupportedMarshalShape,
+        .list_record_elements => return error.UnsupportedMarshalShape,
+        .list_variant_elements => return error.UnsupportedMarshalShape,
         .map_entries => return error.UnsupportedMarshalShape,
         .record_fields => return error.UnsupportedMarshalShape,
         .tuple_fields => return error.UnsupportedMarshalShape,
@@ -2195,6 +9427,8 @@ fn emit_lift(
             \\
         ),
         .list_tuple_elements => return error.UnsupportedMarshalShape,
+        .list_record_elements => return error.UnsupportedMarshalShape,
+        .list_variant_elements => return error.UnsupportedMarshalShape,
         .map_entries => return error.UnsupportedMarshalShape,
         .record_fields => return error.UnsupportedMarshalShape,
         .tuple_fields => return error.UnsupportedMarshalShape,
@@ -2919,6 +10153,16 @@ fn emit_record_lift(
     }
     if (measured.byte_size == 0) return error.UnsupportedMarshalShape;
 
+    if (memory_plan.record_root_result_area_lift) {
+        try emit_record_lift_result_area(allocator, out, plan, memory_plan, config);
+        return;
+    }
+
+    if (memory_plan.owned_operations.len != 0) {
+        try emit_record_lift_recursive_assets(allocator, out, plan, config);
+        return;
+    }
+
     if (memory_plan.record_mixed_text_two_u32_lists_lift) {
         try emit_record_lift_mixed_text_two_u32_lists(allocator, out, plan, config);
         return;
@@ -2974,6 +10218,971 @@ fn emit_record_lift(
     try out.appendSlice(allocator, "    struct.new ");
     try append_lowercase_wat_name(allocator, out, config.root_type_name);
     try out.appendSlice(allocator, ")\n");
+}
+
+fn emit_record_lift_result_area(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    plan: *const marshal.SyncValuePlan,
+    memory_plan: *const marshal_ops.MemoryPlan,
+    config: EmitConfig,
+) !void {
+    const recursive = plan.recursive orelse return error.UnsupportedMarshalShape;
+    const measured = plan.root.measured orelse return error.MeasuredLayoutRequired;
+    if (!memory_plan.record_root_result_area_lift or plan.direction != .lift or
+        plan.root.kind != .record or recursive.linear_assets.len == 0)
+    {
+        return error.UnsupportedMarshalShape;
+    }
+    if (plan.canonical_signature.parameters.len != 1 or plan.canonical_signature.results.len != 0) {
+        return error.UnsupportedMarshalShape;
+    }
+    if (recursive.linear_assets.len > 31) return error.UnsupportedMarshalShape;
+
+    for (recursive.linear_assets, 0..) |asset, asset_index| {
+        if (is_root_result_area_lift_asset(asset)) continue;
+        if (asset.path.len == 0 or asset.free != .cabi_realloc) return error.UnsupportedMarshalShape;
+        const node = marshal_node_at_path(&plan.root, asset.path) orelse return error.UnsupportedMarshalShape;
+        if (!result_area_asset_has_static_slot(&plan.root, asset.path)) {
+            if (!result_area_asset_is_nested_in_map(&plan.root, asset.path) or asset.kind != .map or node.kind != .map) {
+                return error.UnsupportedMarshalShape;
+            }
+            continue;
+        }
+        switch (asset.kind) {
+            .text => {
+                if (node.kind != .text or node.measured == null or
+                    node.measured.?.pointer_offset == null or node.measured.?.length_offset == null)
+                {
+                    return error.UnsupportedMarshalShape;
+                }
+            },
+            .list => {
+                if (node.kind != .list or node.measured == null or
+                    node.measured.?.pointer_offset == null or node.measured.?.length_offset == null or
+                    node.children.len != 1 or node.children[0].kind != .scalar)
+                {
+                    return error.UnsupportedMarshalShape;
+                }
+                _ = node.children[0].scalar_kind orelse return error.UnsupportedMarshalShape;
+            },
+            .indirect => {
+                if (node.kind != .scalar or node.measured == null or node.measured.?.slot_indirect == null) {
+                    return error.UnsupportedMarshalShape;
+                }
+            },
+            .map => {
+                if (node.kind != .map or node.children.len != 2 or node.measured == null or
+                    node.measured.?.pointer_offset == null or node.measured.?.length_offset == null)
+                {
+                    return error.UnsupportedMarshalShape;
+                }
+                for (node.children) |*child| {
+                    const child_facts = child.measured orelse return error.MeasuredChildMissing;
+                    switch (child.kind) {
+                        .scalar => _ = child.scalar_kind orelse return error.UnsupportedMarshalShape,
+                        .map => {
+                            if (child.canonical_shape != .ptr_len or child_facts.byte_size != 8 or
+                                child_facts.alignment != 4 or child_facts.pointer_offset == null or
+                                child_facts.length_offset == null)
+                            {
+                                return error.UnsupportedMarshalShape;
+                            }
+                        },
+                        else => return error.UnsupportedMarshalShape,
+                    }
+                }
+            },
+        }
+        _ = asset_index;
+    }
+
+    try append_fmt(allocator, out, "  (func ${[function_name]s} (result (ref null ", .{ .function_name = config.function_name });
+    try append_lowercase_wat_name(allocator, out, config.root_type_name);
+    try out.appendSlice(allocator, "))\n");
+    try generated_text.append_block(allocator, out, 4,
+        \\    (local $__result_area i32)
+        \\    (local $__record_bytes i32)
+        \\    (local $__memory_bytes i64)
+        \\    (local $__gc_alloc_mask i32)
+        \\    (local $__gc_cleanup_trap i32)
+        \\
+    );
+    try out.appendSlice(allocator, "    (local $__gc_result (ref null ");
+    try append_lowercase_wat_name(allocator, out, config.root_type_name);
+    try out.appendSlice(allocator, "))\n");
+
+    for (recursive.linear_assets, 0..) |asset, asset_index| {
+        if (is_root_result_area_lift_asset(asset)) continue;
+        const node = marshal_node_at_path(&plan.root, asset.path) orelse return error.UnsupportedMarshalShape;
+        if (!result_area_asset_has_static_slot(&plan.root, asset.path)) {
+            if (!result_area_asset_is_nested_in_map(&plan.root, asset.path) or asset.kind != .map or node.kind != .map) {
+                return error.UnsupportedMarshalShape;
+            }
+            const map_name = try aggregate_map_type_name(allocator, asset.path, config.root_type_name);
+            defer allocator.free(map_name);
+            const keys_name = try std.fmt.allocPrint(allocator, "{s}_keys", .{map_name});
+            defer allocator.free(keys_name);
+            const values_name = try std.fmt.allocPrint(allocator, "{s}_values", .{map_name});
+            defer allocator.free(values_name);
+            try generated_text.append_fmt_block(allocator, out, 4,
+                \\    (local $__root_lift_nested_ptr_{[index]d} i32)
+                \\    (local $__root_lift_nested_length_{[index]d} i32)
+                \\    (local $__root_lift_nested_bytes_{[index]d} i32)
+                \\    (local $__root_lift_nested_bytes64_{[index]d} i64)
+                \\    (local $__root_lift_nested_index_{[index]d} i32)
+                \\    (local $__root_lift_nested_keys_{[index]d} (ref null {[keys]s}))
+                \\    (local $__root_lift_nested_values_{[index]d} (ref null {[values]s}))
+                \\
+            , .{ .index = asset_index, .keys = keys_name, .values = values_name });
+            continue;
+        }
+        try generated_text.append_fmt_block(allocator, out, 4,
+            \\    (local $__root_lift_ptr_{[index]d} i32)
+            \\    (local $__root_lift_length_{[index]d} i32)
+            \\    (local $__root_lift_bytes_{[index]d} i32)
+            \\    (local $__root_lift_bytes64_{[index]d} i64)
+            \\    (local $__root_lift_index_{[index]d} i32)
+            \\
+        , .{ .index = asset_index });
+        switch (asset.kind) {
+            .text => {
+                try generated_text.append_fmt_block(allocator, out, 4,
+                    \\    (local $__root_lift_array_{[index]d} (ref $do_u8))
+                    \\    (local $__root_lift_value_{[index]d} (ref null $do_text))
+                    \\
+                , .{ .index = asset_index });
+            },
+            .list => {
+                const scalar_kind = node.children[0].scalar_kind orelse return error.UnsupportedMarshalShape;
+                try generated_text.append_fmt(allocator, out, "    (local $__root_lift_array_{[index]d} (ref {[array_type]s}))\n", .{
+                    .index = asset_index,
+                    .array_type = canonical_scalar_list_gc_type(scalar_kind),
+                });
+            },
+            .map => {
+                const map_name = try aggregate_map_type_name(allocator, asset.path, config.root_type_name);
+                defer allocator.free(map_name);
+                const keys_name = try std.fmt.allocPrint(allocator, "{s}_keys", .{map_name});
+                defer allocator.free(keys_name);
+                const values_name = try std.fmt.allocPrint(allocator, "{s}_values", .{map_name});
+                defer allocator.free(values_name);
+                try generated_text.append_fmt_block(allocator, out, 4,
+                    \\    (local $__root_lift_map_keys_{[index]d} (ref null {[keys]s}))
+                    \\    (local $__root_lift_map_values_{[index]d} (ref null {[values]s}))
+                    \\    (local $__root_lift_map_index_{[index]d} i32)
+                    \\
+                , .{ .index = asset_index, .keys = keys_name, .values = values_name });
+            },
+            .indirect => {},
+        }
+    }
+
+    try generated_text.append_fmt_block(allocator, out, 4,
+        \\    i32.const 0
+        \\    local.set $__result_area
+        \\    i32.const {[byte_size]d}
+        \\    local.set $__record_bytes
+        \\    i32.const 0
+        \\    local.set $__gc_alloc_mask
+        \\    i32.const 0
+        \\    local.set $__gc_cleanup_trap
+        \\    local.get $__result_area
+        \\
+    , .{ .byte_size = measured.byte_size });
+    try append_named_call(allocator, out, config.canonical_call_name);
+    try emit_span_guard(allocator, out, "__result_area", "__record_bytes");
+    try out.appendSlice(allocator, "    block $__record_result_area_lift_cleanup\n");
+
+    for (recursive.linear_assets, 0..) |asset, asset_index| {
+        if (is_root_result_area_lift_asset(asset)) continue;
+        if (!result_area_asset_has_static_slot(&plan.root, asset.path)) continue;
+        try emit_record_lift_result_area_span(allocator, out, plan, asset, asset_index, "__record_result_area_lift_cleanup");
+    }
+
+    var path = std.ArrayList(u32).empty;
+    defer path.deinit(allocator);
+    try emit_record_lift_result_area_value(allocator, out, &plan.root, 0, true, &path, &recursive, config.realloc_name);
+    try out.appendSlice(allocator, "      struct.new ");
+    try append_lowercase_wat_name(allocator, out, config.root_type_name);
+    try out.appendSlice(allocator, "\n");
+    try out.appendSlice(allocator, "      local.set $__gc_result\n    end\n");
+
+    var asset_index = recursive.linear_assets.len;
+    while (asset_index != 0) {
+        asset_index -= 1;
+        const asset = recursive.linear_assets[asset_index];
+        if (is_root_result_area_lift_asset(asset)) continue;
+        if (!result_area_asset_has_static_slot(&plan.root, asset.path)) continue;
+        const node = marshal_node_at_path(&plan.root, asset.path) orelse return error.UnsupportedMarshalShape;
+        const pointer_local = try std.fmt.allocPrint(allocator, "__root_lift_ptr_{d}", .{asset_index});
+        defer allocator.free(pointer_local);
+        const length_local = try std.fmt.allocPrint(allocator, "__root_lift_length_{d}", .{asset_index});
+        defer allocator.free(length_local);
+        const bytes_local = try std.fmt.allocPrint(allocator, "__root_lift_bytes_{d}", .{asset_index});
+        defer allocator.free(bytes_local);
+        try emit_conditional_cleanup(allocator, out, @as(u32, 1) << @as(u5, @intCast(asset_index)), .{
+            .pointer_local = pointer_local,
+            .length_local = length_local,
+            .size_local = bytes_local,
+            .alignment = result_area_cleanup_alignment(asset, node),
+        }, config.realloc_name);
+    }
+    try generated_text.append_block(allocator, out, 4,
+        \\    local.get $__gc_cleanup_trap
+        \\    if unreachable end
+        \\    local.get $__gc_result
+        \\  )
+        \\
+    );
+}
+
+fn is_root_result_area_lift_asset(asset: value_plan.LinearAsset) bool {
+    return asset.node_index == 0 and asset.path.len == 0 and asset.kind == .indirect;
+}
+
+fn result_area_cleanup_alignment(asset: value_plan.LinearAsset, node: *const marshal.MarshalNode) u32 {
+    return switch (asset.kind) {
+        .text => 1,
+        .list => asset.element_alignment orelse 1,
+        .indirect => node.measured.?.alignment,
+        .map => asset.element_alignment orelse 1,
+    };
+}
+
+fn emit_record_lift_result_area_span(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    plan: *const marshal.SyncValuePlan,
+    asset: value_plan.LinearAsset,
+    asset_index: usize,
+    cleanup_label: []const u8,
+) !void {
+    const node = marshal_node_at_path(&plan.root, asset.path) orelse return error.UnsupportedMarshalShape;
+    const base = try result_area_path_offset(&plan.root, asset.path);
+    const pointer_offset = switch (asset.kind) {
+        .indirect => base,
+        .text, .list, .map => std.math.add(u32, base, asset.pointer_offset orelse return error.MeasuredResultAreaPointerMissing) catch return error.OffsetOverflow,
+    };
+    try generated_text.append_fmt_block(allocator, out, 6,
+        \\      local.get $__result_area
+        \\      i32.const {[pointer_offset]d}
+        \\      i32.add
+        \\      i32.load
+        \\      local.set $__root_lift_ptr_{[index]d}
+        \\
+    , .{ .pointer_offset = pointer_offset, .index = asset_index });
+
+    switch (asset.kind) {
+        .indirect => try generated_text.append_fmt_block(allocator, out, 6,
+            \\      i32.const {[byte_size]d}
+            \\      local.set $__root_lift_bytes_{[index]d}
+            \\
+        , .{ .byte_size = node.measured.?.byte_size, .index = asset_index }),
+        .text, .list, .map => {
+            const length_offset = std.math.add(u32, base, asset.length_offset orelse return error.MeasuredResultAreaLengthMissing) catch return error.OffsetOverflow;
+            try generated_text.append_fmt_block(allocator, out, 6,
+                \\      local.get $__result_area
+                \\      i32.const {[length_offset]d}
+                \\      i32.add
+                \\      i32.load
+                \\      local.set $__root_lift_length_{[index]d}
+                \\
+            , .{ .length_offset = length_offset, .index = asset_index });
+            if (asset.kind == .list or asset.kind == .map) {
+                const length_local = try std.fmt.allocPrint(allocator, "__root_lift_length_{d}", .{asset_index});
+                defer allocator.free(length_local);
+                const bytes_local = try std.fmt.allocPrint(allocator, "__root_lift_bytes_{d}", .{asset_index});
+                defer allocator.free(bytes_local);
+                const bytes64_local = try std.fmt.allocPrint(allocator, "__root_lift_bytes64_{d}", .{asset_index});
+                defer allocator.free(bytes64_local);
+                try append_copy_byte_count_branch_to_cleanup(allocator, out, length_local, bytes_local, bytes64_local, asset.element_stride orelse return error.MeasuredElementStrideMissing, cleanup_label);
+            } else {
+                try generated_text.append_fmt_block(allocator, out, 6,
+                    \\      local.get $__root_lift_length_{[index]d}
+                    \\      local.set $__root_lift_bytes_{[index]d}
+                    \\
+                , .{ .index = asset_index });
+            }
+        },
+    }
+
+    const pointer_local = try std.fmt.allocPrint(allocator, "__root_lift_ptr_{d}", .{asset_index});
+    defer allocator.free(pointer_local);
+    const bytes_local = try std.fmt.allocPrint(allocator, "__root_lift_bytes_{d}", .{asset_index});
+    defer allocator.free(bytes_local);
+    try emit_span_guard_branch_to_cleanup(allocator, out, pointer_local, bytes_local, cleanup_label);
+    try generated_text.append_fmt_block(allocator, out, 6,
+        \\      local.get $__gc_alloc_mask
+        \\      i32.const {[mask]d}
+        \\      i32.or
+        \\      local.set $__gc_alloc_mask
+        \\
+    , .{ .mask = @as(u32, 1) << @as(u5, @intCast(asset_index)) });
+}
+
+fn emit_record_lift_result_area_value(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    node: *const marshal.MarshalNode,
+    base_offset: u32,
+    is_root: bool,
+    path: *std.ArrayList(u32),
+    recursive: *const value_plan.ValuePlan,
+    realloc_name: []const u8,
+) !void {
+    switch (node.kind) {
+        .scalar => {
+            const facts = node.measured orelse return error.MeasuredChildMissing;
+            const load = scalar_load_instruction(facts.core_type orelse return error.MeasuredScalarCoreTypeMissing);
+            if (facts.slot_indirect != null) {
+                const asset_index = recursive_asset_index_u32(recursive, path.items) orelse return error.UnsupportedMarshalShape;
+                try generated_text.append_fmt_block(allocator, out, 6,
+                    \\      local.get $__root_lift_ptr_{[index]d}
+                    \\      {[load]s}
+                    \\
+                , .{ .index = asset_index, .load = load });
+            } else {
+                const offset = std.math.add(u32, base_offset, facts.offset) catch return error.OffsetOverflow;
+                try generated_text.append_fmt_block(allocator, out, 6,
+                    \\      local.get $__result_area
+                    \\      i32.const {[offset]d}
+                    \\      i32.add
+                    \\      {[load]s}
+                    \\
+                , .{ .offset = offset, .load = load });
+            }
+        },
+        .text => {
+            const asset_index = recursive_asset_index_u32(recursive, path.items) orelse return error.UnsupportedMarshalShape;
+            try emit_record_lift_result_area_asset_value(allocator, out, node, asset_index);
+        },
+        .list => {
+            const asset_index = recursive_asset_index_u32(recursive, path.items) orelse return error.UnsupportedMarshalShape;
+            try emit_record_lift_result_area_asset_value(allocator, out, node, asset_index);
+        },
+        .map => {
+            const asset_index = recursive_asset_index_u32(recursive, path.items) orelse return error.UnsupportedMarshalShape;
+            try emit_record_lift_result_area_map_value(allocator, out, node, asset_index, recursive, false, realloc_name);
+        },
+        .record => {
+            const record_offset = if (is_root) base_offset else std.math.add(u32, base_offset, node.measured.?.offset) catch return error.OffsetOverflow;
+            for (node.children, 0..) |*child, index| {
+                try path.append(allocator, @intCast(index));
+                try emit_record_lift_result_area_value(allocator, out, child, record_offset, false, path, recursive, realloc_name);
+                _ = path.pop();
+            }
+            if (!is_root) {
+                const name = node.record_type_name orelse return error.UnsupportedMarshalShape;
+                if (!valid_wat_name(name)) return error.InvalidWatName;
+                try generated_text.append_fmt(allocator, out, "      struct.new $do_{[name]s}\n", .{ .name = name });
+            }
+        },
+        else => return error.UnsupportedMarshalShape,
+    }
+}
+
+fn emit_record_lift_result_area_map_value(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    node: *const marshal.MarshalNode,
+    asset_index: usize,
+    recursive: *const value_plan.ValuePlan,
+    dynamic: bool,
+    realloc_name: []const u8,
+) !void {
+    if (node.kind != .map or node.children.len != 2) return error.UnsupportedMarshalShape;
+    const map_name = try aggregate_map_type_name(allocator, node_path_for_linear_asset(recursive, asset_index) orelse return error.UnsupportedMarshalShape, "do_record");
+    defer allocator.free(map_name);
+    const keys_name = try std.fmt.allocPrint(allocator, "{s}_keys", .{map_name});
+    defer allocator.free(keys_name);
+    const values_name = try std.fmt.allocPrint(allocator, "{s}_values", .{map_name});
+    defer allocator.free(values_name);
+    const key = &node.children[0];
+    const value = &node.children[1];
+    if (key.kind != .scalar or (value.kind != .scalar and value.kind != .map)) return error.UnsupportedMarshalShape;
+    const key_kind = key.scalar_kind orelse return error.UnsupportedMarshalShape;
+    const key_facts = key.measured orelse return error.MeasuredChildMissing;
+    const value_facts = value.measured orelse return error.MeasuredChildMissing;
+    const pointer_local = try std.fmt.allocPrint(allocator, "__root_lift_{s}ptr_{d}", .{ if (dynamic) "nested_" else "", asset_index });
+    defer allocator.free(pointer_local);
+    const length_local = try std.fmt.allocPrint(allocator, "__root_lift_{s}length_{d}", .{ if (dynamic) "nested_" else "", asset_index });
+    defer allocator.free(length_local);
+    const keys_local = try std.fmt.allocPrint(allocator, "__root_lift_{s}keys_{d}", .{ if (dynamic) "nested_" else "map_", asset_index });
+    defer allocator.free(keys_local);
+    const values_local = try std.fmt.allocPrint(allocator, "__root_lift_{s}values_{d}", .{ if (dynamic) "nested_" else "map_", asset_index });
+    defer allocator.free(values_local);
+    const index_local = try std.fmt.allocPrint(allocator, "__root_lift_{s}index_{d}", .{ if (dynamic) "nested_" else "map_", asset_index });
+    defer allocator.free(index_local);
+    const key_set = try std.fmt.allocPrint(allocator, "array.set {s}", .{keys_name});
+    defer allocator.free(key_set);
+    const value_set = try std.fmt.allocPrint(allocator, "array.set {s}", .{values_name});
+    defer allocator.free(value_set);
+    const stride = node.measured.?.element_stride orelse return error.MeasuredElementStrideMissing;
+
+    try generated_text.append_fmt_block(allocator, out, 6,
+        \\      local.get ${[length]s}
+        \\      array.new_default {[keys]s}
+        \\      local.set ${[keys_local]s}
+        \\      local.get ${[length]s}
+        \\      array.new_default {[values]s}
+        \\      local.set ${[values_local]s}
+        \\      i32.const 0
+        \\      local.set ${[index]s}
+        \\      block $__root_lift_map_done_{[asset_index]d}
+        \\        loop $__root_lift_map_copy_{[asset_index]d}
+        \\          local.get ${[index]s}
+        \\          local.get ${[length]s}
+        \\          i32.ge_u
+        \\          br_if $__root_lift_map_done_{[asset_index]d}
+        \\
+    , .{
+        .length = length_local,
+        .keys = keys_name,
+        .keys_local = keys_local,
+        .values = values_name,
+        .values_local = values_local,
+        .index = index_local,
+        .asset_index = asset_index,
+    });
+
+    try emit_record_lift_result_area_map_scalar_field(
+        allocator,
+        out,
+        keys_local,
+        key_set,
+        key_facts.offset,
+        key_kind,
+        pointer_local,
+        index_local,
+        stride,
+    );
+    switch (value.kind) {
+        .scalar => try emit_record_lift_result_area_map_scalar_field(
+            allocator,
+            out,
+            values_local,
+            value_set,
+            value_facts.offset,
+            value.scalar_kind orelse return error.UnsupportedMarshalShape,
+            pointer_local,
+            index_local,
+            stride,
+        ),
+        .map => {
+            var nested_path = std.ArrayList(u32).empty;
+            defer nested_path.deinit(allocator);
+            try nested_path.appendSlice(allocator, node_path_for_linear_asset(recursive, asset_index) orelse return error.UnsupportedMarshalShape);
+            try nested_path.append(allocator, 1);
+            const nested_asset_index = recursive_asset_index_u32(recursive, nested_path.items) orelse return error.UnsupportedMarshalShape;
+            const nested_facts = value.measured orelse return error.MeasuredChildMissing;
+            const nested_pointer_offset = nested_facts.pointer_offset orelse return error.MeasuredResultAreaPointerMissing;
+            const nested_length_offset = nested_facts.length_offset orelse return error.MeasuredResultAreaLengthMissing;
+            const nested_pointer_local = try std.fmt.allocPrint(allocator, "__root_lift_nested_ptr_{d}", .{nested_asset_index});
+            defer allocator.free(nested_pointer_local);
+            const nested_length_local = try std.fmt.allocPrint(allocator, "__root_lift_nested_length_{d}", .{nested_asset_index});
+            defer allocator.free(nested_length_local);
+            const nested_bytes_local = try std.fmt.allocPrint(allocator, "__root_lift_nested_bytes_{d}", .{nested_asset_index});
+            defer allocator.free(nested_bytes_local);
+            const nested_bytes64_local = try std.fmt.allocPrint(allocator, "__root_lift_nested_bytes64_{d}", .{nested_asset_index});
+            defer allocator.free(nested_bytes64_local);
+            const pointer_slot = std.math.add(u32, value_facts.offset, nested_pointer_offset) catch return error.OffsetOverflow;
+            const length_slot = std.math.add(u32, value_facts.offset, nested_length_offset) catch return error.OffsetOverflow;
+            try emit_record_lift_result_area_map_child_slot(allocator, out, pointer_local, index_local, stride, pointer_slot, nested_pointer_local);
+            try emit_record_lift_result_area_map_child_slot(allocator, out, pointer_local, index_local, stride, length_slot, nested_length_local);
+            const nested_asset = recursive.linear_assets[nested_asset_index];
+            const nested_stride = nested_asset.element_stride orelse return error.MeasuredElementStrideMissing;
+            _ = nested_asset.element_alignment orelse return error.MeasuredElementAlignmentMissing;
+            try append_copy_byte_count_branch_to_cleanup(
+                allocator,
+                out,
+                nested_length_local,
+                nested_bytes_local,
+                nested_bytes64_local,
+                nested_stride,
+                "__record_result_area_lift_cleanup",
+            );
+            try emit_span_guard_branch_to_cleanup(allocator, out, nested_pointer_local, nested_bytes_local, "__record_result_area_lift_cleanup");
+            try generated_text.append_fmt_block(allocator, out, 8,
+                \\        local.get ${[values_local]s}
+                \\        local.get ${[index_local]s}
+                \\
+            , .{ .values_local = values_local, .index_local = index_local });
+            try emit_record_lift_result_area_map_value(allocator, out, value, nested_asset_index, recursive, true, realloc_name);
+            try generated_text.append_fmt(allocator, out, "        array.set {[values]s}\n", .{ .values = values_name });
+        },
+        else => return error.UnsupportedMarshalShape,
+    }
+    if (dynamic) {
+        const nested_bytes_local = try std.fmt.allocPrint(allocator, "__root_lift_nested_bytes_{d}", .{asset_index});
+        defer allocator.free(nested_bytes_local);
+        const asset = recursive.linear_assets[asset_index];
+        const alignment = asset.element_alignment orelse return error.MeasuredElementAlignmentMissing;
+        try generated_text.append_fmt_block(allocator, out, 8,
+            \\        local.get ${[pointer]s}
+            \\        local.get ${[bytes]s}
+            \\        i32.const {[alignment]d}
+            \\        i32.const 0
+            \\        call ${[realloc]s}
+            \\        drop
+            \\
+        , .{ .pointer = pointer_local, .bytes = nested_bytes_local, .alignment = alignment, .realloc = realloc_name });
+    }
+    try generated_text.append_fmt_block(allocator, out, 8,
+        \\        local.get ${[index]s}
+        \\        i32.const 1
+        \\        i32.add
+        \\        local.set ${[index]s}
+        \\        br $__root_lift_map_copy_{[asset_index]d}
+        \\      end
+        \\      end
+        \\      local.get ${[length]s}
+        \\      local.get ${[keys_local]s}
+        \\      local.get ${[values_local]s}
+        \\      struct.new {[map]s}
+        \\
+    , .{
+        .index = index_local,
+        .asset_index = asset_index,
+        .length = length_local,
+        .keys_local = keys_local,
+        .values_local = values_local,
+        .map = map_name,
+    });
+}
+
+fn emit_record_lift_result_area_map_scalar_field(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    array_local: []const u8,
+    array_set: []const u8,
+    offset: u32,
+    kind: wit_abi_types.ScalarKind,
+    pointer_local: []const u8,
+    index_local: []const u8,
+    stride: u32,
+) !void {
+    try generated_text.append_fmt_block(allocator, out, 8,
+        \\        local.get ${[array_local]s}
+        \\        local.get ${[index]s}
+        \\        local.get ${[pointer]s}
+        \\        local.get ${[index]s}
+        \\        i32.const {[stride]d}
+        \\        i32.mul
+        \\        i32.add
+        \\        i32.const {[offset]d}
+        \\        i32.add
+        \\        {[load]s}
+        \\        {[set]s}
+        \\
+    , .{
+        .array_local = array_local,
+        .index = index_local,
+        .pointer = pointer_local,
+        .stride = stride,
+        .offset = offset,
+        .load = canonical_scalar_list_load_instruction(kind),
+        .set = array_set,
+    });
+}
+
+fn emit_record_lift_result_area_map_child_slot(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    parent_pointer_local: []const u8,
+    parent_index_local: []const u8,
+    parent_stride: u32,
+    slot_offset: u32,
+    output_local: []const u8,
+) !void {
+    try generated_text.append_fmt_block(allocator, out, 8,
+        \\        local.get ${[parent_pointer]s}
+        \\        local.get ${[parent_index]s}
+        \\        i32.const {[stride]d}
+        \\        i32.mul
+        \\        i32.add
+        \\        i32.const {[offset]d}
+        \\        i32.add
+        \\        i32.load
+        \\        local.set ${[output]s}
+        \\
+    , .{
+        .parent_pointer = parent_pointer_local,
+        .parent_index = parent_index_local,
+        .stride = parent_stride,
+        .offset = slot_offset,
+        .output = output_local,
+    });
+}
+
+fn node_path_for_linear_asset(recursive: *const value_plan.ValuePlan, asset_index: usize) ?[]const u32 {
+    if (asset_index >= recursive.linear_assets.len) return null;
+    return recursive.linear_assets[asset_index].path;
+}
+
+fn emit_record_lift_result_area_asset_value(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    node: *const marshal.MarshalNode,
+    asset_index: usize,
+) !void {
+    const array_local = try std.fmt.allocPrint(allocator, "__root_lift_array_{d}", .{asset_index});
+    defer allocator.free(array_local);
+    const index_local = try std.fmt.allocPrint(allocator, "__root_lift_index_{d}", .{asset_index});
+    defer allocator.free(index_local);
+    const pointer_local = try std.fmt.allocPrint(allocator, "__root_lift_ptr_{d}", .{asset_index});
+    defer allocator.free(pointer_local);
+    const length_local = try std.fmt.allocPrint(allocator, "__root_lift_length_{d}", .{asset_index});
+    defer allocator.free(length_local);
+    const stride = if (node.kind == .text) 1 else node.measured.?.element_stride orelse return error.MeasuredElementStrideMissing;
+    const scalar_kind = if (node.kind == .text) .u8 else node.children[0].scalar_kind orelse return error.UnsupportedMarshalShape;
+    const array_type = canonical_scalar_list_gc_type(scalar_kind);
+    const load = if (node.kind == .text) "i32.load8_u" else canonical_scalar_list_load_instruction(scalar_kind);
+    try generated_text.append_fmt_block(allocator, out, 6,
+        \\      local.get ${[length_local]s}
+        \\      array.new_default {[array_type]s}
+        \\      local.set ${[array_local]s}
+        \\      i32.const 0
+        \\      local.set ${[index_local]s}
+        \\      block $__root_lift_copy_done_{[index]d}
+        \\        loop $__root_lift_copy_{[index]d}
+        \\          local.get ${[index_local]s}
+        \\          local.get ${[length_local]s}
+        \\          i32.ge_u
+        \\          br_if $__root_lift_copy_done_{[index]d}
+        \\          local.get ${[array_local]s}
+        \\          local.get ${[index_local]s}
+        \\          local.get ${[pointer_local]s}
+        \\          local.get ${[index_local]s}
+        \\
+    , .{
+        .length_local = length_local,
+        .array_type = array_type,
+        .array_local = array_local,
+        .index_local = index_local,
+        .pointer_local = pointer_local,
+        .index = asset_index,
+    });
+    if (stride != 1) {
+        try generated_text.append_fmt_block(allocator, out, 10,
+            \\          i32.const {[stride]d}
+            \\          i32.mul
+            \\
+        , .{ .stride = stride });
+    }
+    try generated_text.append_fmt_block(allocator, out, 10,
+        \\          i32.add
+        \\          {[load]s}
+        \\          array.set {[array_type]s}
+        \\          local.get ${[index_local]s}
+        \\          i32.const 1
+        \\          i32.add
+        \\          local.set ${[index_local]s}
+        \\          br $__root_lift_copy_{[index]d}
+        \\        end
+        \\      end
+        \\      local.get ${[length_local]s}
+        \\      local.get ${[array_local]s}
+        \\
+    , .{
+        .load = load,
+        .array_type = array_type,
+        .index_local = index_local,
+        .length_local = length_local,
+        .array_local = array_local,
+        .index = asset_index,
+    });
+    if (node.kind == .text) {
+        try generated_text.append_fmt_block(allocator, out, 6,
+            \\      struct.new $do_text
+            \\      local.set $__root_lift_value_{[index]d}
+            \\
+        , .{ .index = asset_index });
+    }
+}
+
+fn recursive_asset_index_u32(recursive: *const value_plan.ValuePlan, path: []const u32) ?usize {
+    for (recursive.linear_assets, 0..) |asset, index| {
+        if (std.mem.eql(u32, asset.path, path)) return index;
+    }
+    return null;
+}
+
+fn result_area_path_offset(root: *const marshal.MarshalNode, path: []const u32) !u32 {
+    var node = root;
+    var offset: u32 = 0;
+    for (path) |field_index| {
+        if ((node.kind != .record and node.kind != .tuple) or field_index >= node.children.len) {
+            return error.UnsupportedMarshalShape;
+        }
+        node = &node.children[field_index];
+        offset = std.math.add(u32, offset, node.measured.?.offset) catch return error.OffsetOverflow;
+    }
+    return offset;
+}
+
+fn result_area_asset_has_static_slot(root: *const marshal.MarshalNode, path: []const u32) bool {
+    if (path.len == 0) return false;
+    var node = root;
+    for (path[0 .. path.len - 1]) |field_index| {
+        if ((node.kind != .record and node.kind != .tuple) or field_index >= node.children.len) return false;
+        node = &node.children[field_index];
+    }
+    return node.kind == .record or node.kind == .tuple;
+}
+
+fn result_area_asset_is_nested_in_map(root: *const marshal.MarshalNode, path: []const u32) bool {
+    if (path.len < 2) return false;
+    var node = root;
+    for (path[0 .. path.len - 1]) |child_index| {
+        switch (node.kind) {
+            .record, .tuple, .map => {},
+            else => return false,
+        }
+        if (child_index >= node.children.len) return false;
+        node = &node.children[child_index];
+    }
+    return node.kind == .map;
+}
+
+fn emit_record_lift_recursive_assets(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    plan: *const marshal.SyncValuePlan,
+    config: EmitConfig,
+) !void {
+    const recursive = plan.recursive orelse return error.UnsupportedMarshalShape;
+    if (plan.direction != .lift or plan.root.kind != .record or recursive.linear_assets.len == 0) {
+        return error.UnsupportedMarshalShape;
+    }
+    if (plan.canonical_signature.parameters.len != 0 or plan.canonical_signature.results.len == 0) {
+        return error.UnsupportedMarshalShape;
+    }
+    if (recursive.linear_assets.len > 31) return error.UnsupportedMarshalShape;
+
+    for (recursive.linear_assets) |asset| {
+        if (asset.kind != .indirect or asset.path.len == 0) return error.UnsupportedMarshalShape;
+        const node = recursive.nodes[asset.node_index];
+        if (node.slot_indirect == null or node.byte_size == 0 or node.alignment == 0) {
+            return error.UnsupportedMarshalShape;
+        }
+        const result_index = record_lift_result_index(&plan.root, asset.path, 0, 0) orelse
+            return error.UnsupportedMarshalShape;
+        if (result_index >= plan.canonical_signature.results.len or
+            plan.canonical_signature.results[result_index] != .i32)
+        {
+            return error.UnsupportedMarshalShape;
+        }
+    }
+
+    try append_fmt(allocator, out, "  (func ${[function_name]s} (result (ref null ", .{ .function_name = config.function_name });
+    try append_lowercase_wat_name(allocator, out, config.root_type_name);
+    try out.appendSlice(allocator, "))\n");
+    for (plan.canonical_signature.results, 0..) |word, index| {
+        try generated_text.append_fmt(allocator, out, "    (local $__canonical_result_{[index]d} {[word]s})\n", .{
+            .index = index,
+            .word = canonical_word_wat_type(word),
+        });
+    }
+    try generated_text.append_block(allocator, out, 4,
+        \\(local $__memory_bytes i64)
+        \\(local $__gc_alloc_mask i32)
+        \\(local $__gc_cleanup_trap i32)
+        \\
+    );
+    try out.appendSlice(allocator, "    (local $__gc_result (ref null ");
+    try append_lowercase_wat_name(allocator, out, config.root_type_name);
+    try out.appendSlice(allocator, "))\n");
+    try generated_text.append_block(allocator, out, 4,
+        \\i32.const 0
+        \\local.set $__gc_cleanup_trap
+        \\
+    );
+    try out.appendSlice(allocator, "    block $__record_lift_cleanup\n");
+
+    try append_named_call(allocator, out, config.canonical_call_name);
+    var result_index = plan.canonical_signature.results.len;
+    while (result_index != 0) {
+        result_index -= 1;
+        try generated_text.append_fmt(allocator, out, "    local.set $__canonical_result_{[index]d}\n", .{ .index = result_index });
+    }
+    const allocation_mask = (@as(u32, 1) << @as(u5, @intCast(recursive.linear_assets.len))) - 1;
+    try generated_text.append_fmt_block(allocator, out, 4,
+        \\i32.const {[allocation_mask]d}
+        \\local.set $__gc_alloc_mask
+        \\
+    , .{ .allocation_mask = allocation_mask });
+
+    for (recursive.linear_assets, 0..) |asset, asset_index| {
+        const node = recursive.nodes[asset.node_index];
+        const pointer_result = record_lift_result_index(&plan.root, asset.path, 0, 0) orelse
+            return error.UnsupportedMarshalShape;
+        const pointer_local = try std.fmt.allocPrint(allocator, "__canonical_result_{d}", .{pointer_result});
+        defer allocator.free(pointer_local);
+        const size_local = try std.fmt.allocPrint(allocator, "__recursive_lift_bytes_{d}", .{asset_index});
+        defer allocator.free(size_local);
+        try generated_text.append_fmt_block(allocator, out, 4,
+            \\i32.const {[byte_size]d}
+            \\local.set ${[size_local]s}
+            \\
+        , .{ .byte_size = node.byte_size, .size_local = size_local });
+        try emit_span_guard_branch_to_cleanup(allocator, out, pointer_local, size_local, "__record_lift_cleanup");
+    }
+
+    var path = std.ArrayList(u32).empty;
+    defer path.deinit(allocator);
+    var cursor: usize = 0;
+    try emit_record_lift_recursive_value(allocator, out, &plan.root, &path, &cursor, plan);
+    if (cursor != plan.canonical_signature.results.len) return error.UnsupportedMarshalShape;
+    try out.appendSlice(allocator, "    struct.new ");
+    try append_lowercase_wat_name(allocator, out, config.root_type_name);
+    try out.appendSlice(allocator, "\n    local.set $__gc_result\n");
+    try out.appendSlice(allocator, "    end\n");
+
+    var asset_index = recursive.linear_assets.len;
+    while (asset_index != 0) {
+        asset_index -= 1;
+        const asset = recursive.linear_assets[asset_index];
+        const pointer_result = record_lift_result_index(&plan.root, asset.path, 0, 0) orelse
+            return error.UnsupportedMarshalShape;
+        const pointer_local = try std.fmt.allocPrint(allocator, "__canonical_result_{d}", .{pointer_result});
+        defer allocator.free(pointer_local);
+        const size_local = try std.fmt.allocPrint(allocator, "__recursive_lift_bytes_{d}", .{asset_index});
+        defer allocator.free(size_local);
+        try emit_conditional_cleanup(allocator, out, @intCast(asset_index), .{
+            .pointer_local = pointer_local,
+            .length_local = size_local,
+            .size_local = size_local,
+            .alignment = recursive.nodes[asset.node_index].alignment,
+        }, config.realloc_name);
+    }
+    try generated_text.append_block(allocator, out, 4,
+        \\local.get $__gc_cleanup_trap
+        \\if unreachable end
+        \\local.get $__gc_result
+        \\)
+        \\
+    );
+}
+
+fn emit_record_lift_recursive_value(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    node: *const marshal.MarshalNode,
+    path: *std.ArrayList(u32),
+    cursor: *usize,
+    plan: *const marshal.SyncValuePlan,
+) !void {
+    switch (node.kind) {
+        .scalar => {
+            const facts = node.measured orelse return error.MeasuredChildMissing;
+            if (facts.slot_indirect) |indirect| {
+                if (indirect.core_words.len == 0 or indirect.core_words[0] != .i32) {
+                    return error.UnsupportedMarshalShape;
+                }
+                const result_index = cursor.*;
+                if (result_index >= plan.canonical_signature.results.len or
+                    plan.canonical_signature.results[result_index] != .i32)
+                {
+                    return error.UnsupportedMarshalShape;
+                }
+                const load = scalar_load_instruction(facts.core_type orelse return error.MeasuredScalarCoreTypeMissing);
+                try generated_text.append_fmt_block(allocator, out, 4,
+                    \\local.get $__canonical_result_{[index]d}
+                    \\{[load]s}
+                    \\
+                , .{ .index = result_index, .load = load });
+                cursor.* += indirect.core_words.len;
+                return;
+            }
+            if (cursor.* >= plan.canonical_signature.results.len) return error.UnsupportedMarshalShape;
+            const expected = facts.core_type orelse return error.MeasuredScalarCoreTypeMissing;
+            if (!canonical_word_matches(plan.canonical_signature.results[cursor.*], expected)) {
+                return error.UnsupportedMarshalShape;
+            }
+            try generated_text.append_fmt(allocator, out, "    local.get $__canonical_result_{[index]d}\n", .{ .index = cursor.* });
+            cursor.* += 1;
+        },
+        .record => {
+            if (node.children.len == 0) return error.UnsupportedMarshalShape;
+            for (node.children, 0..) |*child, index| {
+                try path.append(allocator, @intCast(index));
+                try emit_record_lift_recursive_value(allocator, out, child, path, cursor, plan);
+                _ = path.pop();
+            }
+            if (path.items.len != 0) {
+                const name = node.record_type_name orelse return error.UnsupportedMarshalShape;
+                if (!valid_wat_name(name)) return error.InvalidWatName;
+                try out.appendSlice(allocator, "    struct.new $do_");
+                try out.appendSlice(allocator, name);
+                try out.appendSlice(allocator, "\n");
+            }
+        },
+        else => return error.UnsupportedMarshalShape,
+    }
+}
+
+fn record_lift_result_index(
+    node: *const marshal.MarshalNode,
+    target_path: []const u32,
+    depth: usize,
+    cursor: usize,
+) ?usize {
+    if (node.kind != .record) return null;
+    var current = cursor;
+    for (node.children, 0..) |*child, index| {
+        if (depth >= target_path.len or target_path[depth] != index) {
+            current += marshal_node_core_word_count(child);
+            continue;
+        }
+        if (child.measured) |facts| {
+            if (facts.slot_indirect != null) {
+                if (target_path.len == depth + 1) return current;
+                return null;
+            }
+        }
+        if (target_path.len == depth + 1) return null;
+        if (child.kind == .record) {
+            return record_lift_result_index(child, target_path, depth + 1, current);
+        }
+        return null;
+    }
+    return null;
+}
+
+fn marshal_node_core_word_count(node: *const marshal.MarshalNode) usize {
+    if (node.measured) |facts| {
+        if (facts.slot_indirect) |indirect| return indirect.core_words.len;
+        if (facts.indirect != null) return 1;
+    }
+    return switch (node.kind) {
+        .scalar => 1,
+        .text, .list, .map => 2,
+        .record, .tuple => blk: {
+            var count: usize = 0;
+            for (node.children) |*child| count += marshal_node_core_word_count(child);
+            break :blk count;
+        },
+        .option, .result, .variant => 1,
+    };
+}
+
+fn canonical_word_wat_type(word: anytype) []const u8 {
+    return switch (word) {
+        .i32 => "i32",
+        .i64 => "i64",
+        .f32 => "f32",
+        .f64 => "f64",
+    };
+}
+
+fn canonical_word_matches(word: anytype, expected: wit_layout.CoreWord) bool {
+    return switch (word) {
+        .i32 => expected == .i32,
+        .i64 => expected == .i64,
+        .f32 => expected == .f32,
+        .f64 => expected == .f64,
+    };
 }
 
 fn emit_record_lift_mixed_text_two_u32_lists(
@@ -3503,6 +11712,11 @@ fn emit_record_lower(
         return;
     }
 
+    if (memory_plan.owned_operations.len != 0) {
+        try emit_record_lower_recursive_assets(allocator, out, plan, config);
+        return;
+    }
+
     if (memory_plan.record_indirect != null) {
         try generated_text.append_block(allocator, out, 4,
             \\(local $__cabi_ptr i32)
@@ -3551,6 +11765,392 @@ fn emit_record_lower(
 
     try append_named_call(allocator, out, config.canonical_call_name);
     try out.appendSlice(allocator, ")\n");
+}
+
+fn emit_record_lower_recursive_assets(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    plan: *const marshal.SyncValuePlan,
+    config: EmitConfig,
+) !void {
+    const recursive = plan.recursive orelse return error.UnsupportedMarshalShape;
+    if (plan.direction != .lower or plan.root.kind != .record or recursive.linear_assets.len == 0) {
+        return error.UnsupportedMarshalShape;
+    }
+    for (recursive.linear_assets) |asset| {
+        if (asset.path.len == 0) return error.UnsupportedMarshalShape;
+    }
+
+    try out.appendSlice(allocator, "    (local $__memory_bytes i64)\n");
+    for (recursive.linear_assets, 0..) |asset, index| {
+        const node = recursive.nodes[asset.node_index];
+        if (node.byte_size == 0 or node.alignment == 0) return error.UnsupportedMarshalShape;
+        try generated_text.append_fmt_block(allocator, out, 4,
+            \\(local $__recursive_ptr_{[index]d} i32)
+            \\(local $__recursive_length_{[index]d} i32)
+            \\(local $__recursive_bytes_{[index]d} i32)
+            \\(local $__recursive_bytes64_{[index]d} i64)
+            \\(local $__recursive_index_{[index]d} i32)
+            \\
+        , .{ .index = index });
+    }
+
+    for (recursive.linear_assets, 0..) |asset, index| {
+        const node = recursive.nodes[asset.node_index];
+        var source_path = std.ArrayList(RecordPathSegment).empty;
+        defer source_path.deinit(allocator);
+        try append_recursive_record_path(allocator, &plan.root, asset.path, &source_path);
+        try emit_recursive_linear_lower_allocation(
+            allocator,
+            out,
+            plan,
+            asset,
+            node,
+            index,
+            source_path.items,
+            config,
+        );
+        try append_named_call(allocator, out, config.realloc_name);
+        try generated_text.append_fmt(allocator, out, "    local.set $__recursive_ptr_{[index]d}\n", .{ .index = index });
+        try emit_recursive_asset_span_guard(allocator, out, index);
+        try emit_recursive_linear_lower_copy(
+            allocator,
+            out,
+            plan,
+            asset,
+            index,
+            source_path.items,
+            config,
+        );
+    }
+
+    var path = std.ArrayList(RecordPathSegment).empty;
+    defer path.deinit(allocator);
+    try emit_record_lower_recursive_canonical_words(
+        allocator,
+        out,
+        &plan.root,
+        &recursive,
+        config.input_local,
+        config.root_type_name,
+        &path,
+    );
+    try append_named_call(allocator, out, config.canonical_call_name);
+
+    var index = recursive.linear_assets.len;
+    while (index != 0) {
+        index -= 1;
+        const node = recursive.nodes[recursive.linear_assets[index].node_index];
+        try generated_text.append_fmt_block(allocator, out, 4,
+            \\    local.get $__recursive_ptr_{[index]d}
+            \\    local.get $__recursive_bytes_{[index]d}
+            \\    i32.const {[alignment]d}
+            \\    i32.const 0
+            \\
+        , .{ .index = index, .alignment = node.alignment });
+        try append_named_call(allocator, out, config.realloc_name);
+        try out.appendSlice(allocator, "    drop\n");
+    }
+    try out.appendSlice(allocator, "  )\n");
+}
+
+fn emit_recursive_linear_lower_allocation(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    plan: *const marshal.SyncValuePlan,
+    asset: value_plan.LinearAsset,
+    node: value_plan.LayoutNode,
+    index: usize,
+    source_path: []const RecordPathSegment,
+    config: EmitConfig,
+) !void {
+    switch (asset.kind) {
+        .indirect => {
+            try generated_text.append_fmt_block(allocator, out, 4,
+                \\    i32.const {[byte_size]d}
+                \\    local.set $__recursive_bytes_{[index]d}
+                \\    i32.const 0
+                \\    i32.const 0
+                \\    i32.const {[alignment]d}
+                \\    local.get $__recursive_bytes_{[index]d}
+                \\
+            , .{ .index = index, .byte_size = node.byte_size, .alignment = node.alignment });
+        },
+        .text, .list => {
+            const source_node = marshal_node_at_path(&plan.root, asset.path) orelse return error.UnsupportedMarshalShape;
+            if (asset.kind == .text and source_node.kind != .text) return error.UnsupportedMarshalShape;
+            if (asset.kind == .list and source_node.kind != .list) return error.UnsupportedMarshalShape;
+            const stride = asset.element_stride orelse 1;
+            const alignment = asset.element_alignment orelse 1;
+            try emit_record_lower_input_path(allocator, out, config.input_local, config.root_type_name, source_path);
+            if (asset.kind == .text) {
+                try out.appendSlice(allocator, "    ref.as_non_null\n    struct.get $do_text $bytes\n    ref.as_non_null\n    array.len\n");
+            } else {
+                try out.appendSlice(allocator, "    ref.as_non_null\n    array.len\n");
+            }
+            try generated_text.append_fmt(allocator, out, "    local.set $__recursive_length_{[index]d}\n", .{ .index = index });
+            const length_local = try std.fmt.allocPrint(allocator, "__recursive_length_{d}", .{index});
+            defer allocator.free(length_local);
+            const bytes_local = try std.fmt.allocPrint(allocator, "__recursive_bytes_{d}", .{index});
+            defer allocator.free(bytes_local);
+            const bytes64_local = try std.fmt.allocPrint(allocator, "__recursive_bytes64_{d}", .{index});
+            defer allocator.free(bytes64_local);
+            try append_copy_byte_count_for_locals(
+                allocator,
+                out,
+                length_local,
+                bytes_local,
+                bytes64_local,
+                stride,
+            );
+            try generated_text.append_fmt_block(allocator, out, 4,
+                \\    i32.const 0
+                \\    i32.const 0
+                \\    i32.const {[alignment]d}
+                \\    local.get $__recursive_bytes_{[index]d}
+                \\
+            , .{ .index = index, .alignment = alignment });
+        },
+        .map => return error.UnsupportedMarshalShape,
+    }
+}
+
+fn emit_recursive_linear_lower_copy(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    plan: *const marshal.SyncValuePlan,
+    asset: value_plan.LinearAsset,
+    index: usize,
+    source_path: []const RecordPathSegment,
+    config: EmitConfig,
+) !void {
+    const source_node = marshal_node_at_path(&plan.root, asset.path) orelse return error.UnsupportedMarshalShape;
+    switch (asset.kind) {
+        .indirect => return,
+        .text, .list => {
+            const is_text = asset.kind == .text;
+            const element = if (!is_text and source_node.children.len == 1) &source_node.children[0] else null;
+            if (!is_text and (element == null or element.?.kind != .scalar)) return error.UnsupportedMarshalShape;
+            const scalar_kind = if (element) |value| value.scalar_kind orelse return error.UnsupportedMarshalShape else .u8;
+            const array_type = if (is_text) "$do_u8" else canonical_scalar_list_gc_type(scalar_kind);
+            const load = if (is_text) "array.get_s $do_u8" else canonical_scalar_list_array_get_instruction(scalar_kind);
+            const store = if (is_text) "i32.store8" else canonical_scalar_list_store_instruction(scalar_kind);
+            const stride = asset.element_stride orelse 1;
+            try generated_text.append_fmt_block(allocator, out, 4,
+                \\    i32.const 0
+                \\    local.set $__recursive_index_{[index]d}
+                \\    block $__recursive_copy_done_{[index]d}
+                \\      loop $__recursive_copy_{[index]d}
+                \\        local.get $__recursive_index_{[index]d}
+                \\        local.get $__recursive_length_{[index]d}
+                \\        i32.ge_u
+                \\        br_if $__recursive_copy_done_{[index]d}
+                \\        local.get $__recursive_ptr_{[index]d}
+                \\        local.get $__recursive_index_{[index]d}
+                \\        i32.const {[stride]d}
+                \\        i32.mul
+                \\        i32.add
+                \\
+            , .{ .index = index, .stride = stride });
+            try emit_record_lower_input_path(allocator, out, config.input_local, config.root_type_name, source_path);
+            if (is_text) {
+                try out.appendSlice(allocator, "    ref.as_non_null\n    struct.get $do_text $bytes\n    ref.as_non_null\n");
+            } else {
+                try out.appendSlice(allocator, "    ref.as_non_null\n");
+            }
+            try generated_text.append_fmt_block(allocator, out, 8,
+                \\        local.get $__recursive_index_{[index]d}
+                \\        array.get {[array_type]s}
+                \\        {[store]s}
+                \\        local.get $__recursive_index_{[index]d}
+                \\        i32.const 1
+                \\        i32.add
+                \\        local.set $__recursive_index_{[index]d}
+                \\        br $__recursive_copy_{[index]d}
+                \\      end
+                \\    end
+                \\
+            , .{ .index = index, .array_type = array_type, .store = store });
+            _ = load;
+        },
+        .map => return error.UnsupportedMarshalShape,
+    }
+}
+
+fn append_recursive_record_path(
+    allocator: std.mem.Allocator,
+    root: *const marshal.MarshalNode,
+    path: []const u32,
+    out_path: *std.ArrayList(RecordPathSegment),
+) !void {
+    var node = root;
+    for (path) |field_index| {
+        if ((node.kind != .record and node.kind != .tuple) or field_index >= node.children.len) {
+            return error.UnsupportedMarshalShape;
+        }
+        const index: usize = @intCast(field_index);
+        const type_name = if (node == root)
+            "record"
+        else
+            (node.record_type_name orelse return error.UnsupportedMarshalShape);
+        try out_path.append(allocator, .{
+            .type_name = type_name,
+            .is_root = node == root,
+            .field_index = index,
+        });
+        node = &node.children[index];
+    }
+}
+
+fn marshal_node_at_path(root: *const marshal.MarshalNode, path: []const u32) ?*const marshal.MarshalNode {
+    var node = root;
+    for (path) |field_index| {
+        switch (node.kind) {
+            .record, .tuple, .map, .list => {},
+            else => return null,
+        }
+        if (field_index >= node.children.len) return null;
+        node = &node.children[field_index];
+    }
+    return node;
+}
+
+fn emit_record_lower_recursive_canonical_words(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    node: *const marshal.MarshalNode,
+    recursive: *const value_plan.ValuePlan,
+    input_local: []const u8,
+    root_type_name: []const u8,
+    path: *std.ArrayList(RecordPathSegment),
+) anyerror!void {
+    if (node.kind != .record or node.children.len == 0) return error.UnsupportedMarshalShape;
+    const record_name = if (path.items.len == 0)
+        "record"
+    else
+        (node.record_type_name orelse return error.UnsupportedMarshalShape);
+    for (node.children, 0..) |*child, index| {
+        const previous_len = path.items.len;
+        try path.append(allocator, .{
+            .type_name = record_name,
+            .is_root = previous_len == 0,
+            .field_index = index,
+        });
+        const facts = child.measured orelse return error.MeasuredChildMissing;
+        if (facts.slot_indirect) |slot| {
+            const asset_index = recursive_asset_index(recursive, path.items) orelse return error.UnsupportedMarshalShape;
+            try emit_record_lower_recursive_word(
+                allocator,
+                out,
+                child,
+                input_local,
+                root_type_name,
+                path.items,
+                asset_index,
+                slot.core_words,
+            );
+        } else {
+            try emit_record_lower_recursive_node(allocator, out, child, recursive, input_local, root_type_name, path);
+        }
+        path.items.len = previous_len;
+    }
+}
+
+fn emit_record_lower_recursive_node(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    node: *const marshal.MarshalNode,
+    recursive: *const value_plan.ValuePlan,
+    input_local: []const u8,
+    root_type_name: []const u8,
+    path: *std.ArrayList(RecordPathSegment),
+) anyerror!void {
+    switch (node.kind) {
+        .scalar => try emit_record_lower_input_path(allocator, out, input_local, root_type_name, path.items),
+        .record => try emit_record_lower_recursive_canonical_words(allocator, out, node, recursive, input_local, root_type_name, path),
+        .text, .list => {
+            const asset_index = recursive_asset_index(recursive, path.items) orelse return error.UnsupportedMarshalShape;
+            try generated_text.append_fmt_block(allocator, out, 4,
+                \\local.get $__recursive_ptr_{[index]d}
+                \\local.get $__recursive_length_{[index]d}
+                \\
+            , .{ .index = asset_index });
+        },
+        .map => return error.UnsupportedMarshalShape,
+        else => return error.UnsupportedMarshalShape,
+    }
+}
+
+fn emit_record_lower_recursive_word(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    node: *const marshal.MarshalNode,
+    input_local: []const u8,
+    root_type_name: []const u8,
+    path: []const RecordPathSegment,
+    asset_index: usize,
+    words: []const wit_layout.CoreWord,
+) !void {
+    if (node.kind != .scalar or words.len == 0) return error.UnsupportedMarshalShape;
+    const facts = node.measured orelse return error.MeasuredChildMissing;
+    const core_type = facts.core_type orelse return error.MeasuredScalarCoreTypeMissing;
+    if (words[0] == .i32) {
+        const store = switch (core_type) {
+            .i32 => "i32.store",
+            .i64 => "i64.store",
+            .f32 => "f32.store",
+            .f64 => "f64.store",
+        };
+        try generated_text.append_fmt(allocator, out, "    local.get $__recursive_ptr_{[index]d}\n", .{ .index = asset_index });
+        try emit_record_lower_input_path(allocator, out, input_local, root_type_name, path);
+        try generated_text.append_fmt(allocator, out, "    {[store]s}\n", .{ .store = store });
+        try generated_text.append_fmt(allocator, out, "    local.get $__recursive_ptr_{[index]d}\n", .{ .index = asset_index });
+    } else if (words.len == 1 and words[0] == core_type) {
+        try emit_record_lower_input_path(allocator, out, input_local, root_type_name, path);
+    } else {
+        try append_zero_core_word(out, allocator, words[0]);
+    }
+    for (words[1..]) |word| try append_zero_core_word(out, allocator, word);
+}
+
+fn append_zero_core_word(
+    out: *std.ArrayList(u8),
+    allocator: std.mem.Allocator,
+    word: wit_layout.CoreWord,
+) !void {
+    try out.appendSlice(allocator, switch (word) {
+        .i32 => "    i32.const 0\n",
+        .i64 => "    i64.const 0\n",
+        .f32 => "    f32.const 0\n",
+        .f64 => "    f64.const 0\n",
+    });
+}
+
+fn recursive_asset_index(recursive: *const value_plan.ValuePlan, path: []const RecordPathSegment) ?usize {
+    for (recursive.linear_assets, 0..) |asset, index| {
+        if (asset.path.len != path.len) continue;
+        var matches = true;
+        for (asset.path, path) |expected, actual| {
+            if (expected != actual.field_index) {
+                matches = false;
+                break;
+            }
+        }
+        if (matches) return index;
+    }
+    return null;
+}
+
+fn emit_recursive_asset_span_guard(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    index: usize,
+) !void {
+    const pointer_local = try std.fmt.allocPrint(allocator, "__recursive_ptr_{d}", .{index});
+    defer allocator.free(pointer_local);
+    const bytes_local = try std.fmt.allocPrint(allocator, "__recursive_bytes_{d}", .{index});
+    defer allocator.free(bytes_local);
+    try emit_span_guard(allocator, out, pointer_local, bytes_local);
 }
 
 fn emit_record_lower_managed_text(
@@ -4773,6 +13373,8 @@ fn append_source_length(
             \\
         , .{ .input_local = input_local }),
         .list_tuple_elements => return error.UnsupportedMarshalShape,
+        .list_record_elements => return error.UnsupportedMarshalShape,
+        .list_variant_elements => return error.UnsupportedMarshalShape,
         .map_entries => return error.UnsupportedMarshalShape,
         .record_fields => return error.UnsupportedMarshalShape,
         .tuple_fields => return error.UnsupportedMarshalShape,
@@ -4825,6 +13427,8 @@ fn append_source_byte(
             \\
         , .{ .input_local = input_local }),
         .list_tuple_elements => return error.UnsupportedMarshalShape,
+        .list_record_elements => return error.UnsupportedMarshalShape,
+        .list_variant_elements => return error.UnsupportedMarshalShape,
         .map_entries => return error.UnsupportedMarshalShape,
         .record_fields => return error.UnsupportedMarshalShape,
         .tuple_fields => return error.UnsupportedMarshalShape,
@@ -5117,6 +13721,25 @@ fn emit_span_guard_branch_to_cleanup(
     try emit_trap_guard_branch_to_cleanup(allocator, out, cleanup_label);
 }
 
+fn emit_nonzero_allocation_guard_branch_to_cleanup(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    pointer_local: []const u8,
+    bytes_local: []const u8,
+    cleanup_label: []const u8,
+) !void {
+    try generated_text.append_fmt_block(allocator, out, 4,
+        \\local.get ${[pointer]s}
+        \\i32.eqz
+        \\local.get ${[bytes]s}
+        \\i32.eqz
+        \\i32.eqz
+        \\i32.and
+        \\
+    , .{ .pointer = pointer_local, .bytes = bytes_local });
+    try emit_trap_guard_branch_to_cleanup(allocator, out, cleanup_label);
+}
+
 fn emit_conditional_cleanup(
     allocator: std.mem.Allocator,
     out: *std.ArrayList(u8),
@@ -5373,6 +13996,253 @@ test "canonical marshal WAT lowers and lifts a list of scalar tuples" {
     try std.testing.expect(std.mem.indexOf(u8, module, "(type $do_list_tuple_element (struct (field $field0 i32) (field $field1 i32)))") != null);
     try std.testing.expect(std.mem.indexOf(u8, module, "(type $do_list_tuple_array (array (mut (ref null $do_list_tuple_element))))") != null);
     try std.testing.expect(std.mem.indexOf(u8, module, "(type $canonical_lower (func (param i32 i32)))") != null);
+}
+
+test "canonical marshal WAT lowers and lifts a list of scalar records" {
+    var code = wit_abi_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer code.deinit();
+    var amount = wit_abi_types.AbiType.scalar(std.testing.allocator, .u64);
+    defer amount.deinit();
+    var entry = try wit_abi_types.AbiType.record(std.testing.allocator, &.{
+        .{ .name = "code", .value = &code },
+        .{ .name = "amount", .value = &amount },
+    });
+    defer entry.deinit();
+    var value = try wit_abi_types.AbiType.list(std.testing.allocator, &entry);
+    defer value.deinit();
+    const measured = marshal.MeasuredNode{
+        .layout = .{ .list = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 16,
+            .element_stride = 16,
+            .element_alignment = 8,
+            .ticket_offset = 0,
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{.{
+            .layout = .{ .record = .{
+                .byte_size = 16,
+                .alignment = 8,
+                .fields = &.{
+                    .{ .name = "code", .offset = 0, .byte_size = 4, .alignment = 4, .indirect = null },
+                    .{ .name = "amount", .offset = 8, .byte_size = 8, .alignment = 8, .indirect = null },
+                },
+            } },
+            .children = &.{
+                .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+                .{ .layout = .{ .scalar = .{ .offset = 8, .byte_size = 8, .alignment = 8, .core_type = .i64 } } },
+            },
+        }},
+    };
+
+    const lower_plan = try marshal.build_sync_value_plan_with_layout(std.testing.allocator, .{
+        .package = "demo:marshal-list-record-wat@1.0.0",
+        .world = "probe",
+        .member = "api.send",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:3939393939393939393939393939393939393939393939393939393939393939",
+    }, &value, .lower, measured);
+    defer marshal.deinit_sync_value_plan(std.testing.allocator, lower_plan);
+    const lower = try emit_sync_marshal_function(std.testing.allocator, &lower_plan, .{});
+    defer std.testing.allocator.free(lower);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "(param $input (ref null $do_list_record_array))") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "struct.get $do_list_record_element $field0") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "i32.const 8\n        i32.add\n        local.get $__list_record_array") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "struct.get $do_list_record_element $field1\n        i64.store") != null);
+    const lower_call = std.mem.indexOf(u8, lower, "call $canonical_call") orelse unreachable;
+    const lower_free = std.mem.lastIndexOf(u8, lower, "call $cabi_realloc") orelse unreachable;
+    try std.testing.expect(lower_call < lower_free);
+
+    const lift_plan = try marshal.build_sync_value_plan_with_layout(std.testing.allocator, .{
+        .package = "demo:marshal-list-record-wat@1.0.0",
+        .world = "probe",
+        .member = "api.receive",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:4949494949494949494949494949494949494949494949494949494949494949",
+    }, &value, .lift, measured);
+    defer marshal.deinit_sync_value_plan(std.testing.allocator, lift_plan);
+    const lift = try emit_sync_marshal_function(std.testing.allocator, &lift_plan, .{});
+    defer std.testing.allocator.free(lift);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "(result (ref null $do_list_record_array))") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "i32.const 8\n        i32.add\n        i64.load") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "struct.new $do_list_record_element") != null);
+    const lift_struct = std.mem.lastIndexOf(u8, lift, "struct.new $do_list_record_element") orelse unreachable;
+    const lift_set = std.mem.indexOf(u8, lift, "array.set $do_list_record_array") orelse unreachable;
+    try std.testing.expect(lift_struct < lift_set);
+}
+
+test "canonical marshal WAT lowers and lifts a list of scalar options" {
+    var payload = wit_abi_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer payload.deinit();
+    var option = try wit_abi_types.AbiType.option(std.testing.allocator, &payload);
+    defer option.deinit();
+    var value = try wit_abi_types.AbiType.list(std.testing.allocator, &option);
+    defer value.deinit();
+
+    const measured = marshal.MeasuredNode{
+        .layout = .{ .list = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 8,
+            .element_stride = 8,
+            .element_alignment = 4,
+            .ticket_offset = 0,
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{.{
+            .layout = .{ .variant = .{
+                .tag_offset = 0,
+                .payload_offset = 4,
+                .byte_size = 8,
+                .alignment = 4,
+                .cases = &.{
+                    .{ .name = "none", .tag = 0, .payload_required = false, .payload = null },
+                    .{ .name = "some", .tag = 1, .payload_required = true, .payload = .{
+                        .offset = 4,
+                        .byte_size = 4,
+                        .alignment = 4,
+                        .core_type = .i32,
+                    } },
+                },
+            } },
+            .children = &.{.{ .layout = .{ .scalar = .{
+                .offset = 0,
+                .byte_size = 4,
+                .alignment = 4,
+                .core_type = .i32,
+            } } }},
+        }},
+    };
+
+    const lower_plan = try marshal.build_sync_value_plan_with_layout(std.testing.allocator, .{
+        .package = "demo:marshal-list-option-wat@1.0.0",
+        .world = "probe",
+        .member = "api.send",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:abababababababababababababababababababababababababababababababab",
+    }, &value, .lower, measured);
+    defer marshal.deinit_sync_value_plan(std.testing.allocator, lower_plan);
+    const lower = try emit_sync_marshal_function(std.testing.allocator, &lower_plan, .{});
+    defer std.testing.allocator.free(lower);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "(param $input (ref null $do_list_variant_array))") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "array.get $do_list_variant_array") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "struct.get $do_variant $tag") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "struct.get $do_variant_i32 $value") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "call $canonical_call") != null);
+    const lower_call = std.mem.indexOf(u8, lower, "call $canonical_call") orelse unreachable;
+    const lower_free = std.mem.lastIndexOf(u8, lower, "call $cabi_realloc") orelse unreachable;
+    try std.testing.expect(lower_call < lower_free);
+
+    const lift_plan = try marshal.build_sync_value_plan_with_layout(std.testing.allocator, .{
+        .package = "demo:marshal-list-option-wat@1.0.0",
+        .world = "probe",
+        .member = "api.receive",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:abababababababababababababababababababababababababababababababab",
+    }, &value, .lift, measured);
+    defer marshal.deinit_sync_value_plan(std.testing.allocator, lift_plan);
+    const lift = try emit_sync_marshal_function(std.testing.allocator, &lift_plan, .{ .function_name = "lift_list_option" });
+    defer std.testing.allocator.free(lift);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "(result (ref null $do_list_variant_array))") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "array.new_default $do_list_variant_array") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "struct.new $do_variant_i32") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "struct.new $do_variant") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "call $canonical_call") != null);
+}
+
+test "canonical marshal WAT lowers and lifts a list option with tuple payload" {
+    var first = wit_abi_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer first.deinit();
+    var second = wit_abi_types.AbiType.scalar(std.testing.allocator, .i64);
+    defer second.deinit();
+    var tuple = try wit_abi_types.AbiType.tuple(std.testing.allocator, &.{ &first, &second });
+    defer tuple.deinit();
+    var option = try wit_abi_types.AbiType.option(std.testing.allocator, &tuple);
+    defer option.deinit();
+    var value = try wit_abi_types.AbiType.list(std.testing.allocator, &option);
+    defer value.deinit();
+
+    const measured = marshal.MeasuredNode{
+        .layout = .{ .list = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 24,
+            .element_stride = 24,
+            .element_alignment = 8,
+            .ticket_offset = 0,
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{.{
+            .layout = .{ .variant = .{
+                .tag_offset = 0,
+                .payload_offset = 8,
+                .byte_size = 24,
+                .alignment = 8,
+                .cases = &.{
+                    .{ .name = "none", .tag = 0, .payload_required = false, .payload = null },
+                    .{ .name = "some", .tag = 1, .payload_required = true, .payload = .{
+                        .offset = 8,
+                        .byte_size = 16,
+                        .alignment = 8,
+                        .core_type = .i64,
+                    } },
+                },
+            } },
+            .children = &.{.{
+                .layout = .{ .tuple = .{
+                    .byte_size = 16,
+                    .alignment = 8,
+                    .fields = &.{
+                        .{ .offset = 0, .byte_size = 4, .alignment = 4 },
+                        .{ .offset = 8, .byte_size = 8, .alignment = 8 },
+                    },
+                } },
+                .children = &.{
+                    .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+                    .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 8, .alignment = 8, .core_type = .i64 } } },
+                },
+            }},
+        }},
+    };
+
+    const lower_plan = try marshal.build_sync_value_plan_with_layout(std.testing.allocator, .{
+        .package = "demo:marshal-list-option-tuple-wat@1.0.0",
+        .world = "probe",
+        .member = "api.send",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:acacacacacacacacacacacacacacacacacacacacacacacacacacacacacacacac",
+    }, &value, .lower, measured);
+    defer marshal.deinit_sync_value_plan(std.testing.allocator, lower_plan);
+    const lower = try emit_sync_marshal_function(std.testing.allocator, &lower_plan, .{});
+    defer std.testing.allocator.free(lower);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "struct.get $do_list_variant_payload_0 $field0") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "struct.get $do_list_variant_payload_0 $field1") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "i32.const 8\n          i32.add") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "ref.as_non_nullref.cast") == null);
+
+    const lift_plan = try marshal.build_sync_value_plan_with_layout(std.testing.allocator, .{
+        .package = "demo:marshal-list-option-tuple-wat@1.0.0",
+        .world = "probe",
+        .member = "api.receive",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:acacacacacacacacacacacacacacacacacacacacacacacacacacacacacacacac",
+    }, &value, .lift, measured);
+    defer marshal.deinit_sync_value_plan(std.testing.allocator, lift_plan);
+    const lift = try emit_sync_marshal_function(std.testing.allocator, &lift_plan, .{ .function_name = "lift_list_option_tuple" });
+    defer std.testing.allocator.free(lift);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "i64.load") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "struct.new $do_list_variant_payload_0") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "struct.new $do_variant") != null);
 }
 
 test "canonical marshal WAT emits every supported scalar list shape" {
@@ -6671,13 +15541,15 @@ test "canonical marshal WAT keeps unsupported shapes rejected" {
     defer right.deinit();
     var tuple = try @import("wit_abi_types.zig").AbiType.tuple(std.testing.allocator, &.{ &left, &right });
     defer tuple.deinit();
-    try std.testing.expectError(error.UnsupportedMarshalShape, marshal.build_sync_value_plan(std.testing.allocator, .{
+    const plan = try marshal.build_sync_value_plan(std.testing.allocator, .{
         .package = "example:host@0.1.0",
         .world = "host",
         .member = "tuple",
         .revision = "wasm-tools-1.255.0",
         .schema_hash = "sha256:tuple-v1",
-    }, &tuple, .lower));
+    }, &tuple, .lower);
+    defer marshal.deinit_sync_value_plan(std.testing.allocator, plan);
+    try std.testing.expectError(error.MeasuredLayoutRequired, marshal_ops.build_sync_memory_plan(&plan));
 }
 
 test "canonical marshal WAT lowers and lifts a scalar tuple" {
@@ -6740,6 +15612,361 @@ test "canonical marshal WAT lowers and lifts a scalar tuple" {
     try std.testing.expect(std.mem.indexOf(u8, lift, "(result (ref null $do_tuple))") != null);
     try std.testing.expect(std.mem.indexOf(u8, lift, "call $canonical_call") != null);
     try std.testing.expect(std.mem.indexOf(u8, lift, "struct.new $do_tuple") != null);
+}
+
+test "canonical marshal WAT lowers and lifts a scalar option inside a tuple" {
+    var scalar = wit_abi_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer scalar.deinit();
+    var option = try wit_abi_types.AbiType.option(std.testing.allocator, &scalar);
+    defer option.deinit();
+    var tail = wit_abi_types.AbiType.scalar(std.testing.allocator, .i64);
+    defer tail.deinit();
+    var value = try wit_abi_types.AbiType.tuple(std.testing.allocator, &.{ &scalar, &option, &tail });
+    defer value.deinit();
+
+    const measured = marshal.MeasuredNode{
+        .layout = .{ .tuple = .{
+            .byte_size = 24,
+            .alignment = 8,
+            .fields = &.{
+                .{ .offset = 0, .byte_size = 4, .alignment = 4 },
+                .{ .offset = 8, .byte_size = 8, .alignment = 4 },
+                .{ .offset = 16, .byte_size = 8, .alignment = 8 },
+            },
+        } },
+        .children = &.{
+            .{ .layout = .{ .scalar = .{
+                .offset = 0,
+                .byte_size = 4,
+                .alignment = 4,
+                .core_type = .i32,
+            } } },
+            .{ .layout = .{ .variant = .{
+                .tag_offset = 0,
+                .payload_offset = 4,
+                .byte_size = 8,
+                .alignment = 4,
+                .cases = &.{
+                    .{ .name = "none", .tag = 0, .payload_required = false, .payload = null },
+                    .{ .name = "some", .tag = 1, .payload_required = true, .payload = .{
+                        .offset = 4,
+                        .byte_size = 4,
+                        .alignment = 4,
+                        .core_type = .i32,
+                    } },
+                },
+            } }, .children = &.{.{ .layout = .{ .scalar = .{
+                .offset = 0,
+                .byte_size = 4,
+                .alignment = 4,
+                .core_type = .i32,
+            } } }} },
+            .{ .layout = .{ .scalar = .{
+                .offset = 0,
+                .byte_size = 8,
+                .alignment = 8,
+                .core_type = .i64,
+            } } },
+        },
+    };
+
+    const lower_plan = try marshal.build_sync_value_plan_with_layout(std.testing.allocator, .{
+        .package = "demo:marshal-tuple-option@1.0.0",
+        .world = "probe",
+        .member = "api.send",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:abababababababababababababababababababababababababababababababab",
+    }, &value, .lower, measured);
+    defer marshal.deinit_sync_value_plan(std.testing.allocator, lower_plan);
+    const lower = try emit_sync_marshal_function(std.testing.allocator, &lower_plan, .{});
+    defer std.testing.allocator.free(lower);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "struct.get $do_variant $tag") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "struct.get $do_variant $payload") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "call $canonical_call") != null);
+
+    const lift_plan = try marshal.build_sync_value_plan_with_layout(std.testing.allocator, .{
+        .package = "demo:marshal-tuple-option@1.0.0",
+        .world = "probe",
+        .member = "api.receive",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:abababababababababababababababababababababababababababababababab",
+    }, &value, .lift, measured);
+    defer marshal.deinit_sync_value_plan(std.testing.allocator, lift_plan);
+    const lift = try emit_sync_marshal_function(std.testing.allocator, &lift_plan, .{ .function_name = "lift_tuple_option" });
+    defer std.testing.allocator.free(lift);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "struct.new $do_variant_i32") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "struct.new $do_variant") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "call $canonical_call") != null);
+}
+
+test "canonical marshal WAT lowers and lifts a scalar option inside a record" {
+    var id = wit_abi_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer id.deinit();
+    var payload = wit_abi_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer payload.deinit();
+    var status = try wit_abi_types.AbiType.option(std.testing.allocator, &payload);
+    defer status.deinit();
+    var value = try wit_abi_types.AbiType.record(std.testing.allocator, &.{
+        .{ .name = "id", .value = &id },
+        .{ .name = "status", .value = &status },
+    });
+    defer value.deinit();
+
+    const measured = marshal.MeasuredNode{
+        .layout = .{ .record = .{
+            .byte_size = 12,
+            .alignment = 4,
+            .fields = &.{
+                .{ .name = "id", .offset = 0, .byte_size = 4, .alignment = 4, .indirect = null },
+                .{ .name = "status", .offset = 4, .byte_size = 8, .alignment = 4, .indirect = null },
+            },
+        } },
+        .children = &.{
+            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+            .{ .layout = .{ .variant = .{
+                .tag_offset = 0,
+                .payload_offset = 4,
+                .byte_size = 8,
+                .alignment = 4,
+                .cases = &.{
+                    .{ .name = "none", .tag = 0, .payload_required = false, .payload = null },
+                    .{ .name = "some", .tag = 1, .payload_required = true, .payload = .{
+                        .offset = 4,
+                        .byte_size = 4,
+                        .alignment = 4,
+                        .core_type = .i32,
+                    } },
+                },
+            } }, .children = &.{.{ .layout = .{ .scalar = .{
+                .offset = 0,
+                .byte_size = 4,
+                .alignment = 4,
+                .core_type = .i32,
+            } } }} },
+        },
+    };
+
+    const lower_plan = try marshal.build_sync_value_plan_with_layout(std.testing.allocator, .{
+        .package = "demo:marshal-record-option@1.0.0",
+        .world = "probe",
+        .member = "api.send",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:dededededededededededededededededededededededededededededededede",
+    }, &value, .lower, measured);
+    defer marshal.deinit_sync_value_plan(std.testing.allocator, lower_plan);
+    const lower = try emit_sync_marshal_function(std.testing.allocator, &lower_plan, .{});
+    defer std.testing.allocator.free(lower);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "struct.get $do_record $field0") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "struct.get $do_record $field1") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "struct.get $do_variant $tag") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "call $canonical_call") != null);
+
+    const lift_plan = try marshal.build_sync_value_plan_with_layout(std.testing.allocator, .{
+        .package = "demo:marshal-record-option@1.0.0",
+        .world = "probe",
+        .member = "api.receive",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:dededededededededededededededededededededededededededededededede",
+    }, &value, .lift, measured);
+    defer marshal.deinit_sync_value_plan(std.testing.allocator, lift_plan);
+    const lift = try emit_sync_marshal_function(std.testing.allocator, &lift_plan, .{ .function_name = "lift_record_option" });
+    defer std.testing.allocator.free(lift);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "struct.new $do_variant_i32") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "struct.new $do_record") != null);
+
+    const module = try marshal_module.emit_sync_marshal_module(std.testing.allocator, &lower_plan, .{
+        .direction = .lower,
+        .canonical_import_module = "demo:marshal-record-option/api@1.0.0",
+        .canonical_import_name = "send",
+    });
+    defer std.testing.allocator.free(module);
+    try std.testing.expect(std.mem.indexOf(u8, module, "(type $do_record (struct (field $field0 i32) (field $field1 (ref null $do_variant))))") != null);
+}
+
+test "canonical marshal WAT lowers and lifts a nested scalar option inside a tuple" {
+    var scalar = wit_abi_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer scalar.deinit();
+    var inner = try wit_abi_types.AbiType.option(std.testing.allocator, &scalar);
+    defer inner.deinit();
+    var outer = try wit_abi_types.AbiType.option(std.testing.allocator, &inner);
+    defer outer.deinit();
+    var value = try wit_abi_types.AbiType.tuple(std.testing.allocator, &.{ &scalar, &outer });
+    defer value.deinit();
+
+    const measured = marshal.MeasuredNode{
+        .layout = .{ .tuple = .{
+            .byte_size = 16,
+            .alignment = 4,
+            .fields = &.{
+                .{ .offset = 0, .byte_size = 4, .alignment = 4 },
+                .{ .offset = 4, .byte_size = 12, .alignment = 4 },
+            },
+        } },
+        .children = &.{
+            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+            .{
+                .layout = .{ .variant = .{
+                    .tag_offset = 0,
+                    .payload_offset = 4,
+                    .byte_size = 12,
+                    .alignment = 4,
+                    .cases = &.{
+                        .{ .name = "none", .tag = 0, .payload_required = false, .payload = null },
+                        .{ .name = "some", .tag = 1, .payload_required = true, .payload = .{ .offset = 4, .byte_size = 8, .alignment = 4, .core_type = .i32 } },
+                    },
+                } },
+                .children = &.{.{
+                    .layout = .{ .variant = .{
+                        .tag_offset = 0,
+                        .payload_offset = 4,
+                        .byte_size = 8,
+                        .alignment = 4,
+                        .cases = &.{
+                            .{ .name = "none", .tag = 0, .payload_required = false, .payload = null },
+                            .{ .name = "some", .tag = 1, .payload_required = true, .payload = .{ .offset = 4, .byte_size = 4, .alignment = 4, .core_type = .i32 } },
+                        },
+                    } },
+                    .children = &.{.{ .layout = .{ .scalar = .{
+                        .offset = 0,
+                        .byte_size = 4,
+                        .alignment = 4,
+                        .core_type = .i32,
+                    } } }},
+                }},
+            },
+        },
+    };
+
+    const lower_plan = try marshal.build_sync_value_plan_with_layout(std.testing.allocator, .{
+        .package = "demo:marshal-tuple-nested-option@1.0.0",
+        .world = "probe",
+        .member = "api.send",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+    }, &value, .lower, measured);
+    defer marshal.deinit_sync_value_plan(std.testing.allocator, lower_plan);
+    const lower = try emit_sync_marshal_function(std.testing.allocator, &lower_plan, .{});
+    defer std.testing.allocator.free(lower);
+    try std.testing.expectEqual(@as(usize, 2), std.mem.count(u8, lower, "struct.get $do_variant $tag"));
+
+    const lower_module = try marshal_module.emit_sync_marshal_module(std.testing.allocator, &lower_plan, .{
+        .direction = .lower,
+        .canonical_import_module = "demo:marshal-tuple-nested-option/api@1.0.0",
+        .canonical_import_name = "send",
+    });
+    defer std.testing.allocator.free(lower_module);
+    try std.testing.expect(std.mem.indexOf(u8, lower_module, "(type $do_variant_i32") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower_module, "(field $field1 (ref null $do_variant))") != null);
+
+    const lift_plan = try marshal.build_sync_value_plan_with_layout(std.testing.allocator, .{
+        .package = "demo:marshal-tuple-nested-option@1.0.0",
+        .world = "probe",
+        .member = "api.receive",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+    }, &value, .lift, measured);
+    defer marshal.deinit_sync_value_plan(std.testing.allocator, lift_plan);
+    const lift = try emit_sync_marshal_function(std.testing.allocator, &lift_plan, .{ .function_name = "lift_nested_option" });
+    defer std.testing.allocator.free(lift);
+    try std.testing.expectEqual(@as(usize, 2), std.mem.count(u8, lift, "struct.new $do_variant\n"));
+    try std.testing.expect(std.mem.indexOf(u8, lift, "struct.new $do_variant_i32") != null);
+
+    const lift_module = try marshal_module.emit_sync_marshal_module(std.testing.allocator, &lift_plan, .{
+        .direction = .lift,
+        .canonical_import_module = "demo:marshal-tuple-nested-option/api@1.0.0",
+        .canonical_import_name = "receive",
+    });
+    defer std.testing.allocator.free(lift_module);
+    try std.testing.expect(std.mem.indexOf(u8, lift_module, "(result (ref null $do_tuple))") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift_module, "(type $do_variant (struct") != null);
+}
+
+test "canonical marshal WAT lowers and lifts a tuple payload inside a variant field" {
+    var first = wit_abi_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer first.deinit();
+    var second = wit_abi_types.AbiType.scalar(std.testing.allocator, .i64);
+    defer second.deinit();
+    var payload = try wit_abi_types.AbiType.tuple(std.testing.allocator, &.{ &first, &second });
+    defer payload.deinit();
+    var value_option = try wit_abi_types.AbiType.option(std.testing.allocator, &payload);
+    defer value_option.deinit();
+    var value = try wit_abi_types.AbiType.tuple(std.testing.allocator, &.{&value_option});
+    defer value.deinit();
+
+    const measured = marshal.MeasuredNode{
+        .layout = .{ .tuple = .{
+            .byte_size = 24,
+            .alignment = 8,
+            .fields = &.{.{ .offset = 0, .byte_size = 24, .alignment = 8 }},
+        } },
+        .children = &.{.{
+            .layout = .{ .variant = .{
+                .tag_offset = 0,
+                .payload_offset = 8,
+                .byte_size = 24,
+                .alignment = 8,
+                .cases = &.{
+                    .{ .name = "none", .tag = 0, .payload_required = false, .payload = null },
+                    .{ .name = "some", .tag = 1, .payload_required = true, .payload = .{
+                        .offset = 8,
+                        .byte_size = 16,
+                        .alignment = 8,
+                        .core_type = .i64,
+                    } },
+                },
+            } },
+            .children = &.{.{
+                .layout = .{ .tuple = .{
+                    .byte_size = 16,
+                    .alignment = 8,
+                    .fields = &.{
+                        .{ .offset = 0, .byte_size = 4, .alignment = 4 },
+                        .{ .offset = 8, .byte_size = 8, .alignment = 8 },
+                    },
+                } },
+                .children = &.{
+                    .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+                    .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 8, .alignment = 8, .core_type = .i64 } } },
+                },
+            }},
+        }},
+    };
+
+    const lower_plan = try marshal.build_sync_value_plan_with_layout(std.testing.allocator, .{
+        .package = "demo:marshal-variant-tuple-payload@1.0.0",
+        .world = "probe",
+        .member = "api.send",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef",
+    }, &value, .lower, measured);
+    defer marshal.deinit_sync_value_plan(std.testing.allocator, lower_plan);
+    const lower = try emit_sync_marshal_function(std.testing.allocator, &lower_plan, .{ .root_type_name = "do_tuple" });
+    defer std.testing.allocator.free(lower);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "struct.get $do_variant $payload") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "ref.cast") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "call $canonical_call") != null);
+
+    const lift_plan = try marshal.build_sync_value_plan_with_layout(std.testing.allocator, .{
+        .package = "demo:marshal-variant-tuple-payload@1.0.0",
+        .world = "probe",
+        .member = "api.receive",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef",
+    }, &value, .lift, measured);
+    defer marshal.deinit_sync_value_plan(std.testing.allocator, lift_plan);
+    const lift = try emit_sync_marshal_function(std.testing.allocator, &lift_plan, .{ .root_type_name = "do_tuple" });
+    defer std.testing.allocator.free(lift);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "struct.new $do_variant") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "struct.new $do_tuple_variant_payload") != null);
+
+    const module = try marshal_module.emit_sync_marshal_module(std.testing.allocator, &lower_plan, .{
+        .direction = .lower,
+        .canonical_import_module = "demo:marshal-variant-tuple-payload/api@1.0.0",
+        .canonical_import_name = "send",
+    });
+    defer std.testing.allocator.free(module);
+    try std.testing.expect(std.mem.indexOf(u8, module, "(type $do_tuple_variant_payload_0 (struct") != null);
+    try std.testing.expect(std.mem.indexOf(u8, module, "(type $do_tuple (struct (field $field0 (ref null $do_variant))))") != null);
 }
 
 test "canonical marshal WAT flattens nested scalar tuple values" {
@@ -6806,6 +16033,425 @@ test "canonical marshal WAT flattens nested scalar tuple values" {
     defer std.testing.allocator.free(lift);
     try std.testing.expect(std.mem.indexOf(u8, lift, "struct.new $do_tuple_1") != null);
     try std.testing.expect(std.mem.indexOf(u8, lift, "struct.new $do_tuple\n") != null);
+}
+
+test "canonical marshal WAT lowers and lifts a tuple containing a padded record" {
+    var id = wit_abi_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer id.deinit();
+    var score = wit_abi_types.AbiType.scalar(std.testing.allocator, .u64);
+    defer score.deinit();
+    var suffix = wit_abi_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer suffix.deinit();
+    var record = try wit_abi_types.AbiType.record(std.testing.allocator, &.{
+        .{ .name = "score", .value = &score },
+        .{ .name = "suffix", .value = &suffix },
+    });
+    defer record.deinit();
+    var source = try wit_abi_types.AbiType.tuple(std.testing.allocator, &.{ &id, &record });
+    defer source.deinit();
+
+    const measured = marshal.MeasuredNode{
+        .layout = .{ .tuple = .{
+            .byte_size = 24,
+            .alignment = 8,
+            .fields = &.{
+                .{ .offset = 0, .byte_size = 4, .alignment = 4 },
+                .{ .offset = 8, .byte_size = 16, .alignment = 8 },
+            },
+        } },
+        .children = &.{
+            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+            .{
+                .layout = .{ .record = .{
+                    .byte_size = 16,
+                    .alignment = 8,
+                    .fields = &.{
+                        .{ .name = "score", .offset = 0, .byte_size = 8, .alignment = 8, .indirect = null },
+                        .{ .name = "suffix", .offset = 8, .byte_size = 4, .alignment = 4, .indirect = null },
+                    },
+                } },
+                .children = &.{
+                    .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 8, .alignment = 8, .core_type = .i64 } } },
+                    .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+                },
+            },
+        },
+    };
+
+    const lower_plan = try marshal.build_sync_value_plan_with_layout(std.testing.allocator, .{
+        .package = "demo:marshal-tuple-record@1.0.0",
+        .world = "probe",
+        .member = "api.exchange",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:abababababababababababababababababababababababababababababababab",
+    }, &source, .lower, measured);
+    defer marshal.deinit_sync_value_plan(std.testing.allocator, lower_plan);
+    const lower = try emit_sync_marshal_function(std.testing.allocator, &lower_plan, .{ .root_type_name = "do_tuple" });
+    defer std.testing.allocator.free(lower);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "struct.get $do_tuple_1_record $field0") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "struct.get $do_tuple_1_record $field1") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "call $canonical_call") != null);
+
+    const lift_plan = try marshal.build_sync_value_plan_with_layout(std.testing.allocator, .{
+        .package = "demo:marshal-tuple-record@1.0.0",
+        .world = "probe",
+        .member = "api.exchange",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:abababababababababababababababababababababababababababababababab",
+    }, &source, .lift, measured);
+    defer marshal.deinit_sync_value_plan(std.testing.allocator, lift_plan);
+    const lift = try emit_sync_marshal_function(std.testing.allocator, &lift_plan, .{ .root_type_name = "do_tuple" });
+    defer std.testing.allocator.free(lift);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "struct.new $do_tuple_1_record") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "struct.new $do_tuple\n") != null);
+
+    const module = try marshal_module.emit_sync_marshal_module(std.testing.allocator, &lower_plan, .{
+        .direction = .lower,
+        .canonical_import_module = "demo:marshal-tuple-record/api@1.0.0",
+        .canonical_import_name = "exchange",
+    });
+    defer std.testing.allocator.free(module);
+    try std.testing.expect(std.mem.indexOf(u8, module, "(type $do_tuple_1_record (struct (field $field0 i64) (field $field1 i32)))") != null);
+}
+
+test "canonical marshal WAT names records by their full nested tuple path" {
+    var id = wit_abi_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer id.deinit();
+    var score = wit_abi_types.AbiType.scalar(std.testing.allocator, .u64);
+    defer score.deinit();
+    var record = try wit_abi_types.AbiType.record(std.testing.allocator, &.{.{ .name = "score", .value = &score }});
+    defer record.deinit();
+    var nested = try wit_abi_types.AbiType.tuple(std.testing.allocator, &.{&record});
+    defer nested.deinit();
+    var source = try wit_abi_types.AbiType.tuple(std.testing.allocator, &.{ &id, &nested });
+    defer source.deinit();
+
+    const measured = marshal.MeasuredNode{
+        .layout = .{ .tuple = .{
+            .byte_size = 16,
+            .alignment = 8,
+            .fields = &.{
+                .{ .offset = 0, .byte_size = 4, .alignment = 4 },
+                .{ .offset = 8, .byte_size = 8, .alignment = 8 },
+            },
+        } },
+        .children = &.{
+            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+            .{
+                .layout = .{ .tuple = .{
+                    .byte_size = 8,
+                    .alignment = 8,
+                    .fields = &.{.{ .offset = 0, .byte_size = 8, .alignment = 8 }},
+                } },
+                .children = &.{.{
+                    .layout = .{ .record = .{
+                        .byte_size = 8,
+                        .alignment = 8,
+                        .fields = &.{.{ .name = "score", .offset = 0, .byte_size = 8, .alignment = 8, .indirect = null }},
+                    } },
+                    .children = &.{.{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 8, .alignment = 8, .core_type = .i64 } } }},
+                }},
+            },
+        },
+    };
+
+    const plan = try marshal.build_sync_value_plan_with_layout(std.testing.allocator, .{
+        .package = "demo:marshal-nested-tuple-record@1.0.0",
+        .world = "probe",
+        .member = "api.exchange",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+    }, &source, .lower, measured);
+    defer marshal.deinit_sync_value_plan(std.testing.allocator, plan);
+
+    const lower = try emit_sync_marshal_function(std.testing.allocator, &plan, .{ .root_type_name = "do_tuple" });
+    defer std.testing.allocator.free(lower);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "struct.get $do_tuple_1_0_record $field0") != null);
+
+    const module = try marshal_module.emit_sync_marshal_module(std.testing.allocator, &plan, .{
+        .direction = .lower,
+        .canonical_import_module = "demo:marshal-nested-tuple-record/api@1.0.0",
+        .canonical_import_name = "exchange",
+    });
+    defer std.testing.allocator.free(module);
+    try std.testing.expect(std.mem.indexOf(u8, module, "(type $do_tuple_1_0_record (struct (field $field0 i64)))") != null);
+}
+
+test "canonical marshal WAT lowers and lifts multiple lists inside a tuple record" {
+    var id = wit_abi_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer id.deinit();
+    var byte = wit_abi_types.AbiType.scalar(std.testing.allocator, .u8);
+    defer byte.deinit();
+    var bytes = try wit_abi_types.AbiType.list(std.testing.allocator, &byte);
+    defer bytes.deinit();
+    var value = wit_abi_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer value.deinit();
+    var values = try wit_abi_types.AbiType.list(std.testing.allocator, &value);
+    defer values.deinit();
+    var marker = wit_abi_types.AbiType.scalar(std.testing.allocator, .u64);
+    defer marker.deinit();
+    var record = try wit_abi_types.AbiType.record(std.testing.allocator, &.{
+        .{ .name = "bytes", .value = &bytes },
+        .{ .name = "values", .value = &values },
+        .{ .name = "marker", .value = &marker },
+    });
+    defer record.deinit();
+    var source = try wit_abi_types.AbiType.tuple(std.testing.allocator, &.{ &id, &record });
+    defer source.deinit();
+
+    const byte_list = marshal.MeasuredNode{
+        .layout = .{ .list = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 1,
+            .element_stride = 1,
+            .element_alignment = 1,
+            .ticket_offset = 0,
+            .capacity = 4,
+            .accepted_lengths = &.{ 0, 4 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{.{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 1, .alignment = 1, .core_type = .i32 } } }},
+    };
+    const value_list = marshal.MeasuredNode{
+        .layout = .{ .list = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 4,
+            .element_stride = 4,
+            .element_alignment = 4,
+            .ticket_offset = 0,
+            .capacity = 3,
+            .accepted_lengths = &.{ 0, 3 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{.{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } }},
+    };
+    const record_measured = marshal.MeasuredNode{
+        .layout = .{ .record = .{
+            .byte_size = 24,
+            .alignment = 8,
+            .fields = &.{
+                .{ .name = "bytes", .offset = 0, .byte_size = 8, .alignment = 4, .indirect = null },
+                .{ .name = "values", .offset = 8, .byte_size = 8, .alignment = 4, .indirect = null },
+                .{ .name = "marker", .offset = 16, .byte_size = 8, .alignment = 8, .indirect = null },
+            },
+        } },
+        .children = &.{
+            byte_list,
+            value_list,
+            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 8, .alignment = 8, .core_type = .i64 } } },
+        },
+    };
+    const lower_measured = marshal.MeasuredNode{
+        .layout = .{ .tuple = .{
+            .byte_size = 32,
+            .alignment = 8,
+            .fields = &.{
+                .{ .offset = 0, .byte_size = 4, .alignment = 4 },
+                .{ .offset = 8, .byte_size = 24, .alignment = 8 },
+            },
+        } },
+        .children = &.{
+            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+            record_measured,
+        },
+    };
+    const lift_measured = marshal.MeasuredNode{
+        .layout = .{ .tuple = .{
+            .byte_size = 32,
+            .alignment = 8,
+            .fields = &.{
+                .{ .offset = 0, .byte_size = 4, .alignment = 4 },
+                .{ .offset = 8, .byte_size = 24, .alignment = 8 },
+            },
+            .indirect = .{ .core_words = &.{.i32}, .allocation = .cabi_realloc, .free = .cabi_realloc },
+        } },
+        .children = &.{
+            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+            record_measured,
+        },
+    };
+
+    const lower_plan = try marshal.build_sync_value_plan_with_layout(std.testing.allocator, .{
+        .package = "demo:marshal-tuple-record-lists@1.0.0",
+        .world = "probe",
+        .member = "api.exchange",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:dededededededededededededededededededededededededededededededede",
+    }, &source, .lower, lower_measured);
+    defer marshal.deinit_sync_value_plan(std.testing.allocator, lower_plan);
+    const lower = try emit_sync_marshal_function(std.testing.allocator, &lower_plan, .{ .root_type_name = "do_tuple" });
+    defer std.testing.allocator.free(lower);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "struct.get $do_tuple_1_record $field0") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "struct.get $do_tuple_1_record $field1") != null);
+    const lower_first_free = std.mem.lastIndexOf(u8, lower, "local.get $__tuple_list_pointer_1") orelse return error.TestExpectedEqual;
+    const lower_second_free = std.mem.lastIndexOf(u8, lower, "local.get $__tuple_list_pointer_0") orelse return error.TestExpectedEqual;
+    try std.testing.expect(lower_first_free < lower_second_free);
+
+    const lift_plan = try marshal.build_sync_value_plan_with_layout(std.testing.allocator, .{
+        .package = "demo:marshal-tuple-record-lists@1.0.0",
+        .world = "probe",
+        .member = "api.exchange",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:dededededededededededededededededededededededededededededededede",
+    }, &source, .lift, lift_measured);
+    defer marshal.deinit_sync_value_plan(std.testing.allocator, lift_plan);
+    const lift = try emit_sync_marshal_function(std.testing.allocator, &lift_plan, .{ .root_type_name = "do_tuple" });
+    defer std.testing.allocator.free(lift);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "i32.const 8\n    i32.add\n    i32.load") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "i32.const 16\n    i32.add\n    i32.load") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "struct.new $do_tuple_1_record") != null);
+
+    const module = try marshal_module.emit_sync_marshal_module(std.testing.allocator, &lower_plan, .{
+        .direction = .lower,
+        .canonical_import_module = "demo:marshal-tuple-record-lists/api@1.0.0",
+        .canonical_import_name = "exchange",
+    });
+    defer std.testing.allocator.free(module);
+    try std.testing.expect(std.mem.indexOf(u8, module, "(field $field0 (ref null $do_u8))") != null);
+    try std.testing.expect(std.mem.indexOf(u8, module, "(field $field1 (ref null $do_u32))") != null);
+}
+
+test "canonical marshal WAT recursively lowers a u64 map inside a tuple" {
+    var id = wit_abi_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer id.deinit();
+    var key = wit_abi_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer key.deinit();
+    var value = wit_abi_types.AbiType.scalar(std.testing.allocator, .u64);
+    defer value.deinit();
+    var map_type = try wit_abi_types.AbiType.map(std.testing.allocator, &key, &value);
+    defer map_type.deinit();
+    var source = try wit_abi_types.AbiType.tuple(std.testing.allocator, &.{ &id, &map_type });
+    defer source.deinit();
+
+    const measured = marshal.MeasuredNode{
+        .layout = .{ .tuple = .{
+            .byte_size = 16,
+            .alignment = 8,
+            .fields = &.{
+                .{ .offset = 0, .byte_size = 4, .alignment = 4 },
+                .{ .offset = 8, .byte_size = 8, .alignment = 4 },
+            },
+        } },
+        .children = &.{
+            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+            .{
+                .layout = .{ .map = .{
+                    .pointer_offset = 0,
+                    .length_offset = 4,
+                    .element_byte_size = 16,
+                    .element_stride = 16,
+                    .element_alignment = 8,
+                    .key = .{ .offset = 0, .byte_size = 4, .alignment = 4, .indirect = null },
+                    .value = .{ .offset = 8, .byte_size = 8, .alignment = 8, .indirect = null },
+                    .capacity = 2,
+                    .accepted_lengths = &.{ 0, 2 },
+                    .allocation = .cabi_realloc,
+                    .free = .cabi_realloc,
+                } },
+                .children = &.{
+                    .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+                    .{ .layout = .{ .scalar = .{ .offset = 8, .byte_size = 8, .alignment = 8, .core_type = .i64 } } },
+                },
+            },
+        },
+    };
+    const plan = try marshal.build_sync_value_plan_with_layout(std.testing.allocator, .{
+        .package = "demo:marshal-tuple-map@1.0.0",
+        .world = "probe",
+        .member = "api.exchange",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef",
+    }, &source, .lower, measured);
+    defer marshal.deinit_sync_value_plan(std.testing.allocator, plan);
+
+    const lower = try emit_sync_marshal_function(std.testing.allocator, &plan, .{ .root_type_name = "do_tuple" });
+    defer std.testing.allocator.free(lower);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "struct.get $do_tuple $field1") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "array.get $do_tuple_1_map_keys") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "array.get $do_tuple_1_map_values") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "i64.store") != null);
+    const allocation_position = std.mem.indexOf(u8, lower, "call $cabi_realloc") orelse return error.TestExpectedEqual;
+    const bounds_position = std.mem.indexOfPos(u8, lower, allocation_position, "memory.size") orelse return error.TestExpectedEqual;
+    const copy_position = std.mem.indexOfPos(u8, lower, bounds_position, "i64.store") orelse return error.TestExpectedEqual;
+    try std.testing.expect(allocation_position < bounds_position and bounds_position < copy_position);
+
+    const module = try marshal_module.emit_sync_marshal_module(std.testing.allocator, &plan, .{
+        .direction = .lower,
+        .canonical_import_module = "demo:marshal-tuple-map/api@1.0.0",
+        .canonical_import_name = "exchange",
+    });
+    defer std.testing.allocator.free(module);
+    try std.testing.expect(std.mem.indexOf(u8, module, "(type $do_tuple_1_map_keys (array (mut i32)))") != null);
+    try std.testing.expect(std.mem.indexOf(u8, module, "(type $do_tuple_1_map_values (array (mut i64)))") != null);
+    try std.testing.expect(std.mem.indexOf(u8, module, "(field $field1 (ref null $do_tuple_1_map))") != null);
+
+    const lift_measured = marshal.MeasuredNode{
+        .layout = .{ .tuple = .{
+            .byte_size = 16,
+            .alignment = 8,
+            .fields = &.{
+                .{ .offset = 0, .byte_size = 4, .alignment = 4 },
+                .{ .offset = 8, .byte_size = 8, .alignment = 4 },
+            },
+            .indirect = .{ .core_words = &.{.i32}, .allocation = .cabi_realloc, .free = .cabi_realloc },
+        } },
+        .children = measured.children,
+    };
+    const lift_plan = try marshal.build_sync_value_plan_with_layout(std.testing.allocator, .{
+        .package = "demo:marshal-tuple-map@1.0.0",
+        .world = "probe",
+        .member = "api.exchange",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef",
+    }, &source, .lift, lift_measured);
+    defer marshal.deinit_sync_value_plan(std.testing.allocator, lift_plan);
+    const lift = try emit_sync_marshal_function(std.testing.allocator, &lift_plan, .{ .root_type_name = "do_tuple" });
+    defer std.testing.allocator.free(lift);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "i64.load") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "array.set $do_tuple_1_map_values") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "struct.new $do_tuple_1_map") != null);
+    const lift_bounds = std.mem.indexOf(u8, lift, "memory.size") orelse return error.TestExpectedEqual;
+    const lift_free = std.mem.indexOfPos(u8, lift, lift_bounds, "call $cabi_realloc") orelse return error.TestExpectedEqual;
+    const lift_construct = std.mem.indexOfPos(u8, lift, lift_free, "struct.new $do_tuple_1_map") orelse return error.TestExpectedEqual;
+    try std.testing.expect(lift_bounds < lift_free and lift_free < lift_construct);
+    const lift_module = try marshal_module.emit_sync_marshal_module(std.testing.allocator, &lift_plan, .{
+        .direction = .lift,
+        .canonical_import_module = "demo:marshal-tuple-map/api@1.0.0",
+        .canonical_import_name = "exchange",
+    });
+    defer std.testing.allocator.free(lift_module);
+    try std.testing.expect(std.mem.indexOf(u8, lift_module, "(type $do_tuple_1_map_keys (array (mut i32)))") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift_module, "(type $do_tuple_1_map_values (array (mut i64)))") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift_module, "(type $canonical_lift (func (param i32)))") != null);
+}
+
+test "tuple linear cleanup merges list and map paths in reverse order" {
+    const lists = [_]marshal_ops.TupleLinearList{
+        .{ .field_index = 0, .path = &.{0}, .scalar_kind = .u8, .element_stride = 1, .element_alignment = 1, .pointer_offset = 0, .length_offset = 4 },
+        .{ .field_index = 2, .path = &.{2}, .scalar_kind = .u32, .element_stride = 4, .element_alignment = 4, .pointer_offset = 0, .length_offset = 4 },
+    };
+    const maps = [_]marshal_ops.TupleLinearMap{
+        .{ .path = &.{1}, .key_kind = .u32, .value_kind = .u64, .element_stride = 16, .element_alignment = 8, .pointer_offset = 0, .length_offset = 4, .key_offset = 0, .value_offset = 8 },
+    };
+    const memory_plan = marshal_ops.MemoryPlan{
+        .direction = .lower,
+        .copy_shape = .tuple_fields,
+        .element_stride = 0,
+        .tuple_linear_lists = &lists,
+        .tuple_linear_maps = &maps,
+        .operations = &.{},
+    };
+    var wat = std.ArrayList(u8).empty;
+    defer wat.deinit(std.testing.allocator);
+    try emit_tuple_linear_cleanup(std.testing.allocator, &wat, &memory_plan, "cabi_realloc");
+    const last_list = std.mem.indexOf(u8, wat.items, "local.get $__tuple_list_pointer_1") orelse return error.TestExpectedEqual;
+    const map = std.mem.indexOf(u8, wat.items, "local.get $__tuple_map_pointer_0") orelse return error.TestExpectedEqual;
+    const first_list = std.mem.indexOf(u8, wat.items, "local.get $__tuple_list_pointer_0") orelse return error.TestExpectedEqual;
+    try std.testing.expect(last_list < map and map < first_list);
 }
 
 test "canonical marshal WAT lowers a tuple with a measured byte list child" {
@@ -7546,4 +17192,3001 @@ test "canonical marshal WAT dispatches nested option payload with text sibling" 
     try std.testing.expect(std.mem.indexOf(u8, lift_wat, "local.set $__variant_nested") != null);
     try std.testing.expect(std.mem.indexOf(u8, lift_wat, "struct.new $do_variant") != null);
     try std.testing.expect(std.mem.indexOf(u8, lift_wat, "call $cabi_realloc") != null);
+}
+
+test "canonical marshal WAT lowers a record with multiple measured field indirect assets" {
+    var first = wit_abi_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer first.deinit();
+    var second = wit_abi_types.AbiType.scalar(std.testing.allocator, .i64);
+    defer second.deinit();
+    var third = wit_abi_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer third.deinit();
+    var source = try wit_abi_types.AbiType.record(std.testing.allocator, &.{
+        .{ .name = "first", .value = &first },
+        .{ .name = "second", .value = &second },
+        .{ .name = "third", .value = &third },
+    });
+    defer source.deinit();
+
+    const measured = marshal.MeasuredNode{
+        .layout = .{ .record = .{
+            .byte_size = 24,
+            .alignment = 8,
+            .fields = &.{
+                .{
+                    .name = "first",
+                    .offset = 0,
+                    .byte_size = 4,
+                    .alignment = 4,
+                    .indirect = .{ .core_words = &.{ .i32, .i64 }, .allocation = .cabi_realloc, .free = .cabi_realloc },
+                },
+                .{
+                    .name = "second",
+                    .offset = 8,
+                    .byte_size = 8,
+                    .alignment = 8,
+                    .indirect = .{ .core_words = &.{.i32}, .allocation = .cabi_realloc, .free = .cabi_realloc },
+                },
+                .{ .name = "third", .offset = 16, .byte_size = 4, .alignment = 4, .indirect = null },
+            },
+        } },
+        .children = &.{
+            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 8, .alignment = 8, .core_type = .i64 } } },
+            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+        },
+    };
+
+    const plan = try marshal.build_sync_value_plan_with_layout(std.testing.allocator, .{
+        .package = "demo:marshal-record-field-indirect-wat@1.0.0",
+        .world = "probe",
+        .member = "api.write",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:3535353535353535353535353535353535353535353535353535353535353535",
+    }, &source, .lower, measured);
+    defer marshal.deinit_sync_value_plan(std.testing.allocator, plan);
+
+    const wat = try emit_sync_marshal_function(std.testing.allocator, &plan, .{});
+    defer std.testing.allocator.free(wat);
+
+    try std.testing.expectEqual(@as(usize, 4), std.mem.count(u8, wat, "call $cabi_realloc"));
+    const call_position = std.mem.indexOf(u8, wat, "call $canonical_call") orelse return error.TestUnexpectedResult;
+    const first_free = std.mem.lastIndexOf(u8, wat, "call $cabi_realloc") orelse return error.TestUnexpectedResult;
+    try std.testing.expect(call_position < first_free);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "struct.get $do_record $field2") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "local.get $__recursive_ptr_0\n    local.get $input") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "local.get $__recursive_ptr_1\n    local.get $input") != null);
+}
+
+test "canonical marshal WAT lifts a record with multiple measured field indirect assets" {
+    var first = wit_abi_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer first.deinit();
+    var second = wit_abi_types.AbiType.scalar(std.testing.allocator, .i64);
+    defer second.deinit();
+    var third = wit_abi_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer third.deinit();
+    var source = try wit_abi_types.AbiType.record(std.testing.allocator, &.{
+        .{ .name = "first", .value = &first },
+        .{ .name = "second", .value = &second },
+        .{ .name = "third", .value = &third },
+    });
+    defer source.deinit();
+
+    const measured = marshal.MeasuredNode{
+        .layout = .{ .record = .{
+            .byte_size = 24,
+            .alignment = 8,
+            .fields = &.{
+                .{
+                    .name = "first",
+                    .offset = 0,
+                    .byte_size = 4,
+                    .alignment = 4,
+                    .indirect = .{ .core_words = &.{.i32}, .allocation = .cabi_realloc, .free = .cabi_realloc },
+                },
+                .{
+                    .name = "second",
+                    .offset = 8,
+                    .byte_size = 8,
+                    .alignment = 8,
+                    .indirect = .{ .core_words = &.{.i32}, .allocation = .cabi_realloc, .free = .cabi_realloc },
+                },
+                .{ .name = "third", .offset = 16, .byte_size = 4, .alignment = 4, .indirect = null },
+            },
+        } },
+        .children = &.{
+            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 8, .alignment = 8, .core_type = .i64 } } },
+            .{ .layout = .{ .scalar = .{ .offset = 16, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+        },
+    };
+
+    const plan = try marshal.build_sync_value_plan_with_layout(std.testing.allocator, .{
+        .package = "demo:marshal-record-field-indirect-lift-wat@1.0.0",
+        .world = "probe",
+        .member = "api.read",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:3636363636363636363636363636363636363636363636363636363636363636",
+    }, &source, .lift, measured);
+    defer marshal.deinit_sync_value_plan(std.testing.allocator, plan);
+
+    const wat = try emit_sync_marshal_function(std.testing.allocator, &plan, .{});
+    defer std.testing.allocator.free(wat);
+
+    try std.testing.expect(std.mem.indexOf(u8, wat, "(local $__canonical_result_0 i32)") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "(local $__canonical_result_1 i32)") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "(local $__canonical_result_2 i32)") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "local.set $__canonical_result_2") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "local.get $__canonical_result_0") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "local.get $__canonical_result_1\n    i64.load") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "local.get $__canonical_result_2\n    struct.new $do_record") != null);
+    const second_free = std.mem.lastIndexOf(u8, wat, "local.get $__canonical_result_1") orelse return error.TestUnexpectedResult;
+    const first_free = std.mem.lastIndexOf(u8, wat, "local.get $__canonical_result_0") orelse return error.TestUnexpectedResult;
+    try std.testing.expect(second_free < first_free);
+}
+
+test "canonical marshal WAT lowers a padded record with a non-final list child" {
+    var before = wit_abi_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer before.deinit();
+    var item = wit_abi_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer item.deinit();
+    var items = try wit_abi_types.AbiType.list(std.testing.allocator, &item);
+    defer items.deinit();
+    var after = wit_abi_types.AbiType.scalar(std.testing.allocator, .u64);
+    defer after.deinit();
+    var source = try wit_abi_types.AbiType.record(std.testing.allocator, &.{
+        .{ .name = "before", .value = &before },
+        .{ .name = "items", .value = &items },
+        .{ .name = "after", .value = &after },
+    });
+    defer source.deinit();
+
+    const measured = marshal.MeasuredNode{
+        .layout = .{ .record = .{
+            .byte_size = 24,
+            .alignment = 8,
+            .fields = &.{
+                .{ .name = "before", .offset = 0, .byte_size = 4, .alignment = 4, .indirect = null },
+                .{ .name = "items", .offset = 8, .byte_size = 8, .alignment = 4, .indirect = null },
+                .{ .name = "after", .offset = 16, .byte_size = 8, .alignment = 8, .indirect = null },
+            },
+        } },
+        .children = &.{
+            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+            .{
+                .layout = .{ .list = .{
+                    .pointer_offset = 0,
+                    .length_offset = 4,
+                    .element_byte_size = 4,
+                    .element_stride = 4,
+                    .element_alignment = 4,
+                    .ticket_offset = 0,
+                    .capacity = 3,
+                    .accepted_lengths = &.{ 0, 3 },
+                    .allocation = .cabi_realloc,
+                    .free = .cabi_realloc,
+                } },
+                .children = &.{.{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } }},
+            },
+            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 8, .alignment = 8, .core_type = .i64 } } },
+        },
+    };
+
+    const plan = try marshal.build_sync_value_plan_with_layout(std.testing.allocator, .{
+        .package = "demo:marshal-record-padded-list@1.0.0",
+        .world = "probe",
+        .member = "api.exchange",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:3737373737373737373737373737373737373737373737373737373737373737",
+    }, &source, .lower, measured);
+    defer marshal.deinit_sync_value_plan(std.testing.allocator, plan);
+
+    const wat = try emit_sync_marshal_function(std.testing.allocator, &plan, .{});
+    defer std.testing.allocator.free(wat);
+
+    try std.testing.expect(std.mem.indexOf(u8, wat, "struct.get $do_record $field0") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "struct.get $do_record $field1") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "struct.get $do_record $field2") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "i32.store") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "i64") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "call $canonical_call") != null);
+}
+
+test "canonical marshal WAT lowers and lifts a list of records with a map child" {
+    var key = wit_abi_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer key.deinit();
+    var value = wit_abi_types.AbiType.scalar(std.testing.allocator, .u64);
+    defer value.deinit();
+    var entries = try wit_abi_types.AbiType.map(std.testing.allocator, &key, &value);
+    defer entries.deinit();
+    var tail = wit_abi_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer tail.deinit();
+    var element = try wit_abi_types.AbiType.record(std.testing.allocator, &.{
+        .{ .name = "entries", .value = &entries },
+        .{ .name = "tail", .value = &tail },
+    });
+    defer element.deinit();
+    var source = try wit_abi_types.AbiType.list(std.testing.allocator, &element);
+    defer source.deinit();
+
+    const map_node = marshal.MeasuredNode{
+        .layout = .{ .map = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 16,
+            .element_stride = 16,
+            .element_alignment = 8,
+            .key = .{ .offset = 0, .byte_size = 4, .alignment = 4 },
+            .value = .{ .offset = 8, .byte_size = 8, .alignment = 8 },
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{
+            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+            .{ .layout = .{ .scalar = .{ .offset = 8, .byte_size = 8, .alignment = 8, .core_type = .i64 } } },
+        },
+    };
+    const element_node = marshal.MeasuredNode{
+        .layout = .{ .record = .{
+            .byte_size = 24,
+            .alignment = 8,
+            .fields = &.{
+                .{ .name = "entries", .offset = 0, .byte_size = 8, .alignment = 4, .indirect = null },
+                .{ .name = "tail", .offset = 8, .byte_size = 4, .alignment = 4, .indirect = null },
+            },
+        } },
+        .children = &.{
+            map_node,
+            .{ .layout = .{ .scalar = .{ .offset = 8, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+        },
+    };
+    const measured = marshal.MeasuredNode{
+        .layout = .{ .list = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 24,
+            .element_stride = 24,
+            .element_alignment = 8,
+            .ticket_offset = 0,
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{element_node},
+    };
+
+    const lower_plan = try marshal.build_sync_value_plan_with_layout(std.testing.allocator, .{
+        .package = "demo:marshal-list-record-map@1.0.0",
+        .world = "probe",
+        .member = "api.send",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:3838383838383838383838383838383838383838383838383838383838383838",
+    }, &source, .lower, measured);
+    defer marshal.deinit_sync_value_plan(std.testing.allocator, lower_plan);
+    const lower = try emit_sync_marshal_function(std.testing.allocator, &lower_plan, .{ .root_type_name = "do_list_record_array" });
+    defer std.testing.allocator.free(lower);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "array.get $do_list_record_array") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "struct.get $do_list_record_element $field0") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "array.get $do_list_record_element_0_map_values") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "call $canonical_call") != null);
+    const lift_plan = try marshal.build_sync_value_plan_with_layout(std.testing.allocator, .{
+        .package = "demo:marshal-list-record-map@1.0.0",
+        .world = "probe",
+        .member = "api.receive",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:3838383838383838383838383838383838383838383838383838383838383838",
+    }, &source, .lift, measured);
+    defer marshal.deinit_sync_value_plan(std.testing.allocator, lift_plan);
+    const lift = try emit_sync_marshal_function(std.testing.allocator, &lift_plan, .{ .root_type_name = "do_list_record_array" });
+    defer std.testing.allocator.free(lift);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "struct.new $do_list_record_element_0_map") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "array.set $do_list_record_element_0_map_values") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "call $canonical_call") != null);
+}
+
+test "canonical marshal WAT lowers and lifts a list record map with nested aggregate value" {
+    var key = wit_abi_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer key.deinit();
+    var code = wit_abi_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer code.deinit();
+    var nested_record = try wit_abi_types.AbiType.record(std.testing.allocator, &.{
+        .{ .name = "code", .value = &code },
+    });
+    defer nested_record.deinit();
+    var tuple = try wit_abi_types.AbiType.tuple(std.testing.allocator, &.{ &code, &nested_record });
+    defer tuple.deinit();
+    var nested_list = try wit_abi_types.AbiType.list(std.testing.allocator, &tuple);
+    defer nested_list.deinit();
+    var entries = try wit_abi_types.AbiType.map(std.testing.allocator, &key, &nested_list);
+    defer entries.deinit();
+    var tail = wit_abi_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer tail.deinit();
+    var element = try wit_abi_types.AbiType.record(std.testing.allocator, &.{
+        .{ .name = "entries", .value = &entries },
+        .{ .name = "tail", .value = &tail },
+    });
+    defer element.deinit();
+    var source = try wit_abi_types.AbiType.list(std.testing.allocator, &element);
+    defer source.deinit();
+
+    const nested_record_node = marshal.MeasuredNode{
+        .layout = .{ .record = .{
+            .byte_size = 4,
+            .alignment = 4,
+            .fields = &.{.{ .name = "code", .offset = 0, .byte_size = 4, .alignment = 4, .indirect = null }},
+        } },
+        .children = &.{.{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } }},
+    };
+    const tuple_node = marshal.MeasuredNode{
+        .layout = .{ .tuple = .{
+            .byte_size = 8,
+            .alignment = 4,
+            .fields = &.{
+                .{ .offset = 0, .byte_size = 4, .alignment = 4, .indirect = null },
+                .{ .offset = 4, .byte_size = 4, .alignment = 4, .indirect = null },
+            },
+        } },
+        .children = &.{
+            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+            nested_record_node,
+        },
+    };
+    const nested_list_node = marshal.MeasuredNode{
+        .layout = .{ .list = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 8,
+            .element_stride = 8,
+            .element_alignment = 4,
+            .ticket_offset = 0,
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{tuple_node},
+    };
+    const map_node = marshal.MeasuredNode{
+        .layout = .{ .map = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 12,
+            .element_stride = 12,
+            .element_alignment = 4,
+            .key = .{ .offset = 0, .byte_size = 4, .alignment = 4 },
+            .value = .{ .offset = 4, .byte_size = 8, .alignment = 4 },
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{
+            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+            nested_list_node,
+        },
+    };
+    const element_node = marshal.MeasuredNode{
+        .layout = .{ .record = .{
+            .byte_size = 12,
+            .alignment = 4,
+            .fields = &.{
+                .{ .name = "entries", .offset = 0, .byte_size = 8, .alignment = 4, .indirect = null },
+                .{ .name = "tail", .offset = 8, .byte_size = 4, .alignment = 4, .indirect = null },
+            },
+        } },
+        .children = &.{
+            map_node,
+            .{ .layout = .{ .scalar = .{ .offset = 8, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+        },
+    };
+    const measured = marshal.MeasuredNode{
+        .layout = .{ .list = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 12,
+            .element_stride = 12,
+            .element_alignment = 4,
+            .ticket_offset = 0,
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{element_node},
+    };
+
+    const lower_plan = try marshal.build_sync_value_plan_with_layout(std.testing.allocator, .{
+        .package = "demo:marshal-list-record-nested-map@1.0.0",
+        .world = "probe",
+        .member = "api.send",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:3939393939393939393939393939393939393939393939393939393939393939",
+    }, &source, .lower, measured);
+    defer marshal.deinit_sync_value_plan(std.testing.allocator, lower_plan);
+    const lower = try emit_sync_marshal_function(std.testing.allocator, &lower_plan, .{
+        .realloc_name = "nested_realloc",
+        .root_type_name = "do_nested_list_record_array",
+    });
+    defer std.testing.allocator.free(lower);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "array.get") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "call $nested_realloc") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "call $canonical_call") != null);
+
+    const lift_plan = try marshal.build_sync_value_plan_with_layout(std.testing.allocator, .{
+        .package = "demo:marshal-list-record-nested-map@1.0.0",
+        .world = "probe",
+        .member = "api.receive",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:3939393939393939393939393939393939393939393939393939393939393939",
+    }, &source, .lift, measured);
+    defer marshal.deinit_sync_value_plan(std.testing.allocator, lift_plan);
+    const lift = try emit_sync_marshal_function(std.testing.allocator, &lift_plan, .{
+        .function_name = "lift_nested_list_record_map",
+        .realloc_name = "nested_realloc",
+        .root_type_name = "do_nested_list_record_array",
+    });
+    defer std.testing.allocator.free(lift);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "array.new_default") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "struct.new") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "call $nested_realloc") != null);
+
+    const lower_module = try marshal_module.emit_sync_marshal_module(std.testing.allocator, &lower_plan, .{
+        .direction = .lower,
+        .canonical_import_module = "demo:marshal-list-record-nested-map/api@1.0.0",
+        .canonical_import_name = "send",
+        .realloc_name = "nested_realloc",
+    });
+    defer std.testing.allocator.free(lower_module);
+    try std.testing.expect(std.mem.indexOf(u8, lower_module, "$do_list_record_element_0_map_values_list_array") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower_module, "$do_list_record_element_0_map_values_list_element_1") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower_module, "call $nested_realloc") != null);
+
+    const lift_module = try marshal_module.emit_sync_marshal_module(std.testing.allocator, &lift_plan, .{
+        .direction = .lift,
+        .canonical_import_module = "demo:marshal-list-record-nested-map/api@1.0.0",
+        .canonical_import_name = "receive",
+        .realloc_name = "nested_realloc",
+    });
+    defer std.testing.allocator.free(lift_module);
+    try std.testing.expect(std.mem.indexOf(u8, lift_module, "$do_list_record_element_0_map_values_list_array") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift_module, "call $nested_realloc") != null);
+}
+
+test "canonical marshal WAT lowers and lifts a list record map with nested map value" {
+    var outer_key = wit_abi_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer outer_key.deinit();
+    var inner_key = wit_abi_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer inner_key.deinit();
+    var inner_value = wit_abi_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer inner_value.deinit();
+    var inner_map = try wit_abi_types.AbiType.map(std.testing.allocator, &inner_key, &inner_value);
+    defer inner_map.deinit();
+    var entries = try wit_abi_types.AbiType.map(std.testing.allocator, &outer_key, &inner_map);
+    defer entries.deinit();
+    var tail = wit_abi_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer tail.deinit();
+    var element = try wit_abi_types.AbiType.record(std.testing.allocator, &.{
+        .{ .name = "entries", .value = &entries },
+        .{ .name = "tail", .value = &tail },
+    });
+    defer element.deinit();
+    var source = try wit_abi_types.AbiType.list(std.testing.allocator, &element);
+    defer source.deinit();
+
+    const inner_map_node = marshal.MeasuredNode{
+        .layout = .{ .map = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 8,
+            .element_stride = 8,
+            .element_alignment = 4,
+            .key = .{ .offset = 0, .byte_size = 4, .alignment = 4 },
+            .value = .{ .offset = 4, .byte_size = 4, .alignment = 4 },
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{
+            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+            .{ .layout = .{ .scalar = .{ .offset = 4, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+        },
+    };
+    const outer_map_node = marshal.MeasuredNode{
+        .layout = .{ .map = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 12,
+            .element_stride = 12,
+            .element_alignment = 4,
+            .key = .{ .offset = 0, .byte_size = 4, .alignment = 4 },
+            .value = .{ .offset = 4, .byte_size = 8, .alignment = 4 },
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{
+            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+            inner_map_node,
+        },
+    };
+    const element_node = marshal.MeasuredNode{
+        .layout = .{ .record = .{
+            .byte_size = 12,
+            .alignment = 4,
+            .fields = &.{
+                .{ .name = "entries", .offset = 0, .byte_size = 8, .alignment = 4, .indirect = null },
+                .{ .name = "tail", .offset = 8, .byte_size = 4, .alignment = 4, .indirect = null },
+            },
+        } },
+        .children = &.{
+            outer_map_node,
+            .{ .layout = .{ .scalar = .{ .offset = 8, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+        },
+    };
+    const measured = marshal.MeasuredNode{
+        .layout = .{ .list = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 12,
+            .element_stride = 12,
+            .element_alignment = 4,
+            .ticket_offset = 0,
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{element_node},
+    };
+
+    const lower_plan = try marshal.build_sync_value_plan_with_layout(std.testing.allocator, .{
+        .package = "demo:marshal-list-record-nested-map@1.0.0",
+        .world = "probe",
+        .member = "api.send",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:4040404040404040404040404040404040404040404040404040404040404040",
+    }, &source, .lower, measured);
+    defer marshal.deinit_sync_value_plan(std.testing.allocator, lower_plan);
+    const lower = try emit_sync_marshal_function(std.testing.allocator, &lower_plan, .{
+        .realloc_name = "nested_realloc",
+        .root_type_name = "do_nested_map_list_record_array",
+    });
+    defer std.testing.allocator.free(lower);
+    try std.testing.expect(std.mem.indexOf(u8, lower, ";; [recursive-value-plan root-list]") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "nested_realloc") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "struct.get $do_list_record_element_0_map $values") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "array.get $do_list_record_element_0_map_values") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "call $canonical_call") != null);
+    const nested_map_pointer_store = std.mem.indexOf(u8, lower, "local.get $__list_record_map_value_map_pointer_1\n            i32.store") orelse unreachable;
+    const nested_map_copy_loop = std.mem.indexOf(u8, lower, "loop $__list_record_map_value_map_copy_1") orelse unreachable;
+    try std.testing.expect(nested_map_pointer_store < nested_map_copy_loop);
+    var parse_dir = try std.Io.Dir.openDirAbsolute(std.testing.io, "/tmp", .{});
+    defer parse_dir.close(std.testing.io);
+    const lower_module = try marshal_module.emit_sync_marshal_module(std.testing.allocator, &lower_plan, .{
+        .direction = .lower,
+        .canonical_import_module = "demo:marshal-list-record-nested-map/api@1.0.0",
+        .canonical_import_name = "send",
+        .realloc_name = "nested_realloc",
+    });
+    defer std.testing.allocator.free(lower_module);
+    try parse_dir.writeFile(std.testing.io, .{ .sub_path = "do-list-record-nested-map-lower.wat", .data = lower_module });
+
+    const lift_plan = try marshal.build_sync_value_plan_with_layout(std.testing.allocator, .{
+        .package = "demo:marshal-list-record-nested-map@1.0.0",
+        .world = "probe",
+        .member = "api.receive",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:4040404040404040404040404040404040404040404040404040404040404040",
+    }, &source, .lift, measured);
+    defer marshal.deinit_sync_value_plan(std.testing.allocator, lift_plan);
+    const lift = try emit_sync_marshal_function(std.testing.allocator, &lift_plan, .{
+        .function_name = "lift_nested_map_list_record",
+        .realloc_name = "nested_realloc",
+        .root_type_name = "do_nested_map_list_record_array",
+    });
+    defer std.testing.allocator.free(lift);
+    const assets = lift_plan.recursive.?.linear_assets;
+    try std.testing.expectEqual(@as(usize, 3), assets.len);
+    try std.testing.expectEqual(value_plan.LinearAssetKind.list, assets[0].kind);
+    try std.testing.expectEqualSlices(u32, &.{}, assets[0].path);
+    try std.testing.expectEqual(value_plan.LinearAssetKind.map, assets[1].kind);
+    try std.testing.expectEqualSlices(u32, &.{ 0, 0, 1 }, assets[1].path);
+    try std.testing.expectEqual(value_plan.LinearAssetKind.map, assets[2].kind);
+    try std.testing.expectEqualSlices(u32, &.{ 0, 0 }, assets[2].path);
+    try std.testing.expect(std.mem.indexOf(u8, lift, ";; [recursive-value-plan root-list]") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "struct.new $do_list_record_element_0_1_map") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "array.set $do_list_record_element_0_map_values") != null);
+    const nested_value_load = std.mem.indexOf(u8, lift, "i32.const 4\n        i32.add\ni32.load") orelse unreachable;
+    const nested_value_array = std.mem.indexOf(u8, lift, "local.get $__list_record_map_value_map_values_1\n                local.get $__list_record_map_value_map_index_1") orelse unreachable;
+    try std.testing.expect(nested_value_array < nested_value_load);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "(local $__list_record_map_pointer_2 i32)") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "(local $__list_record_map_value_map_pointer_1 i32)") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "$__list_record_map_value_map_lift_copy_1") != null);
+    const parent_span_guard = std.mem.indexOf(u8, lift, "    local.get $__list_record_pointer\n    i64.extend_i32_u\n    local.get $__memory_bytes") orelse unreachable;
+    const parent_entry_loop = std.mem.indexOf(u8, lift, "loop $__list_record_lift_copy") orelse unreachable;
+    const nested_map_loop = std.mem.indexOf(u8, lift, "loop $__list_record_map_value_map_lift_copy_1") orelse unreachable;
+    try std.testing.expect(parent_span_guard < parent_entry_loop);
+    try std.testing.expect(parent_entry_loop < nested_map_loop);
+    const nested_map_first_copy = std.mem.indexOfPos(u8, lift, nested_map_loop, "local.get $__list_record_map_value_map_keys_1\n                local.get $__list_record_map_value_map_index_1\n                local.get $__list_record_map_value_map_pointer_1") orelse unreachable;
+    const nested_map_loop_guard = std.mem.indexOfPos(u8, lift, nested_map_loop, "local.get $__list_record_map_value_map_index_1\n                local.get $__list_record_map_value_map_length_1\n                i32.ge_u\n                br_if $__list_record_map_value_map_lift_done_1") orelse unreachable;
+    try std.testing.expect(nested_map_loop_guard < nested_map_first_copy);
+    const lift_nested_map_pointer_store = std.mem.indexOfPos(u8, lift, parent_entry_loop, "local.get $__list_record_map_value_map_pointer_1\n            i32.store") orelse unreachable;
+    try std.testing.expect(nested_map_loop < lift_nested_map_pointer_store);
+    const parent_entry_increment = std.mem.indexOfPos(u8, lift, lift_nested_map_pointer_store, "local.set $__list_record_map_index_2\n                br $__list_record_map_lift_copy_2") orelse unreachable;
+    try std.testing.expect(lift_nested_map_pointer_store < parent_entry_increment);
+
+    const nested_map_lift_free = std.mem.indexOfPos(u8, lift, nested_map_loop, "local.get $__list_record_map_value_map_pointer_1\n            local.get $__list_record_map_value_map_bytes_1\n            i32.const 4\n            i32.const 0\n            call $nested_realloc") orelse unreachable;
+    const parent_map_lift_free = std.mem.indexOfPos(u8, lift, nested_map_loop, "local.get $__list_record_map_pointer_2\n            local.get $__list_record_map_bytes_2\n            i32.const 4\n            i32.const 0\n            call $nested_realloc") orelse unreachable;
+    try std.testing.expect(nested_map_lift_free < parent_map_lift_free);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "i32.ge_u") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "block $__list_record_lift_cleanup") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "br $__list_record_lift_cleanup") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "local.get $__gc_cleanup_trap") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "block $__list_record_lower_cleanup") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "br $__list_record_lower_cleanup") != null);
+
+    const lower_parent_entry_loop = std.mem.indexOf(u8, lower, "loop $__list_record_map_copy_2") orelse unreachable;
+    const lower_nested_map_pointer_store = std.mem.indexOfPos(u8, lower, lower_parent_entry_loop, "local.get $__list_record_map_value_map_pointer_1\n            i32.store") orelse unreachable;
+    const lower_nested_map_loop = std.mem.indexOfPos(u8, lower, lower_nested_map_pointer_store, "loop $__list_record_map_value_map_copy_1") orelse unreachable;
+    const lower_nested_map_first_copy = std.mem.indexOfPos(u8, lower, lower_nested_map_loop, "local.get $__list_record_map_value_map_pointer_1\n                local.get $__list_record_map_value_map_index_1") orelse unreachable;
+    const lower_nested_map_loop_guard = std.mem.indexOfPos(u8, lower, lower_nested_map_loop, "local.get $__list_record_map_value_map_index_1\n                local.get $__list_record_map_value_map_length_1\n                i32.ge_u\n                br_if $__list_record_map_value_map_done_1") orelse unreachable;
+    try std.testing.expect(lower_parent_entry_loop < lower_nested_map_pointer_store);
+    try std.testing.expect(lower_nested_map_loop_guard < lower_nested_map_first_copy);
+    const lower_parent_entry_increment = std.mem.indexOfPos(u8, lower, lower_nested_map_loop, "local.set $__list_record_map_index_2\n                br $__list_record_map_copy_2") orelse unreachable;
+    try std.testing.expect(lower_nested_map_loop < lower_parent_entry_increment);
+    const lower_nested_cleanup_loop = std.mem.indexOf(u8, lower, "loop $__list_record_map_value_map_cleanup_1") orelse unreachable;
+    const lower_nested_cleanup_free = std.mem.indexOfPos(u8, lower, lower_nested_cleanup_loop, "local.get $__list_record_map_value_map_pointer_1\n                local.get $__list_record_map_value_map_bytes_1") orelse unreachable;
+    const lower_parent_cleanup_free = std.mem.indexOfPos(u8, lower, lower_nested_cleanup_loop, "local.get $__list_record_cleanup_pointer\n            local.get $__list_record_cleanup_bytes\n            i32.const 4\n            i32.const 0\n            call $nested_realloc") orelse unreachable;
+    try std.testing.expect(lower_nested_cleanup_free < lower_parent_cleanup_free);
+
+    const module = try marshal_module.emit_sync_marshal_module(std.testing.allocator, &lift_plan, .{
+        .direction = .lift,
+        .canonical_import_module = "demo:marshal-list-record-nested-map/api@1.0.0",
+        .canonical_import_name = "receive",
+        .realloc_name = "nested_realloc",
+    });
+    defer std.testing.allocator.free(module);
+    try std.testing.expect(std.mem.indexOf(u8, module, "$do_list_record_element_0_1_map") != null);
+    try std.testing.expect(std.mem.indexOf(u8, module, "$__list_record_map_value_map_lift_copy_1") != null);
+    try parse_dir.writeFile(std.testing.io, .{ .sub_path = "do-list-record-nested-map-lift.wat", .data = module });
+}
+
+test "canonical marshal WAT lifts nested maps through recursive record assets" {
+    const plan = try build_nested_map_record_plan(std.testing.allocator, .lift);
+    defer marshal.deinit_sync_value_plan(std.testing.allocator, plan);
+
+    const wat = try emit_sync_marshal_function(std.testing.allocator, &plan, .{
+        .function_name = "lift_nested_map_record",
+        .canonical_call_name = "canonical_nested_map_call",
+        .realloc_name = "nested_map_realloc",
+        .root_type_name = "do_record",
+    });
+    defer std.testing.allocator.free(wat);
+
+    try std.testing.expect(std.mem.indexOf(u8, wat, "array.new_default $do_record_0_map_values") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "struct.new $do_record_0_1_map") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "call $nested_map_realloc") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "call $canonical_nested_map_call") != null);
+
+    const module = try marshal_module.emit_sync_marshal_module(std.testing.allocator, &plan, .{
+        .direction = .lift,
+        .canonical_import_module = "demo:marshal-record-nested-map/api@1.0.0",
+        .canonical_import_name = "receive",
+        .realloc_name = "nested_map_realloc",
+    });
+    defer std.testing.allocator.free(module);
+    try std.testing.expect(std.mem.indexOf(u8, module, "$do_record_0_1_map") != null);
+    try std.testing.expect(std.mem.indexOf(u8, module, "$do_record_0_map_values (array (mut (ref null $do_record_0_1_map)))") != null);
+}
+
+test "canonical marshal WAT routes recursive tuple list through the root-list emitter" {
+    const lower_plan = try build_nested_map_list_tuple_plan(std.testing.allocator, .lower);
+    defer marshal.deinit_sync_value_plan(std.testing.allocator, lower_plan);
+    const lower = try emit_sync_marshal_function(std.testing.allocator, &lower_plan, .{
+        .function_name = "lower_nested_map_list_tuple",
+        .realloc_name = "nested_tuple_realloc",
+        .root_type_name = "do_nested_map_list_tuple_array",
+    });
+    defer std.testing.allocator.free(lower);
+    try std.testing.expect(std.mem.indexOf(u8, lower, ";; [recursive-value-plan root-list]") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "(param $input (ref null $do_list_tuple_array))") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "array.get $do_list_tuple_array") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "$do_list_tuple_element_0_map") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "$do_list_tuple_element_0_1_map") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "$do_list_record_array") == null);
+
+    const lower_module = try marshal_module.emit_sync_marshal_module(std.testing.allocator, &lower_plan, .{
+        .direction = .lower,
+        .canonical_import_module = "demo:marshal-list-tuple-nested-map/api@1.0.0",
+        .canonical_import_name = "exchange",
+        .realloc_name = "nested_tuple_realloc",
+    });
+    defer std.testing.allocator.free(lower_module);
+    try std.testing.expect(std.mem.indexOf(u8, lower_module, "$do_list_tuple_element_0_map") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower_module, "$do_list_tuple_element_0_1_map") != null);
+    var parse_dir = try std.Io.Dir.openDirAbsolute(std.testing.io, "/tmp", .{});
+    defer parse_dir.close(std.testing.io);
+    try parse_dir.writeFile(std.testing.io, .{ .sub_path = "do-list-tuple-nested-map-lower.wat", .data = lower_module });
+
+    const lift_plan = try build_nested_map_list_tuple_plan(std.testing.allocator, .lift);
+    defer marshal.deinit_sync_value_plan(std.testing.allocator, lift_plan);
+    const lift = try emit_sync_marshal_function(std.testing.allocator, &lift_plan, .{
+        .function_name = "lift_nested_map_list_tuple",
+        .realloc_name = "nested_tuple_realloc",
+        .root_type_name = "do_nested_map_list_tuple_array",
+    });
+    defer std.testing.allocator.free(lift);
+    try std.testing.expect(std.mem.indexOf(u8, lift, ";; [recursive-value-plan root-list]") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "(result (ref null $do_list_tuple_array))") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "array.new_default $do_list_tuple_array") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "struct.new $do_list_tuple_element") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "$do_list_tuple_element_0_map") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "$do_list_tuple_element_0_1_map") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "$do_list_record_array") == null);
+
+    const lift_module = try marshal_module.emit_sync_marshal_module(std.testing.allocator, &lift_plan, .{
+        .direction = .lift,
+        .canonical_import_module = "demo:marshal-list-tuple-nested-map/api@1.0.0",
+        .canonical_import_name = "exchange",
+        .realloc_name = "nested_tuple_realloc",
+    });
+    defer std.testing.allocator.free(lift_module);
+    try std.testing.expect(std.mem.indexOf(u8, lift_module, "$do_list_tuple_element_0_map") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift_module, "$do_list_tuple_element_0_1_map") != null);
+    try parse_dir.writeFile(std.testing.io, .{ .sub_path = "do-list-tuple-nested-map-lift.wat", .data = lift_module });
+}
+
+test "canonical marshal WAT routes root record and tuple nested aggregates recursively" {
+    const record_plan = try build_nested_map_record_plan(std.testing.allocator, .lift);
+    defer marshal.deinit_sync_value_plan(std.testing.allocator, record_plan);
+    const record_wat = try emit_sync_marshal_function(std.testing.allocator, &record_plan, .{
+        .function_name = "lift_root_record_nested_map",
+        .realloc_name = "root_record_realloc",
+        .root_type_name = "do_record",
+    });
+    defer std.testing.allocator.free(record_wat);
+    try std.testing.expect(std.mem.indexOf(u8, record_wat, "loop $__root_lift_map_copy_2") != null);
+    try std.testing.expect(std.mem.indexOf(u8, record_wat, "loop $__root_lift_map_copy_1") != null);
+    const record_module = try marshal_module.emit_sync_marshal_module(std.testing.allocator, &record_plan, .{
+        .direction = .lift,
+        .canonical_import_module = "demo:marshal-record-nested-map/api@1.0.0",
+        .canonical_import_name = "receive",
+        .realloc_name = "root_record_realloc",
+    });
+    defer std.testing.allocator.free(record_module);
+
+    const lower_tuple = try build_root_tuple_list_map_plan(std.testing.allocator, .lower);
+    defer marshal.deinit_sync_value_plan(std.testing.allocator, lower_tuple);
+    const lower_wat = try emit_sync_marshal_function(std.testing.allocator, &lower_tuple, .{
+        .function_name = "lower_root_tuple_list_map",
+        .realloc_name = "root_tuple_realloc",
+        .root_type_name = "do_tuple",
+    });
+    defer std.testing.allocator.free(lower_wat);
+    try std.testing.expect(std.mem.indexOf(u8, lower_wat, "$__tuple_list_pointer_0") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower_wat, "$__tuple_map_pointer_0") != null);
+    const lower_module = try marshal_module.emit_sync_marshal_module(std.testing.allocator, &lower_tuple, .{
+        .direction = .lower,
+        .canonical_import_module = "demo:marshal-root-tuple-list-map/api@1.0.0",
+        .canonical_import_name = "exchange",
+        .realloc_name = "root_tuple_realloc",
+    });
+    defer std.testing.allocator.free(lower_module);
+
+    const lift_tuple = try build_root_tuple_list_map_plan(std.testing.allocator, .lift);
+    defer marshal.deinit_sync_value_plan(std.testing.allocator, lift_tuple);
+    const lift_wat = try emit_sync_marshal_function(std.testing.allocator, &lift_tuple, .{
+        .function_name = "lift_root_tuple_list_map",
+        .realloc_name = "root_tuple_realloc",
+        .root_type_name = "do_tuple",
+    });
+    defer std.testing.allocator.free(lift_wat);
+    try std.testing.expect(std.mem.indexOf(u8, lift_wat, "$__tuple_list_array_0") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift_wat, "$__tuple_map_keys_0") != null);
+    const lift_module = try marshal_module.emit_sync_marshal_module(std.testing.allocator, &lift_tuple, .{
+        .direction = .lift,
+        .canonical_import_module = "demo:marshal-root-tuple-list-map/api@1.0.0",
+        .canonical_import_name = "exchange",
+        .realloc_name = "root_tuple_realloc",
+    });
+    defer std.testing.allocator.free(lift_module);
+
+    var parse_dir = try std.Io.Dir.openDirAbsolute(std.testing.io, "/tmp", .{});
+    defer parse_dir.close(std.testing.io);
+    try parse_dir.writeFile(std.testing.io, .{ .sub_path = "do-root-record-nested-map-lift.wat", .data = record_module });
+    try parse_dir.writeFile(std.testing.io, .{ .sub_path = "do-root-tuple-list-map-lower.wat", .data = lower_module });
+    try parse_dir.writeFile(std.testing.io, .{ .sub_path = "do-root-tuple-list-map-lift.wat", .data = lift_module });
+}
+
+fn build_root_tuple_list_map_plan(
+    allocator: std.mem.Allocator,
+    direction: marshal.Direction,
+) !marshal.SyncValuePlan {
+    var item = wit_abi_types.AbiType.scalar(allocator, .u8);
+    defer item.deinit();
+    var items = try wit_abi_types.AbiType.list(allocator, &item);
+    defer items.deinit();
+    var key = wit_abi_types.AbiType.scalar(allocator, .u32);
+    defer key.deinit();
+    var value = wit_abi_types.AbiType.scalar(allocator, .u32);
+    defer value.deinit();
+    var map = try wit_abi_types.AbiType.map(allocator, &key, &value);
+    defer map.deinit();
+    var tail = wit_abi_types.AbiType.scalar(allocator, .i32);
+    defer tail.deinit();
+    var source = try wit_abi_types.AbiType.tuple(allocator, &.{ &items, &map, &tail });
+    defer source.deinit();
+
+    const measured = marshal.MeasuredNode{
+        .layout = .{ .tuple = .{
+            .byte_size = 20,
+            .alignment = 4,
+            .fields = &.{
+                .{ .offset = 0, .byte_size = 8, .alignment = 4 },
+                .{ .offset = 8, .byte_size = 8, .alignment = 4 },
+                .{ .offset = 16, .byte_size = 4, .alignment = 4 },
+            },
+            .indirect = if (direction == .lift) .{ .core_words = &.{.i32}, .allocation = .cabi_realloc, .free = .cabi_realloc } else null,
+        } },
+        .children = &.{
+            .{ .layout = .{ .list = .{
+                .pointer_offset = 0,
+                .length_offset = 4,
+                .element_byte_size = 1,
+                .element_stride = 1,
+                .element_alignment = 1,
+                .ticket_offset = 0,
+                .capacity = 8,
+                .accepted_lengths = &.{ 0, 8 },
+                .allocation = .cabi_realloc,
+                .free = .cabi_realloc,
+            } }, .children = &.{.{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 1, .alignment = 1, .core_type = .i32 } } }} },
+            .{ .layout = .{ .map = .{
+                .pointer_offset = 0,
+                .length_offset = 4,
+                .element_byte_size = 8,
+                .element_stride = 8,
+                .element_alignment = 4,
+                .key = .{ .offset = 0, .byte_size = 4, .alignment = 4 },
+                .value = .{ .offset = 4, .byte_size = 4, .alignment = 4 },
+                .capacity = 2,
+                .accepted_lengths = &.{ 0, 2 },
+                .allocation = .cabi_realloc,
+                .free = .cabi_realloc,
+            } }, .children = &.{
+                .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+                .{ .layout = .{ .scalar = .{ .offset = 4, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+            } },
+            .{ .layout = .{ .scalar = .{ .offset = 16, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+        },
+    };
+    return marshal.build_sync_value_plan_with_layout(allocator, .{
+        .package = "demo:marshal-root-tuple-list-map@1.0.0",
+        .world = "probe",
+        .member = "api.exchange",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:5656565656565656565656565656565656565656565656565656565656565656",
+    }, &source, direction, measured);
+}
+
+fn build_nested_map_list_tuple_plan(
+    allocator: std.mem.Allocator,
+    direction: marshal.Direction,
+) !marshal.SyncValuePlan {
+    var outer_key = wit_abi_types.AbiType.scalar(allocator, .u32);
+    defer outer_key.deinit();
+    var inner_key = wit_abi_types.AbiType.scalar(allocator, .u32);
+    defer inner_key.deinit();
+    var inner_value = wit_abi_types.AbiType.scalar(allocator, .u32);
+    defer inner_value.deinit();
+    var inner_map = try wit_abi_types.AbiType.map(allocator, &inner_key, &inner_value);
+    defer inner_map.deinit();
+    var entries = try wit_abi_types.AbiType.map(allocator, &outer_key, &inner_map);
+    defer entries.deinit();
+    var tail = wit_abi_types.AbiType.scalar(allocator, .u32);
+    defer tail.deinit();
+    var element = try wit_abi_types.AbiType.tuple(allocator, &.{ &entries, &tail });
+    defer element.deinit();
+    var source = try wit_abi_types.AbiType.list(allocator, &element);
+    defer source.deinit();
+
+    const inner_map_node = marshal.MeasuredNode{
+        .layout = .{ .map = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 8,
+            .element_stride = 8,
+            .element_alignment = 4,
+            .key = .{ .offset = 0, .byte_size = 4, .alignment = 4 },
+            .value = .{ .offset = 4, .byte_size = 4, .alignment = 4 },
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{
+            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+            .{ .layout = .{ .scalar = .{ .offset = 4, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+        },
+    };
+    const outer_map_node = marshal.MeasuredNode{
+        .layout = .{ .map = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 12,
+            .element_stride = 12,
+            .element_alignment = 4,
+            .key = .{ .offset = 0, .byte_size = 4, .alignment = 4 },
+            .value = .{ .offset = 4, .byte_size = 8, .alignment = 4 },
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{
+            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+            inner_map_node,
+        },
+    };
+    const element_node = marshal.MeasuredNode{
+        .layout = .{ .tuple = .{
+            .byte_size = 12,
+            .alignment = 4,
+            .fields = &.{
+                .{ .offset = 0, .byte_size = 8, .alignment = 4, .indirect = null },
+                .{ .offset = 8, .byte_size = 4, .alignment = 4, .indirect = null },
+            },
+        } },
+        .children = &.{
+            outer_map_node,
+            .{ .layout = .{ .scalar = .{ .offset = 8, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+        },
+    };
+    const measured = marshal.MeasuredNode{
+        .layout = .{ .list = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 12,
+            .element_stride = 12,
+            .element_alignment = 4,
+            .ticket_offset = 0,
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{element_node},
+    };
+    return marshal.build_sync_value_plan_with_layout(allocator, .{
+        .package = "demo:marshal-list-tuple-nested-map@1.0.0",
+        .world = "probe",
+        .member = "api.exchange",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:4545454545454545454545454545454545454545454545454545454545454545",
+    }, &source, direction, measured);
+}
+
+fn build_nested_map_record_plan(
+    allocator: std.mem.Allocator,
+    direction: marshal.Direction,
+) !marshal.SyncValuePlan {
+    var outer_key = wit_abi_types.AbiType.scalar(allocator, .u32);
+    defer outer_key.deinit();
+    var inner_key = wit_abi_types.AbiType.scalar(allocator, .u32);
+    defer inner_key.deinit();
+    var inner_value = wit_abi_types.AbiType.scalar(allocator, .u32);
+    defer inner_value.deinit();
+    var inner_map = try wit_abi_types.AbiType.map(allocator, &inner_key, &inner_value);
+    defer inner_map.deinit();
+    var entries = try wit_abi_types.AbiType.map(allocator, &outer_key, &inner_map);
+    defer entries.deinit();
+    var source = try wit_abi_types.AbiType.record(allocator, &.{.{ .name = "entries", .value = &entries }});
+    defer source.deinit();
+
+    const inner_map_node = marshal.MeasuredNode{
+        .layout = .{ .map = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 8,
+            .element_stride = 8,
+            .element_alignment = 4,
+            .key = .{ .offset = 0, .byte_size = 4, .alignment = 4 },
+            .value = .{ .offset = 4, .byte_size = 4, .alignment = 4 },
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{
+            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+            .{ .layout = .{ .scalar = .{ .offset = 4, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+        },
+    };
+    const outer_map_node = marshal.MeasuredNode{
+        .layout = .{ .map = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 12,
+            .element_stride = 12,
+            .element_alignment = 4,
+            .key = .{ .offset = 0, .byte_size = 4, .alignment = 4 },
+            .value = .{ .offset = 4, .byte_size = 8, .alignment = 4 },
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{
+            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+            inner_map_node,
+        },
+    };
+    const measured = marshal.MeasuredNode{
+        .layout = .{ .record = .{
+            .byte_size = 8,
+            .alignment = 4,
+            .fields = &.{.{ .name = "entries", .offset = 0, .byte_size = 8, .alignment = 4, .indirect = null }},
+            .indirect = .{ .core_words = &.{.i32}, .allocation = .cabi_realloc, .free = .cabi_realloc },
+        } },
+        .children = &.{outer_map_node},
+    };
+    return marshal.build_sync_value_plan_with_layout(allocator, .{
+        .package = "demo:marshal-record-nested-map@1.0.0",
+        .world = "probe",
+        .member = "api.receive",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:4242424242424242424242424242424242424242424242424242424242424242",
+    }, &source, direction, measured);
+}
+
+test "canonical marshal WAT plans locals and GC types for three-level list-record maps" {
+    const plan = try build_three_level_map_list_record_plan(std.testing.allocator, .lower);
+    defer marshal.deinit_sync_value_plan(std.testing.allocator, plan);
+    const recursive = plan.recursive orelse return error.UnsupportedMarshalShape;
+    const element = &plan.root.children[0];
+    var locals = std.ArrayList(u8).empty;
+    defer locals.deinit(std.testing.allocator);
+    var map_index: usize = 0;
+    try emit_list_record_map_locals(std.testing.allocator, &locals, &recursive, element, &.{}, &map_index);
+
+    try std.testing.expectEqual(@as(usize, 1), map_index);
+    try std.testing.expect(std.mem.indexOf(u8, locals.items, "__list_record_map_pointer_3") != null);
+    try std.testing.expect(std.mem.indexOf(u8, locals.items, "__list_record_map_value_map_pointer_2") != null);
+    try std.testing.expect(std.mem.indexOf(u8, locals.items, "__list_record_map_value_map_pointer_1") != null);
+    try std.testing.expect(std.mem.indexOf(u8, locals.items, "$do_list_record_element_0_1_1_map") != null);
+}
+
+test "canonical marshal WAT lowers three-level maps and mixed nested aggregates" {
+    const plan = try build_three_level_map_list_record_plan(std.testing.allocator, .lower);
+    defer marshal.deinit_sync_value_plan(std.testing.allocator, plan);
+    const wat = try emit_sync_marshal_function(std.testing.allocator, &plan, .{
+        .function_name = "lower_three_level_map_list_record",
+        .realloc_name = "three_level_realloc",
+    });
+    defer std.testing.allocator.free(wat);
+
+    try std.testing.expect(std.mem.indexOf(u8, wat, "loop $__list_record_map_copy_3") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "loop $__list_record_map_value_map_copy_2") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "loop $__list_record_map_value_map_copy_1") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "call $three_level_realloc") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "memory.fill") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "i32.const 12") != null);
+    const root_cleanup = std.mem.indexOf(u8, wat, "loop $__list_record_map_cleanup_3") orelse unreachable;
+    const middle_cleanup = std.mem.indexOf(u8, wat, "loop $__list_record_map_value_map_cleanup_2") orelse unreachable;
+    const deepest_cleanup = std.mem.indexOf(u8, wat, "loop $__list_record_map_value_map_cleanup_1") orelse unreachable;
+    try std.testing.expect(root_cleanup < middle_cleanup);
+    try std.testing.expect(middle_cleanup < deepest_cleanup);
+
+    const module = try marshal_module.emit_sync_marshal_module(std.testing.allocator, &plan, .{
+        .direction = .lower,
+        .canonical_import_module = "demo:marshal-list-record-three-level-map/api@1.0.0",
+        .canonical_import_name = "exchange",
+        .realloc_name = "three_level_realloc",
+    });
+    defer std.testing.allocator.free(module);
+    try std.testing.expect(std.mem.indexOf(u8, module, "$do_list_record_element_0_1_1_map") != null);
+    var parse_dir = try std.Io.Dir.openDirAbsolute(std.testing.io, "/tmp", .{});
+    defer parse_dir.close(std.testing.io);
+    try parse_dir.writeFile(std.testing.io, .{ .sub_path = "do-list-record-three-level-map-lower.wat", .data = module });
+}
+
+test "canonical marshal WAT lifts three-level maps and mixed nested aggregates" {
+    const plan = try build_three_level_map_list_record_plan(std.testing.allocator, .lift);
+    defer marshal.deinit_sync_value_plan(std.testing.allocator, plan);
+    const wat = try emit_sync_marshal_function(std.testing.allocator, &plan, .{
+        .function_name = "lift_three_level_map_list_record",
+        .realloc_name = "three_level_realloc",
+    });
+    defer std.testing.allocator.free(wat);
+
+    try std.testing.expect(std.mem.indexOf(u8, wat, "loop $__list_record_map_lift_copy_3") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "loop $__list_record_map_value_map_lift_copy_2") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "loop $__list_record_map_value_map_lift_copy_1") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "struct.new $do_list_record_element_0_1_1_map") != null);
+    const root_span_guard = std.mem.indexOf(u8, wat, "local.get $__list_record_pointer\n    i64.extend_i32_u\n    local.get $__memory_bytes") orelse unreachable;
+    const root_loop = std.mem.indexOf(u8, wat, "loop $__list_record_lift_copy") orelse unreachable;
+    const middle_span_guard = std.mem.indexOf(u8, wat, "local.get $__list_record_map_value_map_pointer_2\n    i64.extend_i32_u\n    local.get $__memory_bytes") orelse unreachable;
+    const middle_loop = std.mem.indexOf(u8, wat, "loop $__list_record_map_value_map_lift_copy_2") orelse unreachable;
+    const deepest_span_guard = std.mem.indexOf(u8, wat, "local.get $__list_record_map_value_map_pointer_1\n    i64.extend_i32_u\n    local.get $__memory_bytes") orelse unreachable;
+    const deepest_loop = std.mem.indexOf(u8, wat, "loop $__list_record_map_value_map_lift_copy_1") orelse unreachable;
+    try std.testing.expect(root_span_guard < root_loop);
+    try std.testing.expect(root_loop < middle_span_guard);
+    try std.testing.expect(middle_span_guard < middle_loop);
+    try std.testing.expect(middle_loop < deepest_span_guard);
+    try std.testing.expect(deepest_span_guard < deepest_loop);
+    const deepest_free = std.mem.indexOf(u8, wat, "local.get $__list_record_map_value_map_pointer_1\n            local.get $__list_record_map_value_map_bytes_1\n            i32.const 4\n            i32.const 0\n            call $three_level_realloc") orelse unreachable;
+    const middle_free = std.mem.indexOf(u8, wat, "local.get $__list_record_map_value_map_pointer_2\n            local.get $__list_record_map_value_map_bytes_2\n            i32.const 4\n            i32.const 0\n            call $three_level_realloc") orelse unreachable;
+    const root_map_loop_end = std.mem.indexOf(u8, wat, "br $__list_record_map_lift_copy_3") orelse unreachable;
+    const root_map_free = std.mem.indexOfPos(u8, wat, root_map_loop_end, "call $three_level_realloc") orelse unreachable;
+    try std.testing.expect(deepest_free < middle_free);
+    try std.testing.expect(middle_free < root_map_free);
+
+    const module = try marshal_module.emit_sync_marshal_module(std.testing.allocator, &plan, .{
+        .direction = .lift,
+        .canonical_import_module = "demo:marshal-list-record-three-level-map/api@1.0.0",
+        .canonical_import_name = "exchange",
+        .realloc_name = "three_level_realloc",
+    });
+    defer std.testing.allocator.free(module);
+    var parse_dir = try std.Io.Dir.openDirAbsolute(std.testing.io, "/tmp", .{});
+    defer parse_dir.close(std.testing.io);
+    try parse_dir.writeFile(std.testing.io, .{ .sub_path = "do-list-record-three-level-map-lift.wat", .data = module });
+}
+
+test "canonical marshal WAT lowers and lifts padded record map values" {
+    const lower_plan = try build_padded_record_map_value_plan(std.testing.allocator, .lower, .{});
+    defer marshal.deinit_sync_value_plan(std.testing.allocator, lower_plan);
+    const lower = try emit_sync_marshal_function(std.testing.allocator, &lower_plan, .{
+        .function_name = "lower_padded_map_record",
+        .realloc_name = "padded_map_realloc",
+    });
+    defer std.testing.allocator.free(lower);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "i32.const 24") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "i32.const 8") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "i64.store") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "$do_list_record_element_0_map") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower, "$do_list_record_element_1_map") != null);
+
+    const lift_plan = try build_padded_record_map_value_plan(std.testing.allocator, .lift, .{});
+    defer marshal.deinit_sync_value_plan(std.testing.allocator, lift_plan);
+    const lift = try emit_sync_marshal_function(std.testing.allocator, &lift_plan, .{
+        .function_name = "lift_padded_map_record",
+        .realloc_name = "padded_map_realloc",
+    });
+    defer std.testing.allocator.free(lift);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "i32.const 24") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lift, "i64.load") != null);
+    const map_span_guard = std.mem.indexOf(u8, lift, "local.get $__list_record_map_pointer_1\n    i64.extend_i32_u\n    local.get $__memory_bytes") orelse unreachable;
+    const map_copy_loop = std.mem.indexOf(u8, lift, "loop $__list_record_map_lift_copy_1") orelse unreachable;
+    const map_empty_guard = std.mem.indexOfPos(u8, lift, map_copy_loop, "i32.ge_u\n            br_if $__list_record_map_lift_done_1") orelse unreachable;
+    const first_map_value_load = std.mem.indexOfPos(u8, lift, map_copy_loop, "i64.load") orelse unreachable;
+    try std.testing.expect(map_span_guard < map_copy_loop);
+    try std.testing.expect(map_empty_guard < first_map_value_load);
+
+    const lower_module = try marshal_module.emit_sync_marshal_module(std.testing.allocator, &lower_plan, .{
+        .direction = .lower,
+        .canonical_import_module = "demo:marshal-padded-map-record/api@1.0.0",
+        .canonical_import_name = "exchange",
+        .realloc_name = "padded_map_realloc",
+    });
+    defer std.testing.allocator.free(lower_module);
+    try std.testing.expect(std.mem.indexOf(u8, lower_module, "$do_list_record_element_0_map_values_value_element") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lower_module, "$do_list_record_element_1_map_values_value_element") != null);
+    const lift_module = try marshal_module.emit_sync_marshal_module(std.testing.allocator, &lift_plan, .{
+        .direction = .lift,
+        .canonical_import_module = "demo:marshal-padded-map-record/api@1.0.0",
+        .canonical_import_name = "exchange",
+        .realloc_name = "padded_map_realloc",
+    });
+    defer std.testing.allocator.free(lift_module);
+    var parse_dir = try std.Io.Dir.openDirAbsolute(std.testing.io, "/tmp", .{});
+    defer parse_dir.close(std.testing.io);
+    try parse_dir.writeFile(std.testing.io, .{ .sub_path = "do-padded-map-record-lower.wat", .data = lower_module });
+    try parse_dir.writeFile(std.testing.io, .{ .sub_path = "do-padded-map-record-lift.wat", .data = lift_module });
+
+    try std.testing.expectError(error.MisalignedOffset, build_padded_record_map_value_plan(std.testing.allocator, .lower, .{ .wide_field_offset = 4 }));
+    try std.testing.expectError(error.LayoutOutOfBounds, build_padded_record_map_value_plan(std.testing.allocator, .lower, .{ .pair_size = 16 }));
+    try std.testing.expectError(error.InvalidStride, build_padded_record_map_value_plan(std.testing.allocator, .lower, .{ .stride = 16 }));
+    try std.testing.expectError(error.MissingListStorageActions, build_padded_record_map_value_plan(std.testing.allocator, .lower, .{ .allocation = .none }));
+}
+
+const PaddedMapFixtureOptions = struct {
+    pair_size: u32 = 24,
+    stride: u32 = 24,
+    wide_field_offset: u32 = 8,
+    allocation: wit_layout.AllocationAction = .cabi_realloc,
+};
+
+fn build_padded_record_map_value_plan(
+    allocator: std.mem.Allocator,
+    direction: marshal.Direction,
+    options: PaddedMapFixtureOptions,
+) !marshal.SyncValuePlan {
+    var key = wit_abi_types.AbiType.scalar(allocator, .u32);
+    defer key.deinit();
+    var small = wit_abi_types.AbiType.scalar(allocator, .u8);
+    defer small.deinit();
+    var wide = wit_abi_types.AbiType.scalar(allocator, .u64);
+    defer wide.deinit();
+    var value = try wit_abi_types.AbiType.record(allocator, &.{
+        .{ .name = "small", .value = &small },
+        .{ .name = "wide", .value = &wide },
+    });
+    defer value.deinit();
+    var entries = try wit_abi_types.AbiType.map(allocator, &key, &value);
+    defer entries.deinit();
+    var mirror = try wit_abi_types.AbiType.map(allocator, &key, &value);
+    defer mirror.deinit();
+    var element = try wit_abi_types.AbiType.record(allocator, &.{
+        .{ .name = "entries", .value = &entries },
+        .{ .name = "mirror", .value = &mirror },
+    });
+    defer element.deinit();
+    var source = try wit_abi_types.AbiType.list(allocator, &element);
+    defer source.deinit();
+
+    const value_node = marshal.MeasuredNode{
+        .layout = .{ .record = .{
+            .byte_size = 16,
+            .alignment = 8,
+            .fields = &.{
+                .{ .name = "small", .offset = 0, .byte_size = 4, .alignment = 4, .indirect = null },
+                .{ .name = "wide", .offset = options.wide_field_offset, .byte_size = 8, .alignment = 8, .indirect = null },
+            },
+        } },
+        .children = &.{
+            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+            .{ .layout = .{ .scalar = .{ .offset = options.wide_field_offset, .byte_size = 8, .alignment = 8, .core_type = .i64 } } },
+        },
+    };
+    const map_node = marshal.MeasuredNode{
+        .layout = .{ .map = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = options.pair_size,
+            .element_stride = options.stride,
+            .element_alignment = 8,
+            .key = .{ .offset = 0, .byte_size = 4, .alignment = 4 },
+            .value = .{ .offset = 8, .byte_size = 16, .alignment = 8 },
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = options.allocation,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{
+            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+            value_node,
+        },
+    };
+    const element_node = marshal.MeasuredNode{
+        .layout = .{ .record = .{
+            .byte_size = 16,
+            .alignment = 4,
+            .fields = &.{
+                .{ .name = "entries", .offset = 0, .byte_size = 8, .alignment = 4, .indirect = null },
+                .{ .name = "mirror", .offset = 8, .byte_size = 8, .alignment = 4, .indirect = null },
+            },
+        } },
+        .children = &.{ map_node, map_node },
+    };
+    const measured = marshal.MeasuredNode{
+        .layout = .{ .list = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 16,
+            .element_stride = 16,
+            .element_alignment = 4,
+            .ticket_offset = 0,
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{element_node},
+    };
+    return marshal.build_sync_value_plan_with_layout(allocator, .{
+        .package = "demo:marshal-padded-map-record@1.0.0",
+        .world = "probe",
+        .member = "api.exchange",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:6767676767676767676767676767676767676767676767676767676767676767",
+    }, &source, direction, measured);
+}
+
+fn build_three_level_map_list_record_plan(
+    allocator: std.mem.Allocator,
+    direction: marshal.Direction,
+) !marshal.SyncValuePlan {
+    var key = wit_abi_types.AbiType.scalar(allocator, .u32);
+    defer key.deinit();
+    var value = wit_abi_types.AbiType.scalar(allocator, .u32);
+    defer value.deinit();
+    var deepest_map = try wit_abi_types.AbiType.map(allocator, &key, &value);
+    defer deepest_map.deinit();
+    var middle_map = try wit_abi_types.AbiType.map(allocator, &key, &deepest_map);
+    defer middle_map.deinit();
+    var outer_map = try wit_abi_types.AbiType.map(allocator, &key, &middle_map);
+    defer outer_map.deinit();
+    var element = try wit_abi_types.AbiType.record(allocator, &.{.{ .name = "entries", .value = &outer_map }});
+    defer element.deinit();
+    var source = try wit_abi_types.AbiType.list(allocator, &element);
+    defer source.deinit();
+
+    const scalar_key0 = marshal.MeasuredNode{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } };
+    const scalar_value4 = marshal.MeasuredNode{ .layout = .{ .scalar = .{ .offset = 4, .byte_size = 4, .alignment = 4, .core_type = .i32 } } };
+    const deepest = marshal.MeasuredNode{
+        .layout = .{ .map = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 8,
+            .element_stride = 8,
+            .element_alignment = 4,
+            .key = .{ .offset = 0, .byte_size = 4, .alignment = 4 },
+            .value = .{ .offset = 4, .byte_size = 4, .alignment = 4 },
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{ scalar_key0, scalar_value4 },
+    };
+    const middle = marshal.MeasuredNode{
+        .layout = .{ .map = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 12,
+            .element_stride = 12,
+            .element_alignment = 4,
+            .key = .{ .offset = 0, .byte_size = 4, .alignment = 4 },
+            .value = .{ .offset = 4, .byte_size = 8, .alignment = 4 },
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{ scalar_key0, deepest },
+    };
+    const outer = marshal.MeasuredNode{
+        .layout = .{ .map = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 12,
+            .element_stride = 12,
+            .element_alignment = 4,
+            .key = .{ .offset = 0, .byte_size = 4, .alignment = 4 },
+            .value = .{ .offset = 4, .byte_size = 8, .alignment = 4 },
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{ scalar_key0, middle },
+    };
+    const record = marshal.MeasuredNode{
+        .layout = .{ .record = .{
+            .byte_size = 8,
+            .alignment = 4,
+            .fields = &.{.{ .name = "entries", .offset = 0, .byte_size = 8, .alignment = 4, .indirect = null }},
+        } },
+        .children = &.{outer},
+    };
+    const measured = marshal.MeasuredNode{
+        .layout = .{ .list = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 8,
+            .element_stride = 8,
+            .element_alignment = 4,
+            .ticket_offset = 0,
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{record},
+    };
+    return marshal.build_sync_value_plan_with_layout(allocator, .{
+        .package = "demo:marshal-list-record-three-level-map@1.0.0",
+        .world = "probe",
+        .member = "api.exchange",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:4646464646464646464646464646464646464646464646464646464646464646",
+    }, &source, direction, measured);
+}
+
+test "canonical marshal WAT lowers a list nested in a list-record field" {
+    const allocator = std.testing.allocator;
+    var element = wit_abi_types.AbiType.scalar(allocator, .u32);
+    defer element.deinit();
+    var values = try wit_abi_types.AbiType.list(allocator, &element);
+    defer values.deinit();
+    var record = try wit_abi_types.AbiType.record(allocator, &.{.{ .name = "values", .value = &values }});
+    defer record.deinit();
+    var source = try wit_abi_types.AbiType.list(allocator, &record);
+    defer source.deinit();
+
+    const value_list = marshal.MeasuredNode{
+        .layout = .{ .list = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 4,
+            .element_stride = 4,
+            .element_alignment = 4,
+            .ticket_offset = 0,
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{.{ .layout = .{ .scalar = .{
+            .offset = 0,
+            .byte_size = 4,
+            .alignment = 4,
+            .core_type = .i32,
+        } } }},
+    };
+    const record_node = marshal.MeasuredNode{
+        .layout = .{ .record = .{
+            .byte_size = 8,
+            .alignment = 4,
+            .fields = &.{.{ .name = "values", .offset = 0, .byte_size = 8, .alignment = 4, .indirect = null }},
+        } },
+        .children = &.{value_list},
+    };
+    const measured = marshal.MeasuredNode{
+        .layout = .{ .list = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 8,
+            .element_stride = 8,
+            .element_alignment = 4,
+            .ticket_offset = 0,
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{record_node},
+    };
+    const plan = try marshal.build_sync_value_plan_with_layout(allocator, .{
+        .package = "demo:marshal-list-record-nested-list@1.0.0",
+        .world = "probe",
+        .member = "api.exchange",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:7878787878787878787878787878787878787878787878787878787878787878",
+    }, &source, .lower, measured);
+    defer marshal.deinit_sync_value_plan(allocator, plan);
+
+    const wat = try emit_sync_marshal_function(allocator, &plan, .{
+        .function_name = "lower_nested_list_record",
+        .realloc_name = "nested_list_realloc",
+    });
+    defer allocator.free(wat);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "__list_record_nested_list_pointer") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "call $nested_list_realloc") != null);
+    const canonical_call = std.mem.indexOf(u8, wat, "call $canonical_call") orelse unreachable;
+    const child_cleanup = std.mem.indexOf(u8, wat, "loop $__list_record_nested_list_cleanup_1") orelse unreachable;
+    try std.testing.expect(canonical_call < child_cleanup);
+
+    const module = try marshal_module.emit_sync_marshal_module(allocator, &plan, .{
+        .direction = .lower,
+        .canonical_import_module = "demo:marshal-list-record-nested-list/api@1.0.0",
+        .canonical_import_name = "exchange",
+        .realloc_name = "nested_list_realloc",
+    });
+    defer allocator.free(module);
+    try std.testing.expect(std.mem.indexOf(u8, module, "(type $do_u32") != null);
+    try std.testing.expect(std.mem.indexOf(u8, module, "(field $field0 (ref null $do_u32))") != null);
+    var parse_dir = try std.Io.Dir.openDirAbsolute(std.testing.io, "/tmp", .{});
+    defer parse_dir.close(std.testing.io);
+    try parse_dir.writeFile(std.testing.io, .{ .sub_path = "do-list-record-nested-list-lower.wat", .data = module });
+
+    const lift_plan = try marshal.build_sync_value_plan_with_layout(allocator, .{
+        .package = "demo:marshal-list-record-nested-list@1.0.0",
+        .world = "probe",
+        .member = "api.exchange",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:7878787878787878787878787878787878787878787878787878787878787878",
+    }, &source, .lift, measured);
+    defer marshal.deinit_sync_value_plan(allocator, lift_plan);
+    const lift = try emit_sync_marshal_function(allocator, &lift_plan, .{
+        .function_name = "lift_nested_list_record",
+        .realloc_name = "nested_list_realloc",
+    });
+    defer allocator.free(lift);
+    const child_guard = std.mem.indexOf(u8, lift, "local.get $__list_record_nested_list_pointer_1\n    i64.extend_i32_u") orelse unreachable;
+    const child_copy_loop = std.mem.indexOf(u8, lift, "loop $__list_record_nested_list_lift_copy_1") orelse unreachable;
+    const child_free = std.mem.indexOf(u8, lift, "call $nested_list_realloc") orelse unreachable;
+    const child_zero_length_exit = std.mem.indexOfPos(u8, lift, child_copy_loop, "i32.ge_u\n            br_if $__list_record_nested_list_lift_done_1") orelse unreachable;
+    const child_cleanup_guard = std.mem.indexOf(u8, lift, "local.get $__list_record_nested_list_valid_1\n    if") orelse unreachable;
+    try std.testing.expect(child_guard < child_copy_loop);
+    try std.testing.expect(child_copy_loop < child_zero_length_exit);
+    try std.testing.expect(child_copy_loop < child_free);
+    try std.testing.expect(child_free < child_cleanup_guard);
+    const lift_module = try marshal_module.emit_sync_marshal_module(allocator, &lift_plan, .{
+        .direction = .lift,
+        .canonical_import_module = "demo:marshal-list-record-nested-list/api@1.0.0",
+        .canonical_import_name = "exchange",
+        .realloc_name = "nested_list_realloc",
+    });
+    defer allocator.free(lift_module);
+    try parse_dir.writeFile(std.testing.io, .{ .sub_path = "do-list-record-nested-list-lift.wat", .data = lift_module });
+}
+
+fn build_list_record_nested_record_list_plan(
+    allocator: std.mem.Allocator,
+    direction: marshal.Direction,
+) !marshal.SyncValuePlan {
+    var item = wit_abi_types.AbiType.scalar(allocator, .u32);
+    defer item.deinit();
+    var value = try wit_abi_types.AbiType.record(allocator, &.{.{ .name = "value", .value = &item }});
+    defer value.deinit();
+    var values = try wit_abi_types.AbiType.list(allocator, &value);
+    defer values.deinit();
+    var element = try wit_abi_types.AbiType.record(allocator, &.{.{ .name = "values", .value = &values }});
+    defer element.deinit();
+    var source = try wit_abi_types.AbiType.list(allocator, &element);
+    defer source.deinit();
+
+    const scalar_node = marshal.MeasuredNode{ .layout = .{ .scalar = .{
+        .offset = 0,
+        .byte_size = 4,
+        .alignment = 4,
+        .core_type = .i32,
+    } } };
+    const value_node = marshal.MeasuredNode{
+        .layout = .{ .record = .{
+            .byte_size = 4,
+            .alignment = 4,
+            .fields = &.{.{ .name = "value", .offset = 0, .byte_size = 4, .alignment = 4, .indirect = null }},
+        } },
+        .children = &.{scalar_node},
+    };
+    const values_node = marshal.MeasuredNode{
+        .layout = .{ .list = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 4,
+            .element_stride = 4,
+            .element_alignment = 4,
+            .ticket_offset = 0,
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{value_node},
+    };
+    const element_node = marshal.MeasuredNode{
+        .layout = .{ .record = .{
+            .byte_size = 8,
+            .alignment = 4,
+            .fields = &.{.{ .name = "values", .offset = 0, .byte_size = 8, .alignment = 4, .indirect = null }},
+        } },
+        .children = &.{values_node},
+    };
+    const measured = marshal.MeasuredNode{
+        .layout = .{ .list = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 8,
+            .element_stride = 8,
+            .element_alignment = 4,
+            .ticket_offset = 0,
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{element_node},
+    };
+    return marshal.build_sync_value_plan_with_layout(allocator, .{
+        .package = "demo:marshal-list-record-nested-record-list@1.0.0",
+        .world = "probe",
+        .member = "api.exchange",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:abababababababababababababababababababababababababababababababab",
+    }, &source, direction, measured);
+}
+
+test "canonical marshal WAT lowers and lifts list record elements with nested list fields" {
+    inline for (.{ marshal.Direction.lower, marshal.Direction.lift }) |direction| {
+        const plan = try build_list_record_nested_record_list_plan(std.testing.allocator, direction);
+        defer marshal.deinit_sync_value_plan(std.testing.allocator, plan);
+        const wat = try emit_sync_marshal_function(std.testing.allocator, &plan, .{ .realloc_name = "nested_record_list_realloc" });
+        defer std.testing.allocator.free(wat);
+        try std.testing.expect(std.mem.indexOf(u8, wat, "nested_record_list_realloc") != null);
+        try std.testing.expect(std.mem.indexOf(u8, wat, "do_list_nested_array_0") != null);
+        const module = try marshal_module.emit_sync_marshal_module(std.testing.allocator, &plan, .{
+            .direction = direction,
+            .canonical_import_module = "demo:marshal-list-record-nested-record-list/api@1.0.0",
+            .canonical_import_name = "exchange",
+            .realloc_name = "nested_record_list_realloc",
+        });
+        defer std.testing.allocator.free(module);
+        try std.testing.expect(std.mem.indexOf(u8, module, "do_list_nested_array_0") != null);
+        var parse_dir = try std.Io.Dir.openDirAbsolute(std.testing.io, "/tmp", .{});
+        defer parse_dir.close(std.testing.io);
+        const sub_path: []const u8 = if (direction == .lower)
+            "do-list-record-nested-record-list-lower.wat"
+        else
+            "do-list-record-nested-record-list-lift.wat";
+        try parse_dir.writeFile(std.testing.io, .{ .sub_path = sub_path, .data = module });
+    }
+}
+
+fn build_list_record_nested_record_list_list_plan(
+    allocator: std.mem.Allocator,
+    direction: marshal.Direction,
+) !marshal.SyncValuePlan {
+    var item = wit_abi_types.AbiType.scalar(allocator, .u32);
+    defer item.deinit();
+    var leaf = try wit_abi_types.AbiType.list(allocator, &item);
+    defer leaf.deinit();
+    var value = try wit_abi_types.AbiType.record(allocator, &.{.{ .name = "value", .value = &leaf }});
+    defer value.deinit();
+    var values = try wit_abi_types.AbiType.list(allocator, &value);
+    defer values.deinit();
+    var element = try wit_abi_types.AbiType.record(allocator, &.{.{ .name = "values", .value = &values }});
+    defer element.deinit();
+    var source = try wit_abi_types.AbiType.list(allocator, &element);
+    defer source.deinit();
+
+    const scalar_node = marshal.MeasuredNode{ .layout = .{ .scalar = .{
+        .offset = 0,
+        .byte_size = 4,
+        .alignment = 4,
+        .core_type = .i32,
+    } } };
+    const leaf_node = marshal.MeasuredNode{
+        .layout = .{ .list = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 4,
+            .element_stride = 4,
+            .element_alignment = 4,
+            .ticket_offset = 0,
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{scalar_node},
+    };
+    const value_node = marshal.MeasuredNode{
+        .layout = .{ .record = .{
+            .byte_size = 8,
+            .alignment = 4,
+            .fields = &.{.{ .name = "value", .offset = 0, .byte_size = 8, .alignment = 4, .indirect = null }},
+        } },
+        .children = &.{leaf_node},
+    };
+    const values_node = marshal.MeasuredNode{
+        .layout = .{ .list = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 8,
+            .element_stride = 8,
+            .element_alignment = 4,
+            .ticket_offset = 0,
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{value_node},
+    };
+    const element_node = marshal.MeasuredNode{
+        .layout = .{ .record = .{
+            .byte_size = 8,
+            .alignment = 4,
+            .fields = &.{.{ .name = "values", .offset = 0, .byte_size = 8, .alignment = 4, .indirect = null }},
+        } },
+        .children = &.{values_node},
+    };
+    const measured = marshal.MeasuredNode{
+        .layout = .{ .list = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 8,
+            .element_stride = 8,
+            .element_alignment = 4,
+            .ticket_offset = 0,
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{element_node},
+    };
+    return marshal.build_sync_value_plan_with_layout(allocator, .{
+        .package = "demo:marshal-list-record-nested-record-list-list@1.0.0",
+        .world = "probe",
+        .member = "api.exchange",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+    }, &source, direction, measured);
+}
+
+test "canonical marshal WAT lowers and lifts recursively nested record list fields" {
+    inline for (.{ marshal.Direction.lower, marshal.Direction.lift }) |direction| {
+        const plan = try build_list_record_nested_record_list_list_plan(std.testing.allocator, direction);
+        defer marshal.deinit_sync_value_plan(std.testing.allocator, plan);
+        const wat = try emit_sync_marshal_function(std.testing.allocator, &plan, .{ .realloc_name = "nested_record_list_list_realloc" });
+        defer std.testing.allocator.free(wat);
+        try std.testing.expect(std.mem.indexOf(u8, wat, "nested_record_list_list_realloc") != null);
+        if (direction == .lower) {
+            const inner_free = std.mem.indexOf(u8, wat, "local.get $__list_record_nested_list_pointer_1\n            local.get $__list_record_nested_list_bytes_1\n            i32.const 4\n            i32.const 0\n            call $nested_record_list_list_realloc") orelse unreachable;
+            const outer_free = std.mem.indexOf(u8, wat, "local.get $__list_record_nested_list_pointer_2\n            local.get $__list_record_nested_list_bytes_2\n            i32.const 4\n            i32.const 0\n            call $nested_record_list_list_realloc") orelse unreachable;
+            try std.testing.expect(inner_free < outer_free);
+        } else {
+            const inner_valid_clear = std.mem.indexOf(u8, wat, "local.set $__list_record_nested_list_valid_1\n                local.get $__list_record_nested_list_array_1") orelse unreachable;
+            const inner_publish = std.mem.indexOf(u8, wat, "struct.new $do_list_record_element_0_0") orelse unreachable;
+            const outer_valid_clear = std.mem.indexOf(u8, wat, "local.set $__list_record_nested_list_valid_2\n        local.get $__list_record_nested_list_array_2") orelse unreachable;
+            const outer_publish = std.mem.indexOf(u8, wat, "struct.new $do_list_record_element\n") orelse unreachable;
+            try std.testing.expect(inner_valid_clear < inner_publish);
+            try std.testing.expect(outer_valid_clear < outer_publish);
+        }
+        const module = try marshal_module.emit_sync_marshal_module(std.testing.allocator, &plan, .{
+            .direction = direction,
+            .canonical_import_module = "demo:marshal-list-record-nested-record-list-list/api@1.0.0",
+            .canonical_import_name = "exchange",
+            .realloc_name = "nested_record_list_list_realloc",
+        });
+        defer std.testing.allocator.free(module);
+        try std.testing.expect(std.mem.indexOf(u8, module, "$do_list_record_element_0_0") != null);
+        try std.testing.expect(std.mem.indexOf(u8, module, "$do_u32") != null);
+        var parse_dir = try std.Io.Dir.openDirAbsolute(std.testing.io, "/tmp", .{});
+        defer parse_dir.close(std.testing.io);
+        const sub_path: []const u8 = if (direction == .lower)
+            "do-list-record-nested-record-list-list-lower.wat"
+        else
+            "do-list-record-nested-record-list-list-lift.wat";
+        try parse_dir.writeFile(std.testing.io, .{ .sub_path = sub_path, .data = module });
+    }
+}
+
+fn build_padded_list_record_nested_record_list_plan(
+    allocator: std.mem.Allocator,
+    direction: marshal.Direction,
+) !marshal.SyncValuePlan {
+    var item = wit_abi_types.AbiType.scalar(allocator, .u32);
+    defer item.deinit();
+    var leaf = try wit_abi_types.AbiType.list(allocator, &item);
+    defer leaf.deinit();
+    var value = try wit_abi_types.AbiType.record(allocator, &.{.{ .name = "value", .value = &leaf }});
+    defer value.deinit();
+    var values = try wit_abi_types.AbiType.list(allocator, &value);
+    defer values.deinit();
+    var element = try wit_abi_types.AbiType.record(allocator, &.{.{ .name = "values", .value = &values }});
+    defer element.deinit();
+    var source = try wit_abi_types.AbiType.list(allocator, &element);
+    defer source.deinit();
+
+    const scalar_node = marshal.MeasuredNode{ .layout = .{ .scalar = .{
+        .offset = 0,
+        .byte_size = 4,
+        .alignment = 4,
+        .core_type = .i32,
+    } } };
+    const leaf_node = marshal.MeasuredNode{
+        .layout = .{ .list = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 4,
+            .element_stride = 4,
+            .element_alignment = 4,
+            .ticket_offset = 0,
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{scalar_node},
+    };
+    const value_node = marshal.MeasuredNode{
+        .layout = .{ .record = .{
+            .byte_size = 12,
+            .alignment = 4,
+            .fields = &.{.{ .name = "value", .offset = 4, .byte_size = 8, .alignment = 4, .indirect = null }},
+        } },
+        .children = &.{leaf_node},
+    };
+    const values_node = marshal.MeasuredNode{
+        .layout = .{ .list = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 12,
+            .element_stride = 16,
+            .element_alignment = 4,
+            .ticket_offset = 0,
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{value_node},
+    };
+    const element_node = marshal.MeasuredNode{
+        .layout = .{ .record = .{
+            .byte_size = 12,
+            .alignment = 4,
+            .fields = &.{.{ .name = "values", .offset = 4, .byte_size = 8, .alignment = 4, .indirect = null }},
+        } },
+        .children = &.{values_node},
+    };
+    const measured = marshal.MeasuredNode{
+        .layout = .{ .list = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 12,
+            .element_stride = 16,
+            .element_alignment = 4,
+            .ticket_offset = 0,
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{element_node},
+    };
+    return marshal.build_sync_value_plan_with_layout(allocator, .{
+        .package = "demo:marshal-list-record-padded-nested-record-list@1.0.0",
+        .world = "probe",
+        .member = "api.exchange",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:dededededededededededededededededededededededededededededededede",
+    }, &source, direction, measured);
+}
+
+test "canonical marshal WAT accepts padded recursively nested record list fields" {
+    inline for (.{ marshal.Direction.lower, marshal.Direction.lift }) |direction| {
+        const plan = try build_padded_list_record_nested_record_list_plan(std.testing.allocator, direction);
+        defer marshal.deinit_sync_value_plan(std.testing.allocator, plan);
+        const wat = try emit_sync_marshal_function(std.testing.allocator, &plan, .{ .realloc_name = "padded_nested_record_list_realloc" });
+        defer std.testing.allocator.free(wat);
+        try std.testing.expect(std.mem.indexOf(u8, wat, "i32.const 16") != null);
+        try std.testing.expect(std.mem.indexOf(u8, wat, "i32.const 4") != null);
+        const module = try marshal_module.emit_sync_marshal_module(std.testing.allocator, &plan, .{
+            .direction = direction,
+            .canonical_import_module = "demo:marshal-list-record-padded-nested-record-list/api@1.0.0",
+            .canonical_import_name = "exchange",
+            .realloc_name = "padded_nested_record_list_realloc",
+        });
+        defer std.testing.allocator.free(module);
+        var parse_dir = try std.Io.Dir.openDirAbsolute(std.testing.io, "/tmp", .{});
+        defer parse_dir.close(std.testing.io);
+        const sub_path: []const u8 = if (direction == .lower)
+            "do-list-record-padded-nested-record-list-lower.wat"
+        else
+            "do-list-record-padded-nested-record-list-lift.wat";
+        try parse_dir.writeFile(std.testing.io, .{ .sub_path = sub_path, .data = module });
+    }
+}
+
+fn build_list_record_nested_list_list_plan(
+    allocator: std.mem.Allocator,
+    direction: marshal.Direction,
+) !marshal.SyncValuePlan {
+    var item = wit_abi_types.AbiType.scalar(allocator, .u32);
+    defer item.deinit();
+    var inner = try wit_abi_types.AbiType.list(allocator, &item);
+    defer inner.deinit();
+    var values = try wit_abi_types.AbiType.list(allocator, &inner);
+    defer values.deinit();
+    var element = try wit_abi_types.AbiType.record(allocator, &.{.{ .name = "values", .value = &values }});
+    defer element.deinit();
+    var source = try wit_abi_types.AbiType.list(allocator, &element);
+    defer source.deinit();
+
+    const scalar_node = marshal.MeasuredNode{ .layout = .{ .scalar = .{
+        .offset = 0,
+        .byte_size = 4,
+        .alignment = 4,
+        .core_type = .i32,
+    } } };
+    const inner_node = marshal.MeasuredNode{
+        .layout = .{ .list = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 4,
+            .element_stride = 4,
+            .element_alignment = 4,
+            .ticket_offset = 0,
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{scalar_node},
+    };
+    const values_node = marshal.MeasuredNode{
+        .layout = .{ .list = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 8,
+            .element_stride = 8,
+            .element_alignment = 4,
+            .ticket_offset = 0,
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{inner_node},
+    };
+    const element_node = marshal.MeasuredNode{
+        .layout = .{ .record = .{
+            .byte_size = 8,
+            .alignment = 4,
+            .fields = &.{.{ .name = "values", .offset = 0, .byte_size = 8, .alignment = 4, .indirect = null }},
+        } },
+        .children = &.{values_node},
+    };
+    const measured = marshal.MeasuredNode{
+        .layout = .{ .list = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 8,
+            .element_stride = 8,
+            .element_alignment = 4,
+            .ticket_offset = 0,
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{element_node},
+    };
+    return marshal.build_sync_value_plan_with_layout(allocator, .{
+        .package = "demo:marshal-list-record-nested-list-list@1.0.0",
+        .world = "probe",
+        .member = "api.exchange",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef",
+    }, &source, direction, measured);
+}
+
+test "canonical marshal WAT lowers and lifts list record fields with nested lists" {
+    inline for (.{ marshal.Direction.lower, marshal.Direction.lift }) |direction| {
+        const plan = try build_list_record_nested_list_list_plan(std.testing.allocator, direction);
+        defer marshal.deinit_sync_value_plan(std.testing.allocator, plan);
+        const wat = try emit_sync_marshal_function(std.testing.allocator, &plan, .{ .realloc_name = "nested_list_list_realloc" });
+        defer std.testing.allocator.free(wat);
+        try std.testing.expect(std.mem.indexOf(u8, wat, "nested_list_list_realloc") != null);
+        if (direction == .lower) {
+            const inner_free = std.mem.indexOf(u8, wat, "local.get $__list_record_nested_list_pointer_1\n            local.get $__list_record_nested_list_bytes_1\n            i32.const 4\n            i32.const 0\n            call $nested_list_list_realloc") orelse unreachable;
+            const outer_free = std.mem.indexOf(u8, wat, "local.get $__list_record_nested_list_pointer_2\n            local.get $__list_record_nested_list_bytes_2\n            i32.const 4\n            i32.const 0\n            call $nested_list_list_realloc") orelse unreachable;
+            try std.testing.expect(inner_free < outer_free);
+        } else {
+            const inner_copy = std.mem.indexOf(u8, wat, "loop $__list_record_nested_list_lift_copy_1") orelse unreachable;
+            const inner_free = std.mem.indexOfPos(u8, wat, inner_copy, "call $nested_list_list_realloc") orelse unreachable;
+            const inner_valid_clear = std.mem.indexOfPos(u8, wat, inner_free, "local.set $__list_record_nested_list_valid_1") orelse unreachable;
+            const outer_free = std.mem.indexOfPos(u8, wat, inner_valid_clear, "call $nested_list_list_realloc") orelse unreachable;
+            const outer_valid_clear = std.mem.indexOfPos(u8, wat, outer_free, "local.set $__list_record_nested_list_valid_2") orelse unreachable;
+            try std.testing.expect(inner_free < inner_valid_clear);
+            try std.testing.expect(inner_valid_clear < outer_free);
+            try std.testing.expect(outer_free < outer_valid_clear);
+            try std.testing.expect(inner_valid_clear < outer_valid_clear);
+        }
+        const module = try marshal_module.emit_sync_marshal_module(std.testing.allocator, &plan, .{
+            .direction = direction,
+            .canonical_import_module = "demo:marshal-list-record-nested-list-list/api@1.0.0",
+            .canonical_import_name = "exchange",
+            .realloc_name = "nested_list_list_realloc",
+        });
+        defer std.testing.allocator.free(module);
+        try std.testing.expect(std.mem.indexOf(u8, module, "$do_u32") != null);
+        var parse_dir = try std.Io.Dir.openDirAbsolute(std.testing.io, "/tmp", .{});
+        defer parse_dir.close(std.testing.io);
+        const sub_path: []const u8 = if (direction == .lower)
+            "do-list-record-nested-list-list-lower.wat"
+        else
+            "do-list-record-nested-list-list-lift.wat";
+        try parse_dir.writeFile(std.testing.io, .{ .sub_path = sub_path, .data = module });
+    }
+}
+
+fn build_list_record_nested_list_record_plan(
+    allocator: std.mem.Allocator,
+    direction: marshal.Direction,
+) !marshal.SyncValuePlan {
+    var item = wit_abi_types.AbiType.scalar(allocator, .u32);
+    defer item.deinit();
+    var value = try wit_abi_types.AbiType.record(allocator, &.{.{ .name = "value", .value = &item }});
+    defer value.deinit();
+    var inner = try wit_abi_types.AbiType.list(allocator, &value);
+    defer inner.deinit();
+    var values = try wit_abi_types.AbiType.list(allocator, &inner);
+    defer values.deinit();
+    var element = try wit_abi_types.AbiType.record(allocator, &.{.{ .name = "values", .value = &values }});
+    defer element.deinit();
+    var source = try wit_abi_types.AbiType.list(allocator, &element);
+    defer source.deinit();
+
+    const scalar_node = marshal.MeasuredNode{ .layout = .{ .scalar = .{
+        .offset = 0,
+        .byte_size = 4,
+        .alignment = 4,
+        .core_type = .i32,
+    } } };
+    const value_node = marshal.MeasuredNode{
+        .layout = .{ .record = .{
+            .byte_size = 4,
+            .alignment = 4,
+            .fields = &.{.{ .name = "value", .offset = 0, .byte_size = 4, .alignment = 4, .indirect = null }},
+        } },
+        .children = &.{scalar_node},
+    };
+    const inner_node = marshal.MeasuredNode{
+        .layout = .{ .list = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 4,
+            .element_stride = 4,
+            .element_alignment = 4,
+            .ticket_offset = 0,
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{value_node},
+    };
+    const values_node = marshal.MeasuredNode{
+        .layout = .{ .list = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 8,
+            .element_stride = 8,
+            .element_alignment = 4,
+            .ticket_offset = 0,
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{inner_node},
+    };
+    const element_node = marshal.MeasuredNode{
+        .layout = .{ .record = .{
+            .byte_size = 8,
+            .alignment = 4,
+            .fields = &.{.{ .name = "values", .offset = 0, .byte_size = 8, .alignment = 4, .indirect = null }},
+        } },
+        .children = &.{values_node},
+    };
+    const measured = marshal.MeasuredNode{
+        .layout = .{ .list = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 8,
+            .element_stride = 8,
+            .element_alignment = 4,
+            .ticket_offset = 0,
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{element_node},
+    };
+    return marshal.build_sync_value_plan_with_layout(allocator, .{
+        .package = "demo:marshal-list-record-nested-list-record@1.0.0",
+        .world = "probe",
+        .member = "api.exchange",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0",
+    }, &source, direction, measured);
+}
+
+test "canonical marshal WAT lowers and lifts nested list record elements" {
+    inline for (.{ marshal.Direction.lower, marshal.Direction.lift }) |direction| {
+        const plan = try build_list_record_nested_list_record_plan(std.testing.allocator, direction);
+        defer marshal.deinit_sync_value_plan(std.testing.allocator, plan);
+        const wat = try emit_sync_marshal_function(std.testing.allocator, &plan, .{ .realloc_name = "nested_list_record_realloc" });
+        defer std.testing.allocator.free(wat);
+        try std.testing.expect(std.mem.indexOf(u8, wat, "nested_list_record_realloc") != null);
+        if (direction == .lift) {
+            try std.testing.expect(std.mem.indexOf(u8, wat, "struct.new $do_list_record_element_0_0") != null);
+            try std.testing.expect(std.mem.indexOf(u8, wat, "call $nested_list_record_realloc") != null);
+            const outer_array = std.mem.indexOf(u8, wat, "local.get $__list_record_nested_list_array_2") orelse unreachable;
+            const outer_index = std.mem.indexOfPos(u8, wat, outer_array, "local.get $__list_record_nested_list_index_2") orelse unreachable;
+            const inner_array = std.mem.indexOfPos(u8, wat, outer_index, "local.get $__list_record_nested_list_array_1") orelse unreachable;
+            const outer_store = std.mem.indexOfPos(u8, wat, inner_array, "array.set $do_list_nested_array_0\n") orelse unreachable;
+            try std.testing.expect(outer_array < outer_index and outer_index < inner_array and inner_array < outer_store);
+        } else {
+            try std.testing.expect(std.mem.indexOf(u8, wat, "loop $__list_record_nested_list_copy_") != null);
+            try std.testing.expect(std.mem.indexOf(u8, wat, "memory.fill") != null);
+            const inner_free = std.mem.indexOf(u8, wat, "local.get $__list_record_nested_list_pointer_1\n            local.get $__list_record_nested_list_bytes_1\n            i32.const 4\n            i32.const 0\n            call $nested_list_record_realloc") orelse unreachable;
+            const outer_free = std.mem.indexOf(u8, wat, "local.get $__list_record_nested_list_pointer_2\n            local.get $__list_record_nested_list_bytes_2\n            i32.const 4\n            i32.const 0\n            call $nested_list_record_realloc") orelse unreachable;
+            try std.testing.expect(inner_free < outer_free);
+        }
+        const module = try marshal_module.emit_sync_marshal_module(std.testing.allocator, &plan, .{
+            .direction = direction,
+            .canonical_import_module = "demo:marshal-list-record-nested-list-record/api@1.0.0",
+            .canonical_import_name = "exchange",
+            .realloc_name = "nested_list_record_realloc",
+        });
+        defer std.testing.allocator.free(module);
+        try std.testing.expect(std.mem.indexOf(u8, module, "(type $do_list_nested_array_0 ") != null);
+        try std.testing.expect(std.mem.indexOf(u8, module, "(type $do_list_nested_array_0_0 ") != null);
+        try std.testing.expect(std.mem.indexOf(u8, module, "$do_list_record_element_0_0") != null);
+        var parse_dir = try std.Io.Dir.openDirAbsolute(std.testing.io, "/tmp", .{});
+        defer parse_dir.close(std.testing.io);
+        const sub_path: []const u8 = if (direction == .lower)
+            "do-list-record-nested-list-record-lower.wat"
+        else
+            "do-list-record-nested-list-record-lift.wat";
+        try parse_dir.writeFile(std.testing.io, .{ .sub_path = sub_path, .data = module });
+    }
+}
+
+fn build_list_record_triple_nested_list_record_plan(
+    allocator: std.mem.Allocator,
+    direction: marshal.Direction,
+) !marshal.SyncValuePlan {
+    var item = wit_abi_types.AbiType.scalar(allocator, .u32);
+    defer item.deinit();
+    var value = try wit_abi_types.AbiType.record(allocator, &.{.{ .name = "value", .value = &item }});
+    defer value.deinit();
+    var leaf_list = try wit_abi_types.AbiType.list(allocator, &value);
+    defer leaf_list.deinit();
+    var middle_list = try wit_abi_types.AbiType.list(allocator, &leaf_list);
+    defer middle_list.deinit();
+    var values = try wit_abi_types.AbiType.list(allocator, &middle_list);
+    defer values.deinit();
+    var element = try wit_abi_types.AbiType.record(allocator, &.{.{ .name = "values", .value = &values }});
+    defer element.deinit();
+    var source = try wit_abi_types.AbiType.list(allocator, &element);
+    defer source.deinit();
+
+    const scalar_node = marshal.MeasuredNode{ .layout = .{ .scalar = .{
+        .offset = 0,
+        .byte_size = 4,
+        .alignment = 4,
+        .core_type = .i32,
+    } } };
+    const value_node = marshal.MeasuredNode{
+        .layout = .{ .record = .{
+            .byte_size = 4,
+            .alignment = 4,
+            .fields = &.{.{ .name = "value", .offset = 0, .byte_size = 4, .alignment = 4, .indirect = null }},
+        } },
+        .children = &.{scalar_node},
+    };
+    const leaf_list_node = marshal.MeasuredNode{
+        .layout = .{ .list = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 4,
+            .element_stride = 4,
+            .element_alignment = 4,
+            .ticket_offset = 0,
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{value_node},
+    };
+    const middle_list_node = marshal.MeasuredNode{
+        .layout = .{ .list = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 8,
+            .element_stride = 8,
+            .element_alignment = 4,
+            .ticket_offset = 0,
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{leaf_list_node},
+    };
+    const values_node = marshal.MeasuredNode{
+        .layout = .{ .list = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 8,
+            .element_stride = 8,
+            .element_alignment = 4,
+            .ticket_offset = 0,
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{middle_list_node},
+    };
+    const element_node = marshal.MeasuredNode{
+        .layout = .{ .record = .{
+            .byte_size = 8,
+            .alignment = 4,
+            .fields = &.{.{ .name = "values", .offset = 0, .byte_size = 8, .alignment = 4, .indirect = null }},
+        } },
+        .children = &.{values_node},
+    };
+    const measured = marshal.MeasuredNode{
+        .layout = .{ .list = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 8,
+            .element_stride = 8,
+            .element_alignment = 4,
+            .ticket_offset = 0,
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{element_node},
+    };
+    return marshal.build_sync_value_plan_with_layout(allocator, .{
+        .package = "demo:marshal-list-record-triple-nested-list-record@1.0.0",
+        .world = "probe",
+        .member = "api.exchange",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:abababababababababababababababababababababababababababababababab",
+    }, &source, direction, measured);
+}
+
+test "canonical marshal WAT lowers and lifts three nested lists with a record leaf" {
+    inline for (.{ marshal.Direction.lower, marshal.Direction.lift }) |direction| {
+        const plan = try build_list_record_triple_nested_list_record_plan(std.testing.allocator, direction);
+        defer marshal.deinit_sync_value_plan(std.testing.allocator, plan);
+        const wat = try emit_sync_marshal_function(std.testing.allocator, &plan, .{ .realloc_name = "triple_nested_list_record_realloc" });
+        defer std.testing.allocator.free(wat);
+        try std.testing.expect(std.mem.indexOf(u8, wat, "call $canonical_call") != null);
+        if (direction == .lower) {
+            const inner_free = std.mem.lastIndexOf(u8, wat, "local.get $__list_record_nested_list_pointer_1") orelse unreachable;
+            const middle_free = std.mem.lastIndexOf(u8, wat, "local.get $__list_record_nested_list_pointer_2") orelse unreachable;
+            const outer_free = std.mem.lastIndexOf(u8, wat, "local.get $__list_record_nested_list_pointer_3") orelse unreachable;
+            const root_free = std.mem.lastIndexOf(u8, wat, "local.get $__list_record_pointer") orelse unreachable;
+            try std.testing.expect(inner_free < middle_free);
+            try std.testing.expect(middle_free < outer_free);
+            try std.testing.expect(outer_free < root_free);
+        } else {
+            const root_span_accepted = std.mem.indexOf(u8, wat, "i32.const 1\n    local.set $__list_record_root_valid") orelse unreachable;
+            const outer_span_accepted = std.mem.indexOf(u8, wat, "i32.const 1\n        local.set $__list_record_nested_list_valid_3") orelse unreachable;
+            const middle_span_accepted = std.mem.indexOf(u8, wat, "i32.const 1\n            local.set $__list_record_nested_list_valid_2") orelse unreachable;
+            const inner_span_accepted = std.mem.indexOf(u8, wat, "i32.const 1\n                local.set $__list_record_nested_list_valid_1") orelse unreachable;
+            const outer_child_pointer = std.mem.indexOf(u8, wat, "local.set $__list_record_nested_list_pointer_3") orelse unreachable;
+            const middle_child_pointer = std.mem.indexOf(u8, wat, "local.set $__list_record_nested_list_pointer_2") orelse unreachable;
+            const inner_child_pointer = std.mem.indexOf(u8, wat, "local.set $__list_record_nested_list_pointer_1") orelse unreachable;
+            const leaf_copy = std.mem.indexOf(u8, wat, "loop $__list_record_nested_list_lift_copy_1") orelse unreachable;
+            try std.testing.expect(root_span_accepted < outer_child_pointer);
+            try std.testing.expect(outer_span_accepted < middle_child_pointer);
+            try std.testing.expect(middle_span_accepted < inner_child_pointer);
+            try std.testing.expect(inner_span_accepted < leaf_copy);
+
+            const inner_cleanup = std.mem.lastIndexOf(u8, wat, "local.get $__list_record_nested_list_valid_1\n    if\n") orelse unreachable;
+            const middle_cleanup = std.mem.lastIndexOf(u8, wat, "local.get $__list_record_nested_list_valid_2\n    if\n") orelse unreachable;
+            const outer_cleanup = std.mem.lastIndexOf(u8, wat, "local.get $__list_record_nested_list_valid_3\n    if\n") orelse unreachable;
+            const root_cleanup = std.mem.lastIndexOf(u8, wat, "local.get $__list_record_root_valid\n    if\n") orelse unreachable;
+            try std.testing.expect(inner_cleanup < middle_cleanup);
+            try std.testing.expect(middle_cleanup < outer_cleanup);
+            try std.testing.expect(outer_cleanup < root_cleanup);
+        }
+        const module = try marshal_module.emit_sync_marshal_module(std.testing.allocator, &plan, .{
+            .direction = direction,
+            .canonical_import_module = "demo:marshal-list-record-triple-nested-list-record/api@1.0.0",
+            .canonical_import_name = "exchange",
+            .realloc_name = "triple_nested_list_record_realloc",
+        });
+        defer std.testing.allocator.free(module);
+        try std.testing.expect(std.mem.indexOf(u8, module, "(type $do_list_nested_array_0 ") != null);
+        try std.testing.expect(std.mem.indexOf(u8, module, "(type $do_list_nested_array_0_0 ") != null);
+        try std.testing.expect(std.mem.indexOf(u8, module, "(type $do_list_nested_array_0_0_0 ") != null);
+        try std.testing.expect(std.mem.indexOf(u8, module, "$do_list_record_element_0_0_0_0") != null);
+        var parse_dir = try std.Io.Dir.openDirAbsolute(std.testing.io, "/tmp", .{});
+        defer parse_dir.close(std.testing.io);
+        const sub_path: []const u8 = if (direction == .lower)
+            "do-list-record-triple-nested-list-record-lower.wat"
+        else
+            "do-list-record-triple-nested-list-record-lift.wat";
+        try parse_dir.writeFile(std.testing.io, .{ .sub_path = sub_path, .data = module });
+    }
+}
+
+test "canonical marshal WAT lowers and lifts lists inside map aggregate values" {
+    const allocator = std.testing.allocator;
+    var key = wit_abi_types.AbiType.scalar(allocator, .u32);
+    defer key.deinit();
+    var item = wit_abi_types.AbiType.scalar(allocator, .u32);
+    defer item.deinit();
+    var values = try wit_abi_types.AbiType.list(allocator, &item);
+    defer values.deinit();
+    var map_value = try wit_abi_types.AbiType.record(allocator, &.{.{ .name = "values", .value = &values }});
+    defer map_value.deinit();
+    var entries = try wit_abi_types.AbiType.map(allocator, &key, &map_value);
+    defer entries.deinit();
+    var element = try wit_abi_types.AbiType.record(allocator, &.{.{ .name = "entries", .value = &entries }});
+    defer element.deinit();
+    var source = try wit_abi_types.AbiType.list(allocator, &element);
+    defer source.deinit();
+
+    const key_node = marshal.MeasuredNode{ .layout = .{ .scalar = .{
+        .offset = 0,
+        .byte_size = 4,
+        .alignment = 4,
+        .core_type = .i32,
+    } } };
+    const value_list_node = marshal.MeasuredNode{
+        .layout = .{ .list = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 4,
+            .element_stride = 4,
+            .element_alignment = 4,
+            .ticket_offset = 0,
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{.{ .layout = .{ .scalar = .{
+            .offset = 0,
+            .byte_size = 4,
+            .alignment = 4,
+            .core_type = .i32,
+        } } }},
+    };
+    const map_value_node = marshal.MeasuredNode{
+        .layout = .{ .record = .{
+            .byte_size = 8,
+            .alignment = 4,
+            .fields = &.{.{ .name = "values", .offset = 0, .byte_size = 8, .alignment = 4, .indirect = null }},
+        } },
+        .children = &.{value_list_node},
+    };
+    const map_node = marshal.MeasuredNode{
+        .layout = .{ .map = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 16,
+            .element_stride = 16,
+            .element_alignment = 4,
+            .key = .{ .offset = 0, .byte_size = 4, .alignment = 4 },
+            .value = .{ .offset = 8, .byte_size = 8, .alignment = 4 },
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{ key_node, map_value_node },
+    };
+    const element_node = marshal.MeasuredNode{
+        .layout = .{ .record = .{
+            .byte_size = 8,
+            .alignment = 4,
+            .fields = &.{.{ .name = "entries", .offset = 0, .byte_size = 8, .alignment = 4, .indirect = null }},
+        } },
+        .children = &.{map_node},
+    };
+    const measured = marshal.MeasuredNode{
+        .layout = .{ .list = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 8,
+            .element_stride = 8,
+            .element_alignment = 4,
+            .ticket_offset = 0,
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{element_node},
+    };
+
+    inline for (.{ marshal.Direction.lower, marshal.Direction.lift }) |direction| {
+        const plan = try marshal.build_sync_value_plan_with_layout(allocator, .{
+            .package = "demo:marshal-map-record-list-value@1.0.0",
+            .world = "probe",
+            .member = "api.exchange",
+            .revision = "wit-resolver-v1",
+            .schema_hash = "sha256:8989898989898989898989898989898989898989898989898989898989898989",
+        }, &source, direction, measured);
+        defer marshal.deinit_sync_value_plan(allocator, plan);
+        const wat = try emit_sync_marshal_function(allocator, &plan, .{ .realloc_name = "map_list_realloc" });
+        defer allocator.free(wat);
+        try std.testing.expect(std.mem.indexOf(u8, wat, "map_list_realloc") != null);
+        try std.testing.expect(std.mem.indexOf(u8, wat, "map_value_list") != null);
+        if (direction == .lower) {
+            const call = std.mem.indexOf(u8, wat, "call $canonical_call") orelse unreachable;
+            const list_cleanup = std.mem.indexOf(u8, wat, "loop $__list_record_map_value_field_list_cleanup_") orelse unreachable;
+            const map_cleanup = std.mem.indexOf(u8, wat, "loop $__list_record_map_cleanup_") orelse unreachable;
+            const final_free = std.mem.lastIndexOf(u8, wat, "call $map_list_realloc") orelse unreachable;
+            try std.testing.expect(call < list_cleanup);
+            try std.testing.expect(map_cleanup < list_cleanup);
+            try std.testing.expect(list_cleanup < final_free);
+        } else {
+            const list_guard = std.mem.indexOf(u8, wat, "local.get $__list_record_map_value_list_pointer_") orelse unreachable;
+            const list_copy = std.mem.indexOf(u8, wat, "loop $__list_record_map_value_list_lift_copy_") orelse unreachable;
+            const empty_exit = std.mem.indexOfPos(u8, wat, list_copy, "i32.ge_u\n                br_if $__list_record_map_value_list_lift_done_") orelse unreachable;
+            try std.testing.expect(list_guard < list_copy);
+            try std.testing.expect(list_copy < empty_exit);
+            try std.testing.expect(std.mem.indexOf(u8, wat, "i32.const 8") != null);
+        }
+        const module = try marshal_module.emit_sync_marshal_module(allocator, &plan, .{
+            .direction = direction,
+            .canonical_import_module = "demo:marshal-map-record-list-value/api@1.0.0",
+            .canonical_import_name = "exchange",
+            .realloc_name = "map_list_realloc",
+        });
+        defer allocator.free(module);
+        try std.testing.expect(std.mem.indexOf(u8, module, "_values_value_element") != null);
+        var parse_dir = try std.Io.Dir.openDirAbsolute(std.testing.io, "/tmp", .{});
+        defer parse_dir.close(std.testing.io);
+        const path = if (direction == .lower) "do-map-record-list-value-lower.wat" else "do-map-record-list-value-lift.wat";
+        try parse_dir.writeFile(std.testing.io, .{ .sub_path = path, .data = module });
+    }
+}
+
+fn build_map_record_nested_list_value_plan(
+    allocator: std.mem.Allocator,
+    direction: marshal.Direction,
+) !marshal.SyncValuePlan {
+    var item = wit_abi_types.AbiType.scalar(allocator, .u32);
+    defer item.deinit();
+    var inner_values = try wit_abi_types.AbiType.list(allocator, &item);
+    defer inner_values.deinit();
+    var values = try wit_abi_types.AbiType.list(allocator, &inner_values);
+    defer values.deinit();
+    var key = wit_abi_types.AbiType.scalar(allocator, .u32);
+    defer key.deinit();
+    var map_value = try wit_abi_types.AbiType.record(allocator, &.{.{ .name = "values", .value = &values }});
+    defer map_value.deinit();
+    var entries = try wit_abi_types.AbiType.map(allocator, &key, &map_value);
+    defer entries.deinit();
+    var element = try wit_abi_types.AbiType.record(allocator, &.{.{ .name = "entries", .value = &entries }});
+    defer element.deinit();
+    var source = try wit_abi_types.AbiType.list(allocator, &element);
+    defer source.deinit();
+
+    const scalar_node = marshal.MeasuredNode{ .layout = .{ .scalar = .{
+        .offset = 0,
+        .byte_size = 4,
+        .alignment = 4,
+        .core_type = .i32,
+    } } };
+    const inner_list_node = marshal.MeasuredNode{
+        .layout = .{ .list = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 4,
+            .element_stride = 4,
+            .element_alignment = 4,
+            .ticket_offset = 0,
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{scalar_node},
+    };
+    const values_node = marshal.MeasuredNode{
+        .layout = .{ .list = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 8,
+            .element_stride = 8,
+            .element_alignment = 4,
+            .ticket_offset = 0,
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{inner_list_node},
+    };
+    const key_node = scalar_node;
+    const map_value_node = marshal.MeasuredNode{
+        .layout = .{ .record = .{
+            .byte_size = 8,
+            .alignment = 4,
+            .fields = &.{.{ .name = "values", .offset = 0, .byte_size = 8, .alignment = 4, .indirect = null }},
+        } },
+        .children = &.{values_node},
+    };
+    const map_node = marshal.MeasuredNode{
+        .layout = .{ .map = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 16,
+            .element_stride = 16,
+            .element_alignment = 4,
+            .key = .{ .offset = 0, .byte_size = 4, .alignment = 4 },
+            .value = .{ .offset = 8, .byte_size = 8, .alignment = 4 },
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{ key_node, map_value_node },
+    };
+    const element_node = marshal.MeasuredNode{
+        .layout = .{ .record = .{
+            .byte_size = 8,
+            .alignment = 4,
+            .fields = &.{.{ .name = "entries", .offset = 0, .byte_size = 8, .alignment = 4, .indirect = null }},
+        } },
+        .children = &.{map_node},
+    };
+    const measured = marshal.MeasuredNode{
+        .layout = .{ .list = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 8,
+            .element_stride = 8,
+            .element_alignment = 4,
+            .ticket_offset = 0,
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{element_node},
+    };
+    return marshal.build_sync_value_plan_with_layout(allocator, .{
+        .package = "demo:marshal-map-record-nested-list-value@1.0.0",
+        .world = "probe",
+        .member = "api.exchange",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:9191919191919191919191919191919191919191919191919191919191919191",
+    }, &source, direction, measured);
+}
+
+test "canonical marshal WAT lowers and lifts nested lists inside map value aggregates" {
+    inline for (.{ marshal.Direction.lower, marshal.Direction.lift }) |direction| {
+        const plan = try build_map_record_nested_list_value_plan(std.testing.allocator, direction);
+        defer marshal.deinit_sync_value_plan(std.testing.allocator, plan);
+        const wat = try emit_sync_marshal_function(std.testing.allocator, &plan, .{ .realloc_name = "nested_map_list_realloc" });
+        defer std.testing.allocator.free(wat);
+        try std.testing.expect(std.mem.indexOf(u8, wat, "nested_map_list_realloc") != null);
+        try std.testing.expect(std.mem.indexOf(u8, wat, "do_list_nested_array_0_1_0") != null);
+        if (direction == .lift) {
+            try std.testing.expect(std.mem.indexOf(u8, wat, "loop $__list_record_map_value_list_lift_copy_") != null);
+            try std.testing.expect(std.mem.indexOf(u8, wat, "loop $__list_record_map_value_list_inner_lift_copy_") != null);
+            try std.testing.expect(std.mem.indexOf(u8, wat, "i64.extend_i32_u") != null);
+        } else {
+            const inner_release = std.mem.indexOf(u8, wat, "loop $__list_record_map_value_field_inner_list_cleanup_");
+            try std.testing.expect(inner_release != null);
+            if (inner_release) |offset| {
+                const outer_release = std.mem.indexOfPos(u8, wat, offset, "call $nested_map_list_realloc");
+                try std.testing.expect(outer_release != null);
+                if (outer_release) |release_offset| try std.testing.expect(offset < release_offset);
+            }
+        }
+        const module = try marshal_module.emit_sync_marshal_module(std.testing.allocator, &plan, .{
+            .direction = direction,
+            .canonical_import_module = "demo:marshal-map-record-nested-list-value/api@1.0.0",
+            .canonical_import_name = "exchange",
+            .realloc_name = "nested_map_list_realloc",
+        });
+        defer std.testing.allocator.free(module);
+        try std.testing.expect(std.mem.indexOf(u8, module, "(type $do_list_nested_array") != null);
+        var parse_dir = try std.Io.Dir.openDirAbsolute(std.testing.io, "/tmp", .{});
+        defer parse_dir.close(std.testing.io);
+        const sub_path: []const u8 = if (direction == .lower)
+            "do-map-value-nested-list-lower.wat"
+        else
+            "do-map-value-nested-list-lift.wat";
+        try parse_dir.writeFile(std.testing.io, .{ .sub_path = sub_path, .data = module });
+    }
+}
+
+fn build_list_record_map_scalar_list_value_plan(
+    allocator: std.mem.Allocator,
+    direction: marshal.Direction,
+) !marshal.SyncValuePlan {
+    var key = wit_abi_types.AbiType.scalar(allocator, .u32);
+    defer key.deinit();
+    var item = wit_abi_types.AbiType.scalar(allocator, .u32);
+    defer item.deinit();
+    var values = try wit_abi_types.AbiType.list(allocator, &item);
+    defer values.deinit();
+    var entries = try wit_abi_types.AbiType.map(allocator, &key, &values);
+    defer entries.deinit();
+    var element = try wit_abi_types.AbiType.record(allocator, &.{.{ .name = "entries", .value = &entries }});
+    defer element.deinit();
+    var source = try wit_abi_types.AbiType.list(allocator, &element);
+    defer source.deinit();
+
+    const measured = marshal.MeasuredNode{
+        .layout = .{ .list = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 8,
+            .element_stride = 8,
+            .element_alignment = 4,
+            .ticket_offset = 0,
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{
+            .{
+                .layout = .{ .record = .{
+                    .byte_size = 8,
+                    .alignment = 4,
+                    .fields = &.{.{ .name = "entries", .offset = 0, .byte_size = 8, .alignment = 4, .indirect = null }},
+                } },
+                .children = &.{
+                    .{
+                        .layout = .{ .map = .{
+                            .pointer_offset = 0,
+                            .length_offset = 4,
+                            .element_byte_size = 12,
+                            .element_stride = 12,
+                            .element_alignment = 4,
+                            .key = .{ .offset = 0, .byte_size = 4, .alignment = 4 },
+                            .value = .{ .offset = 4, .byte_size = 8, .alignment = 4 },
+                            .capacity = 2,
+                            .accepted_lengths = &.{ 0, 1, 2 },
+                            .allocation = .cabi_realloc,
+                            .free = .cabi_realloc,
+                        } },
+                        .children = &.{
+                            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+                            .{
+                                .layout = .{ .list = .{
+                                    .pointer_offset = 0,
+                                    .length_offset = 4,
+                                    .element_byte_size = 4,
+                                    .element_stride = 4,
+                                    .element_alignment = 4,
+                                    .ticket_offset = 0,
+                                    .capacity = 2,
+                                    .accepted_lengths = &.{ 0, 1, 2 },
+                                    .allocation = .cabi_realloc,
+                                    .free = .cabi_realloc,
+                                } },
+                                .children = &.{.{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } }},
+                            },
+                        },
+                    },
+                },
+            },
+        },
+    };
+    return marshal.build_sync_value_plan_with_layout(allocator, .{
+        .package = "demo:marshal-list-record-map-list-value@1.0.0",
+        .world = "probe",
+        .member = "api.exchange",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:abababababababababababababababababababababababababababababababab",
+    }, &source, direction, measured);
+}
+
+test "canonical marshal WAT lowers and lifts scalar lists as map values" {
+    inline for (.{ marshal.Direction.lower, marshal.Direction.lift }) |direction| {
+        const plan = try build_list_record_map_scalar_list_value_plan(std.testing.allocator, direction);
+        defer marshal.deinit_sync_value_plan(std.testing.allocator, plan);
+        const wat = try emit_sync_marshal_function(std.testing.allocator, &plan, .{ .realloc_name = "map_list_realloc" });
+        defer std.testing.allocator.free(wat);
+        try std.testing.expect(std.mem.indexOf(u8, wat, "loop $__list_record_map_copy_") != null or direction == .lift);
+        try std.testing.expect(std.mem.indexOf(u8, wat, "__list_record_map_value_list_pointer_") != null);
+        try std.testing.expect(std.mem.indexOf(u8, wat, "map_list_realloc") != null);
+
+        const module = try marshal_module.emit_sync_marshal_module(std.testing.allocator, &plan, .{
+            .direction = direction,
+            .canonical_import_module = "demo:marshal-list-record-map-list-value/api@1.0.0",
+            .canonical_import_name = "exchange",
+            .realloc_name = "map_list_realloc",
+        });
+        defer std.testing.allocator.free(module);
+        try std.testing.expect(std.mem.indexOf(u8, module, "(type $do_u32 (array (mut i32)))") != null);
+        try std.testing.expect(std.mem.indexOf(u8, module, "$do_list_record_element_0_map_values (array (mut (ref null $do_u32)))") != null);
+        try std.testing.expect(std.mem.indexOf(u8, module, "local.set $__list_record_map_value_list_1") != null);
+        if (direction == .lower) {
+            try std.testing.expect(std.mem.indexOf(u8, wat, "i32.const 12\n") != null);
+            try std.testing.expect(std.mem.indexOf(u8, wat, "i32.const 4\n") != null);
+            try std.testing.expect(std.mem.indexOf(u8, wat, "loop $__list_record_map_value_list_copy_") != null);
+            const child_free = std.mem.lastIndexOf(u8, wat, "local.get $__list_record_map_value_list_pointer_1") orelse unreachable;
+            const parent_free = std.mem.indexOfPos(u8, wat, child_free, "local.get $__list_record_cleanup_pointer") orelse unreachable;
+            try std.testing.expect(child_free < parent_free);
+        } else {
+            try std.testing.expect(std.mem.indexOf(u8, wat, "i32.const 12\n") != null);
+            try std.testing.expect(std.mem.indexOf(u8, wat, "i32.const 4\n") != null);
+            try std.testing.expect(std.mem.indexOf(u8, wat, "loop $__list_record_map_value_list_lift_copy_") != null);
+            const child_free = std.mem.indexOf(u8, wat, "local.get $__list_record_map_value_list_pointer_1\n            local.get $__list_record_map_value_list_bytes_1") orelse unreachable;
+            const parent_free = std.mem.indexOf(u8, wat, "local.get $__list_record_map_pointer_2\n            local.get $__list_record_map_bytes_2") orelse unreachable;
+            try std.testing.expect(child_free < parent_free);
+        }
+        var parse_dir = try std.Io.Dir.openDirAbsolute(std.testing.io, "/tmp", .{});
+        defer parse_dir.close(std.testing.io);
+        const module_path: []const u8 = if (direction == .lower)
+            "do-list-record-map-list-value-lower.wat"
+        else
+            "do-list-record-map-list-value-lift.wat";
+        try parse_dir.writeFile(std.testing.io, .{ .sub_path = module_path, .data = module });
+    }
+}
+
+fn build_list_record_map_list_record_list_field_plan(
+    allocator: std.mem.Allocator,
+    direction: marshal.Direction,
+) !marshal.SyncValuePlan {
+    var key = wit_abi_types.AbiType.scalar(allocator, .u32);
+    defer key.deinit();
+    var value = wit_abi_types.AbiType.scalar(allocator, .u32);
+    defer value.deinit();
+    var field_values = try wit_abi_types.AbiType.list(allocator, &value);
+    defer field_values.deinit();
+    var item_id = wit_abi_types.AbiType.scalar(allocator, .u32);
+    defer item_id.deinit();
+    var item = try wit_abi_types.AbiType.record(allocator, &.{
+        .{ .name = "id", .value = &item_id },
+        .{ .name = "values", .value = &field_values },
+    });
+    defer item.deinit();
+    var map_values = try wit_abi_types.AbiType.list(allocator, &item);
+    defer map_values.deinit();
+    var entries = try wit_abi_types.AbiType.map(allocator, &key, &map_values);
+    defer entries.deinit();
+    var element = try wit_abi_types.AbiType.record(allocator, &.{.{ .name = "entries", .value = &entries }});
+    defer element.deinit();
+    var source = try wit_abi_types.AbiType.list(allocator, &element);
+    defer source.deinit();
+
+    const measured = marshal.MeasuredNode{
+        .layout = .{ .list = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 8,
+            .element_stride = 8,
+            .element_alignment = 4,
+            .ticket_offset = 0,
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{.{
+            .layout = .{ .record = .{
+                .byte_size = 8,
+                .alignment = 4,
+                .fields = &.{.{ .name = "entries", .offset = 0, .byte_size = 8, .alignment = 4, .indirect = null }},
+            } },
+            .children = &.{.{
+                .layout = .{ .map = .{
+                    .pointer_offset = 0,
+                    .length_offset = 4,
+                    .element_byte_size = 12,
+                    .element_stride = 12,
+                    .element_alignment = 4,
+                    .key = .{ .offset = 0, .byte_size = 4, .alignment = 4 },
+                    .value = .{ .offset = 4, .byte_size = 8, .alignment = 4 },
+                    .capacity = 2,
+                    .accepted_lengths = &.{ 0, 1, 2 },
+                    .allocation = .cabi_realloc,
+                    .free = .cabi_realloc,
+                } },
+                .children = &.{
+                    .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+                    .{
+                        .layout = .{ .list = .{
+                            .pointer_offset = 0,
+                            .length_offset = 4,
+                            .element_byte_size = 16,
+                            .element_stride = 16,
+                            .element_alignment = 4,
+                            .ticket_offset = 0,
+                            .capacity = 2,
+                            .accepted_lengths = &.{ 0, 1, 2 },
+                            .allocation = .cabi_realloc,
+                            .free = .cabi_realloc,
+                        } },
+                        .children = &.{.{
+                            .layout = .{ .record = .{
+                                .byte_size = 16,
+                                .alignment = 4,
+                                .fields = &.{
+                                    .{ .name = "id", .offset = 0, .byte_size = 4, .alignment = 4, .indirect = null },
+                                    .{ .name = "values", .offset = 8, .byte_size = 8, .alignment = 4, .indirect = null },
+                                },
+                            } },
+                            .children = &.{
+                                .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+                                .{
+                                    .layout = .{ .list = .{
+                                        .pointer_offset = 0,
+                                        .length_offset = 4,
+                                        .element_byte_size = 4,
+                                        .element_stride = 4,
+                                        .element_alignment = 4,
+                                        .ticket_offset = 0,
+                                        .capacity = 2,
+                                        .accepted_lengths = &.{ 0, 1, 2 },
+                                        .allocation = .cabi_realloc,
+                                        .free = .cabi_realloc,
+                                    } },
+                                    .children = &.{.{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } }},
+                                },
+                            },
+                        }},
+                    },
+                },
+            }},
+        }},
+    };
+    return marshal.build_sync_value_plan_with_layout(allocator, .{
+        .package = "demo:marshal-map-list-record-list-field@1.0.0",
+        .world = "probe",
+        .member = "api.exchange",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:acacacacacacacacacacacacacacacacacacacacacacacacacacacacacacacac",
+    }, &source, direction, measured);
+}
+
+test "canonical marshal WAT lowers and lifts lists inside map-value list records" {
+    inline for (.{ marshal.Direction.lower, marshal.Direction.lift }) |direction| {
+        const plan = try build_list_record_map_list_record_list_field_plan(std.testing.allocator, direction);
+        defer marshal.deinit_sync_value_plan(std.testing.allocator, plan);
+        const wat = try emit_sync_marshal_function(std.testing.allocator, &plan, .{ .realloc_name = "map_list_record_realloc" });
+        defer std.testing.allocator.free(wat);
+        try std.testing.expect(std.mem.indexOf(u8, wat, "map_list_record_realloc") != null);
+        try std.testing.expect(std.mem.indexOf(u8, wat, "__list_record_map_value_list_pointer_") != null);
+        if (direction == .lower) {
+            try std.testing.expect(std.mem.indexOf(u8, wat, "memory.fill") != null);
+            const child_free = std.mem.lastIndexOf(u8, wat, "local.get $__list_record_map_value_list_pointer_1\n                local.get $__list_record_map_value_list_bytes_1\n                i32.const 4\n                i32.const 0\n                call $map_list_record_realloc") orelse return error.MissingNestedListCleanup;
+            const parent_free = std.mem.lastIndexOf(u8, wat, "local.get $__list_record_map_value_list_pointer_2\n                local.get $__list_record_map_value_list_bytes_2\n                i32.const 4\n                i32.const 0\n                call $map_list_record_realloc") orelse return error.MissingMapValueListCleanup;
+            try std.testing.expect(child_free < parent_free);
+        }
+        const module = try marshal_module.emit_sync_marshal_module(std.testing.allocator, &plan, .{
+            .direction = direction,
+            .canonical_import_module = "demo:marshal-map-list-record-list-field/api@1.0.0",
+            .canonical_import_name = "exchange",
+            .realloc_name = "map_list_record_realloc",
+        });
+        defer std.testing.allocator.free(module);
+        try std.testing.expect(std.mem.indexOf(u8, module, "$do_list_record_element_0_map_values_list_element") != null);
+        var parse_dir = try std.Io.Dir.openDirAbsolute(std.testing.io, "/tmp", .{});
+        defer parse_dir.close(std.testing.io);
+        const module_path: []const u8 = if (direction == .lower)
+            "do-map-list-record-list-field-lower.wat"
+        else
+            "do-map-list-record-list-field-lift.wat";
+        try parse_dir.writeFile(std.testing.io, .{ .sub_path = module_path, .data = module });
+    }
+}
+
+fn build_list_record_map_value_map_field_plan(
+    allocator: std.mem.Allocator,
+    direction: marshal.Direction,
+) !marshal.SyncValuePlan {
+    var outer_key = wit_abi_types.AbiType.scalar(allocator, .u32);
+    defer outer_key.deinit();
+    var inner_key = wit_abi_types.AbiType.scalar(allocator, .u32);
+    defer inner_key.deinit();
+    var inner_value = wit_abi_types.AbiType.scalar(allocator, .u32);
+    defer inner_value.deinit();
+    var nested_map = try wit_abi_types.AbiType.map(allocator, &inner_key, &inner_value);
+    defer nested_map.deinit();
+    var map_value = try wit_abi_types.AbiType.record(allocator, &.{.{ .name = "nested", .value = &nested_map }});
+    defer map_value.deinit();
+    var entries = try wit_abi_types.AbiType.map(allocator, &outer_key, &map_value);
+    defer entries.deinit();
+    var element = try wit_abi_types.AbiType.record(allocator, &.{.{ .name = "entries", .value = &entries }});
+    defer element.deinit();
+    var source = try wit_abi_types.AbiType.list(allocator, &element);
+    defer source.deinit();
+
+    const inner_map_node = marshal.MeasuredNode{
+        .layout = .{ .map = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 8,
+            .element_stride = 8,
+            .element_alignment = 4,
+            .key = .{ .offset = 0, .byte_size = 4, .alignment = 4 },
+            .value = .{ .offset = 4, .byte_size = 4, .alignment = 4 },
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{
+            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+            .{ .layout = .{ .scalar = .{ .offset = 4, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+        },
+    };
+    const map_value_node = marshal.MeasuredNode{
+        .layout = .{ .record = .{
+            .byte_size = 8,
+            .alignment = 4,
+            .fields = &.{.{ .name = "nested", .offset = 0, .byte_size = 8, .alignment = 4, .indirect = null }},
+        } },
+        .children = &.{inner_map_node},
+    };
+    const outer_map_node = marshal.MeasuredNode{
+        .layout = .{ .map = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 12,
+            .element_stride = 12,
+            .element_alignment = 4,
+            .key = .{ .offset = 0, .byte_size = 4, .alignment = 4 },
+            .value = .{ .offset = 4, .byte_size = 8, .alignment = 4 },
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{
+            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+            map_value_node,
+        },
+    };
+    const element_node = marshal.MeasuredNode{
+        .layout = .{ .record = .{
+            .byte_size = 8,
+            .alignment = 4,
+            .fields = &.{.{ .name = "entries", .offset = 0, .byte_size = 8, .alignment = 4, .indirect = null }},
+        } },
+        .children = &.{outer_map_node},
+    };
+    const measured = marshal.MeasuredNode{
+        .layout = .{ .list = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 8,
+            .element_stride = 8,
+            .element_alignment = 4,
+            .ticket_offset = 0,
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{element_node},
+    };
+    return marshal.build_sync_value_plan_with_layout(allocator, .{
+        .package = "demo:marshal-map-value-record-map-field@1.0.0",
+        .world = "probe",
+        .member = "api.exchange",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:abababababababababababababababababababababababababababababababab",
+    }, &source, direction, measured);
+}
+
+test "canonical marshal WAT lowers and lifts a map field inside a map value record" {
+    inline for (.{ marshal.Direction.lower, marshal.Direction.lift }) |direction| {
+        const plan = try build_list_record_map_value_map_field_plan(std.testing.allocator, direction);
+        defer marshal.deinit_sync_value_plan(std.testing.allocator, plan);
+        const wat = try emit_sync_marshal_function(std.testing.allocator, &plan, .{ .realloc_name = "map_value_field_realloc" });
+        defer std.testing.allocator.free(wat);
+        try std.testing.expect(std.mem.indexOf(u8, wat, "map_value_field_realloc") != null);
+        try std.testing.expect(std.mem.indexOf(u8, wat, "__list_record_map_value_map_pointer_") != null);
+        if (direction == .lower) {
+            try std.testing.expect(std.mem.indexOf(u8, wat, "loop $__list_record_map_value_map_copy_") != null);
+            try std.testing.expect(std.mem.indexOf(u8, wat, "loop $__list_record_map_value_field_map_cleanup_") != null);
+        } else {
+            try std.testing.expect(std.mem.indexOf(u8, wat, "loop $__list_record_map_value_map_lift_copy_") != null);
+        }
+        const module = try marshal_module.emit_sync_marshal_module(std.testing.allocator, &plan, .{
+            .direction = direction,
+            .canonical_import_module = "demo:marshal-map-value-record-map-field/api@1.0.0",
+            .canonical_import_name = "exchange",
+            .realloc_name = "map_value_field_realloc",
+        });
+        defer std.testing.allocator.free(module);
+        var parse_dir = try std.Io.Dir.openDirAbsolute(std.testing.io, "/tmp", .{});
+        defer parse_dir.close(std.testing.io);
+        const module_path: []const u8 = if (direction == .lower)
+            "do-map-value-record-map-field-lower.wat"
+        else
+            "do-map-value-record-map-field-lift.wat";
+        try parse_dir.writeFile(std.testing.io, .{ .sub_path = module_path, .data = module });
+        try std.testing.expect(std.mem.indexOf(u8, module, "(type $do_list_record_element_0_map_values_value_element_0_map (struct") != null);
+    }
 }

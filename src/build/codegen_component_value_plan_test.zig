@@ -81,23 +81,23 @@ test "recursive value plan records nested list map tuple text offsets" {
     try std.testing.expectEqual(@as(usize, 6), plan.nodes.len);
     try std.testing.expectEqual(@as(usize, 3), plan.linear_assets.len);
     try std.testing.expectEqual(@as(u32, 8), plan.nodes[0].byte_size);
-    try std.testing.expectEqual(value_plan.LinearAssetKind.text, plan.linear_assets[0].kind);
-    try std.testing.expectEqual(value_plan.LinearAssetKind.map, plan.linear_assets[1].kind);
-    try std.testing.expectEqual(value_plan.LinearAssetKind.list, plan.linear_assets[2].kind);
-    try std.testing.expectEqual(@as(u32, 32), plan.linear_assets[1].element_byte_size.?);
-    try std.testing.expectEqual(@as(u32, 8), plan.linear_assets[1].element_alignment.?);
-    try std.testing.expectEqual(@as(u32, 32), plan.linear_assets[1].element_stride.?);
+    try std.testing.expectEqual(value_plan.LinearAssetKind.list, plan.linear_assets[0].kind);
+    try std.testing.expectEqual(value_plan.LinearAssetKind.text, plan.linear_assets[1].kind);
+    try std.testing.expectEqual(value_plan.LinearAssetKind.map, plan.linear_assets[2].kind);
     try std.testing.expectEqual(@as(u32, 32), plan.linear_assets[2].element_byte_size.?);
     try std.testing.expectEqual(@as(u32, 8), plan.linear_assets[2].element_alignment.?);
+    try std.testing.expectEqual(@as(u32, 32), plan.linear_assets[2].element_stride.?);
+    try std.testing.expectEqual(@as(u32, 32), plan.linear_assets[0].element_byte_size.?);
+    try std.testing.expectEqual(@as(u32, 8), plan.linear_assets[0].element_alignment.?);
     try std.testing.expectEqual(@as(u32, 8), plan.nodes[3].offset);
     try std.testing.expectEqual(@as(u32, 16), plan.nodes[5].offset);
     try std.testing.expect(plan.nodes[3].storage_domain != plan.nodes[0].storage_domain);
     try std.testing.expectEqual(@as(usize, 0), plan.resources.len);
     try std.testing.expectEqualSlices(wit_layout.CoreWord, &.{ .i32, .i32 }, plan.canonical_words);
     try std.testing.expectEqual(@as(usize, 3), plan.cleanup_ledger.entries.len);
-    try std.testing.expectEqual(value_plan.LinearAssetKind.list, plan.linear_assets[plan.cleanup_ledger.entries[0].index].kind);
+    try std.testing.expectEqual(value_plan.LinearAssetKind.text, plan.linear_assets[plan.cleanup_ledger.entries[0].index].kind);
     try std.testing.expectEqual(value_plan.LinearAssetKind.map, plan.linear_assets[plan.cleanup_ledger.entries[1].index].kind);
-    try std.testing.expectEqual(value_plan.LinearAssetKind.text, plan.linear_assets[plan.cleanup_ledger.entries[2].index].kind);
+    try std.testing.expectEqual(value_plan.LinearAssetKind.list, plan.linear_assets[plan.cleanup_ledger.entries[2].index].kind);
 }
 
 test "recursive value plan records padded indirect aggregate asset" {
@@ -138,6 +138,240 @@ test "recursive value plan records padded indirect aggregate asset" {
     try std.testing.expectEqualSlices(wit_layout.CoreWord, &.{.i32}, plan.canonical_words);
 }
 
+test "recursive value plan records field indirect slot before a later padded scalar" {
+    var first = wit_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer first.deinit();
+    var second = wit_types.AbiType.scalar(std.testing.allocator, .i64);
+    defer second.deinit();
+    var source = try wit_types.AbiType.record(std.testing.allocator, &.{
+        .{ .name = "first", .value = &first },
+        .{ .name = "second", .value = &second },
+    });
+    defer source.deinit();
+
+    const measured = marshal.MeasuredNode{
+        .layout = .{ .record = .{
+            .byte_size = 16,
+            .alignment = 8,
+            .fields = &.{
+                .{
+                    .name = "first",
+                    .offset = 0,
+                    .byte_size = 4,
+                    .alignment = 4,
+                    .indirect = .{ .core_words = &.{.i32}, .allocation = .cabi_realloc, .free = .cabi_realloc },
+                },
+                .{ .name = "second", .offset = 8, .byte_size = 8, .alignment = 8, .indirect = null },
+            },
+        } },
+        .children = &.{
+            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 8, .alignment = 8, .core_type = .i64 } } },
+        },
+    };
+
+    var plan = try value_plan.build(std.testing.allocator, descriptor(), &source, .lower, measured);
+    defer plan.deinit();
+
+    try std.testing.expectEqual(@as(usize, 1), plan.linear_assets.len);
+    try std.testing.expectEqual(value_plan.LinearAssetKind.indirect, plan.linear_assets[0].kind);
+    try std.testing.expectEqualSlices(u32, &.{0}, plan.linear_assets[0].path);
+    try std.testing.expectEqualSlices(wit_layout.CoreWord, &.{ .i32, .i64 }, plan.canonical_words);
+    try std.testing.expectEqual(@as(u32, 8), plan.nodes[2].offset);
+}
+
+test "recursive value plan preserves every canonical word in a field indirect slot" {
+    var first = wit_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer first.deinit();
+    var second = wit_types.AbiType.scalar(std.testing.allocator, .i64);
+    defer second.deinit();
+    var source = try wit_types.AbiType.record(std.testing.allocator, &.{
+        .{ .name = "first", .value = &first },
+        .{ .name = "second", .value = &second },
+    });
+    defer source.deinit();
+
+    const measured = marshal.MeasuredNode{
+        .layout = .{ .record = .{
+            .byte_size = 16,
+            .alignment = 8,
+            .fields = &.{
+                .{
+                    .name = "first",
+                    .offset = 0,
+                    .byte_size = 4,
+                    .alignment = 4,
+                    .indirect = .{
+                        .core_words = &.{ .i32, .i64 },
+                        .allocation = .cabi_realloc,
+                        .free = .cabi_realloc,
+                    },
+                },
+                .{ .name = "second", .offset = 8, .byte_size = 8, .alignment = 8, .indirect = null },
+            },
+        } },
+        .children = &.{
+            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 8, .alignment = 8, .core_type = .i64 } } },
+        },
+    };
+
+    var plan = try value_plan.build(std.testing.allocator, descriptor(), &source, .lower, measured);
+    defer plan.deinit();
+
+    try std.testing.expectEqualSlices(wit_layout.CoreWord, &.{ .i32, .i64, .i64 }, plan.canonical_words);
+    try std.testing.expectEqualSlices(wit_layout.CoreWord, &.{ .i32, .i64 }, plan.nodes[1].canonical_words);
+}
+
+test "recursive value plan records map key and value indirect slots" {
+    var key = wit_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer key.deinit();
+    var value = wit_types.AbiType.scalar(std.testing.allocator, .u64);
+    defer value.deinit();
+    var source = try wit_types.AbiType.map(std.testing.allocator, &key, &value);
+    defer source.deinit();
+
+    const measured = marshal.MeasuredNode{
+        .layout = .{ .map = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 16,
+            .element_stride = 16,
+            .element_alignment = 8,
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 2 },
+            .key = .{
+                .offset = 0,
+                .byte_size = 4,
+                .alignment = 4,
+                .indirect = .{ .core_words = &.{.i32}, .allocation = .cabi_realloc, .free = .cabi_realloc },
+            },
+            .value = .{
+                .offset = 8,
+                .byte_size = 8,
+                .alignment = 8,
+                .indirect = .{ .core_words = &.{.i64}, .allocation = .cabi_realloc, .free = .cabi_realloc },
+            },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{
+            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 8, .alignment = 8, .core_type = .i64 } } },
+        },
+    };
+
+    var plan = try value_plan.build(std.testing.allocator, descriptor(), &source, .lower, measured);
+    defer plan.deinit();
+
+    try std.testing.expect(plan.nodes[1].slot_indirect != null);
+    try std.testing.expect(plan.nodes[2].slot_indirect != null);
+    try std.testing.expectEqualSlices(wit_layout.CoreWord, &.{.i32}, plan.nodes[1].canonical_words);
+    try std.testing.expectEqualSlices(wit_layout.CoreWord, &.{.i64}, plan.nodes[2].canonical_words);
+    try std.testing.expectEqual(@as(usize, 3), plan.linear_assets.len);
+    try std.testing.expectEqual(@as(usize, 3), plan.cleanup_ledger.entries.len);
+}
+
+test "recursive value plan keeps slot and node indirect metadata together" {
+    var first = wit_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer first.deinit();
+    var second = wit_types.AbiType.scalar(std.testing.allocator, .i64);
+    defer second.deinit();
+    var nested = try wit_types.AbiType.tuple(std.testing.allocator, &.{ &first, &second });
+    defer nested.deinit();
+    var source = try wit_types.AbiType.record(std.testing.allocator, &.{
+        .{ .name = "nested", .value = &nested },
+    });
+    defer source.deinit();
+
+    const slot_indirect = wit_layout.IndirectMeasurement{
+        .core_words = &.{ .i32, .i64 },
+        .allocation = .cabi_realloc,
+        .free = .cabi_realloc,
+    };
+    const node_indirect = wit_layout.IndirectMeasurement{
+        .core_words = &.{.f64},
+        .allocation = .cabi_realloc,
+        .free = .cabi_realloc,
+    };
+    const measured = marshal.MeasuredNode{
+        .layout = .{ .record = .{
+            .byte_size = 16,
+            .alignment = 8,
+            .fields = &.{.{ .name = "nested", .offset = 0, .byte_size = 16, .alignment = 8, .indirect = slot_indirect }},
+            .indirect = null,
+        } },
+        .children = &.{.{
+            .layout = .{ .tuple = .{
+                .byte_size = 16,
+                .alignment = 8,
+                .fields = &.{
+                    .{ .offset = 0, .byte_size = 4, .alignment = 4 },
+                    .{ .offset = 8, .byte_size = 8, .alignment = 8 },
+                },
+                .indirect = node_indirect,
+            } },
+            .children = &.{
+                .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+                .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 8, .alignment = 8, .core_type = .i64 } } },
+            },
+        }},
+    };
+
+    var plan = try value_plan.build(std.testing.allocator, descriptor(), &source, .lower, measured);
+    defer plan.deinit();
+
+    try std.testing.expectEqual(@as(usize, 2), plan.linear_assets.len);
+    try std.testing.expect(plan.nodes[1].slot_indirect != null);
+    try std.testing.expect(plan.nodes[1].indirect != null);
+    try std.testing.expectEqualSlices(wit_layout.CoreWord, &.{ .i32, .i64 }, plan.nodes[1].canonical_words);
+    try std.testing.expectEqualSlices(wit_layout.CoreWord, &.{ .i32, .i64 }, plan.canonical_words);
+    try std.testing.expectEqual(@as(usize, 2), plan.cleanup_ledger.entries.len);
+}
+
+test "recursive value plan propagates tuple field indirect metadata before padded sibling" {
+    var first = wit_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer first.deinit();
+    var second = wit_types.AbiType.scalar(std.testing.allocator, .i64);
+    defer second.deinit();
+    var source = try wit_types.AbiType.tuple(std.testing.allocator, &.{ &first, &second });
+    defer source.deinit();
+
+    const measured = marshal.MeasuredNode{
+        .layout = .{ .tuple = .{
+            .byte_size = 16,
+            .alignment = 8,
+            .fields = &.{
+                .{
+                    .offset = 0,
+                    .byte_size = 4,
+                    .alignment = 4,
+                    .indirect = .{
+                        .core_words = &.{ .i32, .i64 },
+                        .allocation = .cabi_realloc,
+                        .free = .cabi_realloc,
+                    },
+                },
+                .{ .offset = 8, .byte_size = 8, .alignment = 8, .indirect = null },
+            },
+        } },
+        .children = &.{
+            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 8, .alignment = 8, .core_type = .i64 } } },
+        },
+    };
+
+    var plan = try value_plan.build(std.testing.allocator, descriptor(), &source, .lower, measured);
+    defer plan.deinit();
+
+    try std.testing.expect(plan.nodes[1].slot_indirect != null);
+    try std.testing.expectEqualSlices(wit_layout.CoreWord, &.{ .i32, .i64 }, plan.nodes[1].canonical_words);
+    try std.testing.expectEqual(@as(u32, 8), plan.nodes[2].offset);
+    try std.testing.expectEqual(@as(usize, 1), plan.linear_assets.len);
+    try std.testing.expectEqual(@as(usize, 1), plan.cleanup_ledger.entries.len);
+    try std.testing.expectEqualSlices(wit_layout.CoreWord, &.{ .i32, .i64, .i64 }, plan.canonical_words);
+}
+
 test "cleanup ledger reverses sibling asset construction order" {
     var text = wit_types.AbiType.text(std.testing.allocator);
     defer text.deinit();
@@ -165,6 +399,68 @@ test "cleanup ledger reverses sibling asset construction order" {
     try std.testing.expectEqual(@as(u32, 2), plan.cleanup_ledger.entries[0].node_index);
     try std.testing.expectEqual(@as(u32, 1), plan.cleanup_ledger.entries[1].node_index);
     try std.testing.expectEqualSlices(u32, &.{1}, plan.linear_assets[plan.cleanup_ledger.entries[0].index].path);
+    try std.testing.expectEqualSlices(u32, &.{0}, plan.linear_assets[plan.cleanup_ledger.entries[1].index].path);
+}
+
+test "cleanup ledger releases nested list assets before their parents" {
+    var u32_type = wit_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer u32_type.deinit();
+    var inner_list_type = try wit_types.AbiType.list(std.testing.allocator, &u32_type);
+    defer inner_list_type.deinit();
+    var outer_list_type = try wit_types.AbiType.list(std.testing.allocator, &inner_list_type);
+    defer outer_list_type.deinit();
+    var source = try wit_types.AbiType.record(std.testing.allocator, &.{.{ .name = "values", .value = &outer_list_type }});
+    defer source.deinit();
+
+    const scalar = marshal.MeasuredNode{ .layout = .{ .scalar = .{
+        .offset = 0,
+        .byte_size = 4,
+        .alignment = 4,
+        .core_type = .i32,
+    } } };
+    const inner_list = marshal.MeasuredNode{
+        .layout = .{ .list = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 4,
+            .element_stride = 4,
+            .element_alignment = 4,
+            .ticket_offset = 0,
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{scalar},
+    };
+    const outer_list = marshal.MeasuredNode{
+        .layout = .{ .list = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 8,
+            .element_stride = 8,
+            .element_alignment = 4,
+            .ticket_offset = 0,
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{inner_list},
+    };
+    const measured = marshal.MeasuredNode{
+        .layout = .{ .record = .{
+            .byte_size = 8,
+            .alignment = 4,
+            .fields = &.{.{ .name = "values", .offset = 0, .byte_size = 8, .alignment = 4, .indirect = null }},
+        } },
+        .children = &.{outer_list},
+    };
+
+    var plan = try value_plan.build(std.testing.allocator, descriptor(), &source, .lift, measured);
+    defer plan.deinit();
+    try std.testing.expectEqual(@as(usize, 2), plan.cleanup_ledger.entries.len);
+    try std.testing.expectEqualSlices(u32, &.{ 0, 0 }, plan.linear_assets[plan.cleanup_ledger.entries[0].index].path);
     try std.testing.expectEqualSlices(u32, &.{0}, plan.linear_assets[plan.cleanup_ledger.entries[1].index].path);
 }
 

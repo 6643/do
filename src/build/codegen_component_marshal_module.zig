@@ -38,8 +38,9 @@ pub fn emit_sync_marshal_module(
     try validate_config(allocator, plan, config, &memory_plan);
     const uses_linear_memory = switch (memory_plan.copy_shape) {
         .scalar => false,
-        .text_bytes, .list_elements, .list_tuple_elements, .map_entries => true,
+        .text_bytes, .list_elements, .list_tuple_elements, .list_record_elements, .list_variant_elements, .map_entries => true,
         .record_fields => memory_plan.direction == .lift or
+            memory_plan.owned_operations.len != 0 or
             memory_plan.record_indirect != null or
             memory_plan.record_managed_text_lower or
             memory_plan.record_managed_scalar_list_lower or
@@ -47,12 +48,13 @@ pub fn emit_sync_marshal_module(
             memory_plan.record_managed_text_scalar_list_pair_lower or
             memory_plan.record_managed_text_byte_u32_list_lower or
             memory_plan.record_managed_mixed_scalar_list_lower,
-        .tuple_fields => memory_plan.tuple_linear_lists.len != 0,
+        .tuple_fields => memory_plan.tuple_linear_lists.len != 0 or memory_plan.tuple_linear_maps.len != 0,
         .variant => marshal_ops.variant_contains_linear_payload(&plan.root),
     };
     const uses_realloc = switch (memory_plan.copy_shape) {
-        .text_bytes, .list_elements, .list_tuple_elements, .map_entries => true,
+        .text_bytes, .list_elements, .list_tuple_elements, .list_record_elements, .list_variant_elements, .map_entries => true,
         .record_fields => memory_plan.record_indirect != null or
+            memory_plan.owned_operations.len != 0 or
             memory_plan.record_managed_text_lower or
             memory_plan.record_managed_scalar_list_lower or
             memory_plan.record_managed_scalar_list_pair_lower or
@@ -63,7 +65,7 @@ pub fn emit_sync_marshal_module(
                 (marshal_ops.record_contains_text(&plan.root) or marshal_ops.record_contains_list(&plan.root))),
         .scalar => false,
         .variant => marshal_ops.variant_contains_linear_payload(&plan.root),
-        .tuple_fields => memory_plan.tuple_linear_lists.len != 0,
+        .tuple_fields => memory_plan.tuple_linear_lists.len != 0 or memory_plan.tuple_linear_maps.len != 0,
     };
 
     var out = std.ArrayList(u8).empty;
@@ -85,6 +87,14 @@ pub fn emit_sync_marshal_module(
         for (memory_plan.tuple_linear_lists) |list| {
             try emit_tuple_scalar_array_type_once(allocator, &out, list.scalar_kind);
         }
+        for (memory_plan.tuple_linear_maps) |map| {
+            try emit_tuple_scalar_array_type_once(allocator, &out, map.key_kind);
+            try emit_tuple_scalar_array_type_once(allocator, &out, map.value_kind);
+        }
+        if (memory_plan.copy_shape == .tuple_fields) {
+            const root_type_name = if (plan.root.kind == .tuple) "do_tuple" else "do_record";
+            try emit_tuple_list_types(allocator, &out, &plan.root, memory_plan.tuple_linear_lists, root_type_name);
+        }
         if (memory_plan.copy_shape == .variant and marshal_ops.variant_contains_u32_list(&plan.root)) {
             try emit_u32_type_once(allocator, &out);
         }
@@ -100,13 +110,33 @@ pub fn emit_sync_marshal_module(
         }
     }
     if (memory_plan.copy_shape == .record_fields) {
-        try emit_record_type(allocator, &out, plan);
+        try emit_record_scalar_array_types(allocator, &out, &plan.root);
+        if (memory_plan.record_root_result_area_lift and node_contains_map(&plan.root)) {
+            var map_path = std.ArrayList(usize).empty;
+            defer map_path.deinit(allocator);
+            try emit_tuple_map_types(allocator, &out, &plan.root, &map_path, "do_record");
+            try emit_tuple_type(allocator, &out, plan);
+        } else {
+            try emit_record_type(allocator, &out, plan);
+        }
     }
     if (memory_plan.copy_shape == .tuple_fields) {
+        if (marshal_ops.node_contains_variant(&plan.root)) {
+            try emit_variant_type(allocator, &out, plan);
+        }
+        var tuple_path = std.ArrayList(usize).empty;
+        defer tuple_path.deinit(allocator);
+        const root_type_name = if (plan.root.kind == .tuple) "do_tuple" else "do_record";
+        try emit_tuple_map_types(allocator, &out, &plan.root, &tuple_path, root_type_name);
         try emit_tuple_type(allocator, &out, plan);
     }
-    if (memory_plan.copy_shape == .list_tuple_elements) {
-        try emit_list_tuple_types(allocator, &out, plan);
+    if (memory_plan.copy_shape == .list_tuple_elements or memory_plan.copy_shape == .list_record_elements) {
+        try emit_list_aggregate_types(allocator, &out, plan);
+    }
+    if (memory_plan.copy_shape == .list_variant_elements) {
+        try emit_variant_type(allocator, &out, plan);
+        try emit_variant_payload_aggregate_types(allocator, &out, &plan.root);
+        try out.appendSlice(allocator, "  (type $do_list_variant_array (array (mut (ref null $do_variant))))\n");
     }
     if (memory_plan.copy_shape == .variant) {
         try emit_variant_type(allocator, &out, plan);
@@ -174,6 +204,30 @@ fn emit_tuple_scalar_array_type_once(
     try runtime_gc_wat.emit_scalar_array_type(allocator, out, array_name, scalar_list_element_name(kind));
 }
 
+fn emit_record_scalar_array_types(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    node: *const marshal.MarshalNode,
+) !void {
+    if (node.kind != .record and node.kind != .tuple) return error.UnsupportedMarshalShape;
+    for (node.children) |*child| {
+        switch (child.kind) {
+            .record, .tuple => try emit_record_scalar_array_types(allocator, out, child),
+            .list => {
+                if (child.children.len != 1 or child.children[0].kind != .scalar) {
+                    return error.UnsupportedMarshalShape;
+                }
+                try emit_tuple_scalar_array_type_once(
+                    allocator,
+                    out,
+                    child.children[0].scalar_kind orelse return error.UnsupportedMarshalShape,
+                );
+            },
+            else => {},
+        }
+    }
+}
+
 fn scalar_list_array_name(kind: wit_types.ScalarKind) []const u8 {
     return switch (kind) {
         .bool => "$do_bool",
@@ -223,8 +277,9 @@ pub fn emit_sync_marshal_gc_support(
     try validate_config(allocator, plan, config, &memory_plan);
     const uses_linear_memory = switch (memory_plan.copy_shape) {
         .scalar => false,
-        .text_bytes, .list_elements, .list_tuple_elements, .map_entries => true,
+        .text_bytes, .list_elements, .list_tuple_elements, .list_record_elements, .list_variant_elements, .map_entries => true,
         .record_fields => memory_plan.direction == .lift or
+            memory_plan.owned_operations.len != 0 or
             memory_plan.record_indirect != null or
             memory_plan.record_managed_text_lower or
             memory_plan.record_managed_scalar_list_lower or
@@ -232,12 +287,13 @@ pub fn emit_sync_marshal_gc_support(
             memory_plan.record_managed_text_scalar_list_pair_lower or
             memory_plan.record_managed_text_byte_u32_list_lower or
             memory_plan.record_managed_mixed_scalar_list_lower,
-        .tuple_fields => memory_plan.tuple_linear_lists.len != 0,
+        .tuple_fields => memory_plan.tuple_linear_lists.len != 0 or memory_plan.tuple_linear_maps.len != 0,
         .variant => marshal_ops.variant_contains_linear_payload(&plan.root),
     };
     const uses_realloc = switch (memory_plan.copy_shape) {
-        .text_bytes, .list_elements, .list_tuple_elements, .map_entries => true,
+        .text_bytes, .list_elements, .list_tuple_elements, .list_record_elements, .list_variant_elements, .map_entries => true,
         .record_fields => memory_plan.record_indirect != null or
+            memory_plan.owned_operations.len != 0 or
             memory_plan.record_managed_text_lower or
             memory_plan.record_managed_scalar_list_lower or
             memory_plan.record_managed_scalar_list_pair_lower or
@@ -248,7 +304,7 @@ pub fn emit_sync_marshal_gc_support(
                 (marshal_ops.record_contains_text(&plan.root) or marshal_ops.record_contains_list(&plan.root))),
         .scalar => false,
         .variant => marshal_ops.variant_contains_linear_payload(&plan.root),
-        .tuple_fields => memory_plan.tuple_linear_lists.len != 0,
+        .tuple_fields => memory_plan.tuple_linear_lists.len != 0 or memory_plan.tuple_linear_maps.len != 0,
     };
 
     try emit_canonical_import_type(allocator, out, config.direction, &memory_plan, plan, config);
@@ -411,7 +467,10 @@ fn emit_canonical_import_type(
         .tuple_fields => try emit_variant_import_type(allocator, out, direction, &plan.canonical_signature),
         .record_fields => switch (direction) {
             .lower => try emit_record_lower_import_type(allocator, out, plan),
-            .lift => try out.appendSlice(allocator, "  (type $canonical_lift (func (param i32)))\n"),
+            .lift => if (memory_plan.owned_operations.len != 0)
+                try emit_variant_import_type(allocator, out, .lift, &plan.canonical_signature)
+            else
+                try out.appendSlice(allocator, "  (type $canonical_lift (func (param i32)))\n"),
         },
         else => switch (direction) {
             .lower => try out.appendSlice(allocator, "  (type $canonical_lower (func (param i32 i32)))\n"),
@@ -505,13 +564,7 @@ fn emit_record_lower_import_type(
     out: *std.ArrayList(u8),
     plan: *const marshal.SyncValuePlan,
 ) !void {
-    if (plan.root.measured.?.indirect != null) {
-        try out.appendSlice(allocator, "  (type $canonical_lower (func (param i32)))\n");
-        return;
-    }
-    try out.appendSlice(allocator, "  (type $canonical_lower (func (param");
-    try append_record_lower_core_types(allocator, out, &plan.root);
-    try out.appendSlice(allocator, ")))\n");
+    try emit_variant_import_type(allocator, out, .lower, &plan.canonical_signature);
 }
 
 fn append_record_lower_core_types(
@@ -593,15 +646,16 @@ fn emit_record_type_recursive(
             .tuple => return error.UnsupportedMarshalShape,
             .text => try append_fmt(allocator, out, " (field $field{[index]d} (ref null $do_text))", .{ .index = index }),
             .list => {
-                const element = child.children[0];
-                if (element.kind == .scalar and element.scalar_kind == .u32) {
-                    try append_fmt(allocator, out, " (field $field{[index]d} (ref null $do_u32))", .{ .index = index });
-                } else {
-                    try append_fmt(allocator, out, " (field $field{[index]d} (ref null $do_u8))", .{ .index = index });
+                if (child.children.len != 1 or child.children[0].kind != .scalar) {
+                    return error.UnsupportedMarshalShape;
                 }
+                try append_fmt(allocator, out, " (field $field{[index]d} (ref null {[array_name]s}))", .{
+                    .index = index,
+                    .array_name = scalar_list_array_name(child.children[0].scalar_kind orelse return error.UnsupportedMarshalShape),
+                });
             },
             .map => return error.UnsupportedMarshalShape,
-            .option, .result, .variant => return error.UnsupportedMarshalShape,
+            .option, .result, .variant => try append_fmt(allocator, out, " (field $field{[index]d} (ref null $do_variant))", .{ .index = index }),
         }
     }
     try out.appendSlice(allocator, "))\n");
@@ -612,42 +666,417 @@ fn emit_tuple_type(
     out: *std.ArrayList(u8),
     plan: *const marshal.SyncValuePlan,
 ) !void {
+    try emit_variant_payload_aggregate_types(allocator, out, &plan.root);
+    if (plan.root.kind == .record) {
+        if (plan.root.children.len == 0) return error.UnsupportedMarshalShape;
+        var path = std.ArrayList(usize).empty;
+        defer path.deinit(allocator);
+        return emit_record_aggregate_type_recursive(allocator, out, &plan.root, true, &path);
+    }
     if (plan.root.kind != .tuple or plan.root.children.len == 0) return error.UnsupportedMarshalShape;
     var path = std.ArrayList(usize).empty;
     defer path.deinit(allocator);
+    try emit_tuple_record_types(allocator, out, &plan.root);
     try emit_tuple_type_recursive(allocator, out, &plan.root, &path);
 }
 
-fn emit_list_tuple_types(
+fn emit_variant_payload_aggregate_types(
     allocator: std.mem.Allocator,
     out: *std.ArrayList(u8),
-    plan: *const marshal.SyncValuePlan,
-) !void {
-    if (plan.root.kind != .list or plan.root.children.len != 1) return error.UnsupportedMarshalShape;
-    const element = &plan.root.children[0];
-    if (element.kind != .tuple or element.children.len == 0) return error.UnsupportedMarshalShape;
-    var path = std.ArrayList(usize).empty;
-    defer path.deinit(allocator);
-    try emit_list_tuple_type_recursive(allocator, out, element, &path);
-    try out.appendSlice(allocator, "  (type $do_list_tuple_array (array (mut (ref null $do_list_tuple_element))))\n");
+    node: *const marshal.MarshalNode,
+) anyerror!void {
+    switch (node.kind) {
+        .tuple, .record, .list, .map => {
+            for (node.children) |*child| {
+                switch (child.kind) {
+                    .tuple, .record, .list, .map, .option, .result, .variant => try emit_variant_payload_aggregate_types(allocator, out, child),
+                    else => {},
+                }
+            }
+            if (node.aggregate_type_name) |name| {
+                if (!valid_wat_name(name)) return error.InvalidWatName;
+                try append_fmt(allocator, out, "  (type $do_{[name]s} (struct", .{ .name = name });
+                for (node.children, 0..) |*child, index| {
+                    switch (child.kind) {
+                        .scalar => {
+                            const facts = child.measured orelse return error.MeasuredChildMissing;
+                            const core_type = facts.core_type orelse return error.MeasuredScalarCoreTypeMissing;
+                            try append_fmt(allocator, out, " (field $field{[index]d} {[core_type]s})", .{
+                                .index = index,
+                                .core_type = switch (core_type) {
+                                    .i32 => "i32",
+                                    .i64 => "i64",
+                                    .f32 => "f32",
+                                    .f64 => "f64",
+                                },
+                            });
+                        },
+                        .tuple, .record => {
+                            const child_name = child.aggregate_type_name orelse return error.UnsupportedMarshalShape;
+                            if (!valid_wat_name(child_name)) return error.InvalidWatName;
+                            try append_fmt(allocator, out, " (field $field{[index]d} (ref null $do_{[name]s}))", .{ .index = index, .name = child_name });
+                        },
+                        .option, .result, .variant => try append_fmt(allocator, out, " (field $field{[index]d} (ref null $do_variant))", .{ .index = index }),
+                        else => return error.UnsupportedMarshalShape,
+                    }
+                }
+                try out.appendSlice(allocator, "))\n");
+            }
+        },
+        .option, .result, .variant => {
+            for (node.variant_cases) |case| {
+                if (case.payload_child) |child_index| {
+                    if (child_index >= node.children.len) return error.MeasuredChildCountMismatch;
+                    try emit_variant_payload_aggregate_types(allocator, out, &node.children[child_index]);
+                }
+            }
+        },
+        else => {},
+    }
 }
 
-fn emit_list_tuple_type_recursive(
+fn emit_tuple_map_types(
     allocator: std.mem.Allocator,
     out: *std.ArrayList(u8),
     node: *const marshal.MarshalNode,
     path: *std.ArrayList(usize),
+    root_type_name: []const u8,
 ) !void {
+    if (node.kind != .tuple and node.kind != .record) return;
+    for (node.children, 0..) |*child, index| {
+        try path.append(allocator, index);
+        switch (child.kind) {
+            .tuple, .record => try emit_tuple_map_types(allocator, out, child, path, root_type_name),
+            .map => try emit_aggregate_map_types(allocator, out, child, path, root_type_name),
+            else => {},
+        }
+        _ = path.pop();
+    }
+}
+
+fn emit_aggregate_map_types(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    node: *const marshal.MarshalNode,
+    path: *std.ArrayList(usize),
+    root_type_name: []const u8,
+) anyerror!void {
+    if (node.kind != .map or node.children.len != 2 or node.children[0].kind != .scalar) {
+        return error.UnsupportedMarshalShape;
+    }
+    var map_name_buffer = std.ArrayList(u8).empty;
+    defer map_name_buffer.deinit(allocator);
+    try append_aggregate_map_type_name(allocator, &map_name_buffer, root_type_name, path.items);
+    if (std.mem.indexOf(u8, out.items, map_name_buffer.items) != null) return;
+    const map_name = try allocator.dupe(u8, map_name_buffer.items);
+    defer allocator.free(map_name);
+    const keys_name = try std.fmt.allocPrint(allocator, "{s}_keys", .{map_name});
+    defer allocator.free(keys_name);
+    const values_name = try std.fmt.allocPrint(allocator, "{s}_values", .{map_name});
+    defer allocator.free(values_name);
+
+    const key_kind = node.children[0].scalar_kind orelse return error.UnsupportedMarshalShape;
+    const value = &node.children[1];
+    var value_type_name: []u8 = &.{};
+    defer if (value_type_name.len != 0) allocator.free(value_type_name);
+    switch (value.kind) {
+        .scalar => {},
+        .map => {
+            try path.append(allocator, 1);
+            defer _ = path.pop();
+            try emit_aggregate_map_types(allocator, out, value, path, root_type_name);
+            var nested_name_buffer = std.ArrayList(u8).empty;
+            defer nested_name_buffer.deinit(allocator);
+            try append_aggregate_map_type_name(allocator, &nested_name_buffer, root_type_name, path.items);
+            value_type_name = try allocator.dupe(u8, nested_name_buffer.items);
+        },
+        else => return error.UnsupportedMarshalShape,
+    }
+
+    try generated_text.append_fmt(allocator, out, "  (type {[keys]s} (array (mut {[key]s})))\n", .{
+        .keys = keys_name,
+        .key = scalar_wasm_type(key_kind),
+    });
+    if (value.kind == .map) {
+        try generated_text.append_fmt(allocator, out, "  (type {[values]s} (array (mut (ref null {[value]s}))))\n", .{
+            .values = values_name,
+            .value = value_type_name,
+        });
+    } else {
+        const value_kind = value.scalar_kind orelse return error.UnsupportedMarshalShape;
+        try generated_text.append_fmt(allocator, out, "  (type {[values]s} (array (mut {[value]s})))\n", .{
+            .values = values_name,
+            .value = scalar_wasm_type(value_kind),
+        });
+    }
+    try generated_text.append_fmt(allocator, out, "  (type {[map]s} (struct (field $len i32) (field $keys (ref null {[keys]s})) (field $values (ref null {[values]s}))))\n", .{
+        .map = map_name,
+        .keys = keys_name,
+        .values = values_name,
+    });
+}
+
+fn append_tuple_map_type_name(allocator: std.mem.Allocator, out: *std.ArrayList(u8), path: []const usize) !void {
+    try append_aggregate_map_type_name(allocator, out, "do_tuple", path);
+}
+
+fn append_aggregate_map_type_name(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    root_type_name: []const u8,
+    path: []const usize,
+) !void {
+    try out.append(allocator, '$');
+    try out.appendSlice(allocator, root_type_name);
+    for (path) |index| try generated_text.append_fmt(allocator, out, "_{[index]d}", .{ .index = index });
+    try out.appendSlice(allocator, "_map");
+}
+
+fn append_aggregate_list_type_name(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    root_type_name: []const u8,
+    path: anytype,
+) !void {
+    try out.append(allocator, '$');
+    try out.appendSlice(allocator, root_type_name);
+    for (path) |index| try generated_text.append_fmt(allocator, out, "_{[index]d}", .{ .index = index });
+    try out.appendSlice(allocator, "_list_array");
+}
+
+fn emit_tuple_list_types(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    root: *const marshal.MarshalNode,
+    lists: []const marshal_ops.TupleLinearList,
+    root_type_name: []const u8,
+) !void {
+    for (lists) |list| {
+        if (list.element_shape != .tuple) continue;
+        const list_node = aggregate_node_at_path(root, list.path) orelse return error.UnsupportedMarshalShape;
+        if (list_node.kind != .list or list_node.children.len != 1 or list_node.children[0].kind != .tuple) return error.UnsupportedMarshalShape;
+        var path = std.ArrayList(usize).empty;
+        defer path.deinit(allocator);
+        try emit_aggregate_list_tuple_type_recursive(allocator, out, &list_node.children[0], list.path, &path, root_type_name);
+        try out.appendSlice(allocator, "  (type ");
+        try append_aggregate_list_type_name(allocator, out, root_type_name, list.path);
+        try out.appendSlice(allocator, " (array (mut (ref null ");
+        try append_aggregate_list_element_type_name(allocator, out, root_type_name, list.path, &.{});
+        try out.appendSlice(allocator, "))))\n");
+    }
+}
+
+fn emit_aggregate_list_tuple_type_recursive(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    node: *const marshal.MarshalNode,
+    list_path: []const u32,
+    tuple_path: *std.ArrayList(usize),
+    root_type_name: []const u8,
+) anyerror!void {
     if (node.kind != .tuple or node.children.len == 0) return error.UnsupportedMarshalShape;
     for (node.children, 0..) |*child, index| {
-        if (child.kind == .tuple) {
-            try path.append(allocator, index);
-            try emit_list_tuple_type_recursive(allocator, out, child, path);
-            _ = path.pop();
+        if (child.kind != .tuple) continue;
+        try tuple_path.append(allocator, index);
+        try emit_aggregate_list_tuple_type_recursive(allocator, out, child, list_path, tuple_path, root_type_name);
+        _ = tuple_path.pop();
+    }
+
+    try out.appendSlice(allocator, "  (type ");
+    try append_aggregate_list_element_type_name(allocator, out, root_type_name, list_path, tuple_path.items);
+    try out.appendSlice(allocator, " (struct");
+    for (node.children, 0..) |*child, index| {
+        switch (child.kind) {
+            .scalar => {
+                const facts = child.measured orelse return error.MeasuredChildMissing;
+                const core_type = facts.core_type orelse return error.MeasuredScalarCoreTypeMissing;
+                try generated_text.append_fmt(allocator, out, " (field $field{[index]d} {[core_type]s})", .{
+                    .index = index,
+                    .core_type = switch (core_type) {
+                        .i32 => "i32",
+                        .i64 => "i64",
+                        .f32 => "f32",
+                        .f64 => "f64",
+                    },
+                });
+            },
+            .tuple => {
+                try out.appendSlice(allocator, " (field ");
+                try generated_text.append_fmt(allocator, out, "$field{[index]d} (ref null ", .{ .index = index });
+                try tuple_path.append(allocator, index);
+                try append_aggregate_list_element_type_name(allocator, out, root_type_name, list_path, tuple_path.items);
+                _ = tuple_path.pop();
+                try out.appendSlice(allocator, "))");
+            },
+            else => return error.UnsupportedMarshalShape,
         }
     }
+    try out.appendSlice(allocator, "))\n");
+}
+
+fn append_aggregate_list_element_type_name(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    root_type_name: []const u8,
+    list_path: []const u32,
+    tuple_path: []const usize,
+) !void {
+    try out.append(allocator, '$');
+    try out.appendSlice(allocator, root_type_name);
+    for (list_path) |index| try generated_text.append_fmt(allocator, out, "_{[index]d}", .{ .index = index });
+    try out.appendSlice(allocator, "_list_element");
+    for (tuple_path) |index| try generated_text.append_fmt(allocator, out, "_{[index]d}", .{ .index = index });
+}
+
+fn aggregate_node_at_path(root: *const marshal.MarshalNode, path: []const u32) ?*const marshal.MarshalNode {
+    var node = root;
+    for (path) |index| {
+        if ((node.kind != .tuple and node.kind != .record) or index >= node.children.len) return null;
+        node = &node.children[index];
+    }
+    return node;
+}
+
+fn node_contains_map(node: *const marshal.MarshalNode) bool {
+    if (node.kind == .map) return true;
+    for (node.children) |*child| {
+        if (node_contains_map(child)) return true;
+    }
+    return false;
+}
+
+fn scalar_wasm_type(kind: wit_types.ScalarKind) []const u8 {
+    return switch (kind) {
+        .u64, .i64 => "i64",
+        .u8, .i8 => "i8",
+        .u16, .i16 => "i16",
+        .f32 => "f32",
+        .f64 => "f64",
+        else => "i32",
+    };
+}
+
+fn emit_tuple_record_types(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    node: *const marshal.MarshalNode,
+) !void {
+    if (node.kind != .tuple and node.kind != .record) return error.UnsupportedMarshalShape;
+    if (node.kind == .record) {
+        try emit_record_type_recursive(allocator, out, node, false);
+        return;
+    }
+    for (node.children) |*child| {
+        switch (child.kind) {
+            .record, .tuple => try emit_tuple_record_types(allocator, out, child),
+            else => {},
+        }
+    }
+}
+
+fn emit_record_aggregate_type_recursive(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    node: *const marshal.MarshalNode,
+    is_root: bool,
+    path: *std.ArrayList(usize),
+) anyerror!void {
+    if (node.kind != .record or node.children.len == 0) return error.UnsupportedMarshalShape;
+    for (node.children, 0..) |*child, index| {
+        if (child.kind != .record and child.kind != .tuple) continue;
+        try path.append(allocator, index);
+        if (child.kind == .record) {
+            try emit_record_aggregate_type_recursive(allocator, out, child, false, path);
+        } else {
+            try emit_record_tuple_type_recursive(allocator, out, child, path);
+        }
+        _ = path.pop();
+    }
+
+    if (is_root) {
+        try out.appendSlice(allocator, "  (type $do_record (struct");
+    } else {
+        const name = node.record_type_name orelse return error.UnsupportedMarshalShape;
+        if (!valid_wat_name(name)) return error.InvalidWatName;
+        try append_fmt(allocator, out, "  (type $do_{[name]s} (struct", .{ .name = name });
+    }
+    for (node.children, 0..) |*child, index| {
+        switch (child.kind) {
+            .scalar => {
+                const facts = child.measured orelse return error.MeasuredChildMissing;
+                const core_type = facts.core_type orelse return error.MeasuredScalarCoreTypeMissing;
+                try append_fmt(allocator, out, " (field $field{[index]d} {[core_type]s})", .{
+                    .index = index,
+                    .core_type = switch (core_type) {
+                        .i32 => "i32",
+                        .i64 => "i64",
+                        .f32 => "f32",
+                        .f64 => "f64",
+                    },
+                });
+            },
+            .record => {
+                const name = child.record_type_name orelse return error.UnsupportedMarshalShape;
+                if (!valid_wat_name(name)) return error.InvalidWatName;
+                try append_fmt(allocator, out, " (field $field{[index]d} (ref null $do_{[name]s}))", .{ .index = index, .name = name });
+            },
+            .text => try append_fmt(allocator, out, " (field $field{[index]d} (ref null $do_text))", .{ .index = index }),
+            .tuple => {
+                try out.appendSlice(allocator, " (field ");
+                try generated_text.append_fmt(allocator, out, "$field{[index]d} (ref null ", .{ .index = index });
+                try path.append(allocator, index);
+                try append_record_tuple_type_name(allocator, out, path.items);
+                _ = path.pop();
+                try out.appendSlice(allocator, "))");
+            },
+            .list => {
+                if (child.children.len != 1) return error.UnsupportedMarshalShape;
+                try out.appendSlice(allocator, " (field ");
+                try generated_text.append_fmt(allocator, out, "$field{[index]d} (ref null ", .{ .index = index });
+                try path.append(allocator, index);
+                if (child.children[0].kind == .tuple) {
+                    try append_aggregate_list_type_name(allocator, out, "do_record", path.items);
+                } else {
+                    const scalar_kind = child.children[0].scalar_kind orelse return error.UnsupportedMarshalShape;
+                    try out.appendSlice(allocator, scalar_list_array_name(scalar_kind));
+                }
+                _ = path.pop();
+                try out.appendSlice(allocator, "))");
+            },
+            .map => {
+                try out.appendSlice(allocator, " (field ");
+                try generated_text.append_fmt(allocator, out, "$field{[index]d} (ref null ", .{ .index = index });
+                try path.append(allocator, index);
+                try append_aggregate_map_type_name(allocator, out, "do_record", path.items);
+                _ = path.pop();
+                try out.appendSlice(allocator, "))");
+            },
+            .option, .result, .variant => try append_fmt(allocator, out, " (field $field{[index]d} (ref null $do_variant))", .{ .index = index }),
+        }
+    }
+    try out.appendSlice(allocator, "))\n");
+}
+
+fn emit_record_tuple_type_recursive(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    node: *const marshal.MarshalNode,
+    path: *std.ArrayList(usize),
+) anyerror!void {
+    if (node.kind != .tuple or node.children.len == 0 or path.items.len == 0) return error.UnsupportedMarshalShape;
+    for (node.children, 0..) |*child, index| {
+        if (child.kind != .tuple and child.kind != .record) continue;
+        try path.append(allocator, index);
+        if (child.kind == .tuple) {
+            try emit_record_tuple_type_recursive(allocator, out, child, path);
+        } else {
+            try emit_record_aggregate_type_recursive(allocator, out, child, false, path);
+        }
+        _ = path.pop();
+    }
+
     try out.appendSlice(allocator, "  (type ");
-    try append_list_tuple_type_name(allocator, out, path.items);
+    try append_record_tuple_type_name(allocator, out, path.items);
     try out.appendSlice(allocator, " (struct");
     for (node.children, 0..) |*child, index| {
         switch (child.kind) {
@@ -668,9 +1097,326 @@ fn emit_list_tuple_type_recursive(
                 try out.appendSlice(allocator, " (field ");
                 try generated_text.append_fmt(allocator, out, "$field{[index]d} (ref null ", .{ .index = index });
                 try path.append(allocator, index);
-                try append_list_tuple_type_name(allocator, out, path.items);
+                try append_record_tuple_type_name(allocator, out, path.items);
                 _ = path.pop();
                 try out.appendSlice(allocator, "))");
+            },
+            .record => {
+                const name = child.record_type_name orelse return error.UnsupportedMarshalShape;
+                if (!valid_wat_name(name)) return error.InvalidWatName;
+                try append_fmt(allocator, out, " (field $field{[index]d} (ref null $do_{[name]s}))", .{ .index = index, .name = name });
+            },
+            .list => {
+                if (child.children.len != 1) return error.UnsupportedMarshalShape;
+                try out.appendSlice(allocator, " (field ");
+                try generated_text.append_fmt(allocator, out, "$field{[index]d} (ref null ", .{ .index = index });
+                try path.append(allocator, index);
+                if (child.children[0].kind == .tuple) {
+                    try append_aggregate_list_type_name(allocator, out, "do_record", path.items);
+                } else {
+                    const scalar_kind = child.children[0].scalar_kind orelse return error.UnsupportedMarshalShape;
+                    try out.appendSlice(allocator, scalar_list_array_name(scalar_kind));
+                }
+                _ = path.pop();
+                try out.appendSlice(allocator, "))");
+            },
+            .map => {
+                try out.appendSlice(allocator, " (field ");
+                try generated_text.append_fmt(allocator, out, "$field{[index]d} (ref null ", .{ .index = index });
+                try path.append(allocator, index);
+                try append_aggregate_map_type_name(allocator, out, "do_record", path.items);
+                _ = path.pop();
+                try out.appendSlice(allocator, "))");
+            },
+            .option, .result, .variant => try append_fmt(allocator, out, " (field $field{[index]d} (ref null $do_variant))", .{ .index = index }),
+            else => return error.UnsupportedMarshalShape,
+        }
+    }
+    try out.appendSlice(allocator, "))\n");
+}
+
+fn append_record_tuple_type_name(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    path: []const usize,
+) !void {
+    try out.appendSlice(allocator, "$do_record");
+    for (path) |index| try generated_text.append_fmt(allocator, out, "_{[index]d}", .{ .index = index });
+}
+
+fn emit_list_aggregate_types(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    plan: *const marshal.SyncValuePlan,
+) !void {
+    if (plan.root.kind != .list or plan.root.children.len != 1) return error.UnsupportedMarshalShape;
+    const element = &plan.root.children[0];
+    if ((element.kind != .tuple and element.kind != .record) or element.children.len == 0) return error.UnsupportedMarshalShape;
+    var path = std.ArrayList(usize).empty;
+    defer path.deinit(allocator);
+    var absolute_path = std.ArrayList(usize).empty;
+    defer absolute_path.deinit(allocator);
+    const prefix = if (element.kind == .tuple) "do_list_tuple" else "do_list_record";
+    try emit_list_aggregate_scalar_array_types(allocator, out, element);
+    try emit_list_aggregate_map_types(allocator, out, element, &path, prefix);
+    try emit_list_aggregate_type_recursive(allocator, out, element, &path, &absolute_path, element.kind == .record, prefix);
+    try generated_text.append_fmt(allocator, out, "  (type ${[prefix]s}_array (array (mut (ref null ${[prefix]s}_element))))\n", .{ .prefix = prefix });
+}
+
+fn emit_list_aggregate_scalar_array_types(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    node: *const marshal.MarshalNode,
+) anyerror!void {
+    switch (node.kind) {
+        .record, .tuple, .map => for (node.children) |*child| {
+            try emit_list_aggregate_scalar_array_types(allocator, out, child);
+        },
+        .list => {
+            if (node.children.len != 1) return error.UnsupportedMarshalShape;
+            const element = &node.children[0];
+            if (element.kind == .scalar) {
+                try emit_tuple_scalar_array_type_once(allocator, out, element.scalar_kind orelse return error.UnsupportedMarshalShape);
+            } else {
+                try emit_list_aggregate_scalar_array_types(allocator, out, element);
+            }
+        },
+        else => {},
+    }
+}
+
+fn emit_list_aggregate_map_types(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    node: *const marshal.MarshalNode,
+    path: *std.ArrayList(usize),
+    prefix: []const u8,
+) anyerror!void {
+    if (node.kind != .tuple and node.kind != .record) return error.UnsupportedMarshalShape;
+    for (node.children, 0..) |*child, index| {
+        try path.append(allocator, index);
+        switch (child.kind) {
+            .tuple, .record => try emit_list_aggregate_map_types(allocator, out, child, path, prefix),
+            .map => try emit_list_aggregate_map_type(allocator, out, child, path, prefix),
+            .list => {},
+            else => {},
+        }
+        _ = path.pop();
+    }
+}
+
+fn emit_list_aggregate_map_type(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    node: *const marshal.MarshalNode,
+    path: *std.ArrayList(usize),
+    prefix: []const u8,
+) anyerror!void {
+    if (node.kind != .map or node.children.len != 2 or node.children[0].kind != .scalar) {
+        return error.UnsupportedMarshalShape;
+    }
+    const key_kind = node.children[0].scalar_kind orelse return error.UnsupportedMarshalShape;
+    const value = &node.children[1];
+    try emit_tuple_scalar_array_type_once(allocator, out, key_kind);
+    var map_name_buffer = std.ArrayList(u8).empty;
+    defer map_name_buffer.deinit(allocator);
+    try append_list_aggregate_map_type_name(allocator, &map_name_buffer, prefix, path.items);
+    if (std.mem.indexOf(u8, out.items, map_name_buffer.items) != null) return;
+
+    const map_name = try allocator.dupe(u8, map_name_buffer.items);
+    defer allocator.free(map_name);
+    const keys_name = try std.fmt.allocPrint(allocator, "{s}_keys", .{map_name});
+    defer allocator.free(keys_name);
+    const values_name = try std.fmt.allocPrint(allocator, "{s}_values", .{map_name});
+    defer allocator.free(values_name);
+    var value_array_type: []u8 = &.{};
+    var value_array_element_type: []u8 = &.{};
+    var value_map_type: []u8 = &.{};
+    defer if (value_array_type.len != 0) allocator.free(value_array_type);
+    defer if (value_array_element_type.len != 0) allocator.free(value_array_element_type);
+    defer if (value_map_type.len != 0) allocator.free(value_map_type);
+    const value_wasm_type = switch (value.kind) {
+        .scalar => blk: {
+            const value_kind = value.scalar_kind orelse return error.UnsupportedMarshalShape;
+            try emit_tuple_scalar_array_type_once(allocator, out, value_kind);
+            break :blk scalar_wasm_type(value_kind);
+        },
+        .list => blk: {
+            if (value.children.len != 1) return error.UnsupportedMarshalShape;
+            if (value.children[0].kind == .scalar) {
+                const scalar_kind = value.children[0].scalar_kind orelse return error.UnsupportedMarshalShape;
+                try emit_tuple_scalar_array_type_once(allocator, out, scalar_kind);
+                break :blk scalar_list_array_name(scalar_kind);
+            }
+            if (value.children[0].kind != .tuple and value.children[0].kind != .record) return error.UnsupportedMarshalShape;
+            var nested_prefix_buffer = std.ArrayList(u8).empty;
+            defer nested_prefix_buffer.deinit(allocator);
+            try append_list_aggregate_nested_list_prefix(allocator, &nested_prefix_buffer, prefix, path.items);
+            const nested_prefix = nested_prefix_buffer.items;
+            var nested_path = std.ArrayList(usize).empty;
+            defer nested_path.deinit(allocator);
+            var absolute_path = std.ArrayList(usize).empty;
+            defer absolute_path.deinit(allocator);
+            try absolute_path.appendSlice(allocator, path.items);
+            try absolute_path.append(allocator, 1);
+            try absolute_path.append(allocator, 0);
+            try emit_list_aggregate_type_recursive(allocator, out, &value.children[0], &nested_path, &absolute_path, value.children[0].kind == .record, nested_prefix);
+            value_array_element_type = try std.fmt.allocPrint(allocator, "${s}_element", .{nested_prefix});
+            value_array_type = try std.fmt.allocPrint(allocator, "${s}_array", .{nested_prefix});
+            if (std.mem.indexOf(u8, out.items, value_array_type) == null) {
+                try generated_text.append_fmt(allocator, out, "  (type {[array]s} (array (mut (ref null {[element]s}))))\n", .{
+                    .array = value_array_type,
+                    .element = value_array_element_type,
+                });
+            }
+            break :blk value_array_type;
+        },
+        .map => blk: {
+            if (value.children.len != 2 or value.children[0].kind != .scalar) {
+                return error.UnsupportedMarshalShape;
+            }
+            try path.append(allocator, 1);
+            defer _ = path.pop();
+            try emit_list_aggregate_map_type(allocator, out, value, path, prefix);
+            var nested_map_name_buffer = std.ArrayList(u8).empty;
+            defer nested_map_name_buffer.deinit(allocator);
+            try append_list_aggregate_map_type_name(allocator, &nested_map_name_buffer, prefix, path.items);
+            value_map_type = try allocator.dupe(u8, nested_map_name_buffer.items);
+            break :blk value_map_type;
+        },
+        .record, .tuple => blk: {
+            var value_prefix = std.ArrayList(u8).empty;
+            defer value_prefix.deinit(allocator);
+            try append_list_aggregate_map_value_prefix(allocator, &value_prefix, prefix, path.items);
+            var value_path = std.ArrayList(usize).empty;
+            defer value_path.deinit(allocator);
+            try emit_list_aggregate_map_types(allocator, out, value, &value_path, value_prefix.items);
+            var nested_path = std.ArrayList(usize).empty;
+            defer nested_path.deinit(allocator);
+            var absolute_path = std.ArrayList(usize).empty;
+            defer absolute_path.deinit(allocator);
+            try absolute_path.appendSlice(allocator, path.items);
+            try absolute_path.append(allocator, 1);
+            try emit_list_aggregate_type_recursive(allocator, out, value, &nested_path, &absolute_path, value.kind == .record, value_prefix.items);
+            value_array_element_type = try std.fmt.allocPrint(allocator, "${s}_element", .{value_prefix.items});
+            break :blk value_array_element_type;
+        },
+        else => return error.UnsupportedMarshalShape,
+    };
+    try generated_text.append_fmt(allocator, out, "  (type {[keys]s} (array (mut {[key]s})))\n", .{
+        .keys = keys_name,
+        .key = scalar_wasm_type(key_kind),
+    });
+    if (value.kind == .list or value.kind == .record or value.kind == .tuple) {
+        try generated_text.append_fmt(allocator, out, "  (type {[values]s} (array (mut (ref null {[value_array]s}))))\n", .{
+            .values = values_name,
+            .value_array = value_wasm_type,
+        });
+    } else if (value.kind == .map) {
+        try generated_text.append_fmt(allocator, out, "  (type {[values]s} (array (mut (ref null {[value_map]s}))))\n", .{
+            .values = values_name,
+            .value_map = value_wasm_type,
+        });
+    } else {
+        try generated_text.append_fmt(allocator, out, "  (type {[values]s} (array (mut {[value]s})))\n", .{
+            .values = values_name,
+            .value = value_wasm_type,
+        });
+    }
+    try generated_text.append_fmt(allocator, out, "  (type {[map]s} (struct (field $len i32) (field $keys (ref null {[keys]s})) (field $values (ref null {[values]s}))))\n", .{
+        .map = map_name,
+        .keys = keys_name,
+        .values = values_name,
+    });
+}
+
+fn append_list_aggregate_map_value_prefix(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    prefix: []const u8,
+    path: []const usize,
+) !void {
+    try out.appendSlice(allocator, prefix);
+    try out.appendSlice(allocator, "_element");
+    for (path) |index| try generated_text.append_fmt(allocator, out, "_{[index]d}", .{ .index = index });
+    try out.appendSlice(allocator, "_map_values_value");
+}
+
+fn emit_list_aggregate_type_recursive(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    node: *const marshal.MarshalNode,
+    path: *std.ArrayList(usize),
+    absolute_path: *std.ArrayList(usize),
+    record_root: bool,
+    type_prefix: []const u8,
+) anyerror!void {
+    if ((node.kind != .tuple and node.kind != .record) or node.children.len == 0) return error.UnsupportedMarshalShape;
+    for (node.children, 0..) |*child, index| {
+        if (child.kind == .tuple or child.kind == .record) {
+            try path.append(allocator, index);
+            try absolute_path.append(allocator, index);
+            try emit_list_aggregate_type_recursive(allocator, out, child, path, absolute_path, record_root, type_prefix);
+            _ = absolute_path.pop();
+            _ = path.pop();
+        } else if (child.kind == .list and child.children.len == 1 and
+            (child.children[0].kind == .record or child.children[0].kind == .tuple or child.children[0].kind == .list))
+        {
+            try path.append(allocator, index);
+            try absolute_path.append(allocator, index);
+            const array_type = try emit_list_aggregate_list_array_type(allocator, out, child, absolute_path.items, type_prefix);
+            allocator.free(array_type);
+            _ = absolute_path.pop();
+            _ = path.pop();
+        }
+    }
+    const prefix = type_prefix;
+    try generated_text.append_fmt(allocator, out, "  (type ${[prefix]s}_element", .{ .prefix = prefix });
+    for (path.items) |index| try generated_text.append_fmt(allocator, out, "_{[index]d}", .{ .index = index });
+    try out.appendSlice(allocator, " (struct");
+    for (node.children, 0..) |*child, index| {
+        switch (child.kind) {
+            .scalar => {
+                const facts = child.measured orelse return error.MeasuredChildMissing;
+                const core_type = facts.core_type orelse return error.MeasuredScalarCoreTypeMissing;
+                try generated_text.append_fmt(allocator, out, " (field $field{[index]d} {[core_type]s})", .{
+                    .index = index,
+                    .core_type = switch (core_type) {
+                        .i32 => "i32",
+                        .i64 => "i64",
+                        .f32 => "f32",
+                        .f64 => "f64",
+                    },
+                });
+            },
+            .tuple, .record => {
+                try out.appendSlice(allocator, " (field ");
+                try generated_text.append_fmt(allocator, out, "$field{[index]d} (ref null ", .{ .index = index });
+                try path.append(allocator, index);
+                try append_list_aggregate_type_name(allocator, out, prefix, path.items);
+                _ = path.pop();
+                try out.appendSlice(allocator, "))");
+            },
+            .map => {
+                if (child.children.len != 2) return error.UnsupportedMarshalShape;
+                try out.appendSlice(allocator, " (field ");
+                try generated_text.append_fmt(allocator, out, "$field{[index]d} (ref null ", .{ .index = index });
+                try path.append(allocator, index);
+                try append_list_aggregate_map_type_name(allocator, out, prefix, path.items);
+                _ = path.pop();
+                try out.appendSlice(allocator, "))");
+            },
+            .list => {
+                try path.append(allocator, index);
+                try absolute_path.append(allocator, index);
+                const array_type = try emit_list_aggregate_list_array_type(allocator, out, child, absolute_path.items, type_prefix);
+                defer allocator.free(array_type);
+                _ = absolute_path.pop();
+                _ = path.pop();
+                try generated_text.append_fmt(allocator, out, " (field $field{[index]d} (ref null {[array]s}))", .{
+                    .index = index,
+                    .array = array_type,
+                });
             },
             else => return error.UnsupportedMarshalShape,
         }
@@ -678,13 +1424,118 @@ fn emit_list_tuple_type_recursive(
     try out.appendSlice(allocator, "))\n");
 }
 
-fn append_list_tuple_type_name(
+fn emit_list_aggregate_list_array_type(
     allocator: std.mem.Allocator,
     out: *std.ArrayList(u8),
+    node: *const marshal.MarshalNode,
+    path: []const usize,
+    type_prefix: []const u8,
+) ![]u8 {
+    if (node.kind != .list or node.children.len != 1) return error.UnsupportedMarshalShape;
+    const element = &node.children[0];
+    if (element.kind == .scalar) {
+        const scalar_kind = element.scalar_kind orelse return error.UnsupportedMarshalShape;
+        try emit_tuple_scalar_array_type_once(allocator, out, scalar_kind);
+        return allocator.dupe(u8, scalar_list_array_name(scalar_kind));
+    }
+    if (element.kind == .record or element.kind == .tuple) {
+        var array_name = std.ArrayList(u8).empty;
+        defer array_name.deinit(allocator);
+        try array_name.appendSlice(allocator, "$do_list_nested_array");
+        for (path) |index| try generated_text.append_fmt(allocator, &array_name, "_{[index]d}", .{ .index = index });
+        if (has_wat_type_declaration(out.items, array_name.items)) return allocator.dupe(u8, array_name.items);
+        var element_path = std.ArrayList(usize).empty;
+        defer element_path.deinit(allocator);
+        try element_path.appendSlice(allocator, path);
+        try element_path.append(allocator, 0);
+        var type_path = std.ArrayList(usize).empty;
+        defer type_path.deinit(allocator);
+        try type_path.appendSlice(allocator, element_path.items);
+        var absolute_path = std.ArrayList(usize).empty;
+        defer absolute_path.deinit(allocator);
+        try absolute_path.appendSlice(allocator, element_path.items);
+        try emit_list_aggregate_type_recursive(allocator, out, element, &type_path, &absolute_path, element.kind == .record, type_prefix);
+
+        var element_name = std.ArrayList(u8).empty;
+        defer element_name.deinit(allocator);
+        try append_list_aggregate_type_name(allocator, &element_name, type_prefix, element_path.items);
+        try generated_text.append_fmt(allocator, out, "  (type ${[array]s} (array (mut (ref null {[element]s}))))\n", .{
+            .array = array_name.items[1..],
+            .element = element_name.items,
+        });
+        return allocator.dupe(u8, array_name.items);
+    }
+    if (element.kind != .list) return error.UnsupportedMarshalShape;
+
+    var element_path = std.ArrayList(usize).empty;
+    defer element_path.deinit(allocator);
+    try element_path.appendSlice(allocator, path);
+    try element_path.append(allocator, 0);
+    const element_array = try emit_list_aggregate_list_array_type(allocator, out, element, element_path.items, type_prefix);
+    defer allocator.free(element_array);
+
+    var array_name = std.ArrayList(u8).empty;
+    defer array_name.deinit(allocator);
+    try array_name.appendSlice(allocator, "$do_list_nested_array");
+    for (path) |index| try generated_text.append_fmt(allocator, &array_name, "_{[index]d}", .{ .index = index });
+    if (!has_wat_type_declaration(out.items, array_name.items)) {
+        try generated_text.append_fmt(allocator, out, "  (type ${[array]s} (array (mut (ref null ${[element]s}))))\n", .{
+            .array = array_name.items[1..],
+            .element = element_array[1..],
+        });
+    }
+    return allocator.dupe(u8, array_name.items);
+}
+
+fn has_wat_type_declaration(wat: []const u8, type_name: []const u8) bool {
+    var search_start: usize = 0;
+    while (std.mem.indexOfPos(u8, wat, search_start, "(type ")) |declaration_start| {
+        const name_start = declaration_start + "(type ".len;
+        const name_end = std.math.add(usize, name_start, type_name.len) catch return false;
+        if (name_end < wat.len and
+            std.mem.eql(u8, wat[name_start..name_end], type_name) and
+            wat[name_end] == ' ')
+        {
+            return true;
+        }
+        search_start = name_start;
+    }
+    return false;
+}
+
+fn append_list_aggregate_type_name(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    prefix: []const u8,
     path: []const usize,
 ) !void {
-    try out.appendSlice(allocator, "$do_list_tuple_element");
+    try generated_text.append_fmt(allocator, out, "${[prefix]s}_element", .{ .prefix = prefix });
     for (path) |index| try generated_text.append_fmt(allocator, out, "_{[index]d}", .{ .index = index });
+}
+
+fn append_list_aggregate_map_type_name(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    prefix: []const u8,
+    path: []const usize,
+) !void {
+    try out.append(allocator, '$');
+    try out.appendSlice(allocator, prefix);
+    try out.appendSlice(allocator, "_element");
+    for (path) |index| try generated_text.append_fmt(allocator, out, "_{[index]d}", .{ .index = index });
+    try out.appendSlice(allocator, "_map");
+}
+
+fn append_list_aggregate_nested_list_prefix(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    prefix: []const u8,
+    path: []const usize,
+) !void {
+    try out.appendSlice(allocator, prefix);
+    try out.appendSlice(allocator, "_element");
+    for (path) |index| try generated_text.append_fmt(allocator, out, "_{[index]d}", .{ .index = index });
+    try out.appendSlice(allocator, "_map_values_list");
 }
 
 fn emit_tuple_type_recursive(
@@ -728,15 +1579,34 @@ fn emit_tuple_type_recursive(
                 _ = path.pop();
                 try out.appendSlice(allocator, "))");
             },
+            .record => {
+                const name = child.record_type_name orelse return error.UnsupportedMarshalShape;
+                if (!valid_wat_name(name)) return error.InvalidWatName;
+                try append_fmt(allocator, out, " (field $field{[index]d} (ref null $do_{[name]s}))", .{ .index = index, .name = name });
+            },
             .list => {
                 if (child.children.len != 1) return error.UnsupportedMarshalShape;
-                const scalar_kind = child.children[0].scalar_kind orelse return error.UnsupportedMarshalShape;
-                const array_type = scalar_list_array_name(scalar_kind);
-                try generated_text.append_fmt(allocator, out, " (field $field{[index]d} (ref null {[array_type]s}))", .{
-                    .index = index,
-                    .array_type = array_type,
-                });
+                try out.appendSlice(allocator, " (field ");
+                try generated_text.append_fmt(allocator, out, "$field{[index]d} (ref null ", .{ .index = index });
+                try path.append(allocator, index);
+                if (child.children[0].kind == .tuple) {
+                    try append_aggregate_list_type_name(allocator, out, "do_tuple", path.items);
+                } else {
+                    const scalar_kind = child.children[0].scalar_kind orelse return error.UnsupportedMarshalShape;
+                    try out.appendSlice(allocator, scalar_list_array_name(scalar_kind));
+                }
+                _ = path.pop();
+                try out.appendSlice(allocator, "))");
             },
+            .map => {
+                try out.appendSlice(allocator, " (field ");
+                try generated_text.append_fmt(allocator, out, "$field{[index]d} (ref null ", .{ .index = index });
+                try path.append(allocator, index);
+                try append_tuple_map_type_name(allocator, out, path.items);
+                _ = path.pop();
+                try out.appendSlice(allocator, "))");
+            },
+            .option, .result, .variant => try append_fmt(allocator, out, " (field $field{[index]d} (ref null $do_variant))", .{ .index = index }),
             else => return error.UnsupportedMarshalShape,
         }
     }
@@ -2118,4 +2988,404 @@ test "marshal module declares scalar tuple types and flat canonical signature" {
     try std.testing.expect(std.mem.indexOf(u8, wat, "(type $do_tuple (struct (field $field0 i32) (field $field1 i64)))") != null);
     try std.testing.expect(std.mem.indexOf(u8, wat, "(type $canonical_lower (func (param i32 i64)))") != null);
     try std.testing.expect(std.mem.indexOf(u8, wat, "(import \"demo:marshal-tuple-module/api@1.0.0\" \"exchange\"") != null);
+}
+
+test "marshal module declares list variant GC types" {
+    var payload = wit_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer payload.deinit();
+    var option = try wit_types.AbiType.option(std.testing.allocator, &payload);
+    defer option.deinit();
+    var value = try wit_types.AbiType.list(std.testing.allocator, &option);
+    defer value.deinit();
+    const measured = marshal.MeasuredNode{
+        .layout = .{ .list = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 8,
+            .element_stride = 8,
+            .element_alignment = 4,
+            .ticket_offset = 0,
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{.{
+            .layout = .{ .variant = .{
+                .tag_offset = 0,
+                .payload_offset = 4,
+                .byte_size = 8,
+                .alignment = 4,
+                .cases = &.{
+                    .{ .name = "none", .tag = 0, .payload_required = false, .payload = null },
+                    .{ .name = "some", .tag = 1, .payload_required = true, .payload = .{
+                        .offset = 4,
+                        .byte_size = 4,
+                        .alignment = 4,
+                        .core_type = .i32,
+                    } },
+                },
+            } },
+            .children = &.{.{ .layout = .{ .scalar = .{
+                .offset = 0,
+                .byte_size = 4,
+                .alignment = 4,
+                .core_type = .i32,
+            } } }},
+        }},
+    };
+    const plan = try marshal.build_sync_value_plan_with_layout(std.testing.allocator, .{
+        .package = "demo:marshal-list-option-module@1.0.0",
+        .world = "probe",
+        .member = "api.exchange",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:abababababababababababababababababababababababababababababababab",
+    }, &value, .lower, measured);
+    defer marshal.deinit_sync_value_plan(std.testing.allocator, plan);
+
+    const wat = try emit_sync_marshal_module(std.testing.allocator, &plan, .{
+        .direction = .lower,
+        .canonical_import_module = "demo:marshal-list-option-module/api@1.0.0",
+        .canonical_import_name = "exchange",
+    });
+    defer std.testing.allocator.free(wat);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "(type $do_variant (struct") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "(type $do_list_variant_array (array (mut (ref null $do_variant))))") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "(param $input (ref null $do_list_variant_array))") != null);
+}
+
+test "marshal module declares list option tuple payload GC types" {
+    var first = wit_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer first.deinit();
+    var second = wit_types.AbiType.scalar(std.testing.allocator, .i64);
+    defer second.deinit();
+    var tuple = try wit_types.AbiType.tuple(std.testing.allocator, &.{ &first, &second });
+    defer tuple.deinit();
+    var option = try wit_types.AbiType.option(std.testing.allocator, &tuple);
+    defer option.deinit();
+    var value = try wit_types.AbiType.list(std.testing.allocator, &option);
+    defer value.deinit();
+
+    const measured = marshal.MeasuredNode{
+        .layout = .{ .list = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 24,
+            .element_stride = 24,
+            .element_alignment = 8,
+            .ticket_offset = 0,
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{.{
+            .layout = .{ .variant = .{
+                .tag_offset = 0,
+                .payload_offset = 8,
+                .byte_size = 24,
+                .alignment = 8,
+                .cases = &.{
+                    .{ .name = "none", .tag = 0, .payload_required = false, .payload = null },
+                    .{ .name = "some", .tag = 1, .payload_required = true, .payload = .{
+                        .offset = 8,
+                        .byte_size = 16,
+                        .alignment = 8,
+                        .core_type = .i64,
+                    } },
+                },
+            } },
+            .children = &.{.{
+                .layout = .{ .tuple = .{
+                    .byte_size = 16,
+                    .alignment = 8,
+                    .fields = &.{
+                        .{ .offset = 0, .byte_size = 4, .alignment = 4 },
+                        .{ .offset = 8, .byte_size = 8, .alignment = 8 },
+                    },
+                } },
+                .children = &.{
+                    .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+                    .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 8, .alignment = 8, .core_type = .i64 } } },
+                },
+            }},
+        }},
+    };
+
+    const plan = try marshal.build_sync_value_plan_with_layout(std.testing.allocator, .{
+        .package = "demo:marshal-list-option-tuple-module@1.0.0",
+        .world = "probe",
+        .member = "api.exchange",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+    }, &value, .lower, measured);
+    defer marshal.deinit_sync_value_plan(std.testing.allocator, plan);
+
+    const wat = try emit_sync_marshal_module(std.testing.allocator, &plan, .{
+        .direction = .lower,
+        .canonical_import_module = "demo:marshal-list-option-tuple-module/api@1.0.0",
+        .canonical_import_name = "exchange",
+    });
+    defer std.testing.allocator.free(wat);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "(type $do_list_variant_payload_0 (struct") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "(field $field0 i32)") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "(field $field1 i64)") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "(type $do_list_variant_array (array (mut (ref null $do_variant))))") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "(param $input (ref null $do_list_variant_array))") != null);
+}
+
+test "marshal module names nested list option tuple payload types uniquely" {
+    var inner_first = wit_types.AbiType.scalar(std.testing.allocator, .i64);
+    defer inner_first.deinit();
+    var inner_second = wit_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer inner_second.deinit();
+    var inner = try wit_types.AbiType.tuple(std.testing.allocator, &.{ &inner_first, &inner_second });
+    defer inner.deinit();
+    var outer_tail = wit_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer outer_tail.deinit();
+    var tuple = try wit_types.AbiType.tuple(std.testing.allocator, &.{ &inner, &outer_tail });
+    defer tuple.deinit();
+    var option = try wit_types.AbiType.option(std.testing.allocator, &tuple);
+    defer option.deinit();
+    var value = try wit_types.AbiType.list(std.testing.allocator, &option);
+    defer value.deinit();
+
+    const measured = marshal.MeasuredNode{
+        .layout = .{ .list = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 32,
+            .element_stride = 32,
+            .element_alignment = 8,
+            .ticket_offset = 0,
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{.{
+            .layout = .{ .variant = .{
+                .tag_offset = 0,
+                .payload_offset = 8,
+                .byte_size = 32,
+                .alignment = 8,
+                .cases = &.{
+                    .{ .name = "none", .tag = 0, .payload_required = false, .payload = null },
+                    .{ .name = "some", .tag = 1, .payload_required = true, .payload = .{
+                        .offset = 8,
+                        .byte_size = 24,
+                        .alignment = 8,
+                        .core_type = .i64,
+                    } },
+                },
+            } },
+            .children = &.{.{
+                .layout = .{ .tuple = .{
+                    .byte_size = 24,
+                    .alignment = 8,
+                    .fields = &.{
+                        .{ .offset = 0, .byte_size = 16, .alignment = 8 },
+                        .{ .offset = 16, .byte_size = 4, .alignment = 4 },
+                    },
+                } },
+                .children = &.{
+                    .{ .layout = .{ .tuple = .{
+                        .byte_size = 16,
+                        .alignment = 8,
+                        .fields = &.{
+                            .{ .offset = 0, .byte_size = 8, .alignment = 8 },
+                            .{ .offset = 8, .byte_size = 4, .alignment = 4 },
+                        },
+                    } }, .children = &.{
+                        .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 8, .alignment = 8, .core_type = .i64 } } },
+                        .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+                    } },
+                    .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+                },
+            }},
+        }},
+    };
+
+    const plan = try marshal.build_sync_value_plan_with_layout(std.testing.allocator, .{
+        .package = "demo:marshal-list-option-nested-tuple-module@1.0.0",
+        .world = "probe",
+        .member = "api.exchange",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:dededededededededededededededededededededededededededededededede",
+    }, &value, .lower, measured);
+    defer marshal.deinit_sync_value_plan(std.testing.allocator, plan);
+
+    const wat = try emit_sync_marshal_module(std.testing.allocator, &plan, .{
+        .direction = .lower,
+        .canonical_import_module = "demo:marshal-list-option-nested-tuple-module/api@1.0.0",
+        .canonical_import_name = "exchange",
+    });
+    defer std.testing.allocator.free(wat);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "(type $do_list_variant_payload_0 (struct") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "(type $do_list_variant_payload_0_0 (struct") != null);
+    try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, wat, "(type $do_list_variant_payload_0 (struct"));
+    try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, wat, "(type $do_list_variant_payload_0_0 (struct"));
+}
+
+test "marshal module declares linear support for multiple field indirect assets" {
+    var first = wit_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer first.deinit();
+    var second = wit_types.AbiType.scalar(std.testing.allocator, .i64);
+    defer second.deinit();
+    var third = wit_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer third.deinit();
+    var value = try wit_types.AbiType.record(std.testing.allocator, &.{
+        .{ .name = "first", .value = &first },
+        .{ .name = "second", .value = &second },
+        .{ .name = "third", .value = &third },
+    });
+    defer value.deinit();
+
+    const measured = marshal.MeasuredNode{
+        .layout = .{ .record = .{
+            .byte_size = 24,
+            .alignment = 8,
+            .fields = &.{
+                .{ .name = "first", .offset = 0, .byte_size = 4, .alignment = 4, .indirect = .{ .core_words = &.{ .i32, .i64 }, .allocation = .cabi_realloc, .free = .cabi_realloc } },
+                .{ .name = "second", .offset = 8, .byte_size = 8, .alignment = 8, .indirect = .{ .core_words = &.{.i64}, .allocation = .cabi_realloc, .free = .cabi_realloc } },
+                .{ .name = "third", .offset = 16, .byte_size = 4, .alignment = 4, .indirect = null },
+            },
+        } },
+        .children = &.{
+            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 8, .alignment = 8, .core_type = .i64 } } },
+            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+        },
+    };
+    const plan = try marshal.build_sync_value_plan_with_layout(std.testing.allocator, .{
+        .package = "demo:marshal-record-field-indirect-module@1.0.0",
+        .world = "probe",
+        .member = "api.write",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:3434343434343434343434343434343434343434343434343434343434343434",
+    }, &value, .lower, measured);
+    defer marshal.deinit_sync_value_plan(std.testing.allocator, plan);
+
+    const wat = try emit_sync_marshal_module(std.testing.allocator, &plan, .{
+        .direction = .lower,
+        .canonical_import_module = "demo:marshal-record-field-indirect-module/api@1.0.0",
+        .canonical_import_name = "write",
+    });
+    defer std.testing.allocator.free(wat);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "(memory (export \"memory\")") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "(type $canonical_lower (func (param i32 i64 i64 i32)))") != null);
+}
+
+test "marshal module declares canonical results for multiple field indirect lift assets" {
+    var first = wit_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer first.deinit();
+    var second = wit_types.AbiType.scalar(std.testing.allocator, .i64);
+    defer second.deinit();
+    var third = wit_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer third.deinit();
+    var value = try wit_types.AbiType.record(std.testing.allocator, &.{
+        .{ .name = "first", .value = &first },
+        .{ .name = "second", .value = &second },
+        .{ .name = "third", .value = &third },
+    });
+    defer value.deinit();
+
+    const measured = marshal.MeasuredNode{
+        .layout = .{ .record = .{
+            .byte_size = 24,
+            .alignment = 8,
+            .fields = &.{
+                .{ .name = "first", .offset = 0, .byte_size = 4, .alignment = 4, .indirect = .{ .core_words = &.{.i32}, .allocation = .cabi_realloc, .free = .cabi_realloc } },
+                .{ .name = "second", .offset = 8, .byte_size = 8, .alignment = 8, .indirect = .{ .core_words = &.{.i32}, .allocation = .cabi_realloc, .free = .cabi_realloc } },
+                .{ .name = "third", .offset = 16, .byte_size = 4, .alignment = 4, .indirect = null },
+            },
+        } },
+        .children = &.{
+            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 8, .alignment = 8, .core_type = .i64 } } },
+            .{ .layout = .{ .scalar = .{ .offset = 16, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+        },
+    };
+    const plan = try marshal.build_sync_value_plan_with_layout(std.testing.allocator, .{
+        .package = "demo:marshal-record-field-indirect-lift-module@1.0.0",
+        .world = "probe",
+        .member = "api.read",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:3737373737373737373737373737373737373737373737373737373737373737",
+    }, &value, .lift, measured);
+    defer marshal.deinit_sync_value_plan(std.testing.allocator, plan);
+
+    const wat = try emit_sync_marshal_module(std.testing.allocator, &plan, .{
+        .direction = .lift,
+        .canonical_import_module = "demo:marshal-record-field-indirect-lift-module/api@1.0.0",
+        .canonical_import_name = "read",
+    });
+    defer std.testing.allocator.free(wat);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "(type $canonical_lift (func (result i32 i32 i32)))") != null);
+}
+
+test "marshal module declares the scalar type for a generic record list" {
+    var before = wit_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer before.deinit();
+    var item = wit_types.AbiType.scalar(std.testing.allocator, .u64);
+    defer item.deinit();
+    var items = try wit_types.AbiType.list(std.testing.allocator, &item);
+    defer items.deinit();
+    var after = wit_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer after.deinit();
+    var value = try wit_types.AbiType.record(std.testing.allocator, &.{
+        .{ .name = "before", .value = &before },
+        .{ .name = "items", .value = &items },
+        .{ .name = "after", .value = &after },
+    });
+    defer value.deinit();
+
+    const measured = marshal.MeasuredNode{
+        .layout = .{ .record = .{
+            .byte_size = 24,
+            .alignment = 8,
+            .fields = &.{
+                .{ .name = "before", .offset = 0, .byte_size = 4, .alignment = 4, .indirect = null },
+                .{ .name = "items", .offset = 8, .byte_size = 8, .alignment = 4, .indirect = null },
+                .{ .name = "after", .offset = 16, .byte_size = 4, .alignment = 4, .indirect = null },
+            },
+        } },
+        .children = &.{
+            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+            .{
+                .layout = .{ .list = .{
+                    .pointer_offset = 0,
+                    .length_offset = 4,
+                    .element_byte_size = 8,
+                    .element_stride = 8,
+                    .element_alignment = 8,
+                    .ticket_offset = 0,
+                    .capacity = 2,
+                    .accepted_lengths = &.{ 0, 1, 2 },
+                    .allocation = .cabi_realloc,
+                    .free = .cabi_realloc,
+                } },
+                .children = &.{.{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 8, .alignment = 8, .core_type = .i64 } } }},
+            },
+            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+        },
+    };
+    const plan = try marshal.build_sync_value_plan_with_layout(std.testing.allocator, .{
+        .package = "demo:marshal-record-generic-u64-list@1.0.0",
+        .world = "probe",
+        .member = "api.exchange",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:3838383838383838383838383838383838383838383838383838383838383838",
+    }, &value, .lower, measured);
+    defer marshal.deinit_sync_value_plan(std.testing.allocator, plan);
+
+    const wat = try emit_sync_marshal_module(std.testing.allocator, &plan, .{
+        .direction = .lower,
+        .canonical_import_module = "demo:marshal-record-generic-u64-list/api@1.0.0",
+        .canonical_import_name = "exchange",
+    });
+    defer std.testing.allocator.free(wat);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "(type $do_u64 (array (mut i64)))") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "(field $field1 (ref null $do_u64))") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "i64.store") != null);
 }

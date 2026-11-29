@@ -7,6 +7,7 @@
 const std = @import("std");
 const marshal = @import("codegen_component_marshal_plan.zig");
 const value_plan = @import("codegen_component_value_plan.zig");
+const component_abi = @import("codegen_component_abi_plan.zig");
 const wit_types = @import("wit_abi_types.zig");
 const wit_layout = @import("wit_abi_layout.zig");
 
@@ -28,6 +29,8 @@ pub const CopyShape = enum {
     text_bytes,
     list_elements,
     list_tuple_elements,
+    list_record_elements,
+    list_variant_elements,
     map_entries,
     record_fields,
     tuple_fields,
@@ -60,10 +63,29 @@ pub const TupleLinearList = struct {
     field_index: u32,
     path: []const u32,
     scalar_kind: wit_types.ScalarKind,
+    element_shape: TupleLinearElementShape = .scalar,
     element_stride: u32,
     element_alignment: u32,
     pointer_offset: u32,
     length_offset: u32,
+};
+
+pub const TupleLinearElementShape = enum {
+    scalar,
+    tuple,
+    record,
+};
+
+pub const TupleLinearMap = struct {
+    path: []const u32,
+    key_kind: wit_types.ScalarKind,
+    value_kind: wit_types.ScalarKind,
+    element_stride: u32,
+    element_alignment: u32,
+    pointer_offset: u32,
+    length_offset: u32,
+    key_offset: u32,
+    value_offset: u32,
 };
 
 pub const ManagedScalarListPairLower = struct {
@@ -114,9 +136,17 @@ pub const MemoryPlan = struct {
     record_managed_mixed_scalar_list_lower: bool = false,
     managed_mixed_scalar_list_lower: ?ManagedMixedScalarListLower = null,
     record_mixed_text_two_u32_lists_lift: bool = false,
+    /// The root record is returned through the canonical ABI result area.
+    /// The root indirect asset describes that area and must not be copied or
+    /// freed as a child linear span.
+    record_root_result_area_lift: bool = false,
+    /// A root list whose aggregate elements contain recursively measured
+    /// linear assets uses the same asset/cleanup ledger as root records.
+    recursive_root_list_elements: bool = false,
     /// Direct list children of a root Tuple, in source field order. The slice
     /// is owned by this plan when it is non-empty.
     tuple_linear_lists: []const TupleLinearList = &.{},
+    tuple_linear_maps: []const TupleLinearMap = &.{},
     owned_operations: []const MemoryOperation = &.{},
     allocator: ?std.mem.Allocator = null,
     map_pair_byte_size: ?u32 = null,
@@ -132,9 +162,14 @@ pub fn deinit_memory_plan(plan: *MemoryPlan) void {
             if (list.path.len != 0) allocator.free(list.path);
         }
         if (plan.tuple_linear_lists.len != 0) allocator.free(plan.tuple_linear_lists);
+        for (plan.tuple_linear_maps) |map| {
+            if (map.path.len != 0) allocator.free(map.path);
+        }
+        if (plan.tuple_linear_maps.len != 0) allocator.free(plan.tuple_linear_maps);
         if (plan.owned_operations.len != 0) allocator.free(plan.owned_operations);
     }
     plan.tuple_linear_lists = &.{};
+    plan.tuple_linear_maps = &.{};
     plan.owned_operations = &.{};
     plan.allocator = null;
 }
@@ -183,7 +218,28 @@ pub fn build_sync_memory_plan_with_allocator(
             if (plan.root.children.len != 1) return error.MeasuredChildMissing;
             const asset = try recursive_root_asset(plan, .list);
             const child = plan.root.children[0].measured orelse return error.MeasuredChildMissing;
-            if (plan.root.children[0].kind == .tuple) {
+            if (plan.root.children[0].kind == .option or plan.root.children[0].kind == .result or
+                plan.root.children[0].kind == .variant)
+            {
+                try validate_scalar_variant_list_element(&plan.root.children[0]);
+                const stride = measured.element_stride orelse return error.MeasuredElementStrideMissing;
+                const element_byte_size = measured.element_byte_size orelse return error.MeasuredElementByteSizeMissing;
+                const element_alignment = measured.element_alignment orelse return error.MeasuredElementAlignmentMissing;
+                if (child.offset != 0 or element_byte_size != child.byte_size or
+                    element_alignment != child.alignment or stride != child.byte_size)
+                {
+                    return error.UnsupportedMarshalShape;
+                }
+                return .{
+                    .direction = plan.direction,
+                    .copy_shape = .list_variant_elements,
+                    .element_stride = stride,
+                    .result_area_pointer_offset = if (asset) |value| value.pointer_offset else measured.pointer_offset,
+                    .result_area_length_offset = if (asset) |value| value.length_offset else measured.length_offset,
+                    .operations = operations_for(plan.direction),
+                };
+            }
+            if (plan.root.children[0].kind == .tuple or plan.root.children[0].kind == .record) {
                 try validate_scalar_tuple_list_element(&plan.root.children[0]);
                 const stride = if (asset) |value| value.element_stride orelse return error.MeasuredElementStrideMissing else measured.element_stride orelse return error.MeasuredElementStrideMissing;
                 const tuple_size = child.byte_size;
@@ -192,18 +248,26 @@ pub fn build_sync_memory_plan_with_allocator(
                 const element_alignment = if (asset) |value| value.element_alignment orelse return error.MeasuredElementAlignmentMissing else measured.element_alignment orelse return error.MeasuredElementAlignmentMissing;
                 if (element_byte_size != tuple_size or
                     element_alignment != tuple_alignment or
-                    stride != tuple_size or
+                    stride < tuple_size or
+                    stride % tuple_alignment != 0 or
                     child.offset != 0)
                 {
                     return error.UnsupportedMarshalShape;
                 }
+                const recursive_operations = if (plan.root.children[0].kind == .record or plan.root.children[0].kind == .tuple)
+                    try build_recursive_asset_operations(allocator, plan)
+                else
+                    null;
                 return .{
                     .direction = plan.direction,
-                    .copy_shape = .list_tuple_elements,
+                    .copy_shape = if (plan.root.children[0].kind == .tuple) .list_tuple_elements else .list_record_elements,
                     .element_stride = stride,
                     .result_area_pointer_offset = if (asset) |value| value.pointer_offset else measured.pointer_offset,
                     .result_area_length_offset = if (asset) |value| value.length_offset else measured.length_offset,
-                    .operations = operations_for(plan.direction),
+                    .owned_operations = recursive_operations orelse &.{},
+                    .allocator = if (recursive_operations != null) allocator else null,
+                    .recursive_root_list_elements = recursive_operations != null,
+                    .operations = recursive_operations orelse operations_for(plan.direction),
                 };
             }
             const element_kind = plan.root.children[0].scalar_kind orelse return error.UnsupportedMarshalShape;
@@ -278,6 +342,44 @@ pub fn build_sync_memory_plan_with_allocator(
             if (plan.root.children.len == 0 or plan.root.children.len > std.math.maxInt(u32)) {
                 return error.UnsupportedMarshalShape;
             }
+            const record_root_result_area_lift = if (plan.recursive) |*recursive|
+                plan.direction == .lift and has_root_result_area_lift(plan, recursive)
+            else
+                false;
+            const record_root_result_area_map_lift = if (plan.recursive) |*recursive|
+                plan.direction == .lift and has_root_result_area_map_lift(plan, recursive)
+            else
+                false;
+            if ((contains_node_kind(&plan.root, .map) or contains_node_kind(&plan.root, .tuple) or
+                node_contains_variant(&plan.root)) and !record_root_result_area_map_lift)
+            {
+                const tuple_linear_lists = try validate_tuple_node(allocator, &plan.root, plan.direction);
+                errdefer {
+                    for (tuple_linear_lists) |list| if (list.path.len != 0) allocator.free(list.path);
+                    if (tuple_linear_lists.len != 0) allocator.free(tuple_linear_lists);
+                }
+                const tuple_linear_maps = try collect_tuple_maps(allocator, &plan.root, plan.direction);
+                errdefer {
+                    for (tuple_linear_maps) |map| if (map.path.len != 0) allocator.free(map.path);
+                    if (tuple_linear_maps.len != 0) allocator.free(tuple_linear_maps);
+                }
+                if (plan.direction == .lift and (tuple_linear_lists.len != 0 or tuple_linear_maps.len != 0) and plan.root.measured.?.indirect == null) {
+                    return error.UnsupportedMarshalShape;
+                }
+                const linear_value_count = tuple_linear_lists.len + tuple_linear_maps.len;
+                const owned_operations = try build_tuple_operations(allocator, plan.direction, linear_value_count);
+                return .{
+                    .direction = plan.direction,
+                    .copy_shape = .tuple_fields,
+                    .element_stride = 0,
+                    .record_field_count = @intCast(plan.root.children.len),
+                    .tuple_linear_lists = tuple_linear_lists,
+                    .tuple_linear_maps = tuple_linear_maps,
+                    .owned_operations = owned_operations,
+                    .allocator = allocator,
+                    .operations = if (linear_value_count != 0) owned_operations else &scalar_operations,
+                };
+            }
             const managed_text = if (plan.direction == .lower)
                 managed_text_fields_for_root(&plan.root)
             else
@@ -305,6 +407,28 @@ pub fn build_sync_memory_plan_with_allocator(
                 null;
             const mixed_text_two_u32_lists_lift = plan.direction == .lift and
                 record_is_mixed_text_two_u32_lists_lift(&plan.root);
+            const recursive_operations = if (managed_mixed_scalar_list == null and
+                managed_scalar_list_pair == null and
+                managed_text_scalar_list_pair == null and
+                managed_text_byte_u32_list == null and
+                !managed_text_lower and
+                managed_scalar_list == null and
+                !mixed_text_two_u32_lists_lift)
+                try build_recursive_asset_operations(allocator, plan)
+            else
+                null;
+            if (recursive_operations) |owned_operations| {
+                return .{
+                    .direction = plan.direction,
+                    .copy_shape = .record_fields,
+                    .element_stride = 0,
+                    .record_field_count = @intCast(plan.root.children.len),
+                    .owned_operations = owned_operations,
+                    .allocator = allocator,
+                    .record_root_result_area_lift = record_root_result_area_lift,
+                    .operations = owned_operations,
+                };
+            }
             if (plan.direction == .lift) {
                 try validate_record_lift_node(&plan.root, true);
             } else if (managed_mixed_scalar_list == null and managed_scalar_list_pair == null and
@@ -378,19 +502,26 @@ pub fn build_sync_memory_plan_with_allocator(
                 for (tuple_linear_lists) |list| if (list.path.len != 0) allocator.free(list.path);
                 if (tuple_linear_lists.len != 0) allocator.free(tuple_linear_lists);
             }
-            if (plan.direction == .lift and tuple_linear_lists.len != 0 and plan.root.measured.?.indirect == null) {
+            const tuple_linear_maps = try collect_tuple_maps(allocator, &plan.root, plan.direction);
+            errdefer {
+                for (tuple_linear_maps) |map| if (map.path.len != 0) allocator.free(map.path);
+                if (tuple_linear_maps.len != 0) allocator.free(tuple_linear_maps);
+            }
+            if (plan.direction == .lift and (tuple_linear_lists.len != 0 or tuple_linear_maps.len != 0) and plan.root.measured.?.indirect == null) {
                 return error.UnsupportedMarshalShape;
             }
-            const owned_operations = try build_tuple_operations(allocator, plan.direction, tuple_linear_lists.len);
+            const linear_value_count = tuple_linear_lists.len + tuple_linear_maps.len;
+            const owned_operations = try build_tuple_operations(allocator, plan.direction, linear_value_count);
             return .{
                 .direction = plan.direction,
                 .copy_shape = .tuple_fields,
                 .element_stride = 0,
                 .record_field_count = @intCast(plan.root.children.len),
                 .tuple_linear_lists = tuple_linear_lists,
+                .tuple_linear_maps = tuple_linear_maps,
                 .owned_operations = owned_operations,
                 .allocator = allocator,
-                .operations = if (tuple_linear_lists.len != 0)
+                .operations = if (linear_value_count != 0)
                     owned_operations
                 else
                     &scalar_operations,
@@ -407,8 +538,367 @@ fn recursive_root_asset(
     return null;
 }
 
+fn build_recursive_asset_operations(
+    allocator: std.mem.Allocator,
+    plan: *const marshal.SyncValuePlan,
+) !?[]const MemoryOperation {
+    const recursive = plan.recursive orelse return null;
+    var needs_generic = false;
+    for (recursive.linear_assets) |asset| {
+        if (asset.path.len != 0) {
+            needs_generic = true;
+            break;
+        }
+    }
+    if (!needs_generic) return null;
+
+    if (plan.root.kind == .list) {
+        try validate_recursive_list_shape(plan, &recursive);
+        return try build_recursive_asset_operation_sequence(allocator, &recursive, false, true);
+    }
+
+    if (plan.root.kind != .record) return error.UnsupportedMarshalShape;
+    // Nested text/list/map assets still require a root result area. Field-level
+    // indirect scalar slots are handled by the same recursive emitter because
+    // their canonical results are pointers even when the root record is direct.
+    if (plan.direction == .lift and !has_root_result_area_lift(plan, &recursive)) {
+        for (recursive.linear_assets) |asset| {
+            if (asset.kind != .indirect) return null;
+        }
+    }
+
+    try validate_recursive_record_shape(plan, &recursive);
+    const root_result_area_lift = has_root_result_area_lift(plan, &recursive);
+
+    var operations = std.ArrayList(MemoryOperation).empty;
+    errdefer operations.deinit(allocator);
+    if (plan.direction == .lower) {
+        try operations.append(allocator, .read_gc_span);
+        for (recursive.linear_assets) |asset| {
+            try operations.append(allocator, .validate_linear_range);
+            try operations.append(allocator, .cabi_realloc_alloc);
+            try operations.append(allocator, if (asset.kind == .indirect) .flatten_gc_fields else .copy_to_linear);
+        }
+        try operations.append(allocator, .canonical_call);
+    } else {
+        try operations.append(allocator, .canonical_call);
+        var asset_index = recursive.linear_assets.len;
+        while (asset_index != 0) {
+            asset_index -= 1;
+            const asset = recursive.linear_assets[asset_index];
+            if (root_result_area_lift and is_root_result_area_asset(asset)) continue;
+            try operations.append(allocator, .validate_linear_range);
+            try operations.append(allocator, .copy_from_linear);
+        }
+        try operations.append(allocator, .construct_gc_value);
+        try operations.append(allocator, .publish_gc_root);
+    }
+    for (recursive.cleanup_ledger.entries) |entry| {
+        if (entry.kind != .linear) continue;
+        if (root_result_area_lift and entry.index < recursive.linear_assets.len and
+            is_root_result_area_asset(recursive.linear_assets[entry.index])) continue;
+        try operations.append(allocator, .cabi_realloc_free);
+    }
+    return try operations.toOwnedSlice(allocator);
+}
+
+fn build_recursive_asset_operation_sequence(
+    allocator: std.mem.Allocator,
+    recursive: *const value_plan.ValuePlan,
+    root_result_area_lift: bool,
+    parent_first: bool,
+) ![]const MemoryOperation {
+    var operations = std.ArrayList(MemoryOperation).empty;
+    errdefer operations.deinit(allocator);
+    if (recursive.direction == .lower) {
+        try operations.append(allocator, .read_gc_span);
+        if (parent_first) {
+            try append_recursive_asset_copy_operations(allocator, &operations, recursive, root_result_area_lift, true);
+        } else {
+            for (recursive.linear_assets) |asset| {
+                try operations.append(allocator, .validate_linear_range);
+                try operations.append(allocator, .cabi_realloc_alloc);
+                try operations.append(allocator, if (asset.kind == .indirect) .flatten_gc_fields else .copy_to_linear);
+            }
+        }
+        try operations.append(allocator, .canonical_call);
+    } else {
+        try operations.append(allocator, .canonical_call);
+        if (parent_first) {
+            try append_recursive_asset_copy_operations(allocator, &operations, recursive, root_result_area_lift, false);
+        } else {
+            var asset_index = recursive.linear_assets.len;
+            while (asset_index != 0) {
+                asset_index -= 1;
+                const asset = recursive.linear_assets[asset_index];
+                if (root_result_area_lift and is_root_result_area_asset(asset)) continue;
+                try operations.append(allocator, .validate_linear_range);
+                try operations.append(allocator, .copy_from_linear);
+            }
+        }
+        try operations.append(allocator, .construct_gc_value);
+        try operations.append(allocator, .publish_gc_root);
+    }
+    for (recursive.cleanup_ledger.entries) |entry| {
+        if (entry.kind != .linear) continue;
+        if (root_result_area_lift and entry.index < recursive.linear_assets.len and
+            is_root_result_area_asset(recursive.linear_assets[entry.index])) continue;
+        try operations.append(allocator, .cabi_realloc_free);
+    }
+    return try operations.toOwnedSlice(allocator);
+}
+
+fn append_recursive_asset_copy_operations(
+    allocator: std.mem.Allocator,
+    operations: *std.ArrayList(MemoryOperation),
+    recursive: *const value_plan.ValuePlan,
+    root_result_area_lift: bool,
+    lower: bool,
+) !void {
+    var max_depth: usize = 0;
+    for (recursive.linear_assets) |asset| max_depth = @max(max_depth, asset.path.len);
+    var depth: usize = 0;
+    while (depth <= max_depth) : (depth += 1) {
+        for (recursive.linear_assets) |asset| {
+            if (asset.path.len != depth) continue;
+            if (root_result_area_lift and is_root_result_area_asset(asset)) continue;
+            try operations.append(allocator, .validate_linear_range);
+            if (lower) {
+                try operations.append(allocator, .cabi_realloc_alloc);
+                try operations.append(allocator, if (asset.kind == .indirect) .flatten_gc_fields else .copy_to_linear);
+            } else {
+                try operations.append(allocator, .copy_from_linear);
+            }
+        }
+    }
+}
+
+fn validate_recursive_list_shape(
+    plan: *const marshal.SyncValuePlan,
+    recursive: *const value_plan.ValuePlan,
+) !void {
+    if (plan.root.kind != .list or plan.root.children.len != 1 or recursive.linear_assets.len < 2) {
+        return error.UnsupportedMarshalShape;
+    }
+    const element = &plan.root.children[0];
+    if (element.kind != .record and element.kind != .tuple) return error.UnsupportedMarshalShape;
+    try validate_scalar_tuple_list_element(element);
+
+    const root_asset = recursive.linear_assets[0];
+    if (root_asset.path.len != 0 or root_asset.kind != .list or
+        root_asset.pointer_offset == null or root_asset.length_offset == null or
+        root_asset.element_stride == null or root_asset.element_alignment == null)
+    {
+        return error.UnsupportedMarshalShape;
+    }
+    for (recursive.linear_assets[1..]) |asset| {
+        if (asset.path.len == 0) return error.UnsupportedMarshalShape;
+        const node = recursive_record_node_at_path(&plan.root, asset.path) orelse
+            return error.UnsupportedMarshalShape;
+        switch (asset.kind) {
+            .map => {
+                try validate_scalar_map_list_element(node);
+            },
+            .list => {
+                if (node.kind != .list or node.measured == null or
+                    node.measured.?.pointer_offset == null or node.measured.?.length_offset == null or
+                    node.measured.?.element_stride == null or node.measured.?.element_alignment == null)
+                {
+                    return error.UnsupportedMarshalShape;
+                }
+            },
+            .text, .indirect => return error.UnsupportedMarshalShape,
+        }
+    }
+}
+
+fn is_root_result_area_asset(asset: value_plan.LinearAsset) bool {
+    return asset.node_index == 0 and asset.path.len == 0 and asset.kind == .indirect;
+}
+
+fn has_root_result_area_lift(
+    plan: *const marshal.SyncValuePlan,
+    recursive: *const value_plan.ValuePlan,
+) bool {
+    if (plan.direction != .lift or plan.root.kind != .record) return false;
+    if (plan.root.measured == null or plan.root.measured.?.indirect == null) return false;
+    for (recursive.linear_assets) |asset| {
+        if (is_root_result_area_asset(asset)) return true;
+    }
+    return false;
+}
+
+fn has_root_result_area_map_lift(
+    plan: *const marshal.SyncValuePlan,
+    recursive: *const value_plan.ValuePlan,
+) bool {
+    return has_root_result_area_lift(plan, recursive) and
+        contains_node_kind(&plan.root, .map) and
+        !contains_node_kind(&plan.root, .tuple) and
+        !node_contains_variant(&plan.root);
+}
+
+fn validate_recursive_record_shape(
+    plan: *const marshal.SyncValuePlan,
+    recursive: *const value_plan.ValuePlan,
+) !void {
+    if (plan.root.kind != .record) return error.UnsupportedMarshalShape;
+
+    if (plan.direction == .lift) {
+        const root_result_area_lift = has_root_result_area_lift(plan, recursive);
+        for (recursive.linear_assets) |asset| {
+            if (asset.path.len == 0) {
+                if (!root_result_area_lift or !is_root_result_area_asset(asset)) {
+                    return error.UnsupportedMarshalShape;
+                }
+                continue;
+            }
+            const node = recursive_record_node_at_path(&plan.root, asset.path) orelse
+                return error.UnsupportedMarshalShape;
+            switch (asset.kind) {
+                .indirect => {
+                    if (node.kind != .scalar or node.measured == null or node.measured.?.slot_indirect == null) {
+                        return error.UnsupportedMarshalShape;
+                    }
+                },
+                .text => {
+                    if (!root_result_area_lift or node.kind != .text or node.measured == null or
+                        node.measured.?.pointer_offset == null or node.measured.?.length_offset == null)
+                    {
+                        return error.UnsupportedMarshalShape;
+                    }
+                },
+                .list => {
+                    if (!root_result_area_lift or node.kind != .list or node.measured == null or
+                        node.measured.?.pointer_offset == null or node.measured.?.length_offset == null or
+                        node.children.len != 1 or node.children[0].kind != .scalar)
+                    {
+                        return error.UnsupportedMarshalShape;
+                    }
+                    _ = node.children[0].scalar_kind orelse return error.UnsupportedMarshalShape;
+                },
+                .map => {
+                    if (!root_result_area_lift or node.kind != .map or node.measured == null) {
+                        return error.UnsupportedMarshalShape;
+                    }
+                    const stride = asset.element_stride orelse return error.MeasuredElementStrideMissing;
+                    const pair_size = asset.element_byte_size orelse return error.MeasuredElementByteSizeMissing;
+                    const pair_alignment = asset.element_alignment orelse return error.MeasuredElementAlignmentMissing;
+                    try validate_result_area_map_node(node, stride, pair_size, pair_alignment);
+                },
+            }
+        }
+        return;
+    }
+
+    if (plan.direction != .lower) return error.UnsupportedMarshalShape;
+
+    var has_text = false;
+    var has_list = false;
+    for (recursive.linear_assets) |asset| {
+        if (asset.path.len == 0) return error.UnsupportedMarshalShape;
+
+        const node = recursive_record_node_at_path(&plan.root, asset.path) orelse
+            return error.UnsupportedMarshalShape;
+        switch (asset.kind) {
+            .text => {
+                if (node.kind != .text or node.measured.?.slot_indirect != null) {
+                    return error.UnsupportedMarshalShape;
+                }
+                // The old managed-text route deliberately rejects a text root
+                // field. Keep that negative boundary until generic text/list
+                // records have a dedicated route and host gate.
+                if (asset.path[0] == 0) return error.UnsupportedMarshalShape;
+                has_text = true;
+            },
+            .list => {
+                if (node.kind != .list or node.measured.?.slot_indirect != null or
+                    node.children.len != 1 or node.children[0].kind != .scalar)
+                {
+                    return error.UnsupportedMarshalShape;
+                }
+                has_list = true;
+            },
+            .indirect => {
+                if (node.kind != .scalar) return error.UnsupportedMarshalShape;
+            },
+            .map => return error.UnsupportedMarshalShape,
+        }
+    }
+
+    // The bounded mixed text/list routes still own this shape's capacity and
+    // accepted-length contract. Do not let a malformed descriptor drift into
+    // the generic route before those facts are part of ValuePlan.
+    if (has_text and has_list) return error.UnsupportedMarshalShape;
+}
+
+fn recursive_record_node_at_path(
+    root: *const marshal.MarshalNode,
+    path: []const u32,
+) ?*const marshal.MarshalNode {
+    var node = root;
+    for (path) |field_index| {
+        switch (node.kind) {
+            .record, .tuple, .map, .list => {},
+            else => return null,
+        }
+        if (field_index >= node.children.len) {
+            return null;
+        }
+        node = &node.children[field_index];
+    }
+    return node;
+}
+
+fn validate_result_area_map_node(
+    node: *const marshal.MarshalNode,
+    stride: u32,
+    pair_size: u32,
+    pair_alignment: u32,
+) !void {
+    if (node.kind != .map or node.children.len != 2 or node.canonical_shape != .ptr_len or
+        stride < pair_size or pair_size == 0 or pair_alignment == 0 or
+        !std.math.isPowerOfTwo(pair_alignment) or stride % pair_alignment != 0)
+    {
+        return error.UnsupportedMarshalShape;
+    }
+    const map_facts = node.measured orelse return error.MeasuredChildMissing;
+    if (map_facts.byte_size != 8 or map_facts.alignment != 4 or
+        map_facts.pointer_offset == null or map_facts.length_offset == null or
+        map_facts.capacity == null)
+    {
+        return error.UnsupportedMarshalShape;
+    }
+
+    for (node.children) |*child| {
+        const facts = child.measured orelse return error.MeasuredChildMissing;
+        if (facts.offset > pair_size -| facts.byte_size) return error.UnsupportedMarshalShape;
+        switch (child.kind) {
+            .scalar => {
+                const kind = child.scalar_kind orelse return error.UnsupportedMarshalShape;
+                const expected = wit_layout.scalar_list_element_measurement(kind);
+                if (facts.indirect != null or facts.slot_indirect != null or
+                    facts.byte_size != expected.byte_size or facts.alignment != expected.alignment or
+                    facts.core_type != expected.core_type)
+                {
+                    return error.UnsupportedMarshalShape;
+                }
+            },
+            .map => {
+                if (child.canonical_shape != .ptr_len or facts.byte_size != 8 or facts.alignment != 4 or
+                    facts.indirect != null or facts.slot_indirect != null or
+                    facts.pointer_offset == null or facts.length_offset == null)
+                {
+                    return error.UnsupportedMarshalShape;
+                }
+            },
+            else => return error.UnsupportedMarshalShape,
+        }
+    }
+}
+
 fn validate_scalar_tuple_list_element(node: *const marshal.MarshalNode) !void {
-    if (node.kind != .tuple or node.children.len == 0) return error.UnsupportedMarshalShape;
+    if ((node.kind != .tuple and node.kind != .record) or node.children.len == 0) return error.UnsupportedMarshalShape;
     const facts = node.measured orelse return error.MeasuredChildMissing;
     if (facts.byte_size == 0 or facts.alignment == 0 or facts.indirect != null) {
         return error.UnsupportedMarshalShape;
@@ -419,7 +909,232 @@ fn validate_scalar_tuple_list_element(node: *const marshal.MarshalNode) !void {
                 const child_facts = child.measured orelse return error.MeasuredChildMissing;
                 _ = child_facts.core_type orelse return error.MeasuredScalarCoreTypeMissing;
             },
-            .tuple => try validate_scalar_tuple_list_element(child),
+            .tuple, .record => try validate_scalar_tuple_list_element(child),
+            .map => try validate_scalar_map_list_element(child),
+            .list => try validate_scalar_list_field(child),
+            else => return error.UnsupportedMarshalShape,
+        }
+    }
+}
+
+fn validate_scalar_list_field(node: *const marshal.MarshalNode) anyerror!void {
+    if (node.kind != .list or node.children.len != 1 or node.canonical_shape != .ptr_len) {
+        return error.UnsupportedMarshalShape;
+    }
+    const facts = node.measured orelse return error.MeasuredChildMissing;
+    if (facts.byte_size != 8 or facts.alignment != 4 or facts.indirect != null or
+        facts.pointer_offset == null or facts.length_offset == null)
+    {
+        return error.UnsupportedMarshalShape;
+    }
+    const element = &node.children[0];
+    if (element.kind == .list) {
+        const element_facts = element.measured orelse return error.MeasuredChildMissing;
+        const element_size = facts.element_byte_size orelse return error.MeasuredElementByteSizeMissing;
+        const element_stride = facts.element_stride orelse return error.MeasuredElementStrideMissing;
+        const element_alignment = facts.element_alignment orelse return error.MeasuredElementAlignmentMissing;
+        if (element_facts.offset != 0 or element_facts.byte_size != 8 or element_facts.alignment != 4 or
+            element_facts.slot_indirect != null or element_facts.indirect != null or
+            element_size != 8 or element_stride != 8 or element_alignment != 4)
+        {
+            return error.UnsupportedMarshalShape;
+        }
+        return validate_scalar_list_field(element);
+    }
+    if (element.kind == .tuple or element.kind == .record) {
+        const element_facts = element.measured orelse return error.MeasuredChildMissing;
+        const element_size = facts.element_byte_size orelse return error.MeasuredElementByteSizeMissing;
+        const element_alignment = facts.element_alignment orelse return error.MeasuredElementAlignmentMissing;
+        const stride = facts.element_stride orelse return error.MeasuredElementStrideMissing;
+        if (element_facts.offset != 0 or element_facts.byte_size > element_size or
+            element_facts.alignment != element_alignment or stride < element_facts.byte_size or
+            stride % element_alignment != 0)
+        {
+            return error.UnsupportedMarshalShape;
+        }
+        return validate_nested_map_value_aggregate(element, element_size);
+    }
+    if (element.kind != .scalar) return error.UnsupportedMarshalShape;
+    const kind = element.scalar_kind orelse return error.UnsupportedMarshalShape;
+    const expected = scalar_list_element_layout(kind) orelse return error.UnsupportedMarshalShape;
+    const element_facts = element.measured orelse return error.MeasuredChildMissing;
+    const stride = facts.element_stride orelse return error.MeasuredElementStrideMissing;
+    const byte_size = facts.element_byte_size orelse return error.MeasuredElementByteSizeMissing;
+    const alignment = facts.element_alignment orelse return error.MeasuredElementAlignmentMissing;
+    if (element_facts.offset != 0 or element_facts.byte_size != expected.byte_size or
+        element_facts.alignment != expected.alignment or element_facts.core_type != expected.core_type or
+        byte_size != expected.byte_size or alignment != expected.alignment or stride != expected.byte_size)
+    {
+        return error.UnsupportedMarshalShape;
+    }
+}
+
+fn validate_scalar_map_list_element(node: *const marshal.MarshalNode) anyerror!void {
+    const pair_size = try validate_map_list_element_layout(node);
+    const key = &node.children[0];
+    if (key.kind != .scalar) return error.UnsupportedMarshalShape;
+    try validate_scalar_map_pair_field(key, pair_size);
+    const value = &node.children[1];
+    switch (value.kind) {
+        .scalar => try validate_scalar_map_pair_field(value, pair_size),
+        .list => {
+            const value_facts = value.measured orelse return error.MeasuredChildMissing;
+            if (value_facts.offset > pair_size -| value_facts.byte_size) return error.UnsupportedMarshalShape;
+            try validate_nested_map_value_list(value);
+        },
+        .map => try validate_nested_map_pair_field(value, pair_size),
+        .tuple, .record => try validate_nested_map_value_aggregate(value, pair_size),
+        else => return error.UnsupportedMarshalShape,
+    }
+}
+
+fn validate_map_list_element_layout(node: *const marshal.MarshalNode) !u32 {
+    if (node.kind != .map or node.children.len != 2) return error.UnsupportedMarshalShape;
+    const facts = node.measured orelse return error.MeasuredChildMissing;
+    if (facts.byte_size != 8 or facts.alignment != 4 or facts.indirect != null or
+        facts.pointer_offset == null or facts.length_offset == null)
+    {
+        return error.UnsupportedMarshalShape;
+    }
+    const stride = facts.element_stride orelse return error.MeasuredElementStrideMissing;
+    const pair_size = facts.element_byte_size orelse return error.MeasuredElementByteSizeMissing;
+    const pair_alignment = facts.element_alignment orelse return error.MeasuredElementAlignmentMissing;
+    if (pair_size == 0 or stride < pair_size or pair_alignment == 0 or
+        !std.math.isPowerOfTwo(pair_alignment) or stride % pair_alignment != 0)
+    {
+        return error.UnsupportedMarshalShape;
+    }
+    return pair_size;
+}
+
+fn validate_scalar_map_pair_field(child: *const marshal.MarshalNode, pair_size: u32) !void {
+    const kind = child.scalar_kind orelse return error.UnsupportedMarshalShape;
+    const expected = scalar_list_element_layout(kind) orelse return error.UnsupportedMarshalShape;
+    const child_facts = child.measured orelse return error.MeasuredChildMissing;
+    if (child_facts.indirect != null or child_facts.slot_indirect != null or
+        child_facts.byte_size != expected.byte_size or
+        child_facts.alignment != expected.alignment or
+        child_facts.core_type != expected.core_type or
+        child_facts.offset > pair_size -| child_facts.byte_size)
+    {
+        return error.UnsupportedMarshalShape;
+    }
+}
+
+fn validate_nested_map_pair_field(child: *const marshal.MarshalNode, pair_size: u32) !void {
+    if (child.kind != .map) return error.UnsupportedMarshalShape;
+    const facts = child.measured orelse return error.MeasuredChildMissing;
+    if (facts.byte_size != 8 or facts.alignment != 4 or facts.indirect != null or
+        facts.pointer_offset == null or facts.length_offset == null or
+        facts.offset > pair_size -| facts.byte_size)
+    {
+        return error.UnsupportedMarshalShape;
+    }
+    try validate_scalar_map_list_element(child);
+}
+
+fn validate_nested_map_value_list(node: *const marshal.MarshalNode) !void {
+    if (node.kind != .list or node.children.len != 1) return error.UnsupportedMarshalShape;
+    const facts = node.measured orelse return error.MeasuredChildMissing;
+    if (facts.byte_size != 8 or facts.alignment != 4 or facts.indirect != null or
+        facts.pointer_offset == null or facts.length_offset == null)
+    {
+        return error.UnsupportedMarshalShape;
+    }
+    const stride = facts.element_stride orelse return error.MeasuredElementStrideMissing;
+    const element_size = facts.element_byte_size orelse return error.MeasuredElementByteSizeMissing;
+    const element_alignment = facts.element_alignment orelse return error.MeasuredElementAlignmentMissing;
+    if (element_size == 0 or stride < element_size or element_alignment == 0 or
+        !std.math.isPowerOfTwo(element_alignment) or stride % element_alignment != 0)
+    {
+        return error.UnsupportedMarshalShape;
+    }
+    const element = &node.children[0];
+    if (element.kind == .scalar) {
+        try validate_scalar_list_field(node);
+        return;
+    }
+    if (element.kind != .tuple and element.kind != .record) return error.UnsupportedMarshalShape;
+    try validate_nested_map_value_aggregate(element, element_size);
+}
+
+fn validate_nested_map_value_aggregate(node: *const marshal.MarshalNode, parent_size: u32) anyerror!void {
+    if (node.kind != .tuple and node.kind != .record) return error.UnsupportedMarshalShape;
+    const facts = node.measured orelse return error.MeasuredChildMissing;
+    if (facts.byte_size == 0 or facts.alignment == 0 or facts.indirect != null or
+        facts.offset > parent_size -| facts.byte_size)
+    {
+        return error.UnsupportedMarshalShape;
+    }
+    for (node.children) |*child| {
+        const child_facts = child.measured orelse return error.MeasuredChildMissing;
+        switch (child.kind) {
+            .scalar => {
+                _ = child_facts.core_type orelse return error.MeasuredScalarCoreTypeMissing;
+                if (child_facts.slot_indirect != null or child_facts.indirect != null or
+                    child_facts.offset > facts.byte_size -| child_facts.byte_size)
+                {
+                    return error.UnsupportedMarshalShape;
+                }
+            },
+            .tuple, .record => try validate_nested_map_value_aggregate(child, facts.byte_size),
+            .list => {
+                if (child_facts.slot_indirect != null or child_facts.offset > facts.byte_size -| child_facts.byte_size) {
+                    return error.UnsupportedMarshalShape;
+                }
+                try validate_scalar_list_field(child);
+            },
+            .map => try validate_nested_map_pair_field(child, facts.byte_size),
+            else => return error.UnsupportedMarshalShape,
+        }
+    }
+}
+
+fn validate_scalar_variant_list_element(node: *const marshal.MarshalNode) !void {
+    if (node.kind != .option and node.kind != .result and node.kind != .variant) {
+        return error.UnsupportedMarshalShape;
+    }
+    const facts = node.measured orelse return error.MeasuredChildMissing;
+    if (facts.byte_size == 0 or facts.alignment == 0 or facts.indirect != null or node.variant_tag_offset == null) {
+        return error.UnsupportedMarshalShape;
+    }
+    for (node.variant_cases) |case| {
+        if (case.payload_child) |child_index| {
+            if (child_index >= node.children.len) return error.MeasuredChildCountMismatch;
+            const child = &node.children[child_index];
+            switch (child.kind) {
+                .scalar => {
+                    const child_facts = child.measured orelse return error.MeasuredChildMissing;
+                    _ = child_facts.core_type orelse return error.MeasuredScalarCoreTypeMissing;
+                    if (child_facts.offset > facts.byte_size -| child_facts.byte_size) {
+                        return error.UnsupportedMarshalShape;
+                    }
+                },
+                .tuple, .record => try validate_scalar_variant_aggregate_node(child),
+                else => return error.UnsupportedMarshalShape,
+            }
+        }
+    }
+}
+
+fn validate_scalar_variant_aggregate_node(node: *const marshal.MarshalNode) !void {
+    if ((node.kind != .tuple and node.kind != .record) or node.children.len == 0) {
+        return error.UnsupportedMarshalShape;
+    }
+    const facts = node.measured orelse return error.MeasuredChildMissing;
+    if (facts.byte_size == 0 or facts.alignment == 0 or facts.indirect != null) {
+        return error.UnsupportedMarshalShape;
+    }
+    for (node.children) |*child| {
+        switch (child.kind) {
+            .scalar => {
+                const child_facts = child.measured orelse return error.MeasuredChildMissing;
+                _ = child_facts.core_type orelse return error.MeasuredScalarCoreTypeMissing;
+                if (child_facts.offset > facts.byte_size -| child_facts.byte_size) {
+                    return error.UnsupportedMarshalShape;
+                }
+            },
+            .tuple, .record => try validate_scalar_variant_aggregate_node(child),
             else => return error.UnsupportedMarshalShape,
         }
     }
@@ -463,7 +1178,7 @@ fn validate_tuple_node(
 }
 
 fn validate_tuple_node_at(node: *const marshal.MarshalNode, direction: marshal.Direction, is_root: bool) !void {
-    if (node.kind != .tuple or node.children.len == 0) return error.UnsupportedMarshalShape;
+    if ((node.kind != .tuple and node.kind != .record) or node.children.len == 0) return error.UnsupportedMarshalShape;
     const facts = node.measured orelse return error.MeasuredChildMissing;
     if (facts.byte_size == 0 or facts.alignment == 0 or (!is_root and facts.indirect != null)) {
         return error.UnsupportedMarshalShape;
@@ -482,18 +1197,65 @@ fn validate_tuple_node_at(node: *const marshal.MarshalNode, direction: marshal.D
                 const child_facts = child.measured orelse return error.MeasuredChildMissing;
                 _ = child_facts.core_type orelse return error.MeasuredScalarCoreTypeMissing;
             },
-            .tuple => {
-                try validate_tuple_node_at(child, direction, false);
-            },
+            .tuple, .record => try validate_tuple_node_at(child, direction, false),
             .list => {
                 _ = try tuple_linear_list_for(child, 0, direction);
             },
+            .map => {
+                _ = try tuple_linear_map_for(child);
+            },
+            .option, .result, .variant => try validate_tuple_variant_node(child),
             else => return error.UnsupportedMarshalShape,
         }
     }
     if (is_root and facts.indirect != null and direction != .lift) {
         return error.UnsupportedMarshalShape;
     }
+}
+
+fn validate_tuple_variant_node(node: *const marshal.MarshalNode) anyerror!void {
+    if (node.kind != .option and node.kind != .result and node.kind != .variant) return error.UnsupportedMarshalShape;
+    const facts = node.measured orelse return error.MeasuredChildMissing;
+    if (facts.indirect != null or node.variant_tag_offset == null) return error.UnsupportedMarshalShape;
+    for (node.variant_cases) |case| {
+        if (case.payload_child) |child_index| {
+            if (child_index >= node.children.len) return error.MeasuredChildCountMismatch;
+            const child = &node.children[child_index];
+            switch (child.kind) {
+                .scalar => {
+                    const child_facts = child.measured orelse return error.MeasuredChildMissing;
+                    _ = child_facts.core_type orelse return error.MeasuredScalarCoreTypeMissing;
+                },
+                .option, .result, .variant => try validate_tuple_variant_node(child),
+                .tuple, .record => try validate_variant_aggregate_node(child),
+                else => return error.UnsupportedMarshalShape,
+            }
+        }
+    }
+}
+
+fn validate_variant_aggregate_node(node: *const marshal.MarshalNode) anyerror!void {
+    if ((node.kind != .tuple and node.kind != .record) or node.children.len == 0) {
+        return error.UnsupportedMarshalShape;
+    }
+    const facts = node.measured orelse return error.MeasuredChildMissing;
+    if (facts.indirect != null) return error.UnsupportedMarshalShape;
+    for (node.children) |*child| {
+        switch (child.kind) {
+            .scalar => {
+                const child_facts = child.measured orelse return error.MeasuredChildMissing;
+                _ = child_facts.core_type orelse return error.MeasuredScalarCoreTypeMissing;
+            },
+            .tuple, .record => try validate_variant_aggregate_node(child),
+            .option, .result, .variant => try validate_tuple_variant_node(child),
+            else => return error.UnsupportedMarshalShape,
+        }
+    }
+}
+
+fn validate_tuple_record_node(node: *const marshal.MarshalNode, direction: marshal.Direction) !void {
+    if (node.kind != .record) return error.UnsupportedMarshalShape;
+    try validate_tuple_node_at(node, direction, false);
 }
 
 fn collect_tuple_lists(
@@ -503,11 +1265,12 @@ fn collect_tuple_lists(
     path: *std.ArrayList(u32),
     lists: *std.ArrayList(TupleLinearList),
 ) !void {
-    if (node.kind != .tuple) return error.UnsupportedMarshalShape;
+    if (node.kind != .tuple and node.kind != .record) return error.UnsupportedMarshalShape;
     for (node.children, 0..) |*child, field_index| {
         try path.append(allocator, @intCast(field_index));
         switch (child.kind) {
             .tuple => try collect_tuple_lists(allocator, child, direction, path, lists),
+            .record => try collect_tuple_lists(allocator, child, direction, path, lists),
             .list => {
                 const path_copy = try allocator.dupe(u32, path.items);
                 errdefer allocator.free(path_copy);
@@ -516,10 +1279,103 @@ fn collect_tuple_lists(
                 try lists.append(allocator, list);
             },
             .scalar => {},
+            .map => {},
+            .option, .result, .variant => {},
             else => return error.UnsupportedMarshalShape,
         }
         _ = path.pop();
     }
+}
+
+fn collect_tuple_maps(
+    allocator: std.mem.Allocator,
+    node: *const marshal.MarshalNode,
+    direction: marshal.Direction,
+) ![]const TupleLinearMap {
+    var maps = std.ArrayList(TupleLinearMap).empty;
+    errdefer {
+        for (maps.items) |map| if (map.path.len != 0) allocator.free(map.path);
+        maps.deinit(allocator);
+    }
+    var path = std.ArrayList(u32).empty;
+    defer path.deinit(allocator);
+    try collect_tuple_maps_at(allocator, node, direction, &path, &maps);
+    return maps.toOwnedSlice(allocator);
+}
+
+fn collect_tuple_maps_at(
+    allocator: std.mem.Allocator,
+    node: *const marshal.MarshalNode,
+    direction: marshal.Direction,
+    path: *std.ArrayList(u32),
+    maps: *std.ArrayList(TupleLinearMap),
+) !void {
+    if (node.kind != .tuple and node.kind != .record) return error.UnsupportedMarshalShape;
+    for (node.children, 0..) |*child, index| {
+        try path.append(allocator, @intCast(index));
+        switch (child.kind) {
+            .tuple, .record => try collect_tuple_maps_at(allocator, child, direction, path, maps),
+            .map => {
+                var map = try tuple_linear_map_for(child);
+                map.path = try allocator.dupe(u32, path.items);
+                try maps.append(allocator, map);
+            },
+            else => {},
+        }
+        _ = path.pop();
+    }
+}
+
+fn tuple_linear_map_for(node: *const marshal.MarshalNode) !TupleLinearMap {
+    if (node.kind != .map or node.children.len != 2) return error.UnsupportedMarshalShape;
+    const key = &node.children[0];
+    const value = &node.children[1];
+    if (key.kind != .scalar or value.kind != .scalar) return error.UnsupportedMarshalShape;
+    const key_kind = key.scalar_kind orelse return error.UnsupportedMarshalShape;
+    const value_kind = value.scalar_kind orelse return error.UnsupportedMarshalShape;
+    const facts = node.measured orelse return error.MeasuredChildMissing;
+    const pointer_offset = facts.pointer_offset orelse return error.MeasuredResultAreaPointerMissing;
+    const length_offset = facts.length_offset orelse return error.MeasuredResultAreaLengthMissing;
+    const key_facts = key.measured orelse return error.MeasuredChildMissing;
+    const value_facts = value.measured orelse return error.MeasuredChildMissing;
+    const stride = facts.element_stride orelse return error.MeasuredElementStrideMissing;
+    const byte_size = facts.element_byte_size orelse return error.MeasuredElementByteSizeMissing;
+    const alignment = facts.element_alignment orelse return error.MeasuredElementAlignmentMissing;
+    const key_size = scalar_list_element_layout(key_kind) orelse return error.UnsupportedMarshalShape;
+    const value_size = scalar_list_element_layout(value_kind) orelse return error.UnsupportedMarshalShape;
+    if (stride < byte_size or key_facts.byte_size != key_size.byte_size or
+        key_facts.alignment != key_size.alignment or value_facts.byte_size != value_size.byte_size or
+        value_facts.alignment != value_size.alignment or
+        key_facts.offset > byte_size -| key_facts.byte_size or
+        value_facts.offset > byte_size -| value_facts.byte_size or alignment == 0)
+    {
+        return error.UnsupportedMarshalShape;
+    }
+    return .{
+        .path = &.{},
+        .key_kind = key_kind,
+        .value_kind = value_kind,
+        .element_stride = stride,
+        .element_alignment = alignment,
+        .pointer_offset = pointer_offset,
+        .length_offset = length_offset,
+        .key_offset = key_facts.offset,
+        .value_offset = value_facts.offset,
+    };
+}
+
+fn contains_node_kind(node: *const marshal.MarshalNode, kind: marshal.NodeKind) bool {
+    if (node.kind == kind) return true;
+    for (node.children) |*child| {
+        if (contains_node_kind(child, kind)) return true;
+    }
+    return false;
+}
+
+pub fn node_contains_variant(node: *const marshal.MarshalNode) bool {
+    return contains_node_kind(node, .option) or
+        contains_node_kind(node, .result) or
+        contains_node_kind(node, .variant);
 }
 
 fn tuple_linear_list_for(
@@ -529,27 +1385,42 @@ fn tuple_linear_list_for(
 ) !TupleLinearList {
     if (child.kind != .list or child.children.len != 1) return error.UnsupportedMarshalShape;
     const element = &child.children[0];
-    const scalar_kind = element.scalar_kind orelse return error.UnsupportedMarshalShape;
     const child_facts = child.measured orelse return error.MeasuredChildMissing;
     const element_facts = element.measured orelse return error.MeasuredChildMissing;
     const pointer_offset = child_facts.pointer_offset orelse return error.MeasuredResultAreaPointerMissing;
     const length_offset = child_facts.length_offset orelse return error.MeasuredResultAreaLengthMissing;
     const stride = child_facts.element_stride orelse return error.MeasuredElementStrideMissing;
     const alignment = child_facts.element_alignment orelse return error.MeasuredElementAlignmentMissing;
-    const expected = wit_layout.scalar_list_element_measurement(scalar_kind);
-    const expected_stride = expected.byte_size;
-    if (stride != expected_stride or alignment != expected_stride or
-        element_facts.byte_size != expected.byte_size or element_facts.alignment != expected.alignment or
-        (scalar_kind != .u8 and element_facts.core_type != expected.core_type) or
-        (scalar_kind == .u8 and element_facts.core_type != null and element_facts.core_type != expected.core_type))
-    {
-        return error.UnsupportedMarshalShape;
+    var scalar_kind: wit_types.ScalarKind = .u8;
+    var element_shape: TupleLinearElementShape = .scalar;
+    if (element.kind == .tuple or element.kind == .record) {
+        try validate_scalar_tuple_list_element(element);
+        const element_byte_size = child_facts.element_byte_size orelse return error.MeasuredElementByteSizeMissing;
+        const element_alignment = child_facts.element_alignment orelse return error.MeasuredElementAlignmentMissing;
+        if (element_facts.offset != 0 or element_facts.byte_size != element_byte_size or
+            element_facts.alignment != element_alignment or stride != element_facts.byte_size)
+        {
+            return error.UnsupportedMarshalShape;
+        }
+        element_shape = if (element.kind == .tuple) .tuple else .record;
+    } else {
+        scalar_kind = element.scalar_kind orelse return error.UnsupportedMarshalShape;
+        const expected = wit_layout.scalar_list_element_measurement(scalar_kind);
+        const expected_stride = expected.byte_size;
+        if (stride != expected_stride or alignment != expected_stride or
+            element_facts.byte_size != expected.byte_size or element_facts.alignment != expected.alignment or
+            (scalar_kind != .u8 and element_facts.core_type != expected.core_type) or
+            (scalar_kind == .u8 and element_facts.core_type != null and element_facts.core_type != expected.core_type))
+        {
+            return error.UnsupportedMarshalShape;
+        }
     }
     if (direction == .lift and child_facts.pointer_offset == null) return error.UnsupportedMarshalShape;
     return .{
         .field_index = field_index,
         .path = &.{},
         .scalar_kind = scalar_kind,
+        .element_shape = element_shape,
         .element_stride = stride,
         .element_alignment = alignment,
         .pointer_offset = pointer_offset,
@@ -792,6 +1663,78 @@ test "canonical marshal ops admit a measured scalar tuple without linear memory"
     try std.testing.expectEqualSlices(MemoryOperation, &.{.canonical_call}, memory_plan.operations);
 }
 
+test "canonical marshal ops lower a field indirect asset before a later scalar" {
+    var first = wit_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer first.deinit();
+    var second = wit_types.AbiType.scalar(std.testing.allocator, .i64);
+    defer second.deinit();
+    var third = wit_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer third.deinit();
+    var source = try wit_types.AbiType.record(std.testing.allocator, &.{
+        .{ .name = "first", .value = &first },
+        .{ .name = "second", .value = &second },
+        .{ .name = "third", .value = &third },
+    });
+    defer source.deinit();
+
+    const plan = try marshal.build_sync_value_plan_with_layout(std.testing.allocator, .{
+        .package = "demo:marshal-record-field-indirect@1.0.0",
+        .world = "probe",
+        .member = "api.write",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:3131313131313131313131313131313131313131313131313131313131313131",
+    }, &source, .lower, .{
+        .layout = .{ .record = .{
+            .byte_size = 24,
+            .alignment = 8,
+            .fields = &.{
+                .{
+                    .name = "first",
+                    .offset = 0,
+                    .byte_size = 4,
+                    .alignment = 4,
+                    .indirect = .{
+                        .core_words = &.{ .i32, .i64 },
+                        .allocation = .cabi_realloc,
+                        .free = .cabi_realloc,
+                    },
+                },
+                .{
+                    .name = "second",
+                    .offset = 8,
+                    .byte_size = 8,
+                    .alignment = 8,
+                    .indirect = .{ .core_words = &.{.i64}, .allocation = .cabi_realloc, .free = .cabi_realloc },
+                },
+                .{ .name = "third", .offset = 16, .byte_size = 4, .alignment = 4, .indirect = null },
+            },
+        } },
+        .children = &.{
+            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 8, .alignment = 8, .core_type = .i64 } } },
+            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+        },
+    });
+    defer marshal.deinit_sync_value_plan(std.testing.allocator, plan);
+
+    try std.testing.expectEqualSlices(component_abi.CanonicalWord, &.{ .i32, .i64, .i64, .i32 }, plan.canonical_signature.parameters);
+    var memory_plan = try build_sync_memory_plan_with_allocator(std.testing.allocator, &plan);
+    defer deinit_memory_plan(&memory_plan);
+    const expected = [_]MemoryOperation{
+        .read_gc_span,
+        .validate_linear_range,
+        .cabi_realloc_alloc,
+        .flatten_gc_fields,
+        .validate_linear_range,
+        .cabi_realloc_alloc,
+        .flatten_gc_fields,
+        .canonical_call,
+        .cabi_realloc_free,
+        .cabi_realloc_free,
+    };
+    try std.testing.expectEqualSlices(MemoryOperation, &expected, memory_plan.operations);
+}
+
 fn validate_record_lift_node(node: *const marshal.MarshalNode, is_root: bool) !void {
     if (node.kind != .record or node.children.len == 0) return error.UnsupportedMarshalShape;
     const measured = node.measured orelse return error.MeasuredChildMissing;
@@ -815,8 +1758,8 @@ fn validate_record_lift_node(node: *const marshal.MarshalNode, is_root: bool) !v
                 }
             },
             .map => return error.UnsupportedMarshalShape,
-            .tuple => return error.UnsupportedMarshalShape,
-            .option, .result, .variant => return error.UnsupportedMarshalShape,
+            .tuple => try validate_tuple_node_at(child, .lift, false),
+            .option, .result, .variant => try validate_tuple_variant_node(child),
         }
     }
 }
@@ -895,6 +1838,7 @@ fn validate_record_lower_node(node: *const marshal.MarshalNode, allow_managed_te
                 }
                 try validate_record_lower_node(child, false);
             },
+            .tuple => try validate_tuple_node_at(child, .lower, false),
             .text => {
                 if (!allow_managed_text or (index != 1 and index != 2)) return error.UnsupportedMarshalShape;
                 try validate_managed_text_child(child);
@@ -1623,6 +2567,65 @@ test "marshal operation plan admits a list of scalar tuples" {
     try std.testing.expectEqual(@as(usize, 6), memory_plan.operations.len);
 }
 
+test "marshal operation plan admits a list of scalar variants" {
+    var payload = wit_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer payload.deinit();
+    var option = try wit_types.AbiType.option(std.testing.allocator, &payload);
+    defer option.deinit();
+    var value = try wit_types.AbiType.list(std.testing.allocator, &option);
+    defer value.deinit();
+    const plan = try marshal.build_sync_value_plan_with_layout(std.testing.allocator, .{
+        .package = "demo:marshal-list-option@1.0.0",
+        .world = "probe",
+        .member = "api.exchange",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:abababababababababababababababababababababababababababababababab",
+    }, &value, .lower, .{
+        .layout = .{ .list = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 8,
+            .element_stride = 8,
+            .element_alignment = 4,
+            .ticket_offset = 0,
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{.{
+            .layout = .{ .variant = .{
+                .tag_offset = 0,
+                .payload_offset = 4,
+                .byte_size = 8,
+                .alignment = 4,
+                .cases = &.{
+                    .{ .name = "none", .tag = 0, .payload_required = false, .payload = null },
+                    .{ .name = "some", .tag = 1, .payload_required = true, .payload = .{
+                        .offset = 4,
+                        .byte_size = 4,
+                        .alignment = 4,
+                        .core_type = .i32,
+                    } },
+                },
+            } },
+            .children = &.{.{ .layout = .{ .scalar = .{
+                .offset = 0,
+                .byte_size = 4,
+                .alignment = 4,
+                .core_type = .i32,
+            } } }},
+        }},
+    });
+    defer marshal.deinit_sync_value_plan(std.testing.allocator, plan);
+
+    var memory_plan = try build_sync_memory_plan(&plan);
+    defer deinit_memory_plan(&memory_plan);
+    try std.testing.expectEqual(CopyShape.list_variant_elements, memory_plan.copy_shape);
+    try std.testing.expectEqual(@as(u32, 8), memory_plan.element_stride);
+    try std.testing.expectEqual(@as(usize, 6), memory_plan.operations.len);
+}
+
 test "marshal operation plan admits a measured scalar map pair-list" {
     var key = @import("wit_abi_types.zig").AbiType.scalar(std.testing.allocator, .u32);
     defer key.deinit();
@@ -1666,6 +2669,324 @@ test "marshal operation plan admits a measured scalar map pair-list" {
     try std.testing.expectEqual(MemoryOperation.copy_to_linear, memory_plan.operations[3]);
     try std.testing.expectEqual(MemoryOperation.canonical_call, memory_plan.operations[4]);
     try std.testing.expectEqual(MemoryOperation.cabi_realloc_free, memory_plan.operations[5]);
+}
+
+test "recursive result-area map plan traverses nested map assets and cleans them in reverse" {
+    var outer_key = wit_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer outer_key.deinit();
+    var inner_key = wit_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer inner_key.deinit();
+    var inner_value = wit_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer inner_value.deinit();
+    var inner_map = try wit_types.AbiType.map(std.testing.allocator, &inner_key, &inner_value);
+    defer inner_map.deinit();
+    var entries = try wit_types.AbiType.map(std.testing.allocator, &outer_key, &inner_map);
+    defer entries.deinit();
+    var source = try wit_types.AbiType.record(std.testing.allocator, &.{.{ .name = "entries", .value = &entries }});
+    defer source.deinit();
+
+    const inner_map_node = marshal.MeasuredNode{
+        .layout = .{ .map = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 8,
+            .element_stride = 8,
+            .element_alignment = 4,
+            .key = .{ .offset = 0, .byte_size = 4, .alignment = 4 },
+            .value = .{ .offset = 4, .byte_size = 4, .alignment = 4 },
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{
+            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+            .{ .layout = .{ .scalar = .{ .offset = 4, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+        },
+    };
+    const outer_map_node = marshal.MeasuredNode{
+        .layout = .{ .map = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 12,
+            .element_stride = 12,
+            .element_alignment = 4,
+            .key = .{ .offset = 0, .byte_size = 4, .alignment = 4 },
+            .value = .{ .offset = 4, .byte_size = 8, .alignment = 4 },
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{
+            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+            inner_map_node,
+        },
+    };
+    const measured = marshal.MeasuredNode{
+        .layout = .{ .record = .{
+            .byte_size = 8,
+            .alignment = 4,
+            .fields = &.{.{ .name = "entries", .offset = 0, .byte_size = 8, .alignment = 4, .indirect = null }},
+            .indirect = .{ .core_words = &.{.i32}, .allocation = .cabi_realloc, .free = .cabi_realloc },
+        } },
+        .children = &.{outer_map_node},
+    };
+
+    const plan = try marshal.build_sync_value_plan_with_layout(std.testing.allocator, .{
+        .package = "demo:marshal-record-nested-map@1.0.0",
+        .world = "probe",
+        .member = "api.receive",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:4141414141414141414141414141414141414141414141414141414141414141",
+    }, &source, .lift, measured);
+    defer marshal.deinit_sync_value_plan(std.testing.allocator, plan);
+
+    var memory_plan = try build_sync_memory_plan_with_allocator(std.testing.allocator, &plan);
+    defer deinit_memory_plan(&memory_plan);
+    const expected = [_]MemoryOperation{
+        .canonical_call,
+        .validate_linear_range,
+        .copy_from_linear,
+        .validate_linear_range,
+        .copy_from_linear,
+        .construct_gc_value,
+        .publish_gc_root,
+        .cabi_realloc_free,
+        .cabi_realloc_free,
+    };
+    try std.testing.expectEqual(CopyShape.record_fields, memory_plan.copy_shape);
+    try std.testing.expectEqualSlices(MemoryOperation, &expected, memory_plan.operations);
+}
+
+test "recursive root-list map plan uses every measured asset and reverse cleanup" {
+    var outer_key = wit_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer outer_key.deinit();
+    var inner_key = wit_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer inner_key.deinit();
+    var inner_value = wit_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer inner_value.deinit();
+    var inner_map = try wit_types.AbiType.map(std.testing.allocator, &inner_key, &inner_value);
+    defer inner_map.deinit();
+    var entries = try wit_types.AbiType.map(std.testing.allocator, &outer_key, &inner_map);
+    defer entries.deinit();
+    var tail = wit_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer tail.deinit();
+    var element = try wit_types.AbiType.record(std.testing.allocator, &.{
+        .{ .name = "entries", .value = &entries },
+        .{ .name = "tail", .value = &tail },
+    });
+    defer element.deinit();
+    var source = try wit_types.AbiType.list(std.testing.allocator, &element);
+    defer source.deinit();
+
+    const inner_map_node = marshal.MeasuredNode{
+        .layout = .{ .map = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 8,
+            .element_stride = 8,
+            .element_alignment = 4,
+            .key = .{ .offset = 0, .byte_size = 4, .alignment = 4 },
+            .value = .{ .offset = 4, .byte_size = 4, .alignment = 4 },
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{
+            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+            .{ .layout = .{ .scalar = .{ .offset = 4, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+        },
+    };
+    const outer_map_node = marshal.MeasuredNode{
+        .layout = .{ .map = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 12,
+            .element_stride = 12,
+            .element_alignment = 4,
+            .key = .{ .offset = 0, .byte_size = 4, .alignment = 4 },
+            .value = .{ .offset = 4, .byte_size = 8, .alignment = 4 },
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{
+            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+            inner_map_node,
+        },
+    };
+    const element_node = marshal.MeasuredNode{
+        .layout = .{ .record = .{
+            .byte_size = 12,
+            .alignment = 4,
+            .fields = &.{
+                .{ .name = "entries", .offset = 0, .byte_size = 8, .alignment = 4, .indirect = null },
+                .{ .name = "tail", .offset = 8, .byte_size = 4, .alignment = 4, .indirect = null },
+            },
+        } },
+        .children = &.{
+            outer_map_node,
+            .{ .layout = .{ .scalar = .{ .offset = 8, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+        },
+    };
+    const measured = marshal.MeasuredNode{
+        .layout = .{ .list = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 12,
+            .element_stride = 12,
+            .element_alignment = 4,
+            .ticket_offset = 0,
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{element_node},
+    };
+
+    const descriptor: marshal.DescriptorIdentity = .{
+        .package = "demo:marshal-list-record-nested-map@1.0.0",
+        .world = "probe",
+        .member = "api.receive",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:4242424242424242424242424242424242424242424242424242424242424242",
+    };
+    const lift_plan = try marshal.build_sync_value_plan_with_layout(std.testing.allocator, descriptor, &source, .lift, measured);
+    defer marshal.deinit_sync_value_plan(std.testing.allocator, lift_plan);
+    var lift_memory_plan = try build_sync_memory_plan_with_allocator(std.testing.allocator, &lift_plan);
+    defer deinit_memory_plan(&lift_memory_plan);
+    const expected_lift = [_]MemoryOperation{
+        .canonical_call,
+        .validate_linear_range,
+        .copy_from_linear,
+        .validate_linear_range,
+        .copy_from_linear,
+        .validate_linear_range,
+        .copy_from_linear,
+        .construct_gc_value,
+        .publish_gc_root,
+        .cabi_realloc_free,
+        .cabi_realloc_free,
+        .cabi_realloc_free,
+    };
+    try std.testing.expectEqual(CopyShape.list_record_elements, lift_memory_plan.copy_shape);
+    try std.testing.expectEqual(@as(usize, 3), lift_plan.recursive.?.linear_assets.len);
+    try std.testing.expectEqualSlices(MemoryOperation, &expected_lift, lift_memory_plan.operations);
+    try std.testing.expect(lift_memory_plan.recursive_root_list_elements);
+
+    const lower_plan = try marshal.build_sync_value_plan_with_layout(std.testing.allocator, descriptor, &source, .lower, measured);
+    defer marshal.deinit_sync_value_plan(std.testing.allocator, lower_plan);
+    var lower_memory_plan = try build_sync_memory_plan_with_allocator(std.testing.allocator, &lower_plan);
+    defer deinit_memory_plan(&lower_memory_plan);
+    const expected_lower = [_]MemoryOperation{
+        .read_gc_span,
+        .validate_linear_range,
+        .cabi_realloc_alloc,
+        .copy_to_linear,
+        .validate_linear_range,
+        .cabi_realloc_alloc,
+        .copy_to_linear,
+        .validate_linear_range,
+        .cabi_realloc_alloc,
+        .copy_to_linear,
+        .canonical_call,
+        .cabi_realloc_free,
+        .cabi_realloc_free,
+        .cabi_realloc_free,
+    };
+    try std.testing.expectEqualSlices(MemoryOperation, &expected_lower, lower_memory_plan.operations);
+    try std.testing.expect(lower_memory_plan.recursive_root_list_elements);
+}
+
+test "recursive root-list map plan admits a scalar list map value" {
+    var key = wit_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer key.deinit();
+    var item = wit_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer item.deinit();
+    var values = try wit_types.AbiType.list(std.testing.allocator, &item);
+    defer values.deinit();
+    var entries = try wit_types.AbiType.map(std.testing.allocator, &key, &values);
+    defer entries.deinit();
+    var element = try wit_types.AbiType.record(std.testing.allocator, &.{.{ .name = "entries", .value = &entries }});
+    defer element.deinit();
+    var source = try wit_types.AbiType.list(std.testing.allocator, &element);
+    defer source.deinit();
+
+    const measured = marshal.MeasuredNode{
+        .layout = .{ .list = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 8,
+            .element_stride = 8,
+            .element_alignment = 4,
+            .ticket_offset = 0,
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{
+            .{
+                .layout = .{ .record = .{
+                    .byte_size = 8,
+                    .alignment = 4,
+                    .fields = &.{.{ .name = "entries", .offset = 0, .byte_size = 8, .alignment = 4, .indirect = null }},
+                } },
+                .children = &.{
+                    .{
+                        .layout = .{ .map = .{
+                            .pointer_offset = 0,
+                            .length_offset = 4,
+                            .element_byte_size = 12,
+                            .element_stride = 12,
+                            .element_alignment = 4,
+                            .key = .{ .offset = 0, .byte_size = 4, .alignment = 4 },
+                            .value = .{ .offset = 4, .byte_size = 8, .alignment = 4 },
+                            .capacity = 2,
+                            .accepted_lengths = &.{ 0, 1, 2 },
+                            .allocation = .cabi_realloc,
+                            .free = .cabi_realloc,
+                        } },
+                        .children = &.{
+                            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+                            .{
+                                .layout = .{ .list = .{
+                                    .pointer_offset = 0,
+                                    .length_offset = 4,
+                                    .element_byte_size = 4,
+                                    .element_stride = 4,
+                                    .element_alignment = 4,
+                                    .ticket_offset = 0,
+                                    .capacity = 2,
+                                    .accepted_lengths = &.{ 0, 1, 2 },
+                                    .allocation = .cabi_realloc,
+                                    .free = .cabi_realloc,
+                                } },
+                                .children = &.{.{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } }},
+                            },
+                        },
+                    },
+                },
+            },
+        },
+    };
+
+    const plan = try marshal.build_sync_value_plan_with_layout(std.testing.allocator, .{
+        .package = "demo:marshal-list-record-map-list-value@1.0.0",
+        .world = "probe",
+        .member = "api.exchange",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:abababababababababababababababababababababababababababababababab",
+    }, &source, .lower, measured);
+    defer marshal.deinit_sync_value_plan(std.testing.allocator, plan);
+
+    var memory_plan = try build_sync_memory_plan(&plan);
+    defer deinit_memory_plan(&memory_plan);
+    try std.testing.expectEqual(CopyShape.list_record_elements, memory_plan.copy_shape);
 }
 
 test "map operation lifetime keeps lower span owned until call then frees it" {

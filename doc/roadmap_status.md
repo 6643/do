@@ -1,10 +1,129 @@
 # Roadmap 执行状态
 
-更新时间: 2026-11-24
+更新时间: 2026-11-29
 
 **本文只保留当前状态与阻断。** 历史小任务勾选与逐条 gate 证据已从仓库移除; 追溯用 git 历史与 `CHANGELOG.md`。
 总规划: `doc/master_plan.md`。接手入口: `doc/start_here.md`。
 G5b async/resource coverage ledger: `doc/g5b_async_resource_coverage.md`。
+
+## 2026-11-28 synchronous recursive canonical marshal slice
+
+Measured lower/lift now has regression coverage for three-level nested maps,
+map values containing `list<tuple<...>>`, maps in tuple fields, root record and
+tuple routes, repeated same-shaped map fields, padded inline record map values,
+and zero-length span guard ordering. The padded record map value path lowers
+and lifts through path-derived GC aggregate types and measured field offsets.
+Its focused suites passed at 183/183 WAT/module tests and 73/73 operation-plan
+tests; both emitted padded modules passed `wasm-tools parse` and `validate`.
+The full gates passed `zig build test --summary all` and
+`./src/build/test/run_tests.sh` (14/14 build steps, 58/58 tests each).
+
+This evidence is limited to the tested synchronous shapes. Map-value
+record/tuple traversal now also admits a scalar list field at measured offsets;
+the padded map pair/value offset case passes. It does not establish arbitrary
+nested list/map children inside those aggregate values or arbitrary
+combinations of list/map/tuple at every path.
+Root record/tuple/list routes still have operation-shape admission checks.
+Arbitrary indirect layouts, async/resource payload lowering, generic producer
+lowering, and full G5c cutover remain pending. Do not describe this slice as
+complete arbitrary list/map/tuple lowering.
+
+Follow-up evidence: the synchronous root-list record route now also lowers
+and lifts `list<record{values: list<u32>}>`. Admission requires a measured
+8-byte `ptr_len` field and scalar element facts. Its generated modules pass
+`wasm-tools parse` and `validate`; focused WAT/module tests pass 184/184, and
+operation-plan tests pass 73/73. `cd src && zig build test --summary all`
+passed 14/14 build steps and 37/37 Zig tests. Null-pointer plus zero-length
+behavior is covered by emitted guard/loop ordering, not runtime execution.
+This does not establish arbitrary recursive children.
+
+Follow-up evidence: a scalar list field inside a map-value record now lowers
+and lifts under a root list record. The measured map pair is 16 bytes with
+value offset 8; generated lower/lift modules pass `wasm-tools parse` and
+`validate`. Focused WAT/module/ops suites pass 185/185, 185/185, and 73/73.
+Both full gates pass 14/14 steps and 37/37 tests.
+
+2026-11-29 update: the same path now supports the measured
+`list<record{entries: map<u32, record{values: list<list<u32>>}>}>` shape.
+The inner list slot uses measured 8-byte `ptr_len` facts and the nested list
+element stride/alignment. Lower cleanup walks map entries and outer list
+elements backward, freeing each inner span before its outer span. Lift guards
+the outer span before reading inner slots, then guards/copies/frees each inner
+span before publishing its array value. Path-derived nested array types are
+declared before aggregate structs. Both generated modules pass
+`wasm-tools parse` and `validate`; focused WAT/module suites pass 186/186,
+operation validation passes 73/73, and the full gates each pass 14/14 build
+steps, 37/37 tests, and all integration cases.
+
+This is a tested recursive edge, not arbitrary-shape completion. Other node
+transitions, arbitrary indirect layouts, async/resource payload lowering,
+generic producer lowering, and full G5c cutover remain pending.
+
+2026-11-29 update: the synchronous root-list route also lowers and lifts a
+record field containing `list<record{value: u32}>`. The nested record GC type is
+declared before its list array type, and generated lower/lift modules pass
+`wasm-tools parse` and `validate`. WAT/module/ops/planner suites pass
+187/187, 187/187, 73/73, and 44/44; both full repository gates exit 0 with all
+integration cases passing. This is another tested recursive edge, not arbitrary
+aggregate support. Arbitrary indirect layouts, async/resource payload lowering,
+generic producer lowering, and full G5c cutover remain pending.
+
+2026-11-29 update: the synchronous root-list route now also covers a nested
+record list field, `list<record{values: list<record{value: list<u32>>>>>`.
+Each measured list path has independent locals; lower cleanup frees inner spans
+before the containing record-list span, and lift clears valid flags after each
+successful free. Scalar GC array declarations are emitted before aggregate
+structs. WAT/module/ops/planner suites pass 188/188, 188/188, 73/73, and
+44/44; generated modules pass `wasm-tools parse` and `validate`; both full
+repository gates exit 0. Runtime malformed-pointer and partial-allocation
+probes, arbitrary indirect layouts, async/resource payload lowering, generic
+producer lowering, and full G5c cutover remain pending.
+
+2026-11-29 update: the nested record-list route accepts one padded measured
+layout: root and nested list strides are 16 for 12-byte record elements, with
+the dynamic list fields at offset 4. Lower stores, lift loads, and cleanup use
+the measured offsets and preserve the padding. WAT/module/ops/planner suites
+pass 189/189, 189/189, 73/73, and 44/44; padded modules pass `wasm-tools
+parse` and `validate`; both full repository gates exit 0. This is one validated
+padded layout, not arbitrary indirect layout support. Runtime malformed-pointer
+and partial-allocation probes, async/resource payload lowering, generic producer
+lowering, and full G5c cutover remain pending.
+
+2026-11-29 update: the synchronous root-list route now also covers
+`list<record{values: list<list<u32>>}>`. Lower cleanup frees each inner list
+span before its outer span; lift validates the outer span before reading inner
+slots, frees each inner span before publishing the outer array, and clears the
+corresponding valid flags. Nested list GC array declarations are emitted before
+aggregate structs, and generated lower/lift modules pass `wasm-tools parse` and
+`validate`. WAT/module/ops/planner suites pass 190/190, 190/190, 73/73, and
+44/44; both full repository gates exit 0 with all integration cases passing.
+This is one validated nested-list transition, not arbitrary aggregate support.
+Arbitrary node transitions, arbitrary indirect layouts, runtime malformed-pointer
+and partial-allocation probes, async/resource payload lowering, generic producer
+lowering, and full G5c cutover remain pending.
+
+2026-11-29 update: the same synchronous root-list path now lowers and lifts a
+map field nested inside a map-value record:
+`list<record{entries: map<u32, record{nested: map<u32, u32>}>}>`. The nested
+map guard/copy loop stays inside its parent entry traversal, and lower/lift
+cleanup frees nested spans before parent spans. WAT/module suites pass 193/193,
+ops 73/73, planner 44/44; generated modules pass `wasm-tools parse` and
+`validate`. Both repository gates pass, including all integration cases.
+This adds one synchronous recursive edge. Arbitrary indirect layouts,
+runtime malformed-pointer and partial-allocation probes, async/resource payload
+lowering, generic producer lowering, and full G5c cutover remain pending.
+
+2026-11-29 update: the synchronous root-list path also lowers and lifts
+`list<record{entries: map<u32, list<record{id: u32, values: list<u32>}>>}>`.
+Each map value record's child list is validated before copying and freed before
+its containing list span. Newly allocated map/list spans are zeroed so cleanup
+can safely visit partially constructed entries. WAT/module tests pass 196/196,
+operation tests 74/74, marshal plan tests 44/44, and value plan tests 59/59;
+generated lower/lift modules pass `wasm-tools parse` and `validate`. The full
+repository gate passes 14/14 build steps and 58/58 tests. This is one synchronous
+recursive transition. Arbitrary indirect layouts, runtime malformed-pointer
+and partial-allocation probes, async/resource payload lowering, generic producer
+lowering, and full G5c cutover remain pending.
 
 ## 2026-11-24 measured list-of-Tuple Component gates
 
@@ -3181,3 +3300,22 @@ pending. The dedicated gates are
 `test_do_g6_2_owned_record_producer.sh`,
 `test_rust_g6_2_owned_record_producer.sh`, and
 `test_g6_2_owned_record_producer_equivalence.sh`.
+
+### 2026-11-29 Recursive Component marshal: scalar list map values
+
+The synchronous canonical marshal planner and WAT emitter now admit the
+measured shape `list<record{entries: map<u32, list<u32>>}>` in both lower and
+lift directions. Map values use the shared `$do_u32` GC array type. The emitter
+uses the list node's recursive asset index for its locals, reads pair stride and
+value/list offsets from measured facts, and frees each child list span before
+its parent map span.
+
+The focused emitter suite passes `195/195`; operation and layout planner suites
+pass `74/74` and `44/44`. Both `zig build test --summary all` and
+`src/build/test/run_tests.sh` pass; the build reports `14/14` steps and
+`58/58` tests. Generated lower/lift modules pass `wasm-tools parse` and
+`wasm-tools validate`.
+
+This closes one synchronous measured shape only. Arbitrary aggregate lowering,
+arbitrary indirect layouts, async/resource payloads, generic producer lowering,
+and full G5c cutover remain pending.

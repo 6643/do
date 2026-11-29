@@ -18,6 +18,10 @@ pub const Direction = enum { lift, lower };
 pub const MeasuredNode = struct {
     layout: MeasuredLayout,
     children: []const MeasuredNode = &.{},
+    /// Indirect metadata attached to the containing aggregate slot. The
+    /// layout union carries a node's own result-area facts; this slot fact is
+    /// supplied by the parent record/map measurement.
+    slot_indirect: ?wit_layout.IndirectMeasurement = null,
 };
 
 pub const MeasuredLayout = union(enum) {

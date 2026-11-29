@@ -38,6 +38,7 @@ pub const MarshalNode = struct {
     canonical_shape: CanonicalShape,
     scalar_kind: ?wit_types.ScalarKind = null,
     record_type_name: ?[]u8 = null,
+    aggregate_type_name: ?[]u8 = null,
     provisional_offset: u32,
     provisional_size: u32,
     provisional_alignment: u32,
@@ -73,6 +74,9 @@ pub const MeasuredFacts = struct {
     map_value_offset: ?u32 = null,
     map_pair_byte_size: ?u32 = null,
     map_pair_alignment: ?u32 = null,
+    /// Indirect metadata supplied by the containing aggregate slot. This is
+    /// distinct from `indirect`, which belongs to this node's own layout.
+    slot_indirect: ?wit_layout.IndirectMeasurement = null,
     indirect: ?wit_layout.IndirectMeasurement = null,
 };
 
@@ -98,8 +102,9 @@ pub fn build_sync_value_plan(
 ) !SyncValuePlan {
     try validate_descriptor(descriptor);
 
-    const root = try build_node(allocator, source, 0);
+    var root = try build_node(allocator, source, 0);
     errdefer deinit_node(allocator, root);
+    try assign_tuple_record_type_names(allocator, &root);
 
     const canonical_type = try canonical_type_name(allocator, source);
     errdefer allocator.free(canonical_type);
@@ -193,6 +198,7 @@ pub fn build_sync_value_plan_with_layout(
 
     var root = try build_node(allocator, source, 0);
     errdefer deinit_node(allocator, root);
+    try assign_tuple_record_type_names(allocator, &root);
     try bind_measured_node(allocator, &root, source, measured, null);
     var recursive = try value_plan.build(allocator, descriptor, source, direction, measured);
     errdefer recursive.deinit();
@@ -357,11 +363,8 @@ fn append_tuple_canonical_type(
                 try append_tuple_canonical_type(allocator, out, source.tuple_element_at(index) orelse return error.UnsupportedMarshalShape);
             }
         },
-        .list => {
-            const element = source.list_element() orelse return error.UnsupportedMarshalShape;
-            if (element.kind() != .scalar) return error.UnsupportedMarshalShape;
-            try out.appendSlice(allocator, "(i32,i32)");
-        },
+        .text, .list, .map => try out.appendSlice(allocator, "(i32,i32)"),
+        .record, .option, .result, .variant => try out.appendSlice(allocator, "memory"),
         else => return error.UnsupportedMarshalShape,
     }
 }
@@ -459,6 +462,17 @@ fn append_node_core_words(
     node: *const MarshalNode,
 ) anyerror!void {
     if (node.measured) |facts| {
+        if (facts.slot_indirect) |indirect| {
+            for (indirect.core_words) |word| {
+                try words.append(allocator, switch (word) {
+                    .i32 => .i32,
+                    .i64 => .i64,
+                    .f32 => .f32,
+                    .f64 => .f64,
+                });
+            }
+            return;
+        }
         if (facts.indirect != null) {
             try words.append(allocator, .i32);
             return;
@@ -518,8 +532,10 @@ fn build_node(allocator: std.mem.Allocator, source: *const wit_types.AbiType, of
         },
         .list => {
             const element = source.list_element() orelse return error.UnsupportedMarshalShape;
+            // List nodes are finite trees. Their element shape is admitted or
+            // rejected later against its measured layout and operation plan.
             switch (element.kind()) {
-                .scalar, .text, .tuple => {},
+                .scalar, .text, .list, .tuple, .record, .option, .result, .variant => {},
                 else => return error.UnsupportedMarshalShape,
             }
             var children = try allocator.alloc(MarshalNode, 1);
@@ -607,9 +623,6 @@ fn build_node(allocator: std.mem.Allocator, source: *const wit_types.AbiType, of
             var tuple_alignment: u32 = 1;
             while (initialized < element_count) : (initialized += 1) {
                 const element = source.tuple_element_at(initialized) orelse return error.UnsupportedMarshalShape;
-                if (element.kind() != .scalar and element.kind() != .tuple and
-                    !(element.kind() == .list and element.list_element() != null and
-                        element.list_element().?.kind() == .scalar)) return error.UnsupportedMarshalShape;
                 const element_alignment = try canonical_alignment(element);
                 tuple_alignment = @max(tuple_alignment, element_alignment);
                 const aligned_offset = align_up(tuple_offset, element_alignment);
@@ -631,6 +644,133 @@ fn build_node(allocator: std.mem.Allocator, source: *const wit_types.AbiType, of
         .resource => error.ResourceBoundaryUnsupported,
         .unit => error.UnsupportedMarshalShape,
     };
+}
+
+fn assign_tuple_record_type_names(allocator: std.mem.Allocator, root: *MarshalNode) !void {
+    var path = std.ArrayList(usize).empty;
+    defer path.deinit(allocator);
+    try assign_tuple_record_type_names_at(allocator, root, &path);
+    var variant_id: usize = 0;
+    const root_prefix = switch (root.kind) {
+        .record => "record",
+        .tuple => "tuple",
+        .list => "list",
+        .map => "map",
+        else => "aggregate",
+    };
+    try assign_variant_payload_aggregate_names(allocator, root, root_prefix, &variant_id);
+}
+
+fn assign_tuple_record_type_names_at(
+    allocator: std.mem.Allocator,
+    node: *MarshalNode,
+    path: *std.ArrayList(usize),
+) !void {
+    if (node.kind != .tuple and node.kind != .record) return;
+    for (node.children, 0..) |*child, index| {
+        try path.append(allocator, index);
+        switch (child.kind) {
+            .tuple => try assign_tuple_record_type_names_at(allocator, child, path),
+            .record => {
+                if (node.kind == .tuple) {
+                    if (child.record_type_name) |name| allocator.free(name);
+                    child.record_type_name = try tuple_record_type_name(allocator, path.items);
+                }
+                try assign_tuple_record_type_names_at(allocator, child, path);
+            },
+            else => {},
+        }
+        _ = path.pop();
+    }
+}
+
+fn assign_variant_payload_aggregate_names(
+    allocator: std.mem.Allocator,
+    node: *MarshalNode,
+    root_prefix: []const u8,
+    variant_id: *usize,
+) anyerror!void {
+    switch (node.kind) {
+        .tuple, .record, .list, .map => {
+            for (node.children, 0..) |*child, index| {
+                switch (child.kind) {
+                    .tuple, .record, .list, .map => try assign_variant_payload_aggregate_names(allocator, child, root_prefix, variant_id),
+                    .option, .result, .variant => try assign_variant_payload_aggregate_names(allocator, child, root_prefix, variant_id),
+                    else => {},
+                }
+                _ = index;
+            }
+        },
+        .option, .result, .variant => {
+            const id = variant_id.*;
+            variant_id.* += 1;
+            for (node.variant_cases) |case| {
+                const child_index = case.payload_child orelse continue;
+                if (child_index >= node.children.len) return error.MeasuredChildCountMismatch;
+                const child = &node.children[child_index];
+                if (child.kind == .tuple or child.kind == .record) {
+                    try assign_variant_payload_aggregate_name(allocator, child, root_prefix, id, &.{}, variant_id);
+                } else {
+                    try assign_variant_payload_aggregate_names(allocator, child, root_prefix, variant_id);
+                }
+            }
+        },
+        else => {},
+    }
+}
+
+fn assign_variant_payload_aggregate_name(
+    allocator: std.mem.Allocator,
+    node: *MarshalNode,
+    root_prefix: []const u8,
+    variant_id: usize,
+    path: []const usize,
+    next_variant_id: *usize,
+) anyerror!void {
+    if (node.kind != .tuple and node.kind != .record) return error.UnsupportedMarshalShape;
+    var name = try std.fmt.allocPrint(allocator, "{s}_variant_payload_{d}", .{ root_prefix, variant_id });
+    errdefer allocator.free(name);
+    for (path) |index| {
+        const suffix = try std.fmt.allocPrint(allocator, "_{d}", .{index});
+        defer allocator.free(suffix);
+        const old_name = name;
+        name = try std.fmt.allocPrint(allocator, "{s}{s}", .{ old_name, suffix });
+        allocator.free(old_name);
+    }
+    if (node.aggregate_type_name) |old_name| allocator.free(old_name);
+    node.aggregate_type_name = name;
+    errdefer node.aggregate_type_name = null;
+
+    for (node.children, 0..) |*child, index| {
+        switch (child.kind) {
+            .tuple, .record => {
+                var child_path = try allocator.alloc(usize, path.len + 1);
+                defer allocator.free(child_path);
+                @memcpy(child_path[0..path.len], path);
+                child_path[path.len] = index;
+                try assign_variant_payload_aggregate_name(allocator, child, root_prefix, variant_id, child_path, next_variant_id);
+            },
+            .option, .result, .variant => try assign_variant_payload_aggregate_names(allocator, child, root_prefix, next_variant_id),
+            .list, .map => try assign_variant_payload_aggregate_names(allocator, child, root_prefix, next_variant_id),
+            else => {},
+        }
+    }
+}
+
+fn tuple_record_type_name(allocator: std.mem.Allocator, path: []const usize) ![]u8 {
+    if (path.len == 0) return error.InvalidTupleRecordPath;
+    var out = std.ArrayList(u8).empty;
+    errdefer out.deinit(allocator);
+    try out.appendSlice(allocator, "tuple");
+    for (path) |index| try append_tuple_path_index(allocator, &out, index);
+    try out.appendSlice(allocator, "_record");
+    return out.toOwnedSlice(allocator);
+}
+
+fn append_tuple_path_index(allocator: std.mem.Allocator, out: *std.ArrayList(u8), index: usize) !void {
+    const segment = try std.fmt.allocPrint(allocator, "_{d}", .{index});
+    defer allocator.free(segment);
+    try out.appendSlice(allocator, segment);
 }
 
 fn build_variant_node(
@@ -739,6 +879,8 @@ fn bind_measured_node(
                 .byte_size = facts.byte_size,
                 .alignment = facts.alignment,
                 .core_type = facts.core_type,
+                .slot_indirect = measured.slot_indirect,
+                .indirect = null,
             };
         },
         .text => |facts| {
@@ -751,11 +893,13 @@ fn bind_measured_node(
                 .alignment = facts.alignment,
                 .pointer_offset = facts.pointer_offset,
                 .length_offset = facts.length_offset,
+                .slot_indirect = measured.slot_indirect,
+                .indirect = null,
             };
         },
         .list => |facts| {
             if (source.kind() != .list) return error.MeasuredKindMismatch;
-            var layout = try wit_layout.ListLayoutPlan.init(allocator, source, facts);
+            var layout = try wit_layout.ListLayoutPlan.init_generic(allocator, source, facts);
             defer layout.deinit();
             if (measured.children.len != 1) return error.MeasuredChildCountMismatch;
             const element = source.list_element() orelse return error.UnsupportedMeasuredShape;
@@ -770,6 +914,8 @@ fn bind_measured_node(
                 .capacity = facts.capacity,
                 .pointer_offset = facts.pointer_offset,
                 .length_offset = facts.length_offset,
+                .slot_indirect = measured.slot_indirect,
+                .indirect = null,
             };
         },
         .byte_list => |facts| {
@@ -792,6 +938,8 @@ fn bind_measured_node(
                 .capacity = facts.capacity,
                 .pointer_offset = facts.pointer_offset,
                 .length_offset = facts.length_offset,
+                .slot_indirect = measured.slot_indirect,
+                .indirect = null,
             };
         },
         .map => |facts| {
@@ -801,8 +949,12 @@ fn bind_measured_node(
             if (measured.children.len != 2 or node.children.len != 2) return error.MeasuredChildCountMismatch;
             const key = source.map_key() orelse return error.UnsupportedMeasuredShape;
             const value = source.map_value() orelse return error.UnsupportedMeasuredShape;
-            try bind_measured_node(allocator, &node.children[0], key, measured.children[0], facts.key.offset);
-            try bind_measured_node(allocator, &node.children[1], value, measured.children[1], facts.value.offset);
+            var value_measured = measured.children[1];
+            value_measured.slot_indirect = facts.value.indirect;
+            var key_measured = measured.children[0];
+            key_measured.slot_indirect = facts.key.indirect;
+            try bind_measured_node(allocator, &node.children[0], key, key_measured, facts.key.offset);
+            try bind_measured_node(allocator, &node.children[1], value, value_measured, facts.value.offset);
             const key_facts = node.children[0].measured orelse return error.MeasuredChildMissing;
             const value_facts = node.children[1].measured orelse return error.MeasuredChildMissing;
             if (key_facts.byte_size != facts.key.byte_size or key_facts.alignment != facts.key.alignment or
@@ -824,15 +976,14 @@ fn bind_measured_node(
                 .map_value_offset = facts.value.offset,
                 .map_pair_byte_size = facts.element_byte_size,
                 .map_pair_alignment = facts.element_alignment,
+                .slot_indirect = measured.slot_indirect,
+                .indirect = null,
             };
         },
         .record => |facts| {
             if (source.kind() != .record) return error.MeasuredKindMismatch;
             var layout = try wit_layout.LayoutPlan.record(allocator, source, facts);
             defer layout.deinit();
-            for (facts.fields) |field| {
-                if (field.indirect != null) return error.UnsupportedMeasuredShape;
-            }
             const field_count = source.record_field_count() orelse return error.UnsupportedMeasuredShape;
             if (facts.fields.len != field_count or measured.children.len != field_count) {
                 return error.MeasuredChildCountMismatch;
@@ -840,7 +991,9 @@ fn bind_measured_node(
             for (facts.fields, 0..) |field, index| {
                 const source_field = source.record_field_at(index) orelse return error.UnsupportedMeasuredShape;
                 if (!std.mem.eql(u8, source_field.name, field.name)) return error.MeasuredFieldMismatch;
-                try bind_measured_node(allocator, &node.children[index], source_field.value, measured.children[index], field.offset);
+                var child_measured = measured.children[index];
+                child_measured.slot_indirect = field.indirect;
+                try bind_measured_node(allocator, &node.children[index], source_field.value, child_measured, field.offset);
                 const child_facts = node.children[index].measured orelse return error.MeasuredChildMissing;
                 if (child_facts.byte_size != field.byte_size or child_facts.alignment != field.alignment) {
                     return error.MeasuredFieldMismatch;
@@ -850,6 +1003,7 @@ fn bind_measured_node(
                 .offset = placement_offset orelse 0,
                 .byte_size = facts.byte_size,
                 .alignment = facts.alignment,
+                .slot_indirect = measured.slot_indirect,
                 .indirect = facts.indirect,
             };
         },
@@ -864,12 +1018,9 @@ fn bind_measured_node(
             for (0..element_count) |index| {
                 const source_child = source.tuple_element_at(index) orelse return error.UnsupportedMeasuredShape;
                 const field = facts.fields[index];
-                if (source_child.kind() != .scalar and source_child.kind() != .tuple and
-                    source_child.kind() != .list)
-                {
-                    return error.UnsupportedMeasuredShape;
-                }
-                try bind_measured_node(allocator, &node.children[index], source_child, measured.children[index], field.offset);
+                var child_measured = measured.children[index];
+                child_measured.slot_indirect = field.indirect;
+                try bind_measured_node(allocator, &node.children[index], source_child, child_measured, field.offset);
                 const child_facts = node.children[index].measured orelse return error.MeasuredChildMissing;
                 if (child_facts.byte_size != field.byte_size or child_facts.alignment != field.alignment) {
                     return error.MeasuredFieldMismatch;
@@ -879,6 +1030,7 @@ fn bind_measured_node(
                 .offset = placement_offset orelse 0,
                 .byte_size = facts.byte_size,
                 .alignment = facts.alignment,
+                .slot_indirect = measured.slot_indirect,
                 .indirect = facts.indirect,
             };
         },
@@ -921,6 +1073,7 @@ fn bind_measured_node(
                 .offset = placement_offset orelse 0,
                 .byte_size = facts.byte_size,
                 .alignment = facts.alignment,
+                .slot_indirect = measured.slot_indirect,
                 .indirect = facts.indirect,
             };
         },
@@ -934,7 +1087,9 @@ fn bind_measured_list_element(
     measured: MeasuredNode,
     placement_offset: u32,
 ) anyerror!void {
-    if (source.kind() == .tuple) {
+    if (source.kind() == .list or source.kind() == .tuple or source.kind() == .record or
+        source.kind() == .option or source.kind() == .result or source.kind() == .variant)
+    {
         try bind_measured_node(allocator, node, source, measured, 0);
         const facts = node.measured orelse return error.MeasuredChildMissing;
         if (facts.offset != 0) return error.MeasuredFieldMismatch;
@@ -1016,6 +1171,7 @@ fn deinit_node(allocator: std.mem.Allocator, node: MarshalNode) void {
     for (node.children) |child| deinit_node(allocator, child);
     if (node.children.len != 0) allocator.free(node.children);
     if (node.record_type_name) |name| allocator.free(name);
+    if (node.aggregate_type_name) |name| allocator.free(name);
     for (node.variant_cases) |*case| allocator.free(case.name);
     if (node.variant_cases.len != 0) allocator.free(node.variant_cases);
 }
@@ -1348,6 +1504,51 @@ test "marshal plan binds nested scalar tuple measurements" {
     try std.testing.expectEqual(@as(u32, 8), plan.root.children[1].children[1].measured.?.offset);
 }
 
+test "marshal plan propagates tuple field indirect metadata before padded sibling" {
+    var first = wit_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer first.deinit();
+    var second = wit_types.AbiType.scalar(std.testing.allocator, .i64);
+    defer second.deinit();
+    var source = try wit_types.AbiType.tuple(std.testing.allocator, &.{ &first, &second });
+    defer source.deinit();
+
+    const plan = try build_sync_value_plan_with_layout(std.testing.allocator, .{
+        .package = "demo:marshal-tuple-indirect@1.0.0",
+        .world = "probe",
+        .member = "api.write",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    }, &source, .lower, .{
+        .layout = .{ .tuple = .{
+            .byte_size = 16,
+            .alignment = 8,
+            .fields = &.{
+                .{
+                    .offset = 0,
+                    .byte_size = 4,
+                    .alignment = 4,
+                    .indirect = .{
+                        .core_words = &.{ .i32, .i64 },
+                        .allocation = .cabi_realloc,
+                        .free = .cabi_realloc,
+                    },
+                },
+                .{ .offset = 8, .byte_size = 8, .alignment = 8, .indirect = null },
+            },
+        } },
+        .children = &.{
+            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 8, .alignment = 8, .core_type = .i64 } } },
+        },
+    });
+    defer deinit_sync_value_plan(std.testing.allocator, plan);
+
+    try std.testing.expect(plan.root.children[0].measured.?.slot_indirect != null);
+    try std.testing.expectEqual(@as(u32, 8), plan.root.children[1].measured.?.offset);
+    try std.testing.expectEqualSlices(component_abi.CanonicalWord, &.{ .i32, .i64, .i64 }, plan.canonical_signature.parameters);
+    try std.testing.expectEqual(@as(usize, 1), plan.recursive.?.linear_assets.len);
+}
+
 test "marshal plan rejects measured scalar tuple offset drift" {
     var u32_value = wit_types.AbiType.scalar(std.testing.allocator, .u32);
     defer u32_value.deinit();
@@ -1498,4 +1699,63 @@ test "marshal plan admits a list of scalar tuples" {
     try std.testing.expectEqual(NodeKind.list, plan.root.kind);
     try std.testing.expectEqual(NodeKind.tuple, plan.root.children[0].kind);
     try std.testing.expectEqual(@as(usize, 2), plan.root.children[0].children.len);
+}
+
+test "marshal plan admits a list of scalar options" {
+    var payload = wit_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer payload.deinit();
+    var option = try wit_types.AbiType.option(std.testing.allocator, &payload);
+    defer option.deinit();
+    var source = try wit_types.AbiType.list(std.testing.allocator, &option);
+    defer source.deinit();
+
+    const measured = MeasuredNode{
+        .layout = .{ .list = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 8,
+            .element_stride = 8,
+            .element_alignment = 4,
+            .ticket_offset = 0,
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{.{
+            .layout = .{ .variant = .{
+                .tag_offset = 0,
+                .payload_offset = 4,
+                .byte_size = 8,
+                .alignment = 4,
+                .cases = &.{
+                    .{ .name = "none", .tag = 0, .payload_required = false, .payload = null },
+                    .{ .name = "some", .tag = 1, .payload_required = true, .payload = .{
+                        .offset = 4,
+                        .byte_size = 4,
+                        .alignment = 4,
+                        .core_type = .i32,
+                    } },
+                },
+            } },
+            .children = &.{.{ .layout = .{ .scalar = .{
+                .offset = 0,
+                .byte_size = 4,
+                .alignment = 4,
+                .core_type = .i32,
+            } } }},
+        }},
+    };
+
+    const plan = try build_sync_value_plan_with_layout(std.testing.allocator, .{
+        .package = "demo:marshal-list-option@1.0.0",
+        .world = "probe",
+        .member = "api.exchange",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:abababababababababababababababababababababababababababababababab",
+    }, &source, .lower, measured);
+    defer deinit_sync_value_plan(std.testing.allocator, plan);
+
+    try std.testing.expectEqual(NodeKind.list, plan.root.kind);
+    try std.testing.expectEqual(NodeKind.option, plan.root.children[0].kind);
 }

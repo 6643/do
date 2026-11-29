@@ -53,6 +53,7 @@ pub const MeasuredField = struct {
     offset: u32,
     byte_size: u32,
     alignment: u32,
+    indirect: ?MeasuredIndirect = null,
 };
 
 pub const MeasuredMapField = struct {
@@ -65,6 +66,7 @@ pub const MeasuredTupleField = struct {
     offset: u32,
     byte_size: u32,
     alignment: u32,
+    indirect: ?MeasuredIndirect = null,
 };
 
 pub const MeasuredIndirect = struct {
@@ -438,6 +440,9 @@ fn parse_measured_node(allocator: std.mem.Allocator, value: std.json.Value) (Man
             }
             node.fields = try parse_measured_fields(allocator, field_values, byte_size);
             node.children = try parse_measured_children(allocator, child_values);
+            if (object.get("indirect")) |raw_indirect| {
+                node.indirect = try parse_measured_indirect(allocator, raw_indirect);
+            }
             for (node.fields, node.children) |field, child| {
                 if (child.offset) |offset| {
                     if (offset != field.offset) return error.DescriptorMeasurementInvalid;
@@ -484,7 +489,13 @@ fn parse_measured_tuple_fields(
     container_size: u32,
 ) (ManifestError || std.mem.Allocator.Error)![]const MeasuredTupleField {
     const fields = try allocator.alloc(MeasuredTupleField, values.items.len);
-    errdefer allocator.free(fields);
+    var initialized: usize = 0;
+    errdefer {
+        for (fields[0..initialized]) |field| {
+            if (field.indirect) |indirect| allocator.free(indirect.core_words);
+        }
+        allocator.free(fields);
+    }
     for (values.items, 0..) |value, index| {
         const object = object_value(value) orelse return error.DescriptorMeasurementInvalid;
         const offset = bounded_u32(object.get("offset")) orelse return error.DescriptorMeasurementInvalid;
@@ -501,7 +512,17 @@ fn parse_measured_tuple_fields(
                 return error.DescriptorMeasurementInvalid;
             }
         }
-        fields[index] = .{ .offset = offset, .byte_size = byte_size, .alignment = alignment };
+        const indirect = if (object.get("indirect")) |raw_indirect|
+            try parse_measured_indirect(allocator, raw_indirect)
+        else
+            null;
+        fields[index] = .{
+            .offset = offset,
+            .byte_size = byte_size,
+            .alignment = alignment,
+            .indirect = indirect,
+        };
+        initialized += 1;
     }
     return fields;
 }
@@ -535,7 +556,12 @@ fn parse_measured_fields(
 ) (ManifestError || std.mem.Allocator.Error)![]const MeasuredField {
     var fields = try allocator.alloc(MeasuredField, values.items.len);
     var initialized: usize = 0;
-    errdefer allocator.free(fields);
+    errdefer {
+        for (fields[0..initialized]) |field| {
+            if (field.indirect) |indirect| allocator.free(indirect.core_words);
+        }
+        allocator.free(fields);
+    }
     for (values.items, 0..) |value, index| {
         const object = object_value(value) orelse return error.DescriptorMeasurementInvalid;
         const name = string_value(object.get("name")) orelse return error.DescriptorMeasurementInvalid;
@@ -556,7 +582,17 @@ fn parse_measured_fields(
         for (fields[0..initialized]) |existing| {
             if (std.mem.eql(u8, existing.name, name)) return error.DescriptorMeasurementInvalid;
         }
-        fields[index] = .{ .name = name, .offset = offset, .byte_size = byte_size, .alignment = alignment };
+        const indirect = if (object.get("indirect")) |raw_indirect|
+            try parse_measured_indirect(allocator, raw_indirect)
+        else
+            null;
+        fields[index] = .{
+            .name = name,
+            .offset = offset,
+            .byte_size = byte_size,
+            .alignment = alignment,
+            .indirect = indirect,
+        };
         initialized += 1;
     }
     return fields;
@@ -595,7 +631,13 @@ fn parse_measured_children(
 fn deinit_measured_node(allocator: std.mem.Allocator, node: MeasuredNode) void {
     for (node.children) |child| deinit_measured_node(allocator, child);
     if (node.children.len != 0) allocator.free(node.children);
+    for (node.fields) |field| {
+        if (field.indirect) |indirect| allocator.free(indirect.core_words);
+    }
     if (node.fields.len != 0) allocator.free(node.fields);
+    for (node.tuple_fields) |field| {
+        if (field.indirect) |indirect| allocator.free(indirect.core_words);
+    }
     if (node.tuple_fields.len != 0) allocator.free(node.tuple_fields);
     if (node.indirect) |indirect| allocator.free(indirect.core_words);
     if (node.accepted_lengths.len != 0) allocator.free(node.accepted_lengths);
@@ -701,22 +743,34 @@ fn valid_sha256(value: []const u8) bool {
 }
 
 fn object_value(value: std.json.Value) ?std.json.ObjectMap {
-    return switch (value) { .object => |object| object, else => null };
+    return switch (value) {
+        .object => |object| object,
+        else => null,
+    };
 }
 
 fn array_value(value: ?std.json.Value) ?std.json.Array {
     const actual = value orelse return null;
-    return switch (actual) { .array => |array| array, else => null };
+    return switch (actual) {
+        .array => |array| array,
+        else => null,
+    };
 }
 
 fn string_value(value: ?std.json.Value) ?[]const u8 {
     const actual = value orelse return null;
-    return switch (actual) { .string => |text| text, else => null };
+    return switch (actual) {
+        .string => |text| text,
+        else => null,
+    };
 }
 
 fn unsigned_value(value: ?std.json.Value) ?u64 {
     const actual = value orelse return null;
-    return switch (actual) { .integer => |number| if (number >= 0) @intCast(number) else null, else => null };
+    return switch (actual) {
+        .integer => |number| if (number >= 0) @intCast(number) else null,
+        else => null,
+    };
 }
 
 fn bounded_u32(value: ?std.json.Value) ?u32 {
