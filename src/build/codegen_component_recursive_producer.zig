@@ -71,6 +71,8 @@ pub fn analyze(
     };
     const wit_source = select_wit(descriptor, shape) orelse return error.UnsupportedP3RecursiveProducer;
     const recursive_payload = descriptor.canonical.recursive_payload orelse return error.UnsupportedP3RecursiveProducer;
+    if (recursive_payload.source_type.kind() == .variant and
+        !matches_fixed_recursive_variant_layout(recursive_payload.measured)) return error.UnsupportedP3RecursiveProducer;
     const source_result = source_signature_result(tokens, source.signature_open) orelse return error.UnsupportedP3RecursiveProducer;
     if (count_host_bindings(tokens) != 2 or
         !std.mem.eql(u8, source.locator, shape.producer.source_module) or
@@ -218,6 +220,15 @@ fn source_core_signature_matches(producer: p3_async_manifest.ProducerCanonical, 
     return words.len > 1 and producer.source_core_params.len == 2 and
         std.mem.eql(u8, producer.source_core_params[0], "i32") and std.mem.eql(u8, producer.source_core_params[1], "i32") and
         producer.source_core_results.len == 0;
+}
+
+fn matches_fixed_recursive_variant_layout(measured: marshal_types.MeasuredNode) bool {
+    const facts = switch (measured.layout) {
+        .variant => |value| value,
+        else => return false,
+    };
+    return facts.tag_offset == 0 and facts.payload_offset == 4 and
+        facts.byte_size == 8 and facts.alignment == 4;
 }
 
 pub fn emit_component_wat_for_tokens(
@@ -887,10 +898,12 @@ test "recursive producer rejects source descriptor and ownership drift" {
 fn expect_rejected_producer_source(source: []const u8, registry: p3_async_manifest.Registry) !void {
     const tokens = try lexer.tokenize(std.testing.allocator, source);
     defer std.testing.allocator.free(tokens);
-    try std.testing.expectError(
-        error.UnsupportedP3RecursiveProducer,
-        analyze(std.testing.allocator, tokens, registry),
-    );
+    var plan = analyze(std.testing.allocator, tokens, registry) catch |err| {
+        if (err == error.UnsupportedP3RecursiveProducer) return;
+        return err;
+    };
+    defer plan.deinit();
+    return error.TestExpectedError;
 }
 
 test "recursive producer admits distinct measured scalar and aggregate descriptors" {
@@ -977,6 +990,43 @@ test "toolchain recursive producer variant rejects descriptor and source drift" 
     );
     defer std.testing.allocator.free(non_source_call);
     try expect_rejected_producer_source(non_source_call, registry);
+}
+
+test "toolchain recursive producer rejects measured variant layout drift" {
+    const source = @embedFile("test/check/800_recursive_producer_variant.do");
+    var registry = try p3_async_manifest.Registry.load(std.testing.allocator, @embedFile("p3_async_registry.json"));
+    defer registry.deinit(std.testing.allocator);
+    const descriptor_index = for (registry.descriptors, 0..) |descriptor, index| {
+        if (std.mem.eql(u8, descriptor.locator, "do:recursive-producer-variant@0.1.0") and
+            std.mem.eql(u8, descriptor.member, "consume-via-stream")) break index;
+    } else return error.TestUnexpectedResult;
+    const original = registry.descriptors[descriptor_index];
+
+    const DriftedField = enum { tag_offset, payload_offset, byte_size, alignment };
+    const drifted_fields = [_]DriftedField{ .tag_offset, .payload_offset, .byte_size, .alignment };
+    for (drifted_fields) |field| {
+        var changed = original;
+        var canonical = changed.canonical;
+        var payload = canonical.recursive_payload.?;
+        var measured = payload.measured;
+        var variant = switch (measured.layout) {
+            .variant => |facts| facts,
+            else => return error.TestUnexpectedResult,
+        };
+        switch (field) {
+            .tag_offset => variant.tag_offset = 4,
+            .payload_offset => variant.payload_offset = 8,
+            .byte_size => variant.byte_size = 12,
+            .alignment => variant.alignment = 8,
+        }
+        measured.layout = .{ .variant = variant };
+        payload.measured = measured;
+        canonical.recursive_payload = payload;
+        changed.canonical = canonical;
+        registry.descriptors[descriptor_index] = changed;
+        try expect_rejected_producer_source(source, registry);
+        registry.descriptors[descriptor_index] = original;
+    }
 }
 
 test "recursive producer emits the registered variant resource drop import" {
