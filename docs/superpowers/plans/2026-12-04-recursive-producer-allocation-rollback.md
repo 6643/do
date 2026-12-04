@@ -84,11 +84,11 @@
 - [x] Update the current 2026-12-04 producer record with the in-allocator rollback result and preserve the separate Wasmtime OOB observation.
 - [x] Mark this design and plan complete with the exact focused and full-gate results.
 - [x] Run the Rust formatter, shell syntax check, Python syntax check, `git diff --check`, and the full repository test harness.
-- [ ] Review the complete diff and confirm only scoped files changed.
-- [ ] Commit the verified work.
-- [ ] Push the commit to the configured remote.
+- [x] Review the complete diff and confirm only scoped files changed.
+- [x] Commit the verified work.
+- [x] Push the commit to the configured remote.
 
-Task 3 verification results: the focused recursive producer gate passed all 21 cases, including allocator-owned failure rollback in order `0x21` and the separate malformed-OOB case with zero allocator releases. The full repository harness passed 32 integration cases and reported Build Summary `14/14 steps succeeded`. Rust formatting, shell syntax, Python AST parsing, and `git diff --check` passed.
+Task 3 verification results: the focused recursive producer gate passed all 21 cases, including allocator-owned failure rollback in order `0x21` and the separate malformed-OOB case with zero allocator releases. The full repository harness passed 32 integration cases and reported Build Summary `14/14 steps succeeded`. Rust formatting, shell syntax, Python AST parsing, and `git diff --check` passed. Whole-branch review of `c0fbfb0..dd7e38c` found no Critical, Important, or Minor issues. Commit `dd7e38c` was pushed to `origin/codex/recursive-producer-allocation-rollback`.
 
 ## Completion Contract
 
