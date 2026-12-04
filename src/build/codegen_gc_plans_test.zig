@@ -282,7 +282,7 @@ test "resource terminal completion and cancellation race is single shot" {
     try std.testing.expectError(error.TerminalAlreadyDecided, resources.claim_terminal(&plan, .cancelled));
 }
 
-test "resource plan rejects duplicate drop authority for one resource" {
+test "resource plan rejects duplicate drop authority for one resource identity" {
     const transfers = [_]resources.ResourceTransfer{
         .{ .type_name = "File", .direction = .own_in, .drop_authority = true },
         .{ .type_name = "File", .direction = .own_out, .drop_authority = true },
@@ -294,6 +294,24 @@ test "resource plan rejects duplicate drop authority for one resource" {
             .terminal_actions = &.{.drop_owned},
         }),
     );
+}
+
+test "resource plan admits same-type resources at distinct payload paths" {
+    const first_path = [_]u32{ 0, 1 };
+    const second_path = [_]u32{ 1, 0 };
+    const transfers = [_]resources.ResourceTransfer{
+        .{ .type_name = "Ticket", .direction = .own_out, .drop_authority = true, .path = &first_path },
+        .{ .type_name = "Ticket", .direction = .own_out, .drop_authority = true, .path = &second_path },
+    };
+    const plan = try resources.build_resource_plan(std.testing.allocator, .{
+        .transfers = transfers[0..],
+        .terminal_actions = &.{.drop_owned},
+    });
+    defer resources.deinit_resource_plan(std.testing.allocator, plan);
+
+    try std.testing.expectEqual(@as(usize, 2), plan.transfers.len);
+    try std.testing.expectEqualSlices(u32, &first_path, plan.transfers[0].path);
+    try std.testing.expectEqualSlices(u32, &second_path, plan.transfers[1].path);
 }
 
 test "ABI plan rejects an unmarked GC reference spelling" {

@@ -46,7 +46,6 @@ pub fn run(init: std.process.Init, args: []const []const u8) !void {
         false,
         false,
         false,
-        false,
         null,
         &loaded,
         null,

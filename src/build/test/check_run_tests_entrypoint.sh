@@ -21,7 +21,7 @@ set -euo pipefail
     printf 'local=%s\n' "${ZIG_LOCAL_CACHE_DIR:-}"
     printf 'global=%s\n' "${ZIG_GLOBAL_CACHE_DIR:-}"
     printf 'run_wasm=%s\n' "${RUN_WASM:-}"
-    printf 'run_gc_core=%s\n' "${RUN_GC_CORE:-}"
+    printf 'run_gc_sync_oracle=%s\n' "${RUN_GC_SYNC_ORACLE:-}"
 } >"$FAKE_LOG"
 
 if [[ "$*" != "build --prefix .. test --summary all" ]]; then
@@ -36,7 +36,7 @@ ZIG_BIN="$FAKE_ZIG" \
 ZIG_LOCAL_CACHE_DIR="$TMP_DIR/zig-cache" \
 ZIG_GLOBAL_CACHE_DIR="$TMP_DIR/zig-global-cache" \
 RUN_WASM=1 \
-RUN_GC_CORE=1 \
+RUN_GC_SYNC_ORACLE=1 \
 "$ROOT_DIR/src/build/test/run_tests.sh" || status=$?
 
 if [[ "$status" -ne 0 ]]; then
@@ -50,6 +50,6 @@ rg -Fqx "args=build|--prefix|..|test|--summary|all|" "$LOG_FILE"
 rg -Fqx "local=$TMP_DIR/zig-cache" "$LOG_FILE"
 rg -Fqx "global=$TMP_DIR/zig-global-cache" "$LOG_FILE"
 rg -Fqx "run_wasm=1" "$LOG_FILE"
-rg -Fqx "run_gc_core=1" "$LOG_FILE"
+rg -Fqx "run_gc_sync_oracle=1" "$LOG_FILE"
 
 echo "run_tests.sh entrypoint contract passed"

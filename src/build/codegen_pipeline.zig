@@ -224,7 +224,6 @@ const codegen_component_async_map = @import("codegen_component_async_map.zig");
 const codegen_component_async_map_plan = @import("codegen_component_async_map_plan.zig");
 const codegen_component_future_owned = @import("codegen_component_future_owned.zig");
 const codegen_component_future_owned_plan = @import("codegen_component_future_owned_plan.zig");
-const codegen_gc_core = @import("codegen_gc_core.zig");
 const codegen_gc_sync = @import("codegen_gc_sync.zig");
 pub const emit_gc_wat_for_supported_program = codegen_gc_sync.emit_gc_wat_for_supported_program;
 const codegen_emit_generic_async = @import("codegen_emit_generic_async.zig");
@@ -5859,8 +5858,6 @@ fn emit_wat_with_backend(
     }
     if (options.p3_async_component) return codegen_component_async.emit_component_wat(allocator, program, tokens, module_graph);
     if (use_gc_backend and options.gc_sync) return emit_checked_gc_sync(allocator, program, tokens, module_graph, options.gc_sync_host_wit_route);
-    if (options.gc_core) return codegen_gc_core.emit_gc_core_wat(allocator, program, tokens);
-
     if (options.p3_wait_for_component) return finalize_component_wat(allocator, codegen_p3_wait_for.emit_component_wat(allocator, program, tokens, module_graph));
     if (try codegen_task_bridge.emit_if_supported(allocator, program, tokens)) |wat| return wat;
     if (try codegen_emit_generic_async.emit_if_supported(allocator, program, tokens, module_graph)) |wat| return wat;

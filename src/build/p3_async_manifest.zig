@@ -1,6 +1,9 @@
 const std = @import("std");
 const p3_http_wit_manifest = @import("p3_http_wit_manifest.zig");
 const p3_filesystem_wit_manifest = @import("p3_filesystem_wit_manifest.zig");
+const wit_abi_layout = @import("wit_abi_layout.zig");
+const wit_abi_types = @import("wit_abi_types.zig");
+const marshal_types = @import("codegen_component_marshal_types.zig");
 
 const max_nested_container_depth: u8 = 6;
 
@@ -35,6 +38,7 @@ pub const LoweringShape = union(enum) {
     filesystem_stat_at: FilesystemStatAtShape,
     future_owned_resource: FutureOwnedCanonical,
     resource_result_2word: ResourceResult2WordShape,
+    resource_result_nested: ResourceResultNestedShape,
     http_resource_result: HttpResourceResultShape,
     http_request_constructor: HttpRequestConstructorShape,
     http_stream_reader: HttpStreamReaderShape,
@@ -49,6 +53,7 @@ pub const LoweringShape = union(enum) {
     record_resource_nested_stream_producer: OwnedRecordNestedStreamProducerShape,
     record_resource_pair_parameterized_stream_producer: ParameterizedOwnedRecordPairStreamProducerShape,
     record_resource_list_owned_record_stream_producer: ListOwnedRecordStreamProducerShape,
+    recursive_record_stream_producer: RecursiveRecordStreamProducerShape,
     record_resource_two_list_owned_record_stream_producer: TwoListOwnedRecordStreamProducerShape,
     record_resource_list_stream_producer: RecordResourceListStreamProducerShape,
     record_resource_list_stream_dynamic_producer: RecordResourceListStreamProducerShape,
@@ -116,6 +121,36 @@ pub const ListOwnedRecordStreamProducerShape = struct {
     record_layout: RecordLayout,
     record_list_layout: RecordListLayout,
     producer: ProducerCanonical,
+};
+
+pub const RecursiveRecordStreamProducerShape = struct {
+    element: []const u8,
+    stream_index: usize,
+    method: StreamOperation,
+    stream: StreamCanonical,
+    producer: ProducerCanonical,
+};
+
+pub const RecursiveProducerMeasurement = struct {
+    details_byte_size: u32,
+    details_alignment: u32,
+    details_pairs_offset: u32,
+    details_pairs_byte_size: u32,
+    map: wit_abi_layout.MapLayoutMeasurement,
+    tuple: wit_abi_layout.TupleMeasurement,
+    list: wit_abi_layout.ListLayoutMeasurement,
+};
+
+pub const RecursivePayloadResourceAction = struct {
+    path: []const []const u8,
+    resource: []const u8,
+    drop_import: []const u8,
+};
+
+pub const RecursivePayloadCanonical = struct {
+    source_type: wit_abi_types.AbiType,
+    measured: marshal_types.MeasuredNode,
+    resource_actions: []const RecursivePayloadResourceAction,
 };
 
 /// ABI facts for the private `stream<two-list-entry>` producer. The record has
@@ -522,6 +557,36 @@ pub const ResourceResult2WordShape = struct {
     resource: []const u8,
 };
 
+pub const ResourceResultLayout = struct {
+    result_tag_offset: u32,
+    result_payload_offset: u32,
+    result_byte_size: u32,
+    result_alignment: u32,
+    list_pointer_offset: u32,
+    list_length_offset: u32,
+    list_ticket_offset: u32,
+    list_element_byte_size: u32,
+    list_element_alignment: u32,
+    list_element_stride: u32,
+    list_capacity: u32,
+    accepted_lengths: []const u32,
+    list_allocation: wit_abi_layout.AllocationAction,
+    list_free: wit_abi_layout.FreeAction,
+    error_resource: []const u8,
+    error_drop_import: []const u8,
+};
+
+pub const ResourceResultNestedShape = struct {
+    source_param: []const u8,
+    source_result: []const u8,
+    request_resource: []const u8,
+    response_resource: []const u8,
+    error_resource: []const u8,
+    error_drop_import: []const u8,
+    result_layout: ResourceResultLayout,
+    record_layout: RecordLayout,
+};
+
 /// The pinned wasi:http client Result uses a resource handle on the Ok arm and
 /// a seven-word error payload in the task-return callback. The shape is kept
 /// internal to the HTTP component emitter; it is not a public Do Result ABI.
@@ -661,6 +726,11 @@ pub fn lowering_shape(descriptor: Descriptor) ?LoweringShape {
         return null;
     }
 
+    if (std.mem.eql(u8, descriptor.effect, "recursive-record-stream-producer")) {
+        if (valid_recursive_record_stream_producer_descriptor(descriptor)) |shape| return .{ .recursive_record_stream_producer = shape };
+        return null;
+    }
+
     if (std.mem.eql(u8, descriptor.effect, "record-resource-two-list-owned-record-stream-producer")) {
         if (valid_two_list_owned_record_stream_producer_descriptor(descriptor)) |shape| return .{ .record_resource_two_list_owned_record_stream_producer = shape };
         return null;
@@ -720,6 +790,8 @@ pub fn lowering_shape(descriptor: Descriptor) ?LoweringShape {
             descriptor.params.len != 0 or
             !std.mem.eql(u8, descriptor.result, "Ticket") or
             descriptor.resource != null or
+            descriptor.wit_sha256 == null or
+            !std.mem.eql(u8, descriptor.wit_sha256.?, "99e2f7d3b836a0bff011a32d5dd3a48c78805746e514ca65df5ad86e1bca1bd4") or
             !std.mem.eql(u8, descriptor.wit.package, "do:future-owned-canonical@0.1.0") or
             !std.mem.eql(u8, descriptor.wit.interface, "source") or
             !std.mem.eql(u8, descriptor.wit.operation, "read") or
@@ -839,6 +911,10 @@ pub fn lowering_shape(descriptor: Descriptor) ?LoweringShape {
         return .{ .filesystem_get_type = shape };
     }
 
+    if (valid_resource_result_nested_descriptor(descriptor)) |shape| {
+        return .{ .resource_result_nested = shape };
+    }
+
     if (descriptor.params.len == 1 and
         descriptor.resource != null and
         is_result_type(descriptor.result) and
@@ -864,6 +940,109 @@ pub fn lowering_shape(descriptor: Descriptor) ?LoweringShape {
     return null;
 }
 
+fn valid_resource_result_nested_descriptor(descriptor: Descriptor) ?ResourceResultNestedShape {
+    const result_layout = descriptor.canonical.resource_result_layout orelse return null;
+    const record_layout = descriptor.canonical.record_layout orelse return null;
+    if (!std.mem.eql(u8, descriptor.locator, "do:resource-probe-owned-error-nested/http@0.1.0") or
+        !std.mem.eql(u8, descriptor.member, "send") or
+        !std.mem.eql(u8, descriptor.effect, "async") or
+        descriptor.params.len != 1 or
+        !std.mem.eql(u8, descriptor.params[0], "HttpRequest") or
+        !std.mem.eql(u8, descriptor.result, "Result<ResponseEnvelope,HttpErrorResource>") or
+        descriptor.resource == null or
+        !std.mem.eql(u8, descriptor.resource.?, "request") or
+        descriptor.wit_sha256 == null or
+        !std.mem.eql(u8, descriptor.wit_sha256.?, "cfe2d468c195a74a1abad5ef589eb372a953664888e7ac0615c5b886b74f1089") or
+        !std.mem.eql(u8, descriptor.wit.package, "do:resource-probe-owned-error-nested@0.1.0") or
+        !std.mem.eql(u8, descriptor.wit.interface, "http") or
+        !std.mem.eql(u8, descriptor.wit.operation, "send") or
+        !std.mem.eql(u8, descriptor.wit.world, "nested-owned-error-result-probe") or
+        !std.mem.eql(u8, descriptor.wit.parameter, "request") or
+        !equal_core_types(descriptor.canonical.core_params, &.{ "i32", "i32" }) or
+        !equal_core_types(descriptor.canonical.core_results, &.{ "i32", "i32", "i32", "i32" }) or
+        !std.mem.eql(u8, descriptor.canonical.completion, "task-return") or
+        !equal_core_types(descriptor.canonical.completion_params, &.{ "i32", "i32", "i32", "i32" }) or
+        descriptor.canonical.result_payload != null or
+        descriptor.canonical.result_area_payload != null or
+        descriptor.canonical.error_variants.len != 0 or
+        descriptor.canonical.future_owned != null or
+        descriptor.canonical.list_resource_layout != null or
+        descriptor.canonical.record_list_layout != null or
+        descriptor.canonical.producer != null or
+        descriptor.canonical.parameterized_owned_record_pair_producer != null or
+        descriptor.canonical.scalar_list_layout != null or
+        descriptor.canonical.scalar_list_producer != null or
+        descriptor.canonical.stream != null or
+        descriptor.canonical.future_input != null or
+        descriptor.canonical.future != null or
+        descriptor.canonical.variant_stream != null or
+        descriptor.canonical.variant_future != null or
+        descriptor.canonical.event_layout != null or
+        descriptor.canonical.ticket_drop_import != null or
+        !std.mem.eql(u8, descriptor.canonical.async_import_module, descriptor.locator) or
+        !std.mem.eql(u8, descriptor.canonical.async_import_name, "[async-lower]send") or
+        !valid_resource_result_record_layout(record_layout) or
+        result_layout.result_tag_offset != 0 or
+        result_layout.result_payload_offset != 4 or
+        result_layout.result_byte_size != 16 or
+        result_layout.result_alignment != 4 or
+        result_layout.list_pointer_offset != 0 or
+        result_layout.list_length_offset != 4 or
+        result_layout.list_ticket_offset != 0 or
+        result_layout.list_element_byte_size != 4 or
+        result_layout.list_element_alignment != 4 or
+        result_layout.list_element_stride != 4 or
+        result_layout.list_capacity != 3 or
+        !std.mem.eql(u32, result_layout.accepted_lengths, &.{ 0, 1, 3 }) or
+        result_layout.list_allocation != .cabi_realloc or
+        result_layout.list_free != .cabi_realloc or
+        !std.mem.eql(u8, result_layout.error_resource, "error-resource") or
+        !std.mem.eql(u8, result_layout.error_drop_import, "[resource-drop]error-resource")) return null;
+
+    const response_resource = record_layout.source_fields[1].resource orelse return null;
+    return .{
+        .source_param = descriptor.params[0],
+        .source_result = descriptor.result,
+        .request_resource = descriptor.resource.?,
+        .response_resource = response_resource,
+        .error_resource = result_layout.error_resource,
+        .error_drop_import = result_layout.error_drop_import,
+        .result_layout = result_layout,
+        .record_layout = record_layout,
+    };
+}
+
+fn valid_resource_result_record_layout(layout: RecordLayout) bool {
+    if (!std.mem.eql(u8, layout.name, "response-envelope") or
+        layout.byte_size != 12 or
+        layout.alignment != 4 or
+        layout.fields.len != 2 or
+        layout.source_fields.len != 2 or
+        !record_field_matches(layout.fields[0], "values", "i32", 0) or
+        !record_field_matches(layout.fields[1], "response", "i32", 8)) return false;
+
+    const values = layout.source_fields[0];
+    const response = layout.source_fields[1];
+    return std.mem.eql(u8, values.name, "values") and
+        std.mem.eql(u8, values.source_type, "list<u32>") and
+        values.storage.len == 1 and
+        std.mem.eql(u8, values.storage[0], "values") and
+        values.ownership == .none and
+        values.resource == null and
+        values.drop_import == null and
+        values.nested_fields.len == 0 and
+        std.mem.eql(u8, response.name, "response") and
+        std.mem.eql(u8, response.source_type, "response") and
+        response.storage.len == 1 and
+        std.mem.eql(u8, response.storage[0], "response") and
+        response.ownership == .own and
+        response.resource != null and
+        std.mem.eql(u8, response.resource.?, "response") and
+        response.drop_import != null and
+        std.mem.eql(u8, response.drop_import.?, "[resource-drop]response") and
+        response.nested_fields.len == 0;
+}
+
 fn valid_async_host_scalar_argument_descriptor(descriptor: Descriptor) bool {
     return std.mem.eql(u8, descriptor.locator, "do:async-call-arg-probe/host@0.1.0") and
         std.mem.eql(u8, descriptor.member, "work") and
@@ -874,7 +1053,7 @@ fn valid_async_host_scalar_argument_descriptor(descriptor: Descriptor) bool {
         descriptor.resource == null and
         descriptor.wit_sha256 != null and
         std.mem.eql(u8, descriptor.wit_sha256.?, "b9f5f8355e87231317ec05cccf692ee465c6f339bd509640aedc196e58f81e61") and
-        equal_core_types(descriptor.canonical.core_params, &.{ "i32" }) and
+        equal_core_types(descriptor.canonical.core_params, &.{"i32"}) and
         descriptor.canonical.core_results.len == 0 and
         descriptor.canonical.completion_params.len == 0 and
         std.mem.eql(u8, descriptor.canonical.completion, "task-return") and
@@ -898,8 +1077,8 @@ fn valid_async_map_u32_u32_descriptor(descriptor: Descriptor) bool {
         descriptor.wit_sha256 != null and
         std.mem.eql(u8, descriptor.wit_sha256.?, "821f5a1d20b600284efca10ad78f16e64d3ca5f42df566d4f045ef5b5348d3a0") and
         equal_core_types(descriptor.canonical.core_params, &.{ "i32", "i32", "i32" }) and
-        equal_core_types(descriptor.canonical.core_results, &.{ "i32" }) and
-        equal_core_types(descriptor.canonical.completion_params, &.{ "i32" }) and
+        equal_core_types(descriptor.canonical.core_results, &.{"i32"}) and
+        equal_core_types(descriptor.canonical.completion_params, &.{"i32"}) and
         std.mem.eql(u8, descriptor.canonical.completion, "task-return") and
         std.mem.eql(u8, descriptor.canonical.async_import_module, "demo:map-async-probe/api@0.1.0") and
         std.mem.eql(u8, descriptor.canonical.async_import_name, "[async-lower]submit") and
@@ -1054,7 +1233,7 @@ fn valid_filesystem_set_size_descriptor(descriptor: Descriptor) ?FilesystemSetSi
         !std.mem.eql(u8, descriptor.wit_sha256.?, "8421d2ac1b15d121ccce9e3596ee342a641043a8b4558f7a4f2893a3eee6359f") or
         !std.mem.eql(u8, descriptor.canonical.completion, "task-return") or
         !equal_core_types(descriptor.canonical.core_params, &.{ "i32", "i64", "i32" }) or
-        !equal_core_types(descriptor.canonical.core_results, &.{ "i32" }) or
+        !equal_core_types(descriptor.canonical.core_results, &.{"i32"}) or
         !equal_core_types(descriptor.canonical.completion_params, &.{ "i32", "i32" }) or
         !std.mem.eql(u8, descriptor.canonical.async_import_module, "wasi:filesystem/types@0.3.0-rc-2025-09-16") or
         !std.mem.eql(u8, descriptor.canonical.async_import_name, "[async-lower][method]descriptor.set-size") or
@@ -1067,7 +1246,7 @@ fn valid_filesystem_set_size_descriptor(descriptor: Descriptor) ?FilesystemSetSi
     const payload = descriptor.canonical.result_payload orelse return null;
     if (!std.mem.eql(u8, payload.tag, "i32") or
         payload.ok.len != 0 or
-        !equal_core_types(payload.err, &.{ "i32" })) return null;
+        !equal_core_types(payload.err, &.{"i32"})) return null;
 
     return .{
         .receiver = descriptor.params[0],
@@ -1092,7 +1271,7 @@ fn valid_filesystem_sync_data_descriptor(descriptor: Descriptor) ?FilesystemSync
         !std.mem.eql(u8, descriptor.wit_sha256.?, "8421d2ac1b15d121ccce9e3596ee342a641043a8b4558f7a4f2893a3eee6359f") or
         !std.mem.eql(u8, descriptor.canonical.completion, "task-return") or
         !equal_core_types(descriptor.canonical.core_params, &.{ "i32", "i32" }) or
-        !equal_core_types(descriptor.canonical.core_results, &.{ "i32" }) or
+        !equal_core_types(descriptor.canonical.core_results, &.{"i32"}) or
         !equal_core_types(descriptor.canonical.completion_params, &.{ "i32", "i32" }) or
         !std.mem.eql(u8, descriptor.canonical.async_import_module, "wasi:filesystem/types@0.3.0-rc-2025-09-16") or
         !std.mem.eql(u8, descriptor.canonical.async_import_name, "[async-lower][method]descriptor.sync-data") or
@@ -1105,7 +1284,7 @@ fn valid_filesystem_sync_data_descriptor(descriptor: Descriptor) ?FilesystemSync
     const payload = descriptor.canonical.result_payload orelse return null;
     if (!std.mem.eql(u8, payload.tag, "i32") or
         payload.ok.len != 0 or
-        !equal_core_types(payload.err, &.{ "i32" })) return null;
+        !equal_core_types(payload.err, &.{"i32"})) return null;
 
     return .{
         .receiver = descriptor.params[0],
@@ -1173,7 +1352,7 @@ fn valid_filesystem_metadata_hash_descriptor(descriptor: Descriptor) ?Filesystem
         !std.mem.eql(u8, descriptor.wit_sha256.?, "8421d2ac1b15d121ccce9e3596ee342a641043a8b4558f7a4f2893a3eee6359f") or
         !std.mem.eql(u8, descriptor.canonical.completion, "task-return") or
         !equal_core_types(descriptor.canonical.core_params, &.{ "i32", "i32" }) or
-        !equal_core_types(descriptor.canonical.core_results, &.{ "i32" }) or
+        !equal_core_types(descriptor.canonical.core_results, &.{"i32"}) or
         !equal_core_types(descriptor.canonical.completion_params, &.{ "i32", "i64", "i64" }) or
         descriptor.canonical.result_payload != null or
         descriptor.canonical.result_area_payload != null or
@@ -1209,7 +1388,7 @@ fn valid_filesystem_metadata_hash_at_descriptor(descriptor: Descriptor) ?Filesys
         !std.mem.eql(u8, descriptor.wit_sha256.?, "8421d2ac1b15d121ccce9e3596ee342a641043a8b4558f7a4f2893a3eee6359f") or
         !std.mem.eql(u8, descriptor.canonical.completion, "task-return") or
         !equal_core_types(descriptor.canonical.core_params, &.{ "i32", "i32", "i32", "i32", "i32" }) or
-        !equal_core_types(descriptor.canonical.core_results, &.{ "i32" }) or
+        !equal_core_types(descriptor.canonical.core_results, &.{"i32"}) or
         !equal_core_types(descriptor.canonical.completion_params, &.{ "i32", "i64", "i64" }) or
         descriptor.canonical.result_payload != null or
         descriptor.canonical.result_area_payload != null or
@@ -1248,7 +1427,7 @@ fn valid_filesystem_open_at_descriptor(descriptor: Descriptor) ?FilesystemOpenAt
         !std.mem.eql(u8, descriptor.wit_sha256.?, "8421d2ac1b15d121ccce9e3596ee342a641043a8b4558f7a4f2893a3eee6359f") or
         !std.mem.eql(u8, descriptor.canonical.completion, "task-return") or
         !equal_core_types(descriptor.canonical.core_params, &.{ "i32", "i32" }) or
-        !equal_core_types(descriptor.canonical.core_results, &.{ "i32" }) or
+        !equal_core_types(descriptor.canonical.core_results, &.{"i32"}) or
         !equal_core_types(descriptor.canonical.completion_params, &.{ "i32", "i32" }) or
         descriptor.canonical.result_payload != null or
         descriptor.canonical.result_area_payload != null or
@@ -1286,7 +1465,7 @@ fn valid_filesystem_stat_at_descriptor(descriptor: Descriptor) ?FilesystemStatAt
         !std.mem.eql(u8, descriptor.wit_sha256.?, "8421d2ac1b15d121ccce9e3596ee342a641043a8b4558f7a4f2893a3eee6359f") or
         !std.mem.eql(u8, descriptor.canonical.completion, "task-return") or
         !equal_core_types(descriptor.canonical.core_params, &.{ "i32", "i32", "i32", "i32", "i32" }) or
-        !equal_core_types(descriptor.canonical.core_results, &.{ "i32" }) or
+        !equal_core_types(descriptor.canonical.core_results, &.{"i32"}) or
         !equal_core_types(descriptor.canonical.completion_params, &.{ "i32", "i32", "i64", "i64", "i32", "i64", "i32", "i32", "i64", "i32", "i32", "i64", "i32" }) or
         descriptor.canonical.result_payload != null or
         descriptor.canonical.result_area_payload != null or
@@ -1323,8 +1502,8 @@ fn valid_filesystem_metadata_hash_record_layout(layout: RecordLayout) bool {
             actual.offset != expected.offset) return false;
     }
     const expected_source = [_]RecordSourceField{
-        .{ .name = "lower", .source_type = "u64", .storage = &.{ "lower" } },
-        .{ .name = "upper", .source_type = "u64", .storage = &.{ "upper" } },
+        .{ .name = "lower", .source_type = "u64", .storage = &.{"lower"} },
+        .{ .name = "upper", .source_type = "u64", .storage = &.{"upper"} },
     };
     for (expected_source, 0..) |expected, index| {
         const actual = layout.source_fields[index];
@@ -1351,7 +1530,7 @@ fn valid_filesystem_stat_descriptor(descriptor: Descriptor) ?FilesystemStatShape
         !std.mem.eql(u8, descriptor.wit_sha256.?, "8421d2ac1b15d121ccce9e3596ee342a641043a8b4558f7a4f2893a3eee6359f") or
         !std.mem.eql(u8, descriptor.canonical.completion, "task-return") or
         !equal_core_types(descriptor.canonical.core_params, &.{ "i32", "i32" }) or
-        !equal_core_types(descriptor.canonical.core_results, &.{ "i32" }) or
+        !equal_core_types(descriptor.canonical.core_results, &.{"i32"}) or
         !equal_core_types(descriptor.canonical.completion_params, &.{ "i32", "i32", "i64", "i64", "i32", "i64", "i32", "i32", "i64", "i32", "i32", "i64", "i32" }) or
         descriptor.canonical.result_payload != null or
         descriptor.canonical.result_area_payload != null or
@@ -1389,18 +1568,18 @@ fn valid_filesystem_stat_record_layout(layout: RecordLayout) bool {
         .{ .name = "change_nanoseconds", .core_type = "i32", .offset = 88 },
     };
     const expected_sources = [_]struct { name: []const u8, source_type: []const u8, storage: []const []const u8 }{
-        .{ .name = "type", .source_type = "descriptor-type", .storage = &.{ "type" } },
-        .{ .name = "link_count", .source_type = "u64", .storage = &.{ "link_count" } },
-        .{ .name = "size", .source_type = "u64", .storage = &.{ "size" } },
-        .{ .name = "access_presence", .source_type = "u8", .storage = &.{ "access_presence" } },
-        .{ .name = "access_seconds", .source_type = "i64", .storage = &.{ "access_seconds" } },
-        .{ .name = "access_nanoseconds", .source_type = "u32", .storage = &.{ "access_nanoseconds" } },
-        .{ .name = "modification_presence", .source_type = "u8", .storage = &.{ "modification_presence" } },
-        .{ .name = "modification_seconds", .source_type = "i64", .storage = &.{ "modification_seconds" } },
-        .{ .name = "modification_nanoseconds", .source_type = "u32", .storage = &.{ "modification_nanoseconds" } },
-        .{ .name = "change_presence", .source_type = "u8", .storage = &.{ "change_presence" } },
-        .{ .name = "change_seconds", .source_type = "i64", .storage = &.{ "change_seconds" } },
-        .{ .name = "change_nanoseconds", .source_type = "u32", .storage = &.{ "change_nanoseconds" } },
+        .{ .name = "type", .source_type = "descriptor-type", .storage = &.{"type"} },
+        .{ .name = "link_count", .source_type = "u64", .storage = &.{"link_count"} },
+        .{ .name = "size", .source_type = "u64", .storage = &.{"size"} },
+        .{ .name = "access_presence", .source_type = "u8", .storage = &.{"access_presence"} },
+        .{ .name = "access_seconds", .source_type = "i64", .storage = &.{"access_seconds"} },
+        .{ .name = "access_nanoseconds", .source_type = "u32", .storage = &.{"access_nanoseconds"} },
+        .{ .name = "modification_presence", .source_type = "u8", .storage = &.{"modification_presence"} },
+        .{ .name = "modification_seconds", .source_type = "i64", .storage = &.{"modification_seconds"} },
+        .{ .name = "modification_nanoseconds", .source_type = "u32", .storage = &.{"modification_nanoseconds"} },
+        .{ .name = "change_presence", .source_type = "u8", .storage = &.{"change_presence"} },
+        .{ .name = "change_seconds", .source_type = "i64", .storage = &.{"change_seconds"} },
+        .{ .name = "change_nanoseconds", .source_type = "u32", .storage = &.{"change_nanoseconds"} },
     };
     for (expected_fields, 0..) |expected, index| {
         const actual = layout.fields[index];
@@ -1479,11 +1658,14 @@ pub const Canonical = struct {
     completion: []const u8,
     result_payload: ?ResultPayload,
     result_area_payload: ?ResultAreaPayload = null,
+    resource_result_layout: ?ResourceResultLayout = null,
     future_owned: ?FutureOwnedCanonical = null,
     error_variants: []const ErrorVariantPayload = &.{},
     record_layout: ?RecordLayout = null,
     list_resource_layout: ?ListResourceLayout = null,
     record_list_layout: ?RecordListLayout = null,
+    recursive_producer_measurement: ?RecursiveProducerMeasurement = null,
+    recursive_payload: ?RecursivePayloadCanonical = null,
     producer: ?ProducerCanonical = null,
     parameterized_owned_record_pair_producer: ?ParameterizedOwnedRecordPairProducerCanonical = null,
     scalar_list_layout: ?ScalarListLayout = null,
@@ -1632,6 +1814,7 @@ fn parse_descriptor(allocator: std.mem.Allocator, value: std.json.Value) !Descri
         !std.mem.eql(u8, effect, "record-resource-nested-stream-producer") and
         !std.mem.eql(u8, effect, "record-resource-pair-parameterized-stream-producer") and
         !std.mem.eql(u8, effect, "record-resource-list-owned-record-stream-producer") and
+        !std.mem.eql(u8, effect, "recursive-record-stream-producer") and
         !std.mem.eql(u8, effect, "record-resource-two-list-owned-record-stream-producer") and
         !std.mem.eql(u8, effect, "record-resource-list-stream-reader") and
         !std.mem.eql(u8, effect, "record-resource-list-stream-producer") and
@@ -1694,6 +1877,11 @@ fn parse_canonical(allocator: std.mem.Allocator, value: ?std.json.Value) !Canoni
     else
         null;
     errdefer if (result_area_payload) |payload| free_result_area_payload(allocator, payload);
+    const resource_result_layout = if (canonical.get("resource_result_layout") != null)
+        try parse_resource_result_layout(allocator, canonical.get("resource_result_layout").?)
+    else
+        null;
+    errdefer if (resource_result_layout) |layout| free_resource_result_layout(allocator, layout);
     const future_owned = if (canonical.get("future_owned")) |owned_value|
         try parse_future_owned_canonical(allocator, owned_value)
     else
@@ -1712,8 +1900,18 @@ fn parse_canonical(allocator: std.mem.Allocator, value: ?std.json.Value) !Canoni
         try parse_record_list_layout(layout_value)
     else
         null;
+    const recursive_producer_measurement = if (canonical.get("recursive_producer_measurement")) |measurement_value|
+        try parse_recursive_producer_measurement(allocator, measurement_value)
+    else
+        null;
+    errdefer if (recursive_producer_measurement) |measurement| free_recursive_producer_measurement(allocator, measurement);
+    const recursive_payload = if (canonical.get("recursive_payload")) |payload_value|
+        try parse_recursive_payload(allocator, payload_value)
+    else
+        null;
+    errdefer if (recursive_payload) |payload| free_recursive_payload(allocator, payload);
     const producer = if (canonical.get("producer")) |producer_value|
-        try parse_producer_canonical(allocator, producer_value)
+        try parse_producer_canonical(allocator, producer_value, recursive_payload != null)
     else
         null;
     errdefer if (producer) |value_to_free| free_producer_canonical(allocator, value_to_free);
@@ -1796,11 +1994,14 @@ fn parse_canonical(allocator: std.mem.Allocator, value: ?std.json.Value) !Canoni
         .completion = owned_completion,
         .result_payload = result_payload,
         .result_area_payload = result_area_payload,
+        .resource_result_layout = resource_result_layout,
         .future_owned = future_owned,
         .error_variants = error_variants,
         .record_layout = record_layout,
         .list_resource_layout = list_resource_layout,
         .record_list_layout = record_list_layout,
+        .recursive_producer_measurement = recursive_producer_measurement,
+        .recursive_payload = recursive_payload,
         .producer = producer,
         .parameterized_owned_record_pair_producer = parameterized_owned_record_pair_producer,
         .scalar_list_layout = scalar_list_layout,
@@ -1887,6 +2088,1155 @@ fn parse_scalar_list_layout(value: std.json.Value) !ScalarListLayout {
     };
 }
 
+fn parse_recursive_producer_measurement(
+    allocator: std.mem.Allocator,
+    value: std.json.Value,
+) !RecursiveProducerMeasurement {
+    const object = object_value(value) orelse return error.InvalidP3AsyncManifest;
+    if (!object_has_only_fields(object, &.{ "details_byte_size", "details_alignment", "details_pairs_offset", "details_pairs_byte_size", "map", "tuple", "list" })) {
+        return error.InvalidP3AsyncManifest;
+    }
+    return .{
+        .details_byte_size = try required_u32_value(object.get("details_byte_size")),
+        .details_alignment = try required_u32_value(object.get("details_alignment")),
+        .details_pairs_offset = try required_u32_value(object.get("details_pairs_offset")),
+        .details_pairs_byte_size = try required_u32_value(object.get("details_pairs_byte_size")),
+        .map = try parse_recursive_map_measurement(allocator, object.get("map") orelse return error.InvalidP3AsyncManifest),
+        .tuple = try parse_recursive_tuple_measurement(allocator, object.get("tuple") orelse return error.InvalidP3AsyncManifest),
+        .list = try parse_recursive_list_measurement(allocator, object.get("list") orelse return error.InvalidP3AsyncManifest),
+    };
+}
+
+fn parse_recursive_payload(
+    allocator: std.mem.Allocator,
+    value: std.json.Value,
+) !RecursivePayloadCanonical {
+    const object = object_value(value) orelse return error.InvalidP3AsyncManifest;
+    if (!object_has_only_fields(object, &.{ "source_type", "measured", "resource_actions" })) {
+        return error.InvalidP3AsyncManifest;
+    }
+
+    var source_type = try parse_recursive_payload_type(allocator, object.get("source_type") orelse return error.InvalidP3AsyncManifest, 0);
+    errdefer source_type.deinit();
+    const measured = try parse_recursive_payload_node(allocator, object.get("measured") orelse return error.InvalidP3AsyncManifest, 0);
+    errdefer free_recursive_payload_node(allocator, measured);
+    const resource_actions = try parse_recursive_payload_resource_actions(
+        allocator,
+        object.get("resource_actions") orelse return error.InvalidP3AsyncManifest,
+    );
+    errdefer free_recursive_payload_actions(allocator, resource_actions);
+
+    try validate_recursive_payload(allocator, &source_type, measured, resource_actions);
+    return .{
+        .source_type = source_type,
+        .measured = measured,
+        .resource_actions = resource_actions,
+    };
+}
+
+fn parse_recursive_payload_type(
+    allocator: std.mem.Allocator,
+    value: std.json.Value,
+    depth: usize,
+) anyerror!wit_abi_types.AbiType {
+    const object = object_value(value) orelse return error.InvalidP3AsyncManifest;
+    const kind = string_value(object.get("kind")) orelse return error.InvalidP3AsyncManifest;
+
+    if (std.mem.eql(u8, kind, "scalar")) {
+        if (!object_has_only_fields(object, &.{ "kind", "scalar" })) return error.InvalidP3AsyncManifest;
+        const scalar_name = string_value(object.get("scalar")) orelse return error.InvalidP3AsyncManifest;
+        const scalar = std.meta.stringToEnum(wit_abi_types.ScalarKind, scalar_name) orelse return error.InvalidP3AsyncManifest;
+        return wit_abi_types.AbiType.scalar(allocator, scalar);
+    }
+    if (std.mem.eql(u8, kind, "text")) {
+        if (!object_has_only_fields(object, &.{"kind"})) return error.InvalidP3AsyncManifest;
+        return wit_abi_types.AbiType.text(allocator);
+    }
+    if (std.mem.eql(u8, kind, "resource")) {
+        if (!object_has_only_fields(object, &.{ "kind", "name", "mode" })) return error.InvalidP3AsyncManifest;
+        const name = string_value(object.get("name")) orelse return error.InvalidP3AsyncManifest;
+        const mode = parse_resource_mode(object.get("mode")) catch return error.InvalidP3AsyncManifest;
+        return wit_abi_types.AbiType.resource(allocator, name, mode) catch |err| return invalid_manifest_or_oom(err);
+    }
+    if (std.mem.eql(u8, kind, "result")) {
+        if (!object_has_only_fields(object, &.{ "kind", "ok", "err" })) return error.InvalidP3AsyncManifest;
+        var ok_type = try parse_recursive_payload_type(allocator, object.get("ok") orelse return error.InvalidP3AsyncManifest, depth + 1);
+        defer ok_type.deinit();
+        var error_type = try parse_recursive_payload_type(allocator, object.get("err") orelse return error.InvalidP3AsyncManifest, depth + 1);
+        defer error_type.deinit();
+        return wit_abi_types.AbiType.result(allocator, &ok_type, &error_type) catch |err| return invalid_manifest_or_oom(err);
+    }
+    if (std.mem.eql(u8, kind, "list")) {
+        if (!object_has_only_fields(object, &.{ "kind", "element" })) return error.InvalidP3AsyncManifest;
+        var element = try parse_recursive_payload_type(allocator, object.get("element") orelse return error.InvalidP3AsyncManifest, depth + 1);
+        defer element.deinit();
+        return wit_abi_types.AbiType.list(allocator, &element) catch |err| return invalid_manifest_or_oom(err);
+    }
+    if (std.mem.eql(u8, kind, "map")) {
+        if (!object_has_only_fields(object, &.{ "kind", "key", "value" })) return error.InvalidP3AsyncManifest;
+        var key = try parse_recursive_payload_type(allocator, object.get("key") orelse return error.InvalidP3AsyncManifest, depth + 1);
+        defer key.deinit();
+        var map_value = try parse_recursive_payload_type(allocator, object.get("value") orelse return error.InvalidP3AsyncManifest, depth + 1);
+        defer map_value.deinit();
+        return wit_abi_types.AbiType.map(allocator, &key, &map_value) catch |err| return invalid_manifest_or_oom(err);
+    }
+    if (std.mem.eql(u8, kind, "tuple")) {
+        if (!object_has_only_fields(object, &.{ "kind", "elements" })) return error.InvalidP3AsyncManifest;
+        const elements = array_value(object.get("elements")) orelse return error.InvalidP3AsyncManifest;
+        return parse_recursive_tuple_type(allocator, elements, depth);
+    }
+    if (std.mem.eql(u8, kind, "record")) {
+        if (!object_has_only_fields(object, &.{ "kind", "fields" })) return error.InvalidP3AsyncManifest;
+        const fields = array_value(object.get("fields")) orelse return error.InvalidP3AsyncManifest;
+        return parse_recursive_record_type(allocator, fields, depth);
+    }
+    return error.InvalidP3AsyncManifest;
+}
+
+fn parse_recursive_tuple_type(
+    allocator: std.mem.Allocator,
+    elements: std.json.Array,
+    depth: usize,
+) anyerror!wit_abi_types.AbiType {
+    if (elements.items.len == 0) return error.InvalidP3AsyncManifest;
+    const types = try allocator.alloc(wit_abi_types.AbiType, elements.items.len);
+    var initialized: usize = 0;
+    defer {
+        for (types[0..initialized]) |*item| item.deinit();
+        allocator.free(types);
+    }
+    for (elements.items, 0..) |value, index| {
+        types[index] = try parse_recursive_payload_type(allocator, value, depth + 1);
+        initialized += 1;
+    }
+
+    const pointers = try allocator.alloc(*const wit_abi_types.AbiType, types.len);
+    defer allocator.free(pointers);
+    for (types, 0..) |*item, index| pointers[index] = item;
+    return wit_abi_types.AbiType.tuple(allocator, pointers) catch |err| return invalid_manifest_or_oom(err);
+}
+
+fn parse_recursive_record_type(
+    allocator: std.mem.Allocator,
+    fields: std.json.Array,
+    depth: usize,
+) anyerror!wit_abi_types.AbiType {
+    if (fields.items.len == 0) return error.InvalidP3AsyncManifest;
+    const types = try allocator.alloc(wit_abi_types.AbiType, fields.items.len);
+    var initialized: usize = 0;
+    defer {
+        for (types[0..initialized]) |*item| item.deinit();
+        allocator.free(types);
+    }
+    const specs = try allocator.alloc(wit_abi_types.FieldSpec, fields.items.len);
+    defer allocator.free(specs);
+    for (fields.items, 0..) |value, index| {
+        const object = object_value(value) orelse return error.InvalidP3AsyncManifest;
+        if (!object_has_only_fields(object, &.{ "name", "type" })) return error.InvalidP3AsyncManifest;
+        const name = string_value(object.get("name")) orelse return error.InvalidP3AsyncManifest;
+        if (name.len == 0) return error.InvalidP3AsyncManifest;
+        types[index] = try parse_recursive_payload_type(allocator, object.get("type") orelse return error.InvalidP3AsyncManifest, depth + 1);
+        initialized += 1;
+        specs[index] = .{ .name = name, .value = &types[index] };
+    }
+    return wit_abi_types.AbiType.record(allocator, specs) catch |err| return invalid_manifest_or_oom(err);
+}
+
+fn parse_resource_mode(value: ?std.json.Value) !wit_abi_types.ResourceMode {
+    const text = string_value(value) orelse return error.InvalidP3AsyncManifest;
+    return std.meta.stringToEnum(wit_abi_types.ResourceMode, text) orelse error.InvalidP3AsyncManifest;
+}
+
+fn invalid_manifest_or_oom(err: anyerror) anyerror {
+    return if (err == error.OutOfMemory) error.OutOfMemory else error.InvalidP3AsyncManifest;
+}
+
+fn parse_recursive_payload_resource_actions(
+    allocator: std.mem.Allocator,
+    value: std.json.Value,
+) ![]const RecursivePayloadResourceAction {
+    const values = array_value(value) orelse return error.InvalidP3AsyncManifest;
+    const actions = try allocator.alloc(RecursivePayloadResourceAction, values.items.len);
+    var initialized: usize = 0;
+    errdefer free_recursive_payload_actions_prefix(allocator, actions, initialized);
+
+    for (values.items, 0..) |action_value, index| {
+        const object = object_value(action_value) orelse return error.InvalidP3AsyncManifest;
+        if (!object_has_only_fields(object, &.{ "path", "resource", "drop_import" })) return error.InvalidP3AsyncManifest;
+        const path = try parse_recursive_payload_path(allocator, object.get("path") orelse return error.InvalidP3AsyncManifest);
+        errdefer free_recursive_payload_path(allocator, path);
+        const resource = try duplicate_required(allocator, object.get("resource"));
+        errdefer allocator.free(resource);
+        const drop_import = try duplicate_required(allocator, object.get("drop_import"));
+        errdefer allocator.free(drop_import);
+        if (resource.len == 0 or drop_import.len == 0) return error.InvalidP3AsyncManifest;
+        actions[index] = .{ .path = path, .resource = resource, .drop_import = drop_import };
+        initialized += 1;
+    }
+    return actions;
+}
+
+fn parse_recursive_payload_path(
+    allocator: std.mem.Allocator,
+    value: std.json.Value,
+) ![]const []const u8 {
+    const values = array_value(value) orelse return error.InvalidP3AsyncManifest;
+    const path = try allocator.alloc([]const u8, values.items.len);
+    var initialized: usize = 0;
+    errdefer free_recursive_payload_path_prefix(allocator, path, initialized);
+    for (values.items, 0..) |value_item, index| {
+        const segment = string_value(value_item) orelse return error.InvalidP3AsyncManifest;
+        if (segment.len == 0) return error.InvalidP3AsyncManifest;
+        path[index] = try allocator.dupe(u8, segment);
+        initialized += 1;
+    }
+    return path;
+}
+
+fn free_recursive_payload_actions(allocator: std.mem.Allocator, actions: []const RecursivePayloadResourceAction) void {
+    free_recursive_payload_actions_prefix(allocator, actions, actions.len);
+}
+
+fn free_recursive_payload_actions_prefix(
+    allocator: std.mem.Allocator,
+    actions: []const RecursivePayloadResourceAction,
+    initialized: usize,
+) void {
+    for (actions[0..initialized]) |action| {
+        free_recursive_payload_path(allocator, action.path);
+        allocator.free(action.resource);
+        allocator.free(action.drop_import);
+    }
+    allocator.free(actions);
+}
+
+fn free_recursive_payload_path(allocator: std.mem.Allocator, path: []const []const u8) void {
+    free_recursive_payload_path_prefix(allocator, path, path.len);
+}
+
+fn free_recursive_payload_path_prefix(
+    allocator: std.mem.Allocator,
+    path: []const []const u8,
+    initialized: usize,
+) void {
+    for (path[0..initialized]) |segment| allocator.free(segment);
+    allocator.free(path);
+}
+
+fn parse_recursive_payload_node(
+    allocator: std.mem.Allocator,
+    value: std.json.Value,
+    depth: usize,
+) anyerror!marshal_types.MeasuredNode {
+    const object = object_value(value) orelse return error.InvalidP3AsyncManifest;
+    const kind = string_value(object.get("kind")) orelse return error.InvalidP3AsyncManifest;
+    const slot_indirect = try parse_recursive_optional_indirect(allocator, object.get("slot_indirect"));
+    errdefer free_recursive_indirect(allocator, slot_indirect);
+
+    if (std.mem.eql(u8, kind, "scalar")) {
+        if (!object_has_only_fields(object, &.{ "kind", "offset", "byte_size", "alignment", "core_type", "slot_indirect" })) {
+            return error.InvalidP3AsyncManifest;
+        }
+        return .{
+            .layout = .{ .scalar = .{
+                .offset = try required_u32_value(object.get("offset")),
+                .byte_size = try required_u32_value(object.get("byte_size")),
+                .alignment = try required_u32_value(object.get("alignment")),
+                .core_type = try parse_recursive_core_word(object.get("core_type")),
+            } },
+            .slot_indirect = slot_indirect,
+        };
+    }
+    if (std.mem.eql(u8, kind, "text")) {
+        if (!object_has_only_fields(object, &.{ "kind", "pointer_offset", "length_offset", "byte_size", "alignment", "allocation", "free", "slot_indirect" })) {
+            return error.InvalidP3AsyncManifest;
+        }
+        return .{
+            .layout = .{ .text = .{
+                .pointer_offset = try required_u32_value(object.get("pointer_offset")),
+                .length_offset = try required_u32_value(object.get("length_offset")),
+                .byte_size = try required_u32_value(object.get("byte_size")),
+                .alignment = try required_u32_value(object.get("alignment")),
+                .allocation = try parse_allocation_action(object.get("allocation")),
+                .free = try parse_free_action(object.get("free")),
+            } },
+            .slot_indirect = slot_indirect,
+        };
+    }
+    if (std.mem.eql(u8, kind, "list")) {
+        if (!object_has_only_fields(object, &.{
+            "kind",             "pointer_offset",    "length_offset", "element_byte_size",
+            "element_stride",   "element_alignment", "ticket_offset", "capacity",
+            "accepted_lengths", "allocation",        "free",          "element",
+            "slot_indirect",
+        })) return error.InvalidP3AsyncManifest;
+        const measurement = try parse_recursive_payload_list_measurement(allocator, object);
+        errdefer allocator.free(measurement.accepted_lengths);
+        const child = try parse_recursive_payload_node(
+            allocator,
+            object.get("element") orelse return error.InvalidP3AsyncManifest,
+            depth + 1,
+        );
+        errdefer free_recursive_payload_node(allocator, child);
+        const children = try allocator.alloc(marshal_types.MeasuredNode, 1);
+        children[0] = child;
+        return .{
+            .layout = .{ .list = measurement },
+            .children = children,
+            .slot_indirect = slot_indirect,
+        };
+    }
+    if (std.mem.eql(u8, kind, "byte_list")) {
+        if (!object_has_only_fields(object, &.{
+            "kind",           "pointer_offset",    "length_offset", "element_byte_size",
+            "element_stride", "element_alignment", "capacity",      "accepted_lengths",
+            "allocation",     "free",              "element",       "slot_indirect",
+        })) return error.InvalidP3AsyncManifest;
+        const measurement = try parse_recursive_payload_byte_list_measurement(allocator, object);
+        errdefer allocator.free(measurement.accepted_lengths);
+        const child = try parse_recursive_payload_node(
+            allocator,
+            object.get("element") orelse return error.InvalidP3AsyncManifest,
+            depth + 1,
+        );
+        errdefer free_recursive_payload_node(allocator, child);
+        const children = try allocator.alloc(marshal_types.MeasuredNode, 1);
+        children[0] = child;
+        return .{
+            .layout = .{ .byte_list = measurement },
+            .children = children,
+            .slot_indirect = slot_indirect,
+        };
+    }
+    if (std.mem.eql(u8, kind, "map")) {
+        if (!object_has_only_fields(object, &.{
+            "kind",           "pointer_offset",    "length_offset", "element_byte_size",
+            "element_stride", "element_alignment", "capacity",      "accepted_lengths",
+            "allocation",     "free",              "key",           "value",
+            "slot_indirect",
+        })) return error.InvalidP3AsyncManifest;
+        const accepted_lengths = try duplicate_u32_list(
+            allocator,
+            array_value(object.get("accepted_lengths")) orelse return error.InvalidP3AsyncManifest,
+        );
+        errdefer allocator.free(accepted_lengths);
+        const key = try parse_recursive_payload_map_field(
+            allocator,
+            object.get("key") orelse return error.InvalidP3AsyncManifest,
+            depth + 1,
+        );
+        errdefer {
+            free_recursive_indirect(allocator, key.measurement.indirect);
+            free_recursive_payload_node(allocator, key.node);
+        }
+        const map_value = try parse_recursive_payload_map_field(
+            allocator,
+            object.get("value") orelse return error.InvalidP3AsyncManifest,
+            depth + 1,
+        );
+        errdefer {
+            free_recursive_indirect(allocator, map_value.measurement.indirect);
+            free_recursive_payload_node(allocator, map_value.node);
+        }
+        const children = try allocator.alloc(marshal_types.MeasuredNode, 2);
+        errdefer allocator.free(children);
+        children[0] = key.node;
+        children[1] = map_value.node;
+        const measurement = wit_abi_layout.MapLayoutMeasurement{
+            .pointer_offset = try required_u32_value(object.get("pointer_offset")),
+            .length_offset = try required_u32_value(object.get("length_offset")),
+            .element_byte_size = try required_u32_value(object.get("element_byte_size")),
+            .element_stride = try required_u32_value(object.get("element_stride")),
+            .element_alignment = try required_u32_value(object.get("element_alignment")),
+            .key = key.measurement,
+            .value = map_value.measurement,
+            .capacity = try required_u32_value(object.get("capacity")),
+            .accepted_lengths = accepted_lengths,
+            .allocation = try parse_allocation_action(object.get("allocation")),
+            .free = try parse_free_action(object.get("free")),
+        };
+        return .{
+            .layout = .{ .map = measurement },
+            .children = children,
+            .slot_indirect = slot_indirect,
+        };
+    }
+    if (std.mem.eql(u8, kind, "variant")) {
+        if (!object_has_only_fields(object, &.{ "kind", "tag_offset", "payload_offset", "byte_size", "alignment", "indirect", "cases", "slot_indirect" })) {
+            return error.InvalidP3AsyncManifest;
+        }
+        const measurement = try parse_recursive_payload_variant_measurement(allocator, object, depth);
+        return .{
+            .layout = .{ .variant = measurement.layout },
+            .children = measurement.children,
+            .slot_indirect = slot_indirect,
+        };
+    }
+    if (std.mem.eql(u8, kind, "tuple")) {
+        if (!object_has_only_fields(object, &.{ "kind", "byte_size", "alignment", "indirect", "fields", "slot_indirect" })) {
+            return error.InvalidP3AsyncManifest;
+        }
+        const measurement = try parse_recursive_payload_tuple_measurement(allocator, object, depth);
+        errdefer free_recursive_payload_layout(allocator, .{ .tuple = measurement.layout });
+        return .{
+            .layout = .{ .tuple = measurement.layout },
+            .children = measurement.children,
+            .slot_indirect = slot_indirect,
+        };
+    }
+    if (std.mem.eql(u8, kind, "record")) {
+        if (!object_has_only_fields(object, &.{ "kind", "byte_size", "alignment", "indirect", "fields", "slot_indirect" })) {
+            return error.InvalidP3AsyncManifest;
+        }
+        const measurement = try parse_recursive_payload_record_measurement(allocator, object, depth);
+        errdefer free_recursive_payload_layout(allocator, .{ .record = measurement.layout });
+        return .{
+            .layout = .{ .record = measurement.layout },
+            .children = measurement.children,
+            .slot_indirect = slot_indirect,
+        };
+    }
+    return error.InvalidP3AsyncManifest;
+}
+
+const RecursivePayloadVariantMeasurement = struct {
+    layout: wit_abi_layout.VariantMeasurement,
+    children: []marshal_types.MeasuredNode,
+};
+
+fn parse_recursive_payload_variant_measurement(
+    allocator: std.mem.Allocator,
+    object: std.json.ObjectMap,
+    depth: usize,
+) !RecursivePayloadVariantMeasurement {
+    const values = array_value(object.get("cases")) orelse return error.InvalidP3AsyncManifest;
+    if (values.items.len == 0) return error.InvalidP3AsyncManifest;
+
+    const cases = try allocator.alloc(wit_abi_layout.VariantCaseMeasurement, values.items.len);
+    var initialized_cases: usize = 0;
+    errdefer {
+        for (cases[0..initialized_cases]) |case| allocator.free(case.name);
+        allocator.free(cases);
+    }
+
+    var children = std.ArrayList(marshal_types.MeasuredNode).empty;
+    errdefer {
+        for (children.items) |child| free_recursive_payload_node(allocator, child);
+        children.deinit(allocator);
+    }
+
+    for (values.items, 0..) |value, index| {
+        const case_object = object_value(value) orelse return error.InvalidP3AsyncManifest;
+        if (!object_has_only_fields(case_object, &.{ "name", "tag", "payload_required", "payload", "node" })) {
+            return error.InvalidP3AsyncManifest;
+        }
+        const name = try duplicate_required(allocator, case_object.get("name"));
+        errdefer allocator.free(name);
+        const tag = try required_u32_value(case_object.get("tag"));
+        const payload_required = switch (case_object.get("payload_required") orelse return error.InvalidP3AsyncManifest) {
+            .bool => |required| required,
+            else => return error.InvalidP3AsyncManifest,
+        };
+        const payload_value = case_object.get("payload") orelse return error.InvalidP3AsyncManifest;
+        const payload: ?wit_abi_layout.PayloadMeasurement = switch (payload_value) {
+            .null => null,
+            .object => |payload_object| blk: {
+                if (!object_has_only_fields(payload_object, &.{ "offset", "byte_size", "alignment", "core_type" })) {
+                    return error.InvalidP3AsyncManifest;
+                }
+                break :blk .{
+                    .offset = try required_u32_value(payload_object.get("offset")),
+                    .byte_size = try required_u32_value(payload_object.get("byte_size")),
+                    .alignment = try required_u32_value(payload_object.get("alignment")),
+                    .core_type = try parse_recursive_core_word(payload_object.get("core_type")),
+                };
+            },
+            else => return error.InvalidP3AsyncManifest,
+        };
+        const node_value = case_object.get("node") orelse return error.InvalidP3AsyncManifest;
+        if (payload) |measurement| {
+            if (!payload_required) return error.InvalidP3AsyncManifest;
+            const child = try parse_recursive_payload_node(allocator, node_value, depth + 1);
+            errdefer free_recursive_payload_node(allocator, child);
+            try children.append(allocator, child);
+            _ = measurement;
+        } else if (payload_required) {
+            return error.InvalidP3AsyncManifest;
+        } else if (node_value != .null) {
+            return error.InvalidP3AsyncManifest;
+        }
+        cases[index] = .{
+            .name = name,
+            .tag = tag,
+            .payload_required = payload_required,
+            .payload = payload,
+        };
+        initialized_cases += 1;
+    }
+
+    const tag_offset = try required_u32_value(object.get("tag_offset"));
+    const payload_offset = try required_u32_value(object.get("payload_offset"));
+    const byte_size = try required_u32_value(object.get("byte_size"));
+    const alignment = try required_u32_value(object.get("alignment"));
+    const indirect = try parse_recursive_optional_indirect(allocator, object.get("indirect"));
+    errdefer free_recursive_indirect(allocator, indirect);
+    const owned_children = try children.toOwnedSlice(allocator);
+    return .{
+        .layout = .{
+            .tag_offset = tag_offset,
+            .payload_offset = payload_offset,
+            .byte_size = byte_size,
+            .alignment = alignment,
+            .indirect = indirect,
+            .cases = cases,
+        },
+        .children = owned_children,
+    };
+}
+
+fn parse_recursive_payload_list_measurement(
+    allocator: std.mem.Allocator,
+    object: std.json.ObjectMap,
+) !wit_abi_layout.ListLayoutMeasurement {
+    const accepted_lengths = try duplicate_u32_list(
+        allocator,
+        array_value(object.get("accepted_lengths")) orelse return error.InvalidP3AsyncManifest,
+    );
+    errdefer allocator.free(accepted_lengths);
+    return .{
+        .pointer_offset = try required_u32_value(object.get("pointer_offset")),
+        .length_offset = try required_u32_value(object.get("length_offset")),
+        .element_byte_size = try required_u32_value(object.get("element_byte_size")),
+        .element_stride = try required_u32_value(object.get("element_stride")),
+        .element_alignment = try required_u32_value(object.get("element_alignment")),
+        .ticket_offset = try required_u32_value(object.get("ticket_offset")),
+        .capacity = try required_u32_value(object.get("capacity")),
+        .accepted_lengths = accepted_lengths,
+        .allocation = try parse_allocation_action(object.get("allocation")),
+        .free = try parse_free_action(object.get("free")),
+    };
+}
+
+fn parse_recursive_payload_byte_list_measurement(
+    allocator: std.mem.Allocator,
+    object: std.json.ObjectMap,
+) !wit_abi_layout.ByteListLayoutMeasurement {
+    const accepted_lengths = try duplicate_u32_list(
+        allocator,
+        array_value(object.get("accepted_lengths")) orelse return error.InvalidP3AsyncManifest,
+    );
+    errdefer allocator.free(accepted_lengths);
+    return .{
+        .pointer_offset = try required_u32_value(object.get("pointer_offset")),
+        .length_offset = try required_u32_value(object.get("length_offset")),
+        .element_byte_size = try required_u32_value(object.get("element_byte_size")),
+        .element_stride = try required_u32_value(object.get("element_stride")),
+        .element_alignment = try required_u32_value(object.get("element_alignment")),
+        .capacity = try required_u32_value(object.get("capacity")),
+        .accepted_lengths = accepted_lengths,
+        .allocation = try parse_allocation_action(object.get("allocation")),
+        .free = try parse_free_action(object.get("free")),
+    };
+}
+
+const RecursivePayloadMapField = struct {
+    measurement: wit_abi_layout.MapFieldMeasurement,
+    node: marshal_types.MeasuredNode,
+};
+
+fn parse_recursive_payload_map_field(
+    allocator: std.mem.Allocator,
+    value: std.json.Value,
+    depth: usize,
+) anyerror!RecursivePayloadMapField {
+    const object = object_value(value) orelse return error.InvalidP3AsyncManifest;
+    if (!object_has_only_fields(object, &.{ "offset", "byte_size", "alignment", "indirect", "node" })) {
+        return error.InvalidP3AsyncManifest;
+    }
+    const indirect = try parse_recursive_optional_indirect(allocator, object.get("indirect"));
+    errdefer free_recursive_indirect(allocator, indirect);
+    const node = try parse_recursive_payload_node(
+        allocator,
+        object.get("node") orelse return error.InvalidP3AsyncManifest,
+        depth,
+    );
+    errdefer free_recursive_payload_node(allocator, node);
+    return .{
+        .measurement = .{
+            .offset = try required_u32_value(object.get("offset")),
+            .byte_size = try required_u32_value(object.get("byte_size")),
+            .alignment = try required_u32_value(object.get("alignment")),
+            .indirect = indirect,
+        },
+        .node = node,
+    };
+}
+
+const RecursivePayloadTupleMeasurement = struct {
+    layout: wit_abi_layout.TupleMeasurement,
+    children: []const marshal_types.MeasuredNode,
+};
+
+fn parse_recursive_payload_tuple_measurement(
+    allocator: std.mem.Allocator,
+    object: std.json.ObjectMap,
+    depth: usize,
+) anyerror!RecursivePayloadTupleMeasurement {
+    const indirect = try parse_recursive_optional_indirect(allocator, object.get("indirect"));
+    errdefer free_recursive_indirect(allocator, indirect);
+    const values = array_value(object.get("fields")) orelse return error.InvalidP3AsyncManifest;
+    const fields = try allocator.alloc(wit_abi_layout.TupleFieldMeasurement, values.items.len);
+    var initialized: usize = 0;
+    errdefer {
+        for (fields[0..initialized]) |field| free_recursive_indirect(allocator, field.indirect);
+        allocator.free(fields);
+    }
+    const children = try allocator.alloc(marshal_types.MeasuredNode, values.items.len);
+    var children_initialized: usize = 0;
+    errdefer {
+        for (children[0..children_initialized]) |child| free_recursive_payload_node(allocator, child);
+        allocator.free(children);
+    }
+
+    for (values.items, 0..) |field_value, index| {
+        const field_object = object_value(field_value) orelse return error.InvalidP3AsyncManifest;
+        if (!object_has_only_fields(field_object, &.{ "offset", "byte_size", "alignment", "indirect", "node" })) {
+            return error.InvalidP3AsyncManifest;
+        }
+        const field_indirect = try parse_recursive_optional_indirect(allocator, field_object.get("indirect"));
+        errdefer free_recursive_indirect(allocator, field_indirect);
+        const child = try parse_recursive_payload_node(
+            allocator,
+            field_object.get("node") orelse return error.InvalidP3AsyncManifest,
+            depth + 1,
+        );
+        errdefer free_recursive_payload_node(allocator, child);
+        fields[index] = .{
+            .offset = try required_u32_value(field_object.get("offset")),
+            .byte_size = try required_u32_value(field_object.get("byte_size")),
+            .alignment = try required_u32_value(field_object.get("alignment")),
+            .indirect = field_indirect,
+        };
+        children[index] = child;
+        initialized += 1;
+        children_initialized += 1;
+    }
+    return .{
+        .layout = .{
+            .byte_size = try required_u32_value(object.get("byte_size")),
+            .alignment = try required_u32_value(object.get("alignment")),
+            .fields = fields,
+            .indirect = indirect,
+        },
+        .children = children,
+    };
+}
+
+const RecursivePayloadRecordMeasurement = struct {
+    layout: wit_abi_layout.RecordMeasurement,
+    children: []const marshal_types.MeasuredNode,
+};
+
+fn parse_recursive_payload_record_measurement(
+    allocator: std.mem.Allocator,
+    object: std.json.ObjectMap,
+    depth: usize,
+) anyerror!RecursivePayloadRecordMeasurement {
+    const indirect = try parse_recursive_optional_indirect(allocator, object.get("indirect"));
+    errdefer free_recursive_indirect(allocator, indirect);
+    const values = array_value(object.get("fields")) orelse return error.InvalidP3AsyncManifest;
+    const fields = try allocator.alloc(wit_abi_layout.FieldMeasurement, values.items.len);
+    var initialized: usize = 0;
+    errdefer {
+        for (fields[0..initialized]) |field| {
+            allocator.free(field.name);
+            free_recursive_indirect(allocator, field.indirect);
+        }
+        allocator.free(fields);
+    }
+    const children = try allocator.alloc(marshal_types.MeasuredNode, values.items.len);
+    var children_initialized: usize = 0;
+    errdefer {
+        for (children[0..children_initialized]) |child| free_recursive_payload_node(allocator, child);
+        allocator.free(children);
+    }
+
+    for (values.items, 0..) |field_value, index| {
+        const field_object = object_value(field_value) orelse return error.InvalidP3AsyncManifest;
+        if (!object_has_only_fields(field_object, &.{ "name", "offset", "byte_size", "alignment", "indirect", "node" })) {
+            return error.InvalidP3AsyncManifest;
+        }
+        const name_value = string_value(field_object.get("name")) orelse return error.InvalidP3AsyncManifest;
+        if (name_value.len == 0) return error.InvalidP3AsyncManifest;
+        const name = try allocator.dupe(u8, name_value);
+        errdefer allocator.free(name);
+        const field_indirect = try parse_recursive_optional_indirect(allocator, field_object.get("indirect"));
+        errdefer free_recursive_indirect(allocator, field_indirect);
+        const child = try parse_recursive_payload_node(
+            allocator,
+            field_object.get("node") orelse return error.InvalidP3AsyncManifest,
+            depth + 1,
+        );
+        errdefer free_recursive_payload_node(allocator, child);
+        fields[index] = .{
+            .name = name,
+            .offset = try required_u32_value(field_object.get("offset")),
+            .byte_size = try required_u32_value(field_object.get("byte_size")),
+            .alignment = try required_u32_value(field_object.get("alignment")),
+            .indirect = field_indirect,
+        };
+        children[index] = child;
+        initialized += 1;
+        children_initialized += 1;
+    }
+    return .{
+        .layout = .{
+            .byte_size = try required_u32_value(object.get("byte_size")),
+            .alignment = try required_u32_value(object.get("alignment")),
+            .fields = fields,
+            .indirect = indirect,
+        },
+        .children = children,
+    };
+}
+
+fn parse_recursive_optional_indirect(
+    allocator: std.mem.Allocator,
+    value: ?std.json.Value,
+) !?wit_abi_layout.IndirectMeasurement {
+    const actual = value orelse return null;
+    if (actual == .null) return null;
+    const object = object_value(actual) orelse return error.InvalidP3AsyncManifest;
+    if (!object_has_only_fields(object, &.{ "core_words", "allocation", "free" })) return error.InvalidP3AsyncManifest;
+    const raw_words = array_value(object.get("core_words")) orelse return error.InvalidP3AsyncManifest;
+    if (raw_words.items.len == 0) return error.InvalidP3AsyncManifest;
+    const words = try allocator.alloc(wit_abi_layout.CoreWord, raw_words.items.len);
+    errdefer allocator.free(words);
+    for (raw_words.items, words) |raw_word, *word| word.* = try parse_recursive_core_word(raw_word);
+    const allocation = try parse_allocation_action(object.get("allocation"));
+    const free = try parse_free_action(object.get("free"));
+    if (allocation == .none or free == .none) return error.InvalidP3AsyncManifest;
+    return .{ .core_words = words, .allocation = allocation, .free = free };
+}
+
+fn parse_recursive_core_word(value: ?std.json.Value) !wit_abi_layout.CoreWord {
+    const text = string_value(value) orelse return error.InvalidP3AsyncManifest;
+    return std.meta.stringToEnum(wit_abi_layout.CoreWord, text) orelse error.InvalidP3AsyncManifest;
+}
+
+fn validate_recursive_payload(
+    allocator: std.mem.Allocator,
+    source_type: *const wit_abi_types.AbiType,
+    measured: marshal_types.MeasuredNode,
+    resource_actions: []const RecursivePayloadResourceAction,
+) !void {
+    source_type.validate() catch return error.InvalidP3AsyncManifest;
+    try validate_recursive_payload_node(allocator, source_type, measured, 0);
+
+    if (recursive_resource_count(source_type) != resource_actions.len) return error.InvalidP3AsyncManifest;
+    for (resource_actions, 0..) |action, index| {
+        for (resource_actions[0..index]) |previous| {
+            if (same_recursive_path(previous.path, action.path)) return error.InvalidP3AsyncManifest;
+        }
+        const resource_type = recursive_type_at_path(source_type, action.path) orelse return error.InvalidP3AsyncManifest;
+        if (resource_type.kind() != .resource or
+            resource_type.resource_mode() != .own or
+            !std.mem.eql(u8, resource_type.resource_name() orelse return error.InvalidP3AsyncManifest, action.resource) or
+            !record_drop_import_matches(action.drop_import, action.resource))
+        {
+            return error.InvalidP3AsyncManifest;
+        }
+    }
+}
+
+pub fn validate_recursive_payload_canonical(
+    allocator: std.mem.Allocator,
+    payload: *const RecursivePayloadCanonical,
+) !void {
+    try validate_recursive_payload(allocator, &payload.source_type, payload.measured, payload.resource_actions);
+}
+
+fn validate_recursive_payload_node(
+    allocator: std.mem.Allocator,
+    source: *const wit_abi_types.AbiType,
+    measured: marshal_types.MeasuredNode,
+    depth: usize,
+) !void {
+    if (measured.slot_indirect) |indirect| try validate_recursive_indirect(indirect);
+
+    switch (source.kind()) {
+        .scalar => {
+            const scalar = switch (measured.layout) {
+                .scalar => |facts| facts,
+                else => return error.InvalidP3AsyncManifest,
+            };
+            var plan = wit_abi_layout.LayoutPlan.scalar(
+                allocator,
+                source,
+                .{
+                    .offset = scalar.offset,
+                    .byte_size = scalar.byte_size,
+                    .alignment = scalar.alignment,
+                    .core_type = scalar.core_type,
+                },
+            ) catch |err| return invalid_manifest_or_oom(err);
+            defer plan.deinit();
+            if (measured.children.len != 0) return error.InvalidP3AsyncManifest;
+        },
+        .resource => {
+            const scalar = switch (measured.layout) {
+                .scalar => |facts| facts,
+                else => return error.InvalidP3AsyncManifest,
+            };
+            if (scalar.core_type != .i32 or scalar.byte_size != 4 or scalar.alignment != 4 or scalar.offset % 4 != 0 or
+                measured.children.len != 0) return error.InvalidP3AsyncManifest;
+        },
+        .text => {
+            const text = switch (measured.layout) {
+                .text => |facts| facts,
+                else => return error.InvalidP3AsyncManifest,
+            };
+            _ = wit_abi_layout.TextLayoutPlan.init(allocator, source, text) catch |err| return invalid_manifest_or_oom(err);
+            if (measured.children.len != 0) return error.InvalidP3AsyncManifest;
+        },
+        .list => {
+            const element = source.list_element() orelse return error.InvalidP3AsyncManifest;
+            if (measured.children.len != 1) return error.InvalidP3AsyncManifest;
+            const child = measured.children[0];
+            switch (measured.layout) {
+                .list => |facts| {
+                    var plan = wit_abi_layout.ListLayoutPlan.init_generic(allocator, source, facts) catch |err|
+                        return invalid_manifest_or_oom(err);
+                    defer plan.deinit();
+                    try validate_recursive_element_slot(facts.element_byte_size, facts.element_alignment, child);
+                },
+                .byte_list => |facts| {
+                    var plan = wit_abi_layout.ByteListLayoutPlan.init(allocator, source, facts) catch |err|
+                        return invalid_manifest_or_oom(err);
+                    defer plan.deinit();
+                    try validate_recursive_element_slot(facts.element_byte_size, facts.element_alignment, child);
+                },
+                else => return error.InvalidP3AsyncManifest,
+            }
+            try validate_recursive_payload_node(allocator, element, child, depth + 1);
+        },
+        .map => {
+            const key = source.map_key() orelse return error.InvalidP3AsyncManifest;
+            const map_value = source.map_value() orelse return error.InvalidP3AsyncManifest;
+            const facts = switch (measured.layout) {
+                .map => |layout| layout,
+                else => return error.InvalidP3AsyncManifest,
+            };
+            var plan = wit_abi_layout.MapLayoutPlan.init(allocator, source, facts) catch |err|
+                return invalid_manifest_or_oom(err);
+            defer plan.deinit();
+            if (measured.children.len != 2) return error.InvalidP3AsyncManifest;
+            try validate_recursive_field_slot(facts.key.byte_size, facts.key.alignment, facts.key.indirect, measured.children[0]);
+            try validate_recursive_field_slot(facts.value.byte_size, facts.value.alignment, facts.value.indirect, measured.children[1]);
+            try validate_recursive_payload_node(allocator, key, measured.children[0], depth + 1);
+            try validate_recursive_payload_node(allocator, map_value, measured.children[1], depth + 1);
+        },
+        .record => {
+            const facts = switch (measured.layout) {
+                .record => |layout| layout,
+                else => return error.InvalidP3AsyncManifest,
+            };
+            var plan = wit_abi_layout.LayoutPlan.record(allocator, source, facts) catch |err|
+                return invalid_manifest_or_oom(err);
+            defer plan.deinit();
+            const field_count = source.record_field_count() orelse return error.InvalidP3AsyncManifest;
+            if (measured.children.len != field_count or facts.fields.len != field_count) return error.InvalidP3AsyncManifest;
+            try validate_non_overlapping_record_fields(facts.fields);
+            for (0..field_count) |index| {
+                const field = source.record_field_at(index) orelse return error.InvalidP3AsyncManifest;
+                const measured_field = facts.fields[index];
+                if (!std.mem.eql(u8, field.name, measured_field.name)) return error.InvalidP3AsyncManifest;
+                try validate_recursive_field_slot(
+                    measured_field.byte_size,
+                    measured_field.alignment,
+                    measured_field.indirect,
+                    measured.children[index],
+                );
+                try validate_recursive_payload_node(allocator, field.value, measured.children[index], depth + 1);
+            }
+        },
+        .tuple => {
+            const facts = switch (measured.layout) {
+                .tuple => |layout| layout,
+                else => return error.InvalidP3AsyncManifest,
+            };
+            var plan = wit_abi_layout.LayoutPlan.tuple(allocator, source, facts) catch |err|
+                return invalid_manifest_or_oom(err);
+            defer plan.deinit();
+            const field_count = source.tuple_element_count() orelse return error.InvalidP3AsyncManifest;
+            if (measured.children.len != field_count or facts.fields.len != field_count) return error.InvalidP3AsyncManifest;
+            for (0..field_count) |index| {
+                const child_type = source.tuple_element_at(index) orelse return error.InvalidP3AsyncManifest;
+                const field = facts.fields[index];
+                try validate_recursive_field_slot(field.byte_size, field.alignment, field.indirect, measured.children[index]);
+                try validate_recursive_payload_node(allocator, child_type, measured.children[index], depth + 1);
+            }
+        },
+        .option, .result, .variant => {
+            const facts = switch (measured.layout) {
+                .variant => |layout| layout,
+                else => return error.InvalidP3AsyncManifest,
+            };
+            var plan = wit_abi_layout.LayoutPlan.variant(allocator, source, facts) catch |err|
+                return invalid_manifest_or_oom(err);
+            defer plan.deinit();
+            var child_index: usize = 0;
+            const case_count = switch (source.kind()) {
+                .option, .result => 2,
+                .variant => source.variant_case_count() orelse return error.InvalidP3AsyncManifest,
+                else => return error.InvalidP3AsyncManifest,
+            };
+            for (0..case_count) |index| {
+                const payload = recursive_variant_payload(source, index) orelse continue;
+                if (child_index >= measured.children.len) return error.InvalidP3AsyncManifest;
+                const payload_layout = facts.cases[index].payload orelse return error.InvalidP3AsyncManifest;
+                const child = measured.children[child_index];
+                try validate_recursive_element_slot(payload_layout.byte_size, payload_layout.alignment, child);
+                try validate_recursive_payload_node(allocator, payload, child, depth + 1);
+                child_index += 1;
+            }
+            if (child_index != measured.children.len) return error.InvalidP3AsyncManifest;
+        },
+        .unit => return error.InvalidP3AsyncManifest,
+    }
+}
+
+fn validate_recursive_element_slot(
+    byte_size: u32,
+    alignment: u32,
+    child: marshal_types.MeasuredNode,
+) !void {
+    const slot_size, const slot_alignment = try recursive_physical_size_alignment(child);
+    if (byte_size != slot_size or alignment != slot_alignment) return error.InvalidP3AsyncManifest;
+}
+
+fn validate_recursive_field_slot(
+    byte_size: u32,
+    alignment: u32,
+    indirect: ?wit_abi_layout.IndirectMeasurement,
+    child: marshal_types.MeasuredNode,
+) !void {
+    if (child.slot_indirect != null) return error.InvalidP3AsyncManifest;
+    if (indirect) |facts| {
+        try validate_recursive_indirect(facts);
+        if (byte_size != 4 or alignment != 4) return error.InvalidP3AsyncManifest;
+        return;
+    }
+    const slot_size, const slot_alignment = try recursive_physical_size_alignment(child);
+    if (byte_size != slot_size or alignment != slot_alignment) return error.InvalidP3AsyncManifest;
+}
+
+fn recursive_physical_size_alignment(node: marshal_types.MeasuredNode) !struct { u32, u32 } {
+    if (node.slot_indirect != null) return .{ 4, 4 };
+    return switch (node.layout) {
+        .scalar => |facts| .{ facts.byte_size, facts.alignment },
+        .text => |facts| .{ facts.byte_size, facts.alignment },
+        .list, .byte_list, .map => .{ 8, 4 },
+        .record => |facts| .{ facts.byte_size, facts.alignment },
+        .tuple => |facts| .{ facts.byte_size, facts.alignment },
+        .variant => |facts| .{ facts.byte_size, facts.alignment },
+    };
+}
+
+fn validate_recursive_indirect(indirect: wit_abi_layout.IndirectMeasurement) !void {
+    if (indirect.core_words.len == 0 or indirect.allocation == .none or indirect.free == .none) {
+        return error.InvalidP3AsyncManifest;
+    }
+}
+
+fn validate_non_overlapping_record_fields(fields: []const wit_abi_layout.FieldMeasurement) !void {
+    for (fields, 0..) |field, index| {
+        const field_end = @as(u64, field.offset) + field.byte_size;
+        for (fields[0..index]) |previous| {
+            const previous_end = @as(u64, previous.offset) + previous.byte_size;
+            if (@as(u64, field.offset) < previous_end and @as(u64, previous.offset) < field_end) {
+                return error.InvalidP3AsyncManifest;
+            }
+        }
+    }
+}
+
+fn recursive_resource_count(source: *const wit_abi_types.AbiType) usize {
+    return switch (source.kind()) {
+        .resource => 1,
+        .list => recursive_resource_count(source.list_element().?),
+        .map => recursive_resource_count(source.map_key().?) + recursive_resource_count(source.map_value().?),
+        .option => if (source.option_value()) |payload| recursive_resource_count(payload) else 0,
+        .result => (if (source.result_ok()) |payload| recursive_resource_count(payload) else 0) +
+            (if (source.result_err()) |payload| recursive_resource_count(payload) else 0),
+        .variant => blk: {
+            var count: usize = 0;
+            for (0..source.variant_case_count().?) |index| {
+                if (source.variant_case_at(index).?.payload) |payload| count += recursive_resource_count(payload);
+            }
+            break :blk count;
+        },
+        .tuple => blk: {
+            var count: usize = 0;
+            for (0..source.tuple_element_count().?) |index| count += recursive_resource_count(source.tuple_element_at(index).?);
+            break :blk count;
+        },
+        .record => blk: {
+            var count: usize = 0;
+            for (0..source.record_field_count().?) |index| count += recursive_resource_count(source.record_field_at(index).?.value);
+            break :blk count;
+        },
+        .unit, .scalar, .text => 0,
+    };
+}
+
+fn recursive_variant_payload(source: *const wit_abi_types.AbiType, index: usize) ?*const wit_abi_types.AbiType {
+    return switch (source.kind()) {
+        .option => if (index == 1) source.option_value() else null,
+        .result => if (index == 0) source.result_ok() else if (index == 1) source.result_err() else null,
+        .variant => source.variant_case_at(index).?.payload,
+        else => null,
+    };
+}
+
+fn recursive_type_at_path(
+    source: *const wit_abi_types.AbiType,
+    path: []const []const u8,
+) ?*const wit_abi_types.AbiType {
+    var current = source;
+    for (path) |segment| {
+        current = switch (current.kind()) {
+            .list => if (std.mem.eql(u8, segment, "element")) current.list_element() orelse return null else return null,
+            .map => if (std.mem.eql(u8, segment, "key"))
+                current.map_key() orelse return null
+            else if (std.mem.eql(u8, segment, "value"))
+                current.map_value() orelse return null
+            else
+                return null,
+            .option => if (std.mem.eql(u8, segment, "some")) current.option_value() orelse return null else return null,
+            .result => if (std.mem.eql(u8, segment, "ok"))
+                current.result_ok() orelse return null
+            else if (std.mem.eql(u8, segment, "err"))
+                current.result_err() orelse return null
+            else
+                return null,
+            .variant => blk: {
+                const count = current.variant_case_count() orelse return null;
+                var payload: ?*const wit_abi_types.AbiType = null;
+                for (0..count) |index| {
+                    const variant_case = current.variant_case_at(index) orelse continue;
+                    if (std.mem.eql(u8, variant_case.name, segment)) {
+                        payload = variant_case.payload;
+                        break;
+                    }
+                }
+                break :blk payload orelse return null;
+            },
+            .tuple => blk: {
+                const index = std.fmt.parseInt(usize, segment, 10) catch return null;
+                break :blk current.tuple_element_at(index) orelse return null;
+            },
+            .record => blk: {
+                const count = current.record_field_count() orelse return null;
+                var field_value: ?*const wit_abi_types.AbiType = null;
+                for (0..count) |index| {
+                    const field = current.record_field_at(index) orelse continue;
+                    if (std.mem.eql(u8, field.name, segment)) {
+                        field_value = field.value;
+                        break;
+                    }
+                }
+                break :blk field_value orelse return null;
+            },
+            else => return null,
+        };
+    }
+    return current;
+}
+
+fn same_recursive_path(lhs: []const []const u8, rhs: []const []const u8) bool {
+    if (lhs.len != rhs.len) return false;
+    for (lhs, rhs) |left, right| {
+        if (!std.mem.eql(u8, left, right)) return false;
+    }
+    return true;
+}
+
+fn parse_recursive_map_measurement(allocator: std.mem.Allocator, value: std.json.Value) !wit_abi_layout.MapLayoutMeasurement {
+    const object = object_value(value) orelse return error.InvalidP3AsyncManifest;
+    if (!object_has_only_fields(object, &.{ "pointer_offset", "length_offset", "element_byte_size", "element_stride", "element_alignment", "key", "value", "capacity", "accepted_lengths", "allocation", "free" })) {
+        return error.InvalidP3AsyncManifest;
+    }
+    const accepted_lengths = try duplicate_u32_list(allocator, array_value(object.get("accepted_lengths")) orelse return error.InvalidP3AsyncManifest);
+    errdefer allocator.free(accepted_lengths);
+    return .{
+        .pointer_offset = try required_u32_value(object.get("pointer_offset")),
+        .length_offset = try required_u32_value(object.get("length_offset")),
+        .element_byte_size = try required_u32_value(object.get("element_byte_size")),
+        .element_stride = try required_u32_value(object.get("element_stride")),
+        .element_alignment = try required_u32_value(object.get("element_alignment")),
+        .key = try parse_recursive_map_field(object.get("key") orelse return error.InvalidP3AsyncManifest),
+        .value = try parse_recursive_map_field(object.get("value") orelse return error.InvalidP3AsyncManifest),
+        .capacity = try required_u32_value(object.get("capacity")),
+        .accepted_lengths = accepted_lengths,
+        .allocation = try parse_allocation_action(object.get("allocation")),
+        .free = try parse_free_action(object.get("free")),
+    };
+}
+
+fn parse_recursive_map_field(value: std.json.Value) !wit_abi_layout.MapFieldMeasurement {
+    const object = object_value(value) orelse return error.InvalidP3AsyncManifest;
+    if (!object_has_only_fields(object, &.{ "offset", "byte_size", "alignment" })) return error.InvalidP3AsyncManifest;
+    return .{
+        .offset = try required_u32_value(object.get("offset")),
+        .byte_size = try required_u32_value(object.get("byte_size")),
+        .alignment = try required_u32_value(object.get("alignment")),
+    };
+}
+
+fn parse_recursive_tuple_measurement(allocator: std.mem.Allocator, value: std.json.Value) !wit_abi_layout.TupleMeasurement {
+    const object = object_value(value) orelse return error.InvalidP3AsyncManifest;
+    if (!object_has_only_fields(object, &.{ "byte_size", "alignment", "fields" })) return error.InvalidP3AsyncManifest;
+    const values = array_value(object.get("fields")) orelse return error.InvalidP3AsyncManifest;
+    const fields = try allocator.alloc(wit_abi_layout.TupleFieldMeasurement, values.items.len);
+    errdefer allocator.free(fields);
+    for (values.items, fields) |field_value, *field| {
+        const field_object = object_value(field_value) orelse return error.InvalidP3AsyncManifest;
+        if (!object_has_only_fields(field_object, &.{ "offset", "byte_size", "alignment" })) return error.InvalidP3AsyncManifest;
+        field.* = .{
+            .offset = try required_u32_value(field_object.get("offset")),
+            .byte_size = try required_u32_value(field_object.get("byte_size")),
+            .alignment = try required_u32_value(field_object.get("alignment")),
+        };
+    }
+    return .{
+        .byte_size = try required_u32_value(object.get("byte_size")),
+        .alignment = try required_u32_value(object.get("alignment")),
+        .fields = fields,
+    };
+}
+
+fn parse_recursive_list_measurement(allocator: std.mem.Allocator, value: std.json.Value) !wit_abi_layout.ListLayoutMeasurement {
+    const object = object_value(value) orelse return error.InvalidP3AsyncManifest;
+    if (!object_has_only_fields(object, &.{ "pointer_offset", "length_offset", "element_byte_size", "element_stride", "element_alignment", "ticket_offset", "capacity", "accepted_lengths", "allocation", "free" })) {
+        return error.InvalidP3AsyncManifest;
+    }
+    const accepted_lengths = try duplicate_u32_list(allocator, array_value(object.get("accepted_lengths")) orelse return error.InvalidP3AsyncManifest);
+    errdefer allocator.free(accepted_lengths);
+    return .{
+        .pointer_offset = try required_u32_value(object.get("pointer_offset")),
+        .length_offset = try required_u32_value(object.get("length_offset")),
+        .element_byte_size = try required_u32_value(object.get("element_byte_size")),
+        .element_stride = try required_u32_value(object.get("element_stride")),
+        .element_alignment = try required_u32_value(object.get("element_alignment")),
+        .ticket_offset = try required_u32_value(object.get("ticket_offset")),
+        .capacity = try required_u32_value(object.get("capacity")),
+        .accepted_lengths = accepted_lengths,
+        .allocation = try parse_allocation_action(object.get("allocation")),
+        .free = try parse_free_action(object.get("free")),
+    };
+}
+
 fn parse_scalar_list_producer_canonical(allocator: std.mem.Allocator, value: std.json.Value) !ScalarListProducerCanonical {
     const object = object_value(value) orelse return error.InvalidP3AsyncManifest;
     if (!object_has_only_fields(object, &.{ "stream_capacity", "runtime_count_param", "runtime_max", "terminal" })) {
@@ -1908,7 +3258,7 @@ fn parse_scalar_list_producer_canonical(allocator: std.mem.Allocator, value: std
     };
 }
 
-fn parse_producer_canonical(allocator: std.mem.Allocator, value: std.json.Value) !ProducerCanonical {
+fn parse_producer_canonical(allocator: std.mem.Allocator, value: std.json.Value, measured_payload: bool) !ProducerCanonical {
     const object = object_value(value) orelse return error.InvalidP3AsyncManifest;
     const source_module = try duplicate_required(allocator, object.get("source_module"));
     errdefer allocator.free(source_module);
@@ -1950,7 +3300,7 @@ fn parse_producer_canonical(allocator: std.mem.Allocator, value: std.json.Value)
         break :blk try duplicate_u32_list(allocator, array_value(raw) orelse return error.InvalidP3AsyncManifest);
     } else null;
     errdefer if (batch_lengths) |values| allocator.free(values);
-    if (source_module.len == 0 or source_import_name.len == 0 or resource_drop_import.len == 0 or terminal.len == 0) {
+    if (source_module.len == 0 or source_import_name.len == 0 or (!measured_payload and resource_drop_import.len == 0) or terminal.len == 0) {
         return error.InvalidP3AsyncManifest;
     }
     for (source_core_params) |param| if (!is_core_scalar(param)) return error.InvalidP3AsyncManifest;
@@ -2029,7 +3379,8 @@ fn parse_parameterized_owned_record_pair_producer_canonical(
     errdefer free_string_list(allocator, producer_core_results);
 
     if (source_module.len == 0 or source_import_name.len == 0 or resource_drop_import.len == 0 or
-        terminal.len == 0 or runtime_mode_param.len == 0 or left_seed_param.len == 0 or right_seed_param.len == 0) {
+        terminal.len == 0 or runtime_mode_param.len == 0 or left_seed_param.len == 0 or right_seed_param.len == 0)
+    {
         return error.InvalidP3AsyncManifest;
     }
     for (source_core_params) |param| if (!is_core_scalar(param)) return error.InvalidP3AsyncManifest;
@@ -2617,8 +3968,8 @@ fn valid_owned_record_stream_producer_descriptor(descriptor: Descriptor) ?OwnedR
         !std.mem.eql(u8, stream.element, "resource-entry") or
         !std.mem.eql(u8, producer.source_module, "do:g6-2-owned-record-producer/source@0.1.0") or
         !std.mem.eql(u8, producer.source_import_name, "make-ticket") or
-        !equal_core_types(producer.source_core_params, &.{ "i32" }) or
-        !equal_core_types(producer.source_core_results, &.{ "i32" }) or
+        !equal_core_types(producer.source_core_params, &.{"i32"}) or
+        !equal_core_types(producer.source_core_results, &.{"i32"}) or
         !std.mem.eql(u8, producer.resource_drop_import, "[resource-drop]ticket") or
         producer.stream_capacity != 1 or
         !std.mem.eql(u8, producer.terminal, "task-return") or
@@ -2629,13 +3980,13 @@ fn valid_owned_record_stream_producer_descriptor(descriptor: Descriptor) ?OwnedR
         producer.batch_count != null or
         producer.batch_lengths != null) return null;
 
-    if (!valid_named_stream_operation(stream.new, "[stream-new-0]consume-via-stream", &.{}, &.{ "i64" }) or
-        !valid_named_stream_operation(stream.cancel_read, "[stream-cancel-read-0]consume-via-stream", &.{ "i32" }, &.{ "i32" }) or
-        !valid_named_stream_operation(stream.cancel_write, "[stream-cancel-write-0]consume-via-stream", &.{ "i32" }, &.{ "i32" }) or
-        !valid_named_stream_operation(stream.drop_readable, "[stream-drop-readable-0]consume-via-stream", &.{ "i32" }, &.{}) or
-        !valid_named_stream_operation(stream.drop_writable, "[stream-drop-writable-0]consume-via-stream", &.{ "i32" }, &.{}) or
-        !valid_named_stream_operation(stream.read, "[async-lower][stream-read-0]consume-via-stream", &.{ "i32", "i32", "i32" }, &.{ "i32" }) or
-        !valid_named_stream_operation(stream.write, "[async-lower][stream-write-0]consume-via-stream", &.{ "i32", "i32", "i32" }, &.{ "i32" })) return null;
+    if (!valid_named_stream_operation(stream.new, "[stream-new-0]consume-via-stream", &.{}, &.{"i64"}) or
+        !valid_named_stream_operation(stream.cancel_read, "[stream-cancel-read-0]consume-via-stream", &.{"i32"}, &.{"i32"}) or
+        !valid_named_stream_operation(stream.cancel_write, "[stream-cancel-write-0]consume-via-stream", &.{"i32"}, &.{"i32"}) or
+        !valid_named_stream_operation(stream.drop_readable, "[stream-drop-readable-0]consume-via-stream", &.{"i32"}, &.{}) or
+        !valid_named_stream_operation(stream.drop_writable, "[stream-drop-writable-0]consume-via-stream", &.{"i32"}, &.{}) or
+        !valid_named_stream_operation(stream.read, "[async-lower][stream-read-0]consume-via-stream", &.{ "i32", "i32", "i32" }, &.{"i32"}) or
+        !valid_named_stream_operation(stream.write, "[async-lower][stream-write-0]consume-via-stream", &.{ "i32", "i32", "i32" }, &.{"i32"})) return null;
 
     return .{
         .element = stream.element,
@@ -2671,7 +4022,7 @@ fn valid_mixed_owned_record_stream_producer_descriptor(descriptor: Descriptor) ?
         !std.mem.eql(u8, descriptor.wit.world, "owned-record-mixed-producer") or
         !std.mem.eql(u8, descriptor.wit.parameter, "data") or
         !equal_core_types(descriptor.canonical.core_params, &.{ "i32", "i32" }) or
-        !equal_core_types(descriptor.canonical.core_results, &.{ "i32" }) or
+        !equal_core_types(descriptor.canonical.core_results, &.{"i32"}) or
         !equal_core_types(descriptor.canonical.completion_params, &.{ "i32", "i32" }) or
         !std.mem.eql(u8, descriptor.canonical.completion, "task-return") or
         !std.mem.eql(u8, descriptor.canonical.async_import_module, "do:g6-2-owned-record-mixed-producer/sink@0.1.0") or
@@ -2693,8 +4044,8 @@ fn valid_mixed_owned_record_stream_producer_descriptor(descriptor: Descriptor) ?
         !std.mem.eql(u8, stream.element, "mixed-entry") or
         !std.mem.eql(u8, producer.source_module, "do:g6-2-owned-record-mixed-producer/source@0.1.0") or
         !std.mem.eql(u8, producer.source_import_name, "make-ticket") or
-        !equal_core_types(producer.source_core_params, &.{ "i32" }) or
-        !equal_core_types(producer.source_core_results, &.{ "i32" }) or
+        !equal_core_types(producer.source_core_params, &.{"i32"}) or
+        !equal_core_types(producer.source_core_results, &.{"i32"}) or
         !std.mem.eql(u8, producer.resource_drop_import, "[resource-drop]ticket") or
         producer.stream_capacity != 1 or
         !std.mem.eql(u8, producer.terminal, "task-return") or
@@ -2705,13 +4056,13 @@ fn valid_mixed_owned_record_stream_producer_descriptor(descriptor: Descriptor) ?
         producer.batch_count != null or
         producer.batch_lengths != null) return null;
 
-    if (!valid_named_stream_operation(stream.new, "[stream-new-0]consume-via-stream", &.{}, &.{ "i64" }) or
-        !valid_named_stream_operation(stream.cancel_read, "[stream-cancel-read-0]consume-via-stream", &.{ "i32" }, &.{ "i32" }) or
-        !valid_named_stream_operation(stream.cancel_write, "[stream-cancel-write-0]consume-via-stream", &.{ "i32" }, &.{ "i32" }) or
-        !valid_named_stream_operation(stream.drop_readable, "[stream-drop-readable-0]consume-via-stream", &.{ "i32" }, &.{}) or
-        !valid_named_stream_operation(stream.drop_writable, "[stream-drop-writable-0]consume-via-stream", &.{ "i32" }, &.{}) or
-        !valid_named_stream_operation(stream.read, "[async-lower][stream-read-0]consume-via-stream", &.{ "i32", "i32", "i32" }, &.{ "i32" }) or
-        !valid_named_stream_operation(stream.write, "[async-lower][stream-write-0]consume-via-stream", &.{ "i32", "i32", "i32" }, &.{ "i32" })) return null;
+    if (!valid_named_stream_operation(stream.new, "[stream-new-0]consume-via-stream", &.{}, &.{"i64"}) or
+        !valid_named_stream_operation(stream.cancel_read, "[stream-cancel-read-0]consume-via-stream", &.{"i32"}, &.{"i32"}) or
+        !valid_named_stream_operation(stream.cancel_write, "[stream-cancel-write-0]consume-via-stream", &.{"i32"}, &.{"i32"}) or
+        !valid_named_stream_operation(stream.drop_readable, "[stream-drop-readable-0]consume-via-stream", &.{"i32"}, &.{}) or
+        !valid_named_stream_operation(stream.drop_writable, "[stream-drop-writable-0]consume-via-stream", &.{"i32"}, &.{}) or
+        !valid_named_stream_operation(stream.read, "[async-lower][stream-read-0]consume-via-stream", &.{ "i32", "i32", "i32" }, &.{"i32"}) or
+        !valid_named_stream_operation(stream.write, "[async-lower][stream-write-0]consume-via-stream", &.{ "i32", "i32", "i32" }, &.{"i32"})) return null;
 
     return .{
         .element = stream.element,
@@ -2747,7 +4098,7 @@ fn valid_owned_record_pair_stream_producer_descriptor(descriptor: Descriptor) ?O
         !std.mem.eql(u8, descriptor.wit.world, "owned-record-pair-producer") or
         !std.mem.eql(u8, descriptor.wit.parameter, "data") or
         !equal_core_types(descriptor.canonical.core_params, &.{ "i32", "i32" }) or
-        !equal_core_types(descriptor.canonical.core_results, &.{ "i32" }) or
+        !equal_core_types(descriptor.canonical.core_results, &.{"i32"}) or
         !equal_core_types(descriptor.canonical.completion_params, &.{ "i32", "i32" }) or
         !std.mem.eql(u8, descriptor.canonical.completion, "task-return") or
         !std.mem.eql(u8, descriptor.canonical.async_import_module, "do:g6-2-owned-record-pair-producer/sink@0.1.0") or
@@ -2769,8 +4120,8 @@ fn valid_owned_record_pair_stream_producer_descriptor(descriptor: Descriptor) ?O
         !std.mem.eql(u8, stream.element, "resource-pair") or
         !std.mem.eql(u8, producer.source_module, "do:g6-2-owned-record-pair-producer/source@0.1.0") or
         !std.mem.eql(u8, producer.source_import_name, "make-ticket") or
-        !equal_core_types(producer.source_core_params, &.{ "i32" }) or
-        !equal_core_types(producer.source_core_results, &.{ "i32" }) or
+        !equal_core_types(producer.source_core_params, &.{"i32"}) or
+        !equal_core_types(producer.source_core_results, &.{"i32"}) or
         !std.mem.eql(u8, producer.resource_drop_import, "[resource-drop]ticket") or
         producer.stream_capacity != 1 or
         !std.mem.eql(u8, producer.terminal, "task-return") or
@@ -2781,13 +4132,13 @@ fn valid_owned_record_pair_stream_producer_descriptor(descriptor: Descriptor) ?O
         producer.batch_count != null or
         producer.batch_lengths != null) return null;
 
-    if (!valid_named_stream_operation(stream.new, "[stream-new-0]consume-via-stream", &.{}, &.{ "i64" }) or
-        !valid_named_stream_operation(stream.cancel_read, "[stream-cancel-read-0]consume-via-stream", &.{ "i32" }, &.{ "i32" }) or
-        !valid_named_stream_operation(stream.cancel_write, "[stream-cancel-write-0]consume-via-stream", &.{ "i32" }, &.{ "i32" }) or
-        !valid_named_stream_operation(stream.drop_readable, "[stream-drop-readable-0]consume-via-stream", &.{ "i32" }, &.{}) or
-        !valid_named_stream_operation(stream.drop_writable, "[stream-drop-writable-0]consume-via-stream", &.{ "i32" }, &.{}) or
-        !valid_named_stream_operation(stream.read, "[async-lower][stream-read-0]consume-via-stream", &.{ "i32", "i32", "i32" }, &.{ "i32" }) or
-        !valid_named_stream_operation(stream.write, "[async-lower][stream-write-0]consume-via-stream", &.{ "i32", "i32", "i32" }, &.{ "i32" })) return null;
+    if (!valid_named_stream_operation(stream.new, "[stream-new-0]consume-via-stream", &.{}, &.{"i64"}) or
+        !valid_named_stream_operation(stream.cancel_read, "[stream-cancel-read-0]consume-via-stream", &.{"i32"}, &.{"i32"}) or
+        !valid_named_stream_operation(stream.cancel_write, "[stream-cancel-write-0]consume-via-stream", &.{"i32"}, &.{"i32"}) or
+        !valid_named_stream_operation(stream.drop_readable, "[stream-drop-readable-0]consume-via-stream", &.{"i32"}, &.{}) or
+        !valid_named_stream_operation(stream.drop_writable, "[stream-drop-writable-0]consume-via-stream", &.{"i32"}, &.{}) or
+        !valid_named_stream_operation(stream.read, "[async-lower][stream-read-0]consume-via-stream", &.{ "i32", "i32", "i32" }, &.{"i32"}) or
+        !valid_named_stream_operation(stream.write, "[async-lower][stream-write-0]consume-via-stream", &.{ "i32", "i32", "i32" }, &.{"i32"})) return null;
 
     return .{
         .element = stream.element,
@@ -2815,7 +4166,7 @@ fn valid_owned_record_triple_stream_producer_descriptor(descriptor: Descriptor) 
         !std.mem.eql(u8, descriptor.wit.package, "do:g6-2-owned-record-triple-producer@0.1.0") or
         !std.mem.eql(u8, descriptor.wit.interface, "sink") or !std.mem.eql(u8, descriptor.wit.operation, "consume-via-stream") or
         !std.mem.eql(u8, descriptor.wit.world, "owned-record-triple-producer") or !std.mem.eql(u8, descriptor.wit.parameter, "data") or
-        !equal_core_types(descriptor.canonical.core_params, &.{ "i32", "i32" }) or !equal_core_types(descriptor.canonical.core_results, &.{ "i32" }) or
+        !equal_core_types(descriptor.canonical.core_params, &.{ "i32", "i32" }) or !equal_core_types(descriptor.canonical.core_results, &.{"i32"}) or
         !equal_core_types(descriptor.canonical.completion_params, &.{ "i32", "i32" }) or !std.mem.eql(u8, descriptor.canonical.completion, "task-return") or
         !std.mem.eql(u8, descriptor.canonical.async_import_module, "do:g6-2-owned-record-triple-producer/sink@0.1.0") or
         !std.mem.eql(u8, descriptor.canonical.async_import_name, "[async-lower]consume-via-stream") or
@@ -2827,18 +4178,18 @@ fn valid_owned_record_triple_stream_producer_descriptor(descriptor: Descriptor) 
         descriptor.canonical.ticket_drop_import != null or !valid_triple_ticket_record_layout(record_layout) or
         !std.mem.eql(u8, stream.element, "resource-triple") or
         !std.mem.eql(u8, producer.source_module, "do:g6-2-owned-record-triple-producer/source@0.1.0") or
-        !std.mem.eql(u8, producer.source_import_name, "make-ticket") or !equal_core_types(producer.source_core_params, &.{ "i32" }) or
-        !equal_core_types(producer.source_core_results, &.{ "i32" }) or !std.mem.eql(u8, producer.resource_drop_import, "[resource-drop]ticket") or
+        !std.mem.eql(u8, producer.source_import_name, "make-ticket") or !equal_core_types(producer.source_core_params, &.{"i32"}) or
+        !equal_core_types(producer.source_core_results, &.{"i32"}) or !std.mem.eql(u8, producer.resource_drop_import, "[resource-drop]ticket") or
         producer.stream_capacity != 1 or !std.mem.eql(u8, producer.terminal, "task-return") or producer.runtime_count_param != null or
         producer.runtime_max != null or producer.runtime_mode_param == null or !std.mem.eql(u8, producer.runtime_mode_param.?, "u32") or
         producer.batch_count != null or producer.batch_lengths != null) return null;
-    if (!valid_named_stream_operation(stream.new, "[stream-new-0]consume-via-stream", &.{}, &.{ "i64" }) or
-        !valid_named_stream_operation(stream.cancel_read, "[stream-cancel-read-0]consume-via-stream", &.{ "i32" }, &.{ "i32" }) or
-        !valid_named_stream_operation(stream.cancel_write, "[stream-cancel-write-0]consume-via-stream", &.{ "i32" }, &.{ "i32" }) or
-        !valid_named_stream_operation(stream.drop_readable, "[stream-drop-readable-0]consume-via-stream", &.{ "i32" }, &.{}) or
-        !valid_named_stream_operation(stream.drop_writable, "[stream-drop-writable-0]consume-via-stream", &.{ "i32" }, &.{}) or
-        !valid_named_stream_operation(stream.read, "[async-lower][stream-read-0]consume-via-stream", &.{ "i32", "i32", "i32" }, &.{ "i32" }) or
-        !valid_named_stream_operation(stream.write, "[async-lower][stream-write-0]consume-via-stream", &.{ "i32", "i32", "i32" }, &.{ "i32" })) return null;
+    if (!valid_named_stream_operation(stream.new, "[stream-new-0]consume-via-stream", &.{}, &.{"i64"}) or
+        !valid_named_stream_operation(stream.cancel_read, "[stream-cancel-read-0]consume-via-stream", &.{"i32"}, &.{"i32"}) or
+        !valid_named_stream_operation(stream.cancel_write, "[stream-cancel-write-0]consume-via-stream", &.{"i32"}, &.{"i32"}) or
+        !valid_named_stream_operation(stream.drop_readable, "[stream-drop-readable-0]consume-via-stream", &.{"i32"}, &.{}) or
+        !valid_named_stream_operation(stream.drop_writable, "[stream-drop-writable-0]consume-via-stream", &.{"i32"}, &.{}) or
+        !valid_named_stream_operation(stream.read, "[async-lower][stream-read-0]consume-via-stream", &.{ "i32", "i32", "i32" }, &.{"i32"}) or
+        !valid_named_stream_operation(stream.write, "[async-lower][stream-write-0]consume-via-stream", &.{ "i32", "i32", "i32" }, &.{"i32"})) return null;
     return .{ .element = stream.element, .stream_index = 0, .method = .{ .import_name = descriptor.canonical.async_import_name, .core_params = descriptor.canonical.core_params, .core_results = descriptor.canonical.core_results }, .stream = stream, .record_layout = record_layout, .producer = producer };
 }
 
@@ -2856,7 +4207,7 @@ fn valid_owned_record_nested_stream_producer_descriptor(descriptor: Descriptor) 
         !std.mem.eql(u8, descriptor.wit.interface, "sink") or !std.mem.eql(u8, descriptor.wit.operation, "consume-via-stream") or
         !std.mem.eql(u8, descriptor.wit.world, "owned-record-nested-producer") or !std.mem.eql(u8, descriptor.wit.parameter, "data") or
         !equal_core_types(descriptor.canonical.core_params, &.{ "i32", "i32" }) or
-        !equal_core_types(descriptor.canonical.core_results, &.{ "i32" }) or
+        !equal_core_types(descriptor.canonical.core_results, &.{"i32"}) or
         !equal_core_types(descriptor.canonical.completion_params, &.{ "i32", "i32" }) or
         !std.mem.eql(u8, descriptor.canonical.completion, "task-return") or
         !std.mem.eql(u8, descriptor.canonical.async_import_module, "do:g6-2-owned-record-nested-producer/sink@0.1.0") or
@@ -2871,19 +4222,19 @@ fn valid_owned_record_nested_stream_producer_descriptor(descriptor: Descriptor) 
         !valid_owned_nested_ticket_record_layout(record_layout) or !std.mem.eql(u8, stream.element, "outer") or
         !std.mem.eql(u8, producer.source_module, "do:g6-2-owned-record-nested-producer/source@0.1.0") or
         !std.mem.eql(u8, producer.source_import_name, "make-ticket") or
-        !equal_core_types(producer.source_core_params, &.{ "i32" }) or
-        !equal_core_types(producer.source_core_results, &.{ "i32" }) or
+        !equal_core_types(producer.source_core_params, &.{"i32"}) or
+        !equal_core_types(producer.source_core_results, &.{"i32"}) or
         !std.mem.eql(u8, producer.resource_drop_import, "[resource-drop]ticket") or
         producer.stream_capacity != 1 or !std.mem.eql(u8, producer.terminal, "task-return") or
         producer.runtime_count_param != null or producer.runtime_max != null or producer.runtime_mode_param == null or
         !std.mem.eql(u8, producer.runtime_mode_param.?, "u32") or producer.batch_count != null or producer.batch_lengths != null) return null;
-    if (!valid_named_stream_operation(stream.new, "[stream-new-0]consume-via-stream", &.{}, &.{ "i64" }) or
-        !valid_named_stream_operation(stream.cancel_read, "[stream-cancel-read-0]consume-via-stream", &.{ "i32" }, &.{ "i32" }) or
-        !valid_named_stream_operation(stream.cancel_write, "[stream-cancel-write-0]consume-via-stream", &.{ "i32" }, &.{ "i32" }) or
-        !valid_named_stream_operation(stream.drop_readable, "[stream-drop-readable-0]consume-via-stream", &.{ "i32" }, &.{}) or
-        !valid_named_stream_operation(stream.drop_writable, "[stream-drop-writable-0]consume-via-stream", &.{ "i32" }, &.{}) or
-        !valid_named_stream_operation(stream.read, "[async-lower][stream-read-0]consume-via-stream", &.{ "i32", "i32", "i32" }, &.{ "i32" }) or
-        !valid_named_stream_operation(stream.write, "[async-lower][stream-write-0]consume-via-stream", &.{ "i32", "i32", "i32" }, &.{ "i32" })) return null;
+    if (!valid_named_stream_operation(stream.new, "[stream-new-0]consume-via-stream", &.{}, &.{"i64"}) or
+        !valid_named_stream_operation(stream.cancel_read, "[stream-cancel-read-0]consume-via-stream", &.{"i32"}, &.{"i32"}) or
+        !valid_named_stream_operation(stream.cancel_write, "[stream-cancel-write-0]consume-via-stream", &.{"i32"}, &.{"i32"}) or
+        !valid_named_stream_operation(stream.drop_readable, "[stream-drop-readable-0]consume-via-stream", &.{"i32"}, &.{}) or
+        !valid_named_stream_operation(stream.drop_writable, "[stream-drop-writable-0]consume-via-stream", &.{"i32"}, &.{}) or
+        !valid_named_stream_operation(stream.read, "[async-lower][stream-read-0]consume-via-stream", &.{ "i32", "i32", "i32" }, &.{"i32"}) or
+        !valid_named_stream_operation(stream.write, "[async-lower][stream-write-0]consume-via-stream", &.{ "i32", "i32", "i32" }, &.{"i32"})) return null;
     return .{ .element = stream.element, .stream_index = 0, .method = .{ .import_name = descriptor.canonical.async_import_name, .core_params = descriptor.canonical.core_params, .core_results = descriptor.canonical.core_results }, .stream = stream, .record_layout = record_layout, .producer = producer };
 }
 
@@ -2907,7 +4258,7 @@ fn valid_parameterized_owned_record_pair_stream_producer_descriptor(descriptor: 
         !std.mem.eql(u8, descriptor.wit.world, "owned-record-pair-parameterized-producer") or
         !std.mem.eql(u8, descriptor.wit.parameter, "data") or
         !equal_core_types(descriptor.canonical.core_params, &.{ "i32", "i32" }) or
-        !equal_core_types(descriptor.canonical.core_results, &.{ "i32" }) or
+        !equal_core_types(descriptor.canonical.core_results, &.{"i32"}) or
         !equal_core_types(descriptor.canonical.completion_params, &.{ "i32", "i32" }) or
         !std.mem.eql(u8, descriptor.canonical.completion, "task-return") or
         !std.mem.eql(u8, descriptor.canonical.async_import_module, "do:g6-2-owned-record-pair-parameterized-producer/sink@0.1.0") or
@@ -2930,8 +4281,8 @@ fn valid_parameterized_owned_record_pair_stream_producer_descriptor(descriptor: 
         !std.mem.eql(u8, stream.element, "resource-pair") or
         !std.mem.eql(u8, producer.source_module, "do:g6-2-owned-record-pair-parameterized-producer/source@0.1.0") or
         !std.mem.eql(u8, producer.source_import_name, "make-ticket") or
-        !equal_core_types(producer.source_core_params, &.{ "i32" }) or
-        !equal_core_types(producer.source_core_results, &.{ "i32" }) or
+        !equal_core_types(producer.source_core_params, &.{"i32"}) or
+        !equal_core_types(producer.source_core_results, &.{"i32"}) or
         !std.mem.eql(u8, producer.resource_drop_import, "[resource-drop]ticket") or
         producer.stream_capacity != 1 or
         !std.mem.eql(u8, producer.terminal, "task-return") or
@@ -2939,15 +4290,15 @@ fn valid_parameterized_owned_record_pair_stream_producer_descriptor(descriptor: 
         !std.mem.eql(u8, producer.left_seed_param, "u32") or
         !std.mem.eql(u8, producer.right_seed_param, "u32") or
         !equal_core_types(producer.producer_core_params, &.{ "i32", "i32", "i32" }) or
-        !equal_core_types(producer.producer_core_results, &.{ "i32" })) return null;
+        !equal_core_types(producer.producer_core_results, &.{"i32"})) return null;
 
-    if (!valid_named_stream_operation(stream.new, "[stream-new-0]consume-via-stream", &.{}, &.{ "i64" }) or
-        !valid_named_stream_operation(stream.cancel_read, "[stream-cancel-read-0]consume-via-stream", &.{ "i32" }, &.{ "i32" }) or
-        !valid_named_stream_operation(stream.cancel_write, "[stream-cancel-write-0]consume-via-stream", &.{ "i32" }, &.{ "i32" }) or
-        !valid_named_stream_operation(stream.drop_readable, "[stream-drop-readable-0]consume-via-stream", &.{ "i32" }, &.{}) or
-        !valid_named_stream_operation(stream.drop_writable, "[stream-drop-writable-0]consume-via-stream", &.{ "i32" }, &.{}) or
-        !valid_named_stream_operation(stream.read, "[async-lower][stream-read-0]consume-via-stream", &.{ "i32", "i32", "i32" }, &.{ "i32" }) or
-        !valid_named_stream_operation(stream.write, "[async-lower][stream-write-0]consume-via-stream", &.{ "i32", "i32", "i32" }, &.{ "i32" })) return null;
+    if (!valid_named_stream_operation(stream.new, "[stream-new-0]consume-via-stream", &.{}, &.{"i64"}) or
+        !valid_named_stream_operation(stream.cancel_read, "[stream-cancel-read-0]consume-via-stream", &.{"i32"}, &.{"i32"}) or
+        !valid_named_stream_operation(stream.cancel_write, "[stream-cancel-write-0]consume-via-stream", &.{"i32"}, &.{"i32"}) or
+        !valid_named_stream_operation(stream.drop_readable, "[stream-drop-readable-0]consume-via-stream", &.{"i32"}, &.{}) or
+        !valid_named_stream_operation(stream.drop_writable, "[stream-drop-writable-0]consume-via-stream", &.{"i32"}, &.{}) or
+        !valid_named_stream_operation(stream.read, "[async-lower][stream-read-0]consume-via-stream", &.{ "i32", "i32", "i32" }, &.{"i32"}) or
+        !valid_named_stream_operation(stream.write, "[async-lower][stream-write-0]consume-via-stream", &.{ "i32", "i32", "i32" }, &.{"i32"})) return null;
 
     return .{
         .element = stream.element,
@@ -3037,14 +4388,14 @@ fn valid_record_resource_list_owned_record_stream_producer_descriptor(descriptor
         descriptor.resource != null or
         !std.mem.eql(u8, descriptor.result, "Result<nil,error-code>") or
         descriptor.wit_sha256 == null or
-        !std.mem.eql(u8, descriptor.wit_sha256.?, "cf7d047069cd9b30066debc88ce8edc159c9d2a90a310e56e384bb42c19cd6eb") or
+        !std.mem.eql(u8, descriptor.wit_sha256.?, "8feb303ff5150142314a3b8b0aab59c4ca1b177b3f2981eaaa68bed38470ea88") or
         !std.mem.eql(u8, descriptor.wit.package, "do:g6-2-owned-record-list-producer@0.1.0") or
         !std.mem.eql(u8, descriptor.wit.interface, "sink") or
         !std.mem.eql(u8, descriptor.wit.operation, "consume-via-stream") or
         !std.mem.eql(u8, descriptor.wit.world, "owned-record-list-producer") or
         !std.mem.eql(u8, descriptor.wit.parameter, "data") or
         !equal_core_types(descriptor.canonical.core_params, &.{ "i32", "i32" }) or
-        !equal_core_types(descriptor.canonical.core_results, &.{ "i32" }) or
+        !equal_core_types(descriptor.canonical.core_results, &.{"i32"}) or
         !equal_core_types(descriptor.canonical.completion_params, &.{ "i32", "i32" }) or
         !std.mem.eql(u8, descriptor.canonical.completion, "task-return") or
         !std.mem.eql(u8, descriptor.canonical.async_import_module, "do:g6-2-owned-record-list-producer/sink@0.1.0") or
@@ -3067,9 +4418,9 @@ fn valid_record_resource_list_owned_record_stream_producer_descriptor(descriptor
         !valid_record_list_layout(record_list_layout) or
         !std.mem.eql(u8, stream.element, "list-entry") or
         !std.mem.eql(u8, producer.source_module, "do:g6-2-owned-record-list-producer/source@0.1.0") or
-        !std.mem.eql(u8, producer.source_import_name, "make-ticket") or
-        !equal_core_types(producer.source_core_params, &.{ "i32" }) or
-        !equal_core_types(producer.source_core_results, &.{ "i32" }) or
+        !std.mem.eql(u8, producer.source_import_name, "make-entry") or
+        !equal_core_types(producer.source_core_params, &.{ "i32", "i32" }) or
+        !equal_core_types(producer.source_core_results, &.{}) or
         !std.mem.eql(u8, producer.resource_drop_import, "[resource-drop]ticket") or
         producer.stream_capacity != 1 or
         !std.mem.eql(u8, producer.terminal, "task-return") or
@@ -3080,13 +4431,13 @@ fn valid_record_resource_list_owned_record_stream_producer_descriptor(descriptor
         producer.batch_count != null or
         producer.batch_lengths != null) return null;
 
-    if (!valid_named_stream_operation(stream.new, "[stream-new-0]consume-via-stream", &.{}, &.{ "i64" }) or
-        !valid_named_stream_operation(stream.cancel_read, "[stream-cancel-read-0]consume-via-stream", &.{ "i32" }, &.{ "i32" }) or
-        !valid_named_stream_operation(stream.cancel_write, "[stream-cancel-write-0]consume-via-stream", &.{ "i32" }, &.{ "i32" }) or
-        !valid_named_stream_operation(stream.drop_readable, "[stream-drop-readable-0]consume-via-stream", &.{ "i32" }, &.{}) or
-        !valid_named_stream_operation(stream.drop_writable, "[stream-drop-writable-0]consume-via-stream", &.{ "i32" }, &.{}) or
-        !valid_named_stream_operation(stream.read, "[async-lower][stream-read-0]consume-via-stream", &.{ "i32", "i32", "i32" }, &.{ "i32" }) or
-        !valid_named_stream_operation(stream.write, "[async-lower][stream-write-0]consume-via-stream", &.{ "i32", "i32", "i32" }, &.{ "i32" })) return null;
+    if (!valid_named_stream_operation(stream.new, "[stream-new-0]consume-via-stream", &.{}, &.{"i64"}) or
+        !valid_named_stream_operation(stream.cancel_read, "[stream-cancel-read-0]consume-via-stream", &.{"i32"}, &.{"i32"}) or
+        !valid_named_stream_operation(stream.cancel_write, "[stream-cancel-write-0]consume-via-stream", &.{"i32"}, &.{"i32"}) or
+        !valid_named_stream_operation(stream.drop_readable, "[stream-drop-readable-0]consume-via-stream", &.{"i32"}, &.{}) or
+        !valid_named_stream_operation(stream.drop_writable, "[stream-drop-writable-0]consume-via-stream", &.{"i32"}, &.{}) or
+        !valid_named_stream_operation(stream.read, "[async-lower][stream-read-0]consume-via-stream", &.{ "i32", "i32", "i32" }, &.{"i32"}) or
+        !valid_named_stream_operation(stream.write, "[async-lower][stream-write-0]consume-via-stream", &.{ "i32", "i32", "i32" }, &.{"i32"})) return null;
 
     return .{
         .element = stream.element,
@@ -3099,6 +4450,57 @@ fn valid_record_resource_list_owned_record_stream_producer_descriptor(descriptor
         .stream = stream,
         .record_layout = record_layout,
         .record_list_layout = record_list_layout,
+        .producer = producer,
+    };
+}
+
+fn valid_recursive_record_stream_producer_descriptor(descriptor: Descriptor) ?RecursiveRecordStreamProducerShape {
+    const stream = descriptor.canonical.stream orelse return null;
+    const producer = descriptor.canonical.producer orelse return null;
+    if (descriptor.canonical.recursive_payload == null or
+        descriptor.params.len != 1 or
+        !std.mem.startsWith(u8, descriptor.params[0], "stream<") or
+        !std.mem.endsWith(u8, descriptor.params[0], ">") or
+        !std.mem.eql(u8, descriptor.params[0][7 .. descriptor.params[0].len - 1], stream.element) or
+        descriptor.resource != null or
+        !std.mem.eql(u8, descriptor.result, "Result<nil,error-code>") or
+        descriptor.wit_sha256 == null or descriptor.wit_sha256.?.len != 64 or
+        !std.mem.eql(u8, descriptor.wit.package, descriptor.locator) or
+        !std.mem.eql(u8, descriptor.member, "consume-via-stream") or
+        !std.mem.eql(u8, descriptor.wit.interface, "sink") or
+        !std.mem.eql(u8, descriptor.wit.operation, descriptor.member) or
+        !std.mem.eql(u8, descriptor.wit.parameter, "data") or
+        !equal_core_types(descriptor.canonical.core_params, &.{ "i32", "i32" }) or
+        !equal_core_types(descriptor.canonical.core_results, &.{"i32"}) or
+        !equal_core_types(descriptor.canonical.completion_params, &.{ "i32", "i32" }) or
+        !std.mem.eql(u8, descriptor.canonical.completion, "task-return") or
+        !std.mem.eql(u8, descriptor.canonical.async_import_name, "[async-lower]consume-via-stream") or
+        producer.stream_capacity != 1 or
+        !std.mem.eql(u8, producer.terminal, "task-return") or
+        producer.runtime_count_param != null or producer.runtime_max != null or
+        !std.mem.eql(u8, producer.runtime_mode_param orelse return null, "u32") or
+        producer.batch_count != null or producer.batch_lengths != null) return null;
+    for (descriptor.wit_sha256.?) |digit| {
+        if (!std.ascii.isHex(digit)) return null;
+    }
+
+    if (!valid_named_stream_operation(stream.new, "[stream-new-0]consume-via-stream", &.{}, &.{"i64"}) or
+        !valid_named_stream_operation(stream.cancel_read, "[stream-cancel-read-0]consume-via-stream", &.{"i32"}, &.{"i32"}) or
+        !valid_named_stream_operation(stream.cancel_write, "[stream-cancel-write-0]consume-via-stream", &.{"i32"}, &.{"i32"}) or
+        !valid_named_stream_operation(stream.drop_readable, "[stream-drop-readable-0]consume-via-stream", &.{"i32"}, &.{}) or
+        !valid_named_stream_operation(stream.drop_writable, "[stream-drop-writable-0]consume-via-stream", &.{"i32"}, &.{}) or
+        !valid_named_stream_operation(stream.read, "[async-lower][stream-read-0]consume-via-stream", &.{ "i32", "i32", "i32" }, &.{"i32"}) or
+        !valid_named_stream_operation(stream.write, "[async-lower][stream-write-0]consume-via-stream", &.{ "i32", "i32", "i32" }, &.{"i32"})) return null;
+
+    return .{
+        .element = stream.element,
+        .stream_index = 0,
+        .method = .{
+            .import_name = descriptor.canonical.async_import_name,
+            .core_params = descriptor.canonical.core_params,
+            .core_results = descriptor.canonical.core_results,
+        },
+        .stream = stream,
         .producer = producer,
     };
 }
@@ -3123,7 +4525,7 @@ fn valid_two_list_owned_record_stream_producer_descriptor(descriptor: Descriptor
         !std.mem.eql(u8, descriptor.wit.world, "owned-record-two-list-producer") or
         !std.mem.eql(u8, descriptor.wit.parameter, "data") or
         !equal_core_types(descriptor.canonical.core_params, &.{ "i32", "i32" }) or
-        !equal_core_types(descriptor.canonical.core_results, &.{ "i32" }) or
+        !equal_core_types(descriptor.canonical.core_results, &.{"i32"}) or
         !equal_core_types(descriptor.canonical.completion_params, &.{ "i32", "i32" }) or
         !std.mem.eql(u8, descriptor.canonical.completion, "task-return") or
         !std.mem.eql(u8, descriptor.canonical.async_import_module, "do:g6-2-owned-record-two-list-producer/sink@0.1.0") or
@@ -3147,8 +4549,8 @@ fn valid_two_list_owned_record_stream_producer_descriptor(descriptor: Descriptor
         !std.mem.eql(u8, stream.element, "two-list-entry") or
         !std.mem.eql(u8, producer.source_module, "do:g6-2-owned-record-two-list-producer/source@0.1.0") or
         !std.mem.eql(u8, producer.source_import_name, "make-ticket") or
-        !equal_core_types(producer.source_core_params, &.{ "i32" }) or
-        !equal_core_types(producer.source_core_results, &.{ "i32" }) or
+        !equal_core_types(producer.source_core_params, &.{"i32"}) or
+        !equal_core_types(producer.source_core_results, &.{"i32"}) or
         !std.mem.eql(u8, producer.resource_drop_import, "[resource-drop]ticket") or
         producer.stream_capacity != 1 or
         !std.mem.eql(u8, producer.terminal, "task-return") or
@@ -3159,13 +4561,13 @@ fn valid_two_list_owned_record_stream_producer_descriptor(descriptor: Descriptor
         producer.batch_count != null or
         producer.batch_lengths != null) return null;
 
-    if (!valid_named_stream_operation(stream.new, "[stream-new-0]consume-via-stream", &.{}, &.{ "i64" }) or
-        !valid_named_stream_operation(stream.cancel_read, "[stream-cancel-read-0]consume-via-stream", &.{ "i32" }, &.{ "i32" }) or
-        !valid_named_stream_operation(stream.cancel_write, "[stream-cancel-write-0]consume-via-stream", &.{ "i32" }, &.{ "i32" }) or
-        !valid_named_stream_operation(stream.drop_readable, "[stream-drop-readable-0]consume-via-stream", &.{ "i32" }, &.{}) or
-        !valid_named_stream_operation(stream.drop_writable, "[stream-drop-writable-0]consume-via-stream", &.{ "i32" }, &.{}) or
-        !valid_named_stream_operation(stream.read, "[async-lower][stream-read-0]consume-via-stream", &.{ "i32", "i32", "i32" }, &.{ "i32" }) or
-        !valid_named_stream_operation(stream.write, "[async-lower][stream-write-0]consume-via-stream", &.{ "i32", "i32", "i32" }, &.{ "i32" })) return null;
+    if (!valid_named_stream_operation(stream.new, "[stream-new-0]consume-via-stream", &.{}, &.{"i64"}) or
+        !valid_named_stream_operation(stream.cancel_read, "[stream-cancel-read-0]consume-via-stream", &.{"i32"}, &.{"i32"}) or
+        !valid_named_stream_operation(stream.cancel_write, "[stream-cancel-write-0]consume-via-stream", &.{"i32"}, &.{"i32"}) or
+        !valid_named_stream_operation(stream.drop_readable, "[stream-drop-readable-0]consume-via-stream", &.{"i32"}, &.{}) or
+        !valid_named_stream_operation(stream.drop_writable, "[stream-drop-writable-0]consume-via-stream", &.{"i32"}, &.{}) or
+        !valid_named_stream_operation(stream.read, "[async-lower][stream-read-0]consume-via-stream", &.{ "i32", "i32", "i32" }, &.{"i32"}) or
+        !valid_named_stream_operation(stream.write, "[async-lower][stream-write-0]consume-via-stream", &.{ "i32", "i32", "i32" }, &.{"i32"})) return null;
 
     return .{
         .element = stream.element,
@@ -3630,7 +5032,7 @@ fn valid_pair_ticket_record_layout(layout: RecordLayout) bool {
 
 fn valid_triple_ticket_record_layout(layout: RecordLayout) bool {
     if (!std.mem.eql(u8, layout.name, "resource-triple") or layout.byte_size != 12 or layout.fields.len != 3 or layout.source_fields.len != 3) return false;
-    const names = [_][]const u8{"left", "middle", "right"};
+    const names = [_][]const u8{ "left", "middle", "right" };
     for (names, 0..) |name, index| {
         const field = layout.fields[index];
         if (!std.mem.eql(u8, field.name, name) or !std.mem.eql(u8, field.core_type, "i32") or field.offset != index * 4 or
@@ -3854,6 +5256,75 @@ fn parse_result_area_payload(allocator: std.mem.Allocator, value: ?std.json.Valu
     return .{ .tag = tag, .ok = ok, .err = err };
 }
 
+fn parse_resource_result_layout(allocator: std.mem.Allocator, value: std.json.Value) !ResourceResultLayout {
+    const object = object_value(value) orelse return error.InvalidP3AsyncManifest;
+    if (!object_has_only_fields(object, &.{
+        "result_tag_offset",
+        "result_payload_offset",
+        "result_byte_size",
+        "result_alignment",
+        "list_pointer_offset",
+        "list_length_offset",
+        "list_ticket_offset",
+        "list_element_byte_size",
+        "list_element_alignment",
+        "list_element_stride",
+        "list_capacity",
+        "accepted_lengths",
+        "list_allocation",
+        "list_free",
+        "error_resource",
+        "error_drop_import",
+    })) return error.InvalidP3AsyncManifest;
+
+    const accepted_lengths = try duplicate_u32_list(
+        allocator,
+        array_value(object.get("accepted_lengths")) orelse return error.InvalidP3AsyncManifest,
+    );
+    errdefer allocator.free(accepted_lengths);
+    if (accepted_lengths.len == 0) return error.InvalidP3AsyncManifest;
+
+    const error_resource = try duplicate_required(allocator, object.get("error_resource"));
+    errdefer allocator.free(error_resource);
+    const error_drop_import = try duplicate_required(allocator, object.get("error_drop_import"));
+    errdefer allocator.free(error_drop_import);
+
+    return .{
+        .result_tag_offset = try required_u32_value(object.get("result_tag_offset")),
+        .result_payload_offset = try required_u32_value(object.get("result_payload_offset")),
+        .result_byte_size = try required_u32_value(object.get("result_byte_size")),
+        .result_alignment = try required_u32_value(object.get("result_alignment")),
+        .list_pointer_offset = try required_u32_value(object.get("list_pointer_offset")),
+        .list_length_offset = try required_u32_value(object.get("list_length_offset")),
+        .list_ticket_offset = try required_u32_value(object.get("list_ticket_offset")),
+        .list_element_byte_size = try required_u32_value(object.get("list_element_byte_size")),
+        .list_element_alignment = try required_u32_value(object.get("list_element_alignment")),
+        .list_element_stride = try required_u32_value(object.get("list_element_stride")),
+        .list_capacity = try required_u32_value(object.get("list_capacity")),
+        .accepted_lengths = accepted_lengths,
+        .list_allocation = try parse_allocation_action(object.get("list_allocation")),
+        .list_free = try parse_free_action(object.get("list_free")),
+        .error_resource = error_resource,
+        .error_drop_import = error_drop_import,
+    };
+}
+
+fn parse_allocation_action(value: ?std.json.Value) !wit_abi_layout.AllocationAction {
+    const text = string_value(value) orelse return error.InvalidP3AsyncManifest;
+    return std.meta.stringToEnum(wit_abi_layout.AllocationAction, text) orelse error.InvalidP3AsyncManifest;
+}
+
+fn parse_free_action(value: ?std.json.Value) !wit_abi_layout.FreeAction {
+    const text = string_value(value) orelse return error.InvalidP3AsyncManifest;
+    return std.meta.stringToEnum(wit_abi_layout.FreeAction, text) orelse error.InvalidP3AsyncManifest;
+}
+
+fn required_u32_value(value: ?std.json.Value) !u32 {
+    const number = unsigned_value(value) orelse return error.InvalidP3AsyncManifest;
+    if (number > std.math.maxInt(u32)) return error.InvalidP3AsyncManifest;
+    return @intCast(number);
+}
+
 fn parse_error_variants(
     allocator: std.mem.Allocator,
     value: std.json.Value,
@@ -3952,8 +5423,7 @@ fn parse_error_variant_field_kind(value: ?std.json.Value) !ErrorVariantFieldKind
 fn error_variant_core_words_match(kind: ErrorVariantFieldKind, words: []const []const u8) bool {
     return switch (kind) {
         .optional_string => equal_core_types(words, &.{ "i32", "i64", "i32" }),
-        .optional_u8, .optional_u16, .optional_u32 =>
-            equal_core_types(words, &.{ "i32", "i32" }) or equal_core_types(words, &.{ "i32", "i64" }),
+        .optional_u8, .optional_u16, .optional_u32 => equal_core_types(words, &.{ "i32", "i32" }) or equal_core_types(words, &.{ "i32", "i64" }),
         .optional_u64 => equal_core_types(words, &.{ "i32", "i64" }),
         .field_size_payload => equal_core_types(words, &.{ "i32", "i64", "i32", "i32", "i32" }),
         .optional_field_size_payload => equal_core_types(words, &.{ "i32", "i64", "i32", "i32", "i32", "i32" }),
@@ -4195,9 +5665,12 @@ fn free_canonical(allocator: std.mem.Allocator, canonical: Canonical) void {
     allocator.free(canonical.completion);
     if (canonical.result_payload) |payload| free_result_payload(allocator, payload);
     if (canonical.result_area_payload) |payload| free_result_area_payload(allocator, payload);
+    if (canonical.resource_result_layout) |layout| free_resource_result_layout(allocator, layout);
     if (canonical.future_owned) |owned| free_future_owned_canonical(allocator, owned);
     free_error_variants(allocator, canonical.error_variants);
     if (canonical.record_layout) |layout| free_record_layout(allocator, layout);
+    if (canonical.recursive_producer_measurement) |measurement| free_recursive_producer_measurement(allocator, measurement);
+    if (canonical.recursive_payload) |payload| free_recursive_payload(allocator, payload);
     if (canonical.producer) |producer| free_producer_canonical(allocator, producer);
     if (canonical.parameterized_owned_record_pair_producer) |producer| free_parameterized_owned_record_pair_producer_canonical(allocator, producer);
     if (canonical.scalar_list_producer) |producer| free_scalar_list_producer_canonical(allocator, producer);
@@ -4210,6 +5683,71 @@ fn free_canonical(allocator: std.mem.Allocator, canonical: Canonical) void {
     if (canonical.variant_future) |future| free_variant_future_canonical(allocator, future);
     if (canonical.event_layout) |layout| free_variant_event_layout(allocator, layout);
     if (canonical.ticket_drop_import) |import_name| allocator.free(import_name);
+}
+
+fn free_recursive_producer_measurement(allocator: std.mem.Allocator, measurement: RecursiveProducerMeasurement) void {
+    allocator.free(measurement.map.accepted_lengths);
+    allocator.free(measurement.tuple.fields);
+    allocator.free(measurement.list.accepted_lengths);
+}
+
+fn free_recursive_payload(allocator: std.mem.Allocator, payload: RecursivePayloadCanonical) void {
+    var source_type = payload.source_type;
+    source_type.deinit();
+    free_recursive_payload_node(allocator, payload.measured);
+    for (payload.resource_actions) |action| {
+        for (action.path) |segment| allocator.free(segment);
+        allocator.free(action.path);
+        allocator.free(action.resource);
+        allocator.free(action.drop_import);
+    }
+    allocator.free(payload.resource_actions);
+}
+
+fn free_recursive_payload_node(allocator: std.mem.Allocator, node: marshal_types.MeasuredNode) void {
+    for (node.children) |child| free_recursive_payload_node(allocator, child);
+    if (node.children.len != 0) allocator.free(node.children);
+    free_recursive_payload_layout(allocator, node.layout);
+    free_recursive_indirect(allocator, node.slot_indirect);
+}
+
+fn free_recursive_payload_layout(allocator: std.mem.Allocator, layout: marshal_types.MeasuredLayout) void {
+    switch (layout) {
+        .scalar, .text => {},
+        .list => |measurement| {
+            allocator.free(measurement.accepted_lengths);
+        },
+        .byte_list => |measurement| {
+            allocator.free(measurement.accepted_lengths);
+        },
+        .map => |measurement| {
+            allocator.free(measurement.accepted_lengths);
+            free_recursive_indirect(allocator, measurement.key.indirect);
+            free_recursive_indirect(allocator, measurement.value.indirect);
+        },
+        .record => |measurement| {
+            for (measurement.fields) |field| {
+                allocator.free(field.name);
+                free_recursive_indirect(allocator, field.indirect);
+            }
+            if (measurement.fields.len != 0) allocator.free(measurement.fields);
+            free_recursive_indirect(allocator, measurement.indirect);
+        },
+        .tuple => |measurement| {
+            for (measurement.fields) |field| free_recursive_indirect(allocator, field.indirect);
+            if (measurement.fields.len != 0) allocator.free(measurement.fields);
+            free_recursive_indirect(allocator, measurement.indirect);
+        },
+        .variant => |measurement| {
+            for (measurement.cases) |case| allocator.free(case.name);
+            if (measurement.cases.len != 0) allocator.free(measurement.cases);
+            free_recursive_indirect(allocator, measurement.indirect);
+        },
+    }
+}
+
+fn free_recursive_indirect(allocator: std.mem.Allocator, indirect: ?wit_abi_layout.IndirectMeasurement) void {
+    if (indirect) |measurement| allocator.free(measurement.core_words);
 }
 
 fn free_future_owned_canonical(allocator: std.mem.Allocator, owned: FutureOwnedCanonical) void {
@@ -4309,6 +5847,12 @@ fn free_result_area_payload(allocator: std.mem.Allocator, payload: ResultAreaPay
     allocator.free(payload.tag);
     free_string_list(allocator, payload.ok);
     free_string_list(allocator, payload.err);
+}
+
+fn free_resource_result_layout(allocator: std.mem.Allocator, layout: ResourceResultLayout) void {
+    allocator.free(layout.accepted_lengths);
+    allocator.free(layout.error_resource);
+    allocator.free(layout.error_drop_import);
 }
 
 fn free_error_variants(allocator: std.mem.Allocator, variants: []const ErrorVariantPayload) void {
@@ -4470,6 +6014,7 @@ fn is_core_scalar(value: []const u8) bool {
 fn is_record_source_type(value: []const u8) bool {
     return std.mem.eql(u8, value, "string") or
         std.mem.eql(u8, value, "list<u32>") or
+        std.mem.eql(u8, value, "details") or
         std.mem.eql(u8, value, "descriptor-type") or
         std.mem.eql(u8, value, "bool") or
         std.mem.eql(u8, value, "u8") or
@@ -4755,7 +6300,7 @@ test "private async host scalar argument descriptor rejects signature and hash d
     const descriptor = registry.find("do:async-call-arg-probe/host@0.1.0", "work") orelse return error.TestUnexpectedResult;
 
     var drifted = descriptor;
-    drifted.params = &.{ "i32" };
+    drifted.params = &.{"i32"};
     try std.testing.expect(lowering_shape(drifted) == null);
 
     drifted = descriptor;
@@ -4796,11 +6341,11 @@ test "private async map u32 pair descriptor rejects ABI drift" {
     const descriptor = registry.find("demo:map-async-probe/api@0.1.0", "submit") orelse return error.TestUnexpectedResult;
 
     var drifted = descriptor;
-    drifted.params = &.{ "HashMap<u32, u64>" };
+    drifted.params = &.{"HashMap<u32, u64>"};
     try std.testing.expect(lowering_shape(drifted) == null);
 
     drifted = descriptor;
-    drifted.canonical.completion_params = &.{ "i64" };
+    drifted.canonical.completion_params = &.{"i64"};
     try std.testing.expect(lowering_shape(drifted) == null);
 
     drifted = descriptor;
@@ -4821,7 +6366,7 @@ test "checked-in registry resolves wait-until with its explicit ABI names" {
 test "registry resolves the private future-owned resource shape" {
     const json =
         \\{"schema":1,"wit_sha256":"abc","descriptors":[
-        \\  {"locator":"do:future-owned-canonical/source@0.1.0","member":"read","effect":"future-owned-resource","params":[],"result":"Ticket","resource":null,"canonical":{"core_params":[],"core_results":[],"completion_params":[],"completion":"task-return","async_import_module":"do:future-owned-canonical/source@0.1.0","async_import_name":"[async-lower]read","future_owned":{"resource":"ticket","payload_offset":12,"resource_offset":16,"presence_offset":20,"drop_import":"[resource-drop]ticket"}},"wit":{"package":"do:future-owned-canonical@0.1.0","interface":"source","operation":"read","world":"future-owned-canonical","parameter":""}}
+        \\  {"locator":"do:future-owned-canonical/source@0.1.0","member":"read","effect":"future-owned-resource","params":[],"result":"Ticket","wit_sha256":"99e2f7d3b836a0bff011a32d5dd3a48c78805746e514ca65df5ad86e1bca1bd4","resource":null,"canonical":{"core_params":[],"core_results":[],"completion_params":[],"completion":"task-return","async_import_module":"do:future-owned-canonical/source@0.1.0","async_import_name":"[async-lower]read","future_owned":{"resource":"ticket","payload_offset":12,"resource_offset":16,"presence_offset":20,"drop_import":"[resource-drop]ticket"}},"wit":{"package":"do:future-owned-canonical@0.1.0","interface":"source","operation":"read","world":"future-owned-canonical","parameter":""}}
         \\]}
     ;
 
@@ -4831,6 +6376,7 @@ test "registry resolves the private future-owned resource shape" {
     const descriptor = registry.find("do:future-owned-canonical/source@0.1.0", "read") orelse return error.TestUnexpectedResult;
     try std.testing.expectEqualStrings("future-owned-resource", descriptor.effect);
     try std.testing.expectEqualStrings("Ticket", descriptor.result);
+    try std.testing.expectEqualStrings("99e2f7d3b836a0bff011a32d5dd3a48c78805746e514ca65df5ad86e1bca1bd4", descriptor.wit_sha256 orelse "");
     const shape = switch (lowering_shape(descriptor) orelse return error.TestUnexpectedResult) {
         .future_owned_resource => |value| value,
         else => return error.TestUnexpectedResult,
@@ -4848,6 +6394,10 @@ test "registry resolves the private future-owned resource shape" {
     drifted_canonical.future_owned = drifted_owned;
     drifted.canonical = drifted_canonical;
     try std.testing.expect(lowering_shape(drifted) == null);
+
+    var wrong_hash = descriptor;
+    wrong_hash.wit_sha256 = "stale";
+    try std.testing.expect(lowering_shape(wrong_hash) == null);
 }
 
 test "checked-in registry admits the private future-owned resource shape" {
@@ -5239,7 +6789,7 @@ test "checked-in registry admits the list-owned-record producer shape" {
     try std.testing.expectEqualStrings("record-resource-list-owned-record-stream-producer", descriptor.effect);
     try std.testing.expectEqualStrings("stream<list-entry>", descriptor.params[0]);
     try std.testing.expectEqualStrings(
-        "cf7d047069cd9b30066debc88ce8edc159c9d2a90a310e56e384bb42c19cd6eb",
+        "8feb303ff5150142314a3b8b0aab59c4ca1b177b3f2981eaaa68bed38470ea88",
         descriptor.wit_sha256.?,
     );
     switch (lowering_shape(descriptor) orelse return error.TestUnexpectedResult) {
@@ -5258,6 +6808,30 @@ test "checked-in registry admits the list-owned-record producer shape" {
         },
         else => return error.TestUnexpectedResult,
     }
+}
+
+test "checked-in registry admits the pinned recursive producer descriptor" {
+    var registry = try Registry.load(std.testing.allocator, @embedFile("p3_async_registry.json"));
+    defer registry.deinit(std.testing.allocator);
+
+    const descriptor = registry.find("do:recursive-producer@0.1.0", "consume-via-stream");
+    try std.testing.expect(descriptor != null);
+    try std.testing.expectEqualStrings("recursive-record-stream-producer", descriptor.?.effect);
+    try std.testing.expect(lowering_shape(descriptor.?) != null);
+}
+
+test "recursive producer descriptor requires hash and measured layout" {
+    var registry = try Registry.load(std.testing.allocator, @embedFile("p3_async_registry.json"));
+    defer registry.deinit(std.testing.allocator);
+    const original = registry.find("do:recursive-producer@0.1.0", "consume-via-stream") orelse return error.TestUnexpectedResult;
+
+    var descriptor = original;
+    descriptor.wit_sha256 = "invalid";
+    try std.testing.expect(lowering_shape(descriptor) == null);
+
+    descriptor = original;
+    descriptor.canonical.recursive_payload = null;
+    try std.testing.expect(lowering_shape(descriptor) == null);
 }
 
 test "list-owned-record producer descriptor rejects measured drift" {
@@ -5446,7 +7020,7 @@ test "two-list owned-record producer descriptor rejects measured drift" {
     try std.testing.expect(lowering_shape(borrowed_ticket) == null);
 
     var wrong_source = original;
-    wrong_source.canonical.producer.?.source_core_params = &.{ "i64" };
+    wrong_source.canonical.producer.?.source_core_params = &.{"i64"};
     try std.testing.expect(lowering_shape(wrong_source) == null);
 
     var wrong_stream_operation = original;
@@ -6704,7 +8278,7 @@ test "filesystem descriptor set-size lowering rejects ABI drift" {
     try std.testing.expect(lowering_shape(drifted) == null);
 
     var payload = descriptor.canonical.result_payload.?;
-    payload.ok = &.{ "i32" };
+    payload.ok = &.{"i32"};
     var canonical = descriptor.canonical;
     canonical.result_payload = payload;
     drifted = descriptor;
@@ -6876,7 +8450,7 @@ test "filesystem descriptor sync-data lowering rejects ABI drift" {
     const descriptor = registry.find("wasi:filesystem/types@0.3.0-rc-2025-09-16", "descriptor.sync-data") orelse return error.TestUnexpectedResult;
 
     var drifted = descriptor;
-    drifted.canonical.core_params = &.{ "i32" };
+    drifted.canonical.core_params = &.{"i32"};
     try std.testing.expect(lowering_shape(drifted) == null);
 
     drifted = descriptor;
@@ -6888,7 +8462,7 @@ test "filesystem descriptor sync-data lowering rejects ABI drift" {
     try std.testing.expect(lowering_shape(drifted) == null);
 
     var payload = descriptor.canonical.result_payload.?;
-    payload.ok = &.{ "i32" };
+    payload.ok = &.{"i32"};
     var canonical = descriptor.canonical;
     canonical.result_payload = payload;
     drifted = descriptor;
@@ -6926,7 +8500,7 @@ test "filesystem descriptor metadata-hash lowering rejects ABI drift" {
     const descriptor = registry.find("wasi:filesystem/types@0.3.0-rc-2025-09-16", "descriptor.metadata-hash") orelse return error.TestUnexpectedResult;
 
     var drifted = descriptor;
-    drifted.canonical.core_params = &.{ "i32" };
+    drifted.canonical.core_params = &.{"i32"};
     try std.testing.expect(lowering_shape(drifted) == null);
 
     drifted = descriptor;
@@ -7401,7 +8975,7 @@ test "parameterized owned record pair producer lowering rejects descriptor and A
     try std.testing.expect(lowering_shape(wrong_seed_type) == null);
 
     var wrong_source_arity = descriptor;
-    var producer_params = [_][]const u8{"i32", "i32"};
+    var producer_params = [_][]const u8{ "i32", "i32" };
     wrong_source_arity.canonical.parameterized_owned_record_pair_producer.?.producer_core_params = &producer_params;
     try std.testing.expect(lowering_shape(wrong_source_arity) == null);
 
@@ -7568,7 +9142,7 @@ test "owned record nested producer lowering rejects descriptor and nested ABI dr
     wrong_world.wit.world = "wrong-world";
     try std.testing.expect(lowering_shape(wrong_world) == null);
     var wrong_element = descriptor;
-    wrong_element.params = &.{ "stream<resource-entry>" };
+    wrong_element.params = &.{"stream<resource-entry>"};
     try std.testing.expect(lowering_shape(wrong_element) == null);
 
     var wrong_field = descriptor;
@@ -7635,13 +9209,13 @@ test "owned record nested producer lowering rejects descriptor and nested ABI dr
     wrong_source.canonical.producer.?.source_module = "do:wrong/source@0.1.0";
     try std.testing.expect(lowering_shape(wrong_source) == null);
     var wrong_source_result = descriptor;
-    wrong_source_result.canonical.producer.?.source_core_results = &.{ "i64" };
+    wrong_source_result.canonical.producer.?.source_core_results = &.{"i64"};
     try std.testing.expect(lowering_shape(wrong_source_result) == null);
     var wrong_import = descriptor;
     wrong_import.canonical.stream.?.write.import_name = "[stream-write-drift]";
     try std.testing.expect(lowering_shape(wrong_import) == null);
     var wrong_signature = descriptor;
-    wrong_signature.canonical.stream.?.write.core_results = &.{ "i64" };
+    wrong_signature.canonical.stream.?.write.core_results = &.{"i64"};
     try std.testing.expect(lowering_shape(wrong_signature) == null);
 
     var direct_leaf = descriptor;
@@ -7660,3 +9234,289 @@ test "owned record nested producer lowering rejects descriptor and nested ABI dr
 fn right_layout_field(descriptor: Descriptor, index: usize) RecordField {
     return descriptor.canonical.record_layout.?.fields[index];
 }
+
+test "registry resolves the nested resource result with four canonical words" {
+    var registry = try Registry.load(std.testing.allocator, @embedFile("p3_async_registry.json"));
+    defer registry.deinit(std.testing.allocator);
+
+    const descriptor = registry.find("do:resource-probe-owned-error-nested/http@0.1.0", "send") orelse
+        return error.TestUnexpectedResult;
+    try std.testing.expectEqualStrings("Result<ResponseEnvelope,HttpErrorResource>", descriptor.result);
+    try std.testing.expectEqual(@as(usize, 4), descriptor.canonical.core_results.len);
+    try std.testing.expectEqual(@as(usize, 4), descriptor.canonical.completion_params.len);
+    try std.testing.expect(lowering_shape(descriptor) != null);
+}
+
+test "recursive producer metadata parses nested aggregate type and layout trees" {
+    const canonical = try parse_recursive_payload_test_canonical(
+        std.testing.allocator,
+        recursive_payload_test_json,
+    );
+    defer free_canonical(std.testing.allocator, canonical);
+
+    try expect_nested_recursive_payload(canonical);
+}
+
+test "recursive async resource metadata parses result variants and ownership paths" {
+    const canonical = try parse_recursive_payload_test_canonical(
+        std.testing.allocator,
+        recursive_result_payload_test_json,
+    );
+    defer free_canonical(std.testing.allocator, canonical);
+
+    const payload = canonical.recursive_payload orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqual(wit_abi_types.AbiTypeKind.result, payload.source_type.kind());
+    try std.testing.expect(payload.source_type.result_ok().?.kind() == .resource);
+    try std.testing.expect(payload.source_type.result_err().?.kind() == .resource);
+    const variant = switch (payload.measured.layout) {
+        .variant => |measurement| measurement,
+        else => return error.TestUnexpectedResult,
+    };
+    try std.testing.expectEqual(@as(u32, 0), variant.tag_offset);
+    try std.testing.expectEqual(@as(u32, 4), variant.payload_offset);
+    try std.testing.expectEqual(@as(usize, 2), payload.resource_actions.len);
+    try std.testing.expectEqualStrings("ok", payload.resource_actions[0].path[0]);
+    try std.testing.expectEqualStrings("err", payload.resource_actions[1].path[0]);
+}
+
+test "checked-in recursive producer metadata retains its pinned measured tree" {
+    var registry = try Registry.load(std.testing.allocator, @embedFile("p3_async_registry.json"));
+    defer registry.deinit(std.testing.allocator);
+
+    const descriptor = registry.find("do:recursive-producer@0.1.0", "consume-via-stream") orelse
+        return error.TestUnexpectedResult;
+    try std.testing.expectEqualStrings(
+        "055f2a97788ddb59f12a4d6986748c2dc800aef054d200e02850f6f9e5d3c533",
+        descriptor.wit_sha256 orelse return error.TestUnexpectedResult,
+    );
+    const payload = descriptor.canonical.recursive_payload orelse return error.TestUnexpectedResult;
+    try expect_nested_recursive_payload(descriptor.canonical);
+    try std.testing.expectEqual(@as(usize, 1), payload.resource_actions.len);
+}
+
+test "recursive producer metadata rejects malformed child layout" {
+    const allocator = std.testing.allocator;
+    const out_of_bounds = try std.mem.replaceOwned(
+        u8,
+        allocator,
+        recursive_payload_test_json,
+        "\"offset\":4,\"byte_size\":12,\"alignment\":4",
+        "\"offset\":4,\"byte_size\":64,\"alignment\":4",
+    );
+    defer allocator.free(out_of_bounds);
+    try std.testing.expectError(
+        error.InvalidP3AsyncManifest,
+        parse_and_free_recursive_payload_test_canonical(allocator, out_of_bounds),
+    );
+}
+
+test "recursive producer metadata rejects a missing free action" {
+    const allocator = std.testing.allocator;
+    const missing_free = try std.mem.replaceOwned(
+        u8,
+        allocator,
+        recursive_payload_test_json,
+        "\"free\":\"cabi_realloc\"",
+        "\"free\":\"none\"",
+    );
+    defer allocator.free(missing_free);
+    try std.testing.expectError(
+        error.InvalidP3AsyncManifest,
+        parse_and_free_recursive_payload_test_canonical(allocator, missing_free),
+    );
+}
+
+test "recursive producer metadata admits finite trees deeper than sixty four nodes" {
+    var source_type: []const u8 = try std.testing.allocator.dupe(
+        u8,
+        "{\"kind\":\"scalar\",\"scalar\":\"u32\"}",
+    );
+    defer std.testing.allocator.free(source_type);
+    var measured: []const u8 = try std.testing.allocator.dupe(
+        u8,
+        "{\"kind\":\"scalar\",\"offset\":0,\"byte_size\":4,\"alignment\":4,\"core_type\":\"i32\"}",
+    );
+    defer std.testing.allocator.free(measured);
+
+    for (0..65) |depth| {
+        const next_type = try std.fmt.allocPrint(
+            std.testing.allocator,
+            "{{\"kind\":\"list\",\"element\":{s}}}",
+            .{source_type},
+        );
+        std.testing.allocator.free(source_type);
+        source_type = next_type;
+
+        const element_size: u32 = if (depth == 0) 4 else 8;
+        const next_measured = try std.fmt.allocPrint(
+            std.testing.allocator,
+            "{{\"kind\":\"list\",\"pointer_offset\":0,\"length_offset\":4,\"element_byte_size\":{d},\"element_stride\":{d},\"element_alignment\":4,\"ticket_offset\":0,\"capacity\":1,\"accepted_lengths\":[0,1],\"allocation\":\"cabi_realloc\",\"free\":\"cabi_realloc\",\"element\":{s}}}",
+            .{ element_size, element_size, measured },
+        );
+        std.testing.allocator.free(measured);
+        measured = next_measured;
+    }
+
+    const payload_json = try std.fmt.allocPrint(
+        std.testing.allocator,
+        "{{\"source_type\":{s},\"measured\":{s},\"resource_actions\":[]}}",
+        .{ source_type, measured },
+    );
+    defer std.testing.allocator.free(payload_json);
+    const canonical = try parse_recursive_payload_test_canonical(std.testing.allocator, payload_json);
+    defer free_canonical(std.testing.allocator, canonical);
+
+    const payload = canonical.recursive_payload orelse return error.TestUnexpectedResult;
+    var source = &payload.source_type;
+    var node = payload.measured;
+    for (0..65) |_| {
+        try std.testing.expect(source.kind() == .list);
+        try std.testing.expect(node.layout == .list);
+        source = source.list_element().?;
+        node = node.children[0];
+    }
+    try std.testing.expect(source.kind() == .scalar);
+    try std.testing.expect(node.layout == .scalar);
+}
+
+test "recursive producer metadata frees a partially parsed resource path" {
+    const payload =
+        \\{"source_type":{"kind":"scalar","scalar":"u32"},
+        \\"measured":{"kind":"scalar","offset":0,"byte_size":4,"alignment":4,"core_type":"i32"},
+        \\"resource_actions":[{"path":["item","child"],"resource":"ticket","drop_import":"[resource-drop]ticket"},{"path":["item",7],"resource":"ticket","drop_import":"[resource-drop]ticket"}]}
+    ;
+    try std.testing.expectError(
+        error.InvalidP3AsyncManifest,
+        parse_and_free_recursive_payload_test_canonical(std.testing.allocator, payload),
+    );
+}
+
+test "recursive producer metadata frees a partially parsed resource action list" {
+    const payload =
+        \\{"source_type":{"kind":"scalar","scalar":"u32"},
+        \\"measured":{"kind":"scalar","offset":0,"byte_size":4,"alignment":4,"core_type":"i32"},
+        \\"resource_actions":[{"path":["item"],"resource":"ticket","drop_import":"[resource-drop]ticket"},{"path":["item"],"drop_import":"[resource-drop]ticket"}]}
+    ;
+    try std.testing.expectError(
+        error.InvalidP3AsyncManifest,
+        parse_and_free_recursive_payload_test_canonical(std.testing.allocator, payload),
+    );
+}
+
+fn parse_recursive_payload_test_canonical(
+    allocator: std.mem.Allocator,
+    payload_json: []const u8,
+) !Canonical {
+    const json = try std.fmt.allocPrint(
+        allocator,
+        "{{\"core_params\":[],\"core_results\":[],\"completion\":\"none\",\"async_import_module\":\"test\",\"async_import_name\":\"test\",\"recursive_payload\":{s}}}",
+        .{payload_json},
+    );
+    defer allocator.free(json);
+    var parsed = try std.json.parseFromSlice(std.json.Value, allocator, json, .{});
+    defer parsed.deinit();
+    return parse_canonical(allocator, parsed.value);
+}
+
+fn parse_and_free_recursive_payload_test_canonical(
+    allocator: std.mem.Allocator,
+    payload_json: []const u8,
+) !void {
+    const canonical = try parse_recursive_payload_test_canonical(allocator, payload_json);
+    defer free_canonical(allocator, canonical);
+}
+
+fn expect_nested_recursive_payload(canonical: Canonical) !void {
+    if (comptime @hasField(Canonical, "recursive_payload")) {
+        const payload = canonical.recursive_payload orelse return error.TestUnexpectedResult;
+        const source_type = &payload.source_type;
+        try std.testing.expect(source_type.kind() == .record);
+
+        const data = source_type.record_field_at(0) orelse return error.TestUnexpectedResult;
+        try std.testing.expectEqualStrings("data", data.name);
+        try std.testing.expect(data.value.kind() == .record);
+        const pairs = data.value.record_field_at(0) orelse return error.TestUnexpectedResult;
+        try std.testing.expectEqualStrings("pairs", pairs.name);
+        try std.testing.expect(pairs.value.kind() == .map);
+        try std.testing.expect(pairs.value.map_value().?.kind() == .tuple);
+        try std.testing.expect(pairs.value.map_value().?.tuple_element_at(1).?.kind() == .list);
+
+        const root = payload.measured;
+        const root_fields = switch (root.layout) {
+            .record => |measurement| measurement.fields,
+            else => return error.TestUnexpectedResult,
+        };
+        try std.testing.expectEqual(@as(usize, 2), root_fields.len);
+        try std.testing.expectEqual(@as(u32, 0), root_fields[0].offset);
+        try std.testing.expectEqual(@as(u32, 8), root_fields[1].offset);
+
+        const data_node = root.children[0];
+        const data_fields = switch (data_node.layout) {
+            .record => |measurement| measurement.fields,
+            else => return error.TestUnexpectedResult,
+        };
+        try std.testing.expectEqual(@as(u32, 0), data_fields[0].offset);
+        const map_node = data_node.children[0];
+        const map_measurement = switch (map_node.layout) {
+            .map => |measurement| measurement,
+            else => return error.TestUnexpectedResult,
+        };
+        try std.testing.expectEqual(@as(u32, 16), map_measurement.element_stride);
+        try std.testing.expectEqual(@as(u32, 4), map_measurement.value.offset);
+
+        const tuple_node = map_node.children[1];
+        const tuple_fields = switch (tuple_node.layout) {
+            .tuple => |measurement| measurement.fields,
+            else => return error.TestUnexpectedResult,
+        };
+        try std.testing.expectEqual(@as(u32, 4), tuple_fields[1].offset);
+        const list_node = tuple_node.children[1];
+        const list_measurement = switch (list_node.layout) {
+            .list => |measurement| measurement,
+            else => return error.TestUnexpectedResult,
+        };
+        try std.testing.expectEqual(wit_abi_layout.AllocationAction.cabi_realloc, list_measurement.allocation);
+        try std.testing.expectEqual(wit_abi_layout.FreeAction.cabi_realloc, list_measurement.free);
+
+        try std.testing.expectEqual(@as(usize, 1), payload.resource_actions.len);
+        try std.testing.expectEqual(@as(usize, 1), payload.resource_actions[0].path.len);
+        try std.testing.expectEqualStrings("ticket", payload.resource_actions[0].path[0]);
+        try std.testing.expectEqualStrings("ticket", payload.resource_actions[0].resource);
+        try std.testing.expectEqualStrings("[resource-drop]ticket", payload.resource_actions[0].drop_import);
+    } else {
+        return error.RecursivePayloadUnavailable;
+    }
+}
+
+const recursive_payload_test_json =
+    \\{"source_type":{"kind":"record","fields":[
+    \\{"name":"data","type":{"kind":"record","fields":[
+    \\{"name":"pairs","type":{"kind":"map","key":{"kind":"scalar","scalar":"u32"},"value":{"kind":"tuple","elements":[
+    \\{"kind":"scalar","scalar":"u32"},{"kind":"list","element":{"kind":"scalar","scalar":"u32"}}
+    \\]}}}
+    \\]}},
+    \\{"name":"ticket","type":{"kind":"resource","name":"ticket","mode":"own"}}
+    \\]},
+    \\"measured":{"kind":"record","byte_size":12,"alignment":4,"fields":[
+    \\{"name":"data","offset":0,"byte_size":8,"alignment":4,"node":{"kind":"record","byte_size":8,"alignment":4,"fields":[
+    \\{"name":"pairs","offset":0,"byte_size":8,"alignment":4,"node":{"kind":"map","pointer_offset":0,"length_offset":4,"element_byte_size":16,"element_stride":16,"element_alignment":4,
+    \\"key":{"offset":0,"byte_size":4,"alignment":4,"node":{"kind":"scalar","offset":0,"byte_size":4,"alignment":4,"core_type":"i32"}},
+    \\"value":{"offset":4,"byte_size":12,"alignment":4,"node":{"kind":"tuple","byte_size":12,"alignment":4,"fields":[
+    \\{"offset":0,"byte_size":4,"alignment":4,"node":{"kind":"scalar","offset":0,"byte_size":4,"alignment":4,"core_type":"i32"}},
+    \\{"offset":4,"byte_size":8,"alignment":4,"node":{"kind":"list","pointer_offset":0,"length_offset":4,"element_byte_size":4,"element_stride":4,"element_alignment":4,"ticket_offset":0,"capacity":3,"accepted_lengths":[0,1,3],"allocation":"cabi_realloc","free":"cabi_realloc","element":{"kind":"scalar","offset":0,"byte_size":4,"alignment":4,"core_type":"i32"}}}
+    \\]}}
+    \\,"capacity":3,"accepted_lengths":[0,1,3],"allocation":"cabi_realloc","free":"cabi_realloc"}}
+    \\]}},
+    \\{"name":"ticket","offset":8,"byte_size":4,"alignment":4,"node":{"kind":"scalar","offset":0,"byte_size":4,"alignment":4,"core_type":"i32"}}
+    \\]},
+    \\"resource_actions":[{"path":["ticket"],"resource":"ticket","drop_import":"[resource-drop]ticket"}]}
+;
+
+const recursive_result_payload_test_json =
+    \\{"source_type":{"kind":"result","ok":{"kind":"resource","name":"response","mode":"own"},"err":{"kind":"resource","name":"error-resource","mode":"own"}},
+    \\"measured":{"kind":"variant","tag_offset":0,"payload_offset":4,"byte_size":8,"alignment":4,"cases":[
+    \\{"name":"ok","tag":0,"payload_required":true,"payload":{"offset":4,"byte_size":4,"alignment":4,"core_type":"i32"},"node":{"kind":"scalar","offset":0,"byte_size":4,"alignment":4,"core_type":"i32"}},
+    \\{"name":"err","tag":1,"payload_required":true,"payload":{"offset":4,"byte_size":4,"alignment":4,"core_type":"i32"},"node":{"kind":"scalar","offset":0,"byte_size":4,"alignment":4,"core_type":"i32"}}
+    \\]},
+    \\"resource_actions":[{"path":["ok"],"resource":"response","drop_import":"[resource-drop]response"},{"path":["err"],"resource":"error-resource","drop_import":"[resource-drop]error-resource"}]}
+;

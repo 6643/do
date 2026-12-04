@@ -1,6 +1,6 @@
 # Roadmap 执行状态
 
-更新时间: 2026-11-29
+更新时间: 2026-12-04
 
 **本文只保留当前状态与阻断。** 历史小任务勾选与逐条 gate 证据已从仓库移除; 追溯用 git 历史与 `CHANGELOG.md`。
 总规划: `doc/master_plan.md`。接手入口: `doc/start_here.md`。
@@ -113,6 +113,18 @@ This adds one synchronous recursive edge. Arbitrary indirect layouts,
 runtime malformed-pointer and partial-allocation probes, async/resource payload
 lowering, generic producer lowering, and full G5c cutover remain pending.
 
+2026-11-30 update: canonical lower/lift now also supports a root
+`list<map<u32,u32>>`. The map pair span uses measured stride 8 and key/value
+offsets 0/4; the module declares path-derived key, value, map, and list GC
+types. Generated lower/lift modules pass `wasm-tools parse` and `validate`;
+WAT/module suites pass 208/208, operation-plan tests pass 75/75, and
+`./src/build/test/run_tests.sh` passes 14/14 build steps and 37/37 tests with
+all integration cases. Empty spans and child-allocation failure routing are
+checked from emitted loop/guard/cleanup structure; allocator fault injection
+has not been run. This closes only the first root list-to-map edge. Mixed
+aggregate shapes, arbitrary indirect layouts, async/resource payloads, generic
+producer lowering, and full G5c cutover remain pending.
+
 2026-11-29 update: the synchronous root-list path also lowers and lifts
 `list<record{entries: map<u32, list<record{id: u32, values: list<u32>}>>}>`.
 Each map value record's child list is validated before copying and freed before
@@ -124,6 +136,90 @@ repository gate passes 14/14 build steps and 58/58 tests. This is one synchronou
 recursive transition. Arbitrary indirect layouts, runtime malformed-pointer
 and partial-allocation probes, async/resource payload lowering, generic producer
 lowering, and full G5c cutover remain pending.
+
+2026-11-30 update: added lower/lift regression coverage for a map nested in a
+tuple field of a record stored in a map-value list. The emitter already handled
+this measured shape: record field offset 8, tuple map offset 8, pair stride 20,
+and key/value offsets 4/12. Span-guard ordering and reverse nested cleanup are
+asserted, and both generated modules pass `wasm-tools parse` and `validate`.
+This adds evidence for one tuple-to-map path; it does not establish arbitrary
+aggregate combinations or indirect layouts. Full repository verification is
+recorded with Task 22 in the SDD ledger.
+
+2026-11-30 follow-up: lower/lift coverage now also exercises sibling
+`map<u32,u32>` and `list<u32>` fields in one tuple nested in a map-value list
+record. The measured tuple slots are at offsets 8 and 16 relative to the tuple,
+and at offsets 16 and 24 in the record; the record stride is 32 bytes. Guards
+precede child traversal and reverse cleanup is asserted. This measured sibling
+shape was already emitted by the current deep-list and map-value paths, so no
+production emitter change was needed. Focused suites and complete verification
+are recorded with Task 23 in the SDD ledger. Runtime allocation-failure probes,
+arbitrary indirect layouts, async/resource payload lowering, generic producer
+lowering, and full G5c cutover remain pending.
+
+2026-11-30 update: root-list map lower/lift now covers record values
+`list<map<u32, record{code: u32}>>`. The root map's value array is resolved
+from measured path `[0]`, and generated modules validate with `wasm-tools`.
+Focused WAT/module/ops/plan suites pass 210/210, 210/210, 75/75, and 44/44;
+Zig formatting and `git diff --check` pass; `./src/build/test/run_tests.sh`
+passes 14/14 build steps and all integration cases. This verifies one more
+map-value edge. Emitters still use route-specific recursive helper families,
+so arbitrary finite mixed aggregates and arbitrary indirect placements remain
+open, along with async/resource payloads, producer lowering, runtime
+malformed-span/allocation-failure probes, and full G5c cutover.
+
+2026-11-30 follow-up: root-list map lower/lift also covers nested map values
+`list<map<u32, map<u32,u32>>>`. The outer and nested maps use distinct measured
+pair layouts and path-derived GC types. Both generated modules pass
+`wasm-tools parse` and `validate`; WAT/module suites pass 211/211, ops 75/75,
+plan 44/44, and the repository integration gate passes 14/14 build steps and
+37/37 tests. This closes the nested map edge only. Arbitrary mixed aggregates,
+indirect placement, async/resource payloads, generic producers, runtime
+malformed-span and allocation-failure probes, and full G5c cutover remain open.
+
+2026-11-30 update: root-list map values now also cover
+`list<map<u32,list<map<u32,u32>>>>`. The measured plan contains distinct outer
+map, map-value list, and list-element map assets, and its cleanup ledger orders
+them in reverse node order. Lower cleanup frees each nested map pair span
+before its containing list, outer map, and root list. Lift copies and frees
+each nested map span before publishing the containing list value. The WAT test
+suite passes 212/212, module suite 212/212, ops 75/75, and marshal-plan 44/44;
+both generated modules pass `wasm-tools parse` and `validate`. This adds one
+parent/child transition. Route-specific visitors still limit the evidence to
+tested shapes; arbitrary mixed aggregates, indirect placement, async/resource
+payloads, generic producers, malformed-span/allocation-failure runtime probes,
+and full G5c cutover remain open.
+
+2026-12-01 follow-up: introduced a reusable depth-first walker for validated
+marshal trees. It reports each node's child-index path, supports arbitrary
+finite depth with allocator-backed path storage, and propagates visitor errors.
+Recursive map-type detection in the module emitter now uses this walker. The
+walker suite passes 45/45, the marshal module suite passes 213/213, formatting
+and diff checks pass, and the repository integration gate passes 14/14 build
+steps, 37/37 tests, and all integration cases. General type declaration
+discovery and recursive lower/lift emission have not yet migrated to the
+walker. This is infrastructure progress and does not widen the admitted ABI
+shape set.
+
+2026-12-01 follow-up: the measured-tree walker now drives scalar-list GC array
+type discovery in record and list-aggregate module paths, and postorder record
+type emission for nested records. The focused module suite passes 223/223, the
+walker suite passes 46/46, and `./src/build/test/run_tests.sh` passes 14/14
+build steps, 37/37 tests, and all integration cases. Operation admission and
+lower/lift shape support are unchanged; tuple/record aggregate type families
+and lower/lift emitters still contain shape-specific traversal.
+
+2026-12-01 G5c cutover verification: the default `check_gc_g5c_residual_gate.sh`
+passes after the current compiler is built. It covers 88 default fixtures,
+host/equivalence gates, and rejects the removed `--gc-core` selector. The
+post-cutover ARC inventory reports `rows=55 matches=494 unclassified=0
+normal_route_matches=0`; the GC production dependency closure reports
+`modules=168 forbidden=0`. The migration inventory reports
+`complete_rows=15 pending_rows=0`. `./src/build/test/run_tests.sh` passes
+14/14 build steps, 37/37 Zig tests, and all integration cases. Full G5c
+production-route cutover is verified. Arbitrary recursive aggregate shapes,
+indirect layouts, async/resource payload lowering, and generic producer
+lowering remain separate open work.
 
 ## 2026-11-24 measured list-of-Tuple Component gates
 
@@ -906,10 +1002,10 @@ fail-closed/pending。
 | 项 | 状态 |
 | --- | --- |
 | v1 子集 | 发布候选已收口 |
-| GC-first runtime cutover | Task 6 已闭环；普通编译入口只走 `codegen_runtime_api.zig` 的 Wasm GC route，ARC 仅保留在显式 test-only equivalence oracle；当前 ARC inventory post-cutover `rows=55 matches=492 unclassified=0 normal_route_matches=0`，生产依赖闭包 `modules=164 forbidden=0` |
+| GC-first runtime cutover | 普通编译入口只走 `codegen_runtime_api.zig` 的 Wasm GC route，ARC 仅保留在显式 test-only equivalence oracle；G5c residual/default-route/equivalence gate 已通过；ARC inventory post-cutover `rows=55 matches=494 unclassified=0 normal_route_matches=0`，生产依赖闭包 `modules=168 forbidden=0` |
 | GC-first memory contract | 2026-11-19 决定普通 Do 对象生命周期正式采用 Wasm GC 可达性回收；词法块退出不释放普通对象，函数参数默认只读借用，普通赋值和 `@set` 保持逻辑值语义并允许 COW；外部 resource 显式 close/drop，Future 显式 await/cancel。Region allocator、词法区域释放和公开 `own<T>`/`borrow<T>`/`ref<T>` 不属于 v1 |
-| 当前验证基线 | 最近 `RUN_GC_CORE=1` 为 `14/14 steps`；GC core focused tests: `codegen_pipeline.zig` `1060/1060`、`codegen_gc_sync.zig` `295/295`、`gc_sync_probe.zig` `63/63`；GC default gate `87 fixtures`、semantic-equivalence `26 rows; 0 pending`；2026-11-20 ReleaseSmall build 与 release smoke 通过 |
-| capability inventory | G5c 15-row inventory 已闭环为 `complete_rows=15 pending_rows=0`、exit `0`；通用 async/map/producer/resource lowering 与 public `own<T>`/`borrow<T>`/`ref<T>` syntax 继续 pending |
+| 当前验证基线 | `./src/build/test/run_tests.sh` 为 `14/14 build steps`、`37/37 Zig tests`、全部 integration cases；G5c residual gate 覆盖 `88 fixtures` 并通过；ReleaseSmall/release smoke 未在本次重跑 |
+| capability inventory | G5c 15-row evidence inventory 为 `complete_rows=15 pending_rows=0`、exit `0`，full G5c production-route cutover 的 residual/default-route/equivalence 与依赖闭包 gate 也已通过。这不代表所有形状都进入通用 lowering；任意嵌套 aggregate、任意 indirect layout、通用 producer、async/resource payload 仍按下方能力边界跟踪；public `own<T>`/`borrow<T>`/`ref<T>` syntax 不属于 v1 |
 | GC-first memory implementation evidence | G5a/G5b/G5c gates, admitted GC lowering, 26-row equivalence matrix and Component probes are evidence for the current Wasm GC implementation and the selected v1 GC-first source contract. |
 | GC-first scalar-leaf default route | `examples/gc-p3-runtime/scalar-leaf.do` 的纯同步 scalar identity/arithmetic 已走默认 typed GC route；递归、loop、defer、host/WIT、managed、async/resource 形状保持 fallback/fail-closed。独立 gate、默认 83-fixture build/parse gate 和 focused negative tests 已锁定；这不是 migration row closure 或 full G5c cutover。 |
 | GC-first scalar control-flow default route | `examples/gc-p3-runtime/scalar-control-flow.do` 的纯同步 scalar `if/else`、`else-if` 与 guard-return 已走默认 typed GC route，输出含 `branch_join`/`guard_join` 且无 `__arc_`；loop、`defer`、递归、导入模块、host/WIT、managed、async/resource 与任意 producer expression 保持 fallback/fail-closed。该 slice 不改变语法、不关闭 migration row 或 full G5c cutover。 |
@@ -3319,3 +3415,208 @@ pass `74/74` and `44/44`. Both `zig build test --summary all` and
 This closes one synchronous measured shape only. Arbitrary aggregate lowering,
 arbitrary indirect layouts, async/resource payloads, generic producer lowering,
 and full G5c cutover remain pending.
+
+### 2026-11-29 Recursive Component marshal: nested map-value list fields
+
+The synchronous root-list route lowers and lifts scalar-leaf list fields at
+depths one through four inside records stored in a map-value list. Every level
+uses measured offsets, strides, and path-derived assets. Lowering zeroes parent
+spans before child construction, checks nonzero allocations before publishing
+their slots, and frees inner spans before parent spans. Lifting guards each
+span, rebuilds nested GC arrays, and releases each linear span after copying.
+The WAT/module/operation/marshal-plan/value-plan suites pass `198/198`,
+`198/198`, `74/74`, `44/44`, and `59/59`. All eight lower/lift modules at
+depths one through four pass `wasm-tools parse` and `wasm-tools validate`.
+`./src/build/test/run_tests.sh` passes 14/14 build steps, 37/37 Zig tests, and
+all integration cases.
+
+2026-12-01 update: synchronous lower/lift now covers
+`list<map<u32,list<map<u32,u32>>>>`. The measured plan records four recursive
+linear assets, and emitted cleanup frees the nested map, map-value list, outer
+map, and root list in reverse acquisition order. Both generated modules pass
+`wasm-tools parse` and `validate`; WAT/module tests pass 212/212, ops 75/75,
+and marshal-plan tests 44/44. `zig fmt --check`, `git diff --check`, and
+`./src/build/test/run_tests.sh` pass. The repository gate reports 14/14 build
+steps and 58/58 tests, with all integration cases passing. This remains one
+measured synchronous shape. The next implementation step is a shared measured-
+tree walker for GC type discovery; generic recursive lower/lift, arbitrary
+indirect layouts, async/resource payloads, generic producer lowering, and full
+G5c cutover remain open.
+
+This establishes depth-independent traversal for one scalar-leaf list chain in
+map-value record fields. Arbitrary list/map/tuple interleavings, arbitrary
+indirect layouts, runtime malformed-pointer and partial-allocation probes,
+async/resource payloads, generic producer lowering, and full G5c cutover remain
+pending.
+
+### 2026-11-30 Recursive Component marshal: maps in map-value list records
+
+The synchronous root-list route now lowers and lifts a scalar-key/scalar-value
+map field inside each record stored in a map-value list. The measured map pair
+uses a padded 20-byte stride with key/value offsets 4 and 12. Generated modules
+declare the nested map GC type, guard the linear span before pair reads, and
+release nested map spans before their record-list and outer map spans. Newly
+allocated record-list and map-pair spans are zeroed before partial construction
+cleanup can inspect them. Both lower and lift modules pass `wasm-tools parse`
+and `wasm-tools validate`. Focused WAT/module suites pass 199/199 each, ops
+74/74, marshal plan 44/44, and value plan 0/0. `./src/build/test/run_tests.sh`
+passes 14/14 build steps, 58/58 Zig tests, and all integration cases.
+
+This covers one map edge below a map-value list record. Other mixed aggregate
+transitions, arbitrary indirect layouts, runtime malformed-span and allocation
+failure probes, async/resource payloads, generic producer lowering, and full
+G5c cutover remain pending.
+
+### 2026-11-30 Recursive Component marshal: nested tuple fields in tuple-list elements
+
+The synchronous root-list route now lowers and lifts a nested tuple field in a
+tuple-list element stored in a map-value record tuple. The measured outer list
+element stride is 12 bytes; the nested tuple occupies bytes at offsets 4 and 8,
+with its scalar fields at offsets 0 and 4. The lower emitter now derives each
+`struct.get` type from the current aggregate path prefix, so nested tuple fields
+use the matching GC struct type and nullable references are narrowed before
+dereference. Regression checks cover the field type chain and nested tuple GC
+type declaration order. Both generated modules pass `wasm-tools parse` and
+`validate`; focused WAT/module suites pass 204/204, ops 74/74, marshal plan
+44/44, and `./src/build/test/run_tests.sh` passes 14/14 build steps, 37/37 Zig
+tests, and all integration cases.
+
+This closes one nested tuple edge under tuple-list elements. Arbitrary mixed
+aggregate interleavings, arbitrary indirect layouts, runtime malformed-span and
+allocation-failure probes, async/resource payloads, generic producer lowering,
+and full G5c cutover remain pending.
+
+2026-11-30 follow-up: tuple-list elements now support a nested list of scalar
+tuples (`list<tuple<u32, list<tuple<u32,u32>>>>`) in the same map-value record
+tuple path. The outer tuple-list stride is 12 bytes with nested list
+pointer/length offsets 4/8; nested tuple elements use stride 8 and field offsets
+0/4. Lowering initializes the child span before publishing it; lifting validates
+the span before reads. Regression checks assert nested cleanup runs before the
+outer tuple list, sibling map, and enclosing spans. Both generated modules pass
+`wasm-tools parse` and `validate`. Full focused-suite and integration results
+are recorded in the SDD ledger under Task 27. This covers one more measured
+interleaving; arbitrary nested shapes and indirect layouts remain incomplete.
+
+2026-11-30 follow-up: nested tuple-list elements now also support a nested
+tuple field (`list<tuple<u32, list<tuple<u32, tuple<u32,u32>>>>>`). The nested
+list elements use stride 12, with the nested tuple at offset 4 and scalar
+offsets 0/4. Lower recursively narrows nested GC references and stores scalar
+leaves at measured offsets; lift rebuilds the nested tuple structs. Both
+generated modules pass `wasm-tools parse` and `validate`. Full suite results
+are recorded in the SDD ledger under Task 28. This remains measured-shape
+coverage; arbitrary aggregate interleavings and indirect layouts are pending.
+
+2026-11-30 follow-up: map-value record tuple fields now lower and lift a
+`list<tuple<u32,u32>>` sibling beside a nested map. The measured tuple element
+stride is 8 bytes with field offsets 0 and 4. The generated list tuple GC type
+and array declaration match the WAT references; both generated modules pass
+`wasm-tools parse` and `validate`. Span guards precede element traversal, and
+cleanup frees the tuple list before its sibling map and containing spans.
+Focused WAT/module, operation, and marshal-plan suites pass 202/202, 74/74,
+and 44/44; `./src/build/test/run_tests.sh` passes 14/14 build steps, 58/58 Zig
+tests, and all integration cases. This closes one measured tuple-list edge;
+other arbitrary aggregate interleavings, indirect layouts, runtime malformed
+span/allocation probes, async/resource payloads, generic producer lowering,
+and full G5c cutover remain pending. Full evidence is in the SDD ledger under
+Task 24.
+
+2026-11-30 follow-up: tuple elements in map-value record lists now support a
+measured scalar list field (`list<tuple<u32,list<u32>>>`). Tuple stride is 12;
+the list field begins at offset 4 and stores pointer/length at offsets 0/4.
+Lowering zeroes each child span before publishing its length; lifting guards
+the span before reading elements and copies values into a GC array. Lower
+cleanup walks tuple elements in reverse and frees each child list before the
+containing tuple-list span. Focused WAT/module suites pass 203/203, ops 74/74,
+marshal plan 44/44; both generated modules pass `wasm-tools parse` and
+`validate`. `./src/build/test/run_tests.sh` passes 14/14 build steps, 58/58 Zig
+tests, and all integration cases. This closes one scalar-list edge below a
+tuple-list element; arbitrary nested combinations, indirect layouts,
+allocation-failure runtime probes, async/resource payloads, generic producer
+lowering, and full G5c cutover remain pending. Full evidence is in the SDD
+ledger under Task 25.
+
+### 2026-11-30 Recursive Component marshal: map list-element planning
+
+`AbiType` measured binding now accepts a map as a list element and preserves
+the map pair and scalar key/value facts in the recursive `MarshalNode` tree.
+The new `list<map<u32,u32>>` planning regression passes. This does not admit
+the shape in the operation plan or emit canonical lower/lift WAT; those remain
+pending, along with arbitrary aggregate transitions and indirect layouts.
+`zig test src/build/codegen_component_marshal_ops.zig` passes 75/75,
+`zig test src/build/codegen_component_marshal_plan.zig` passes 44/44, and
+`./src/build/test/run_tests.sh` passes 14/14 build steps, 37/37 Zig tests, and
+all integration cases.
+
+### 2026-12-01 Recursive Component marshal: root list of text
+
+Synchronous canonical lower/lift now handles a measured root `list<text>` with
+8-byte text slots and explicit pointer/length offsets. The route copies each
+text payload, frees child spans in reverse order before the root list span,
+and lifts text arrays from measured child spans. Generated modules pass
+`wasm-tools parse` and `validate`; plan/operation/WAT/module suites pass
+45/45, 77/77, 218/218, and 218/218. `./src/build/test/run_tests.sh` passes
+14/14 build steps and all integration cases.
+
+This remains a shape-specific route and has no runtime partial-allocation or
+malformed-child fault-injection evidence. Arbitrary indirect layouts,
+async/resource payloads, generic producers, and full G5c cutover remain open.
+
+2026-12-01 follow-up: the root `list<text>` lift now routes an invalid child
+span through cleanup, frees the validated root list span, then traps. Its WAT
+regression and full repository gate pass. Runtime malformed-payload and
+partial-allocation fault injection remain open; this still does not establish
+the shared arbitrary-tree emitter or close any other completion axis.
+
+2026-12-01 follow-up: synchronous root-list records now lower and lift a
+measured text field beside scalar fields (`list<{u32,text,u64}>`, stride 24,
+offsets 0/4/16). Lower copies the GC text bytes into a child span and cleanup
+walks text fields across list elements before freeing the root span. Lift
+copies each validated span into a GC text value and frees it before the root
+span. Module types, WAT ordering, focused suites, and the full integration gate
+pass. This remains a bounded route: nested arbitrary mixed combinations,
+runtime allocation/malformed payload injection, arbitrary indirect layout,
+async/resource payloads, producer lowering, and full G5c cutover are pending.
+
+2026-12-01 follow-up: the same measured text transition also lowers and lifts
+`list<tuple<text,u32>>` with element stride 12 and field offsets 0/8. The text
+pointer/length slots are at offsets 0/4, and generated lower/lift modules pass
+`wasm-tools parse` and `validate`. Module/WAT suite passes 219/219 and the
+full gate passes 14/14 build steps, 37/37 Zig tests, and all integration
+cases. This verifies another root aggregate shape; arbitrary interleavings,
+runtime failure injection, arbitrary indirect placement, async/resource
+payloads, producers, and full G5c cutover are still incomplete.
+
+### 2026-12-03 Recursive producer and G5c cutover verification
+
+The private async producer route admits the hash-pinned descriptor
+`do:recursive-producer@0.1.0` with WIT SHA-256
+`055f2a97788ddb59f12a4d6986748c2dc800aef054d200e02850f6f9e5d3c533`. Its
+single admitted source-call result is
+`Entry { data: Details { pairs: map<u32, tuple<u32, list<u32>>> }, ticket: own<Ticket> }`,
+forwarded unchanged to the registered stream sink. Source and measured-layout
+validation precede WAT generation. Other producer expressions and shapes stay
+outside this route.
+
+The Rust/Wasmtime lifecycle gate passes 14 cases covering ready and pending
+completion, empty map/list values, nested collection capacity rejection, sink
+errors, cancellation, early drop, repeated calls, and invalid input. Four
+overlapping calls produce 12 list allocations and 12 releases; every case
+leaves the resource table empty. A test-only frame allocator probe exercises
+releasing one frame while another remains live. Independent review found the
+previous stack allocator could reuse live frames; the allocator now uses a
+free-list, with the probe and overlapping-call regression covering that issue.
+
+The G5c residual gate passes with 89 default GC fixtures. The post-cutover ARC
+inventory reports 55 rows, 494 matches, 0 unclassified matches, and 0 normal
+route matches. The production dependency closure reports 172 modules and 0
+forbidden dependencies. All 15 migration rows are complete, `--gc-core` is
+rejected, and the equivalence and residual checks pass. The Dec 1 entries above
+record the status at that time; this is the current producer and G5c record.
+
+### 2026-12-04 Recursive aggregate and G5c verification
+
+Task 61 验证了确定性的混合 list/map/record/tuple 同步 lower/lift 组合树, 深度为 1、3、5、8. 八个生成的 Core Wasm 模块通过 parse 和 validate. Producer payload 的部分分配失败测试在 standalone Core Wasm 中观察到逆序释放, 随后触发测试 trap; production WAT 保留 `unreachable`. 递归 producer 的 14 个 Component/Wasmtime 生命周期场景通过.
+
+Task 62 的 G5c cutover gate 通过. 默认 GC gate 覆盖 89 个 fixture, ARC inventory 为 55 rows / 494 matches / 0 unclassified / 0 normal-route matches, production dependency closure 为 172 modules / 0 forbidden, migration inventory 为 15 complete / 0 pending. `./src/build/test/run_tests.sh` 的日志记录 32 个 integration cases 全部通过, Build Summary 为 14/14 steps succeeded.
+
+当前 producer 准入范围为三个 hash-pinned descriptor, source 表达式仅支持一个注册 source call 原样转发到注册 sink. 三项均通过 analyzer、Core Wasm 生成和 Component 验证. 14 个 Component/Wasmtime lifecycle 场景覆盖嵌套 map/resource descriptor; scalar 与 tuple/list descriptor 的独立 Wasmtime host 执行未覆盖. 未注册或发生 hash、signature、layout、ownership drift 的输入, malformed 或 unmeasured layout, missing cleanup facts, 未支持的资源归属, 以及 producer transform、branch 和 unknown call 继续 fail-closed. 组合树证据限于测试中的确定性拓扑和四个深度, 不覆盖所有可能拓扑. Producer 的部分分配失败仅在 standalone Core Wasm 中注入验证, Component-level allocator-failure injection 未覆盖. Public ownership syntax、广义 borrowing、任意 producer expressions 和 cyclic type graphs 仍在范围之外.

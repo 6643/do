@@ -1,6 +1,10 @@
 const std = @import("std");
 const p3_async_manifest = @import("p3_async_manifest.zig");
 const contract = @import("codegen_component_producer_contract.zig");
+const marshal_types = @import("codegen_component_marshal_types.zig");
+const value_plan = @import("codegen_component_value_plan.zig");
+const wit_abi_layout = @import("wit_abi_layout.zig");
+const wit_abi_types = @import("wit_abi_types.zig");
 
 fn source_contract() contract.SourceContract {
     return .{
@@ -86,6 +90,34 @@ test "producer contract accepts direct owned record" {
     try contract.validate_contract(value);
 }
 
+test "producer contract rejects a record field that exceeds measured payload bounds" {
+    const fields = [_]p3_async_manifest.RecordField{
+        .{ .name = "value", .core_type = "i64", .offset = 0 },
+    };
+    const value = base_contract(.{ .record = .{
+        .name = "undersized-record",
+        .byte_size = 4,
+        .alignment = 4,
+        .fields = &fields,
+        .source_fields = &.{},
+    } }, &.{}, &.{});
+
+    try std.testing.expectError(error.InvalidPayloadLayout, contract.validate_contract(value));
+}
+
+test "producer contract rejects an ownership path absent from the measured record" {
+    const fields = [_]p3_async_manifest.RecordField{
+        .{ .name = "ticket", .core_type = "i32", .offset = 0 },
+    };
+    const wrong_path = [_][]const u8{"missing"};
+    const leaves = [_]contract.OwnershipLeaf{
+        .{ .path = &wrong_path, .resource = "ticket", .handle_offset = 0, .drop_import = "[resource-drop]ticket", .bit = 0 },
+    };
+    const value = base_contract(.{ .record = record_layout("resource-entry", &fields) }, &leaves, &.{});
+
+    try std.testing.expectError(error.InvalidOwnershipPath, contract.validate_contract(value));
+}
+
 test "producer contract preserves pair and triple reverse ownership order" {
     const fields = [_]p3_async_manifest.RecordField{
         .{ .name = "left", .core_type = "i32", .offset = 0 },
@@ -129,6 +161,217 @@ test "producer contract preserves measured list layout" {
         .max_items = 3,
     } }, &.{}, &.{});
     try contract.validate_contract(value);
+}
+
+test "producer contract validates a recursively measured record tuple list and map value" {
+    var u32_type = wit_abi_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer u32_type.deinit();
+    var list_type = try wit_abi_types.AbiType.list(std.testing.allocator, &u32_type);
+    defer list_type.deinit();
+    var tuple_type = try wit_abi_types.AbiType.tuple(std.testing.allocator, &.{ &u32_type, &list_type });
+    defer tuple_type.deinit();
+    var map_value_type = try wit_abi_types.AbiType.list(std.testing.allocator, &u32_type);
+    defer map_value_type.deinit();
+    var map_type = try wit_abi_types.AbiType.map(std.testing.allocator, &u32_type, &map_value_type);
+    defer map_type.deinit();
+    var source = try wit_abi_types.AbiType.record(std.testing.allocator, &.{
+        .{ .name = "pair", .value = &tuple_type },
+        .{ .name = "lookup", .value = &map_type },
+    });
+    defer source.deinit();
+
+    const measured = marshal_types.MeasuredNode{
+        .layout = .{ .record = .{
+            .byte_size = 24,
+            .alignment = 8,
+            .fields = &.{
+                .{ .name = "pair", .offset = 0, .byte_size = 16, .alignment = 8, .indirect = null },
+                .{ .name = "lookup", .offset = 16, .byte_size = 8, .alignment = 4, .indirect = null },
+            },
+        } },
+        .children = &.{
+            .{
+                .layout = .{ .tuple = .{
+                    .byte_size = 16,
+                    .alignment = 8,
+                    .fields = &.{
+                        .{ .offset = 0, .byte_size = 4, .alignment = 4 },
+                        .{ .offset = 8, .byte_size = 8, .alignment = 4 },
+                    },
+                } },
+                .children = &.{
+                    .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+                    .{
+                        .layout = .{ .list = .{
+                            .pointer_offset = 0,
+                            .length_offset = 4,
+                            .element_byte_size = 4,
+                            .element_stride = 4,
+                            .element_alignment = 4,
+                            .ticket_offset = 0,
+                            .capacity = 2,
+                            .accepted_lengths = &.{ 0, 2 },
+                            .allocation = .cabi_realloc,
+                            .free = .cabi_realloc,
+                        } },
+                        .children = &.{.{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } }},
+                    },
+                },
+            },
+            .{
+                .layout = .{ .map = .{
+                    .pointer_offset = 0,
+                    .length_offset = 4,
+                    .element_byte_size = 12,
+                    .element_stride = 12,
+                    .element_alignment = 4,
+                    .key = .{ .offset = 0, .byte_size = 4, .alignment = 4 },
+                    .value = .{ .offset = 4, .byte_size = 8, .alignment = 4 },
+                    .capacity = 2,
+                    .accepted_lengths = &.{ 0, 2 },
+                    .allocation = .cabi_realloc,
+                    .free = .cabi_realloc,
+                } },
+                .children = &.{
+                    .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+                    .{
+                        .layout = .{ .list = .{
+                            .pointer_offset = 0,
+                            .length_offset = 4,
+                            .element_byte_size = 4,
+                            .element_stride = 4,
+                            .element_alignment = 4,
+                            .ticket_offset = 0,
+                            .capacity = 2,
+                            .accepted_lengths = &.{ 0, 2 },
+                            .allocation = .cabi_realloc,
+                            .free = .cabi_realloc,
+                        } },
+                        .children = &.{.{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } }},
+                    },
+                },
+            },
+        },
+    };
+    var measured_plan = try value_plan.build(std.testing.allocator, .{
+        .package = "do:test-producer@0.1.0",
+        .world = "producer",
+        .member = "source",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    }, &source, .lower, measured);
+    defer measured_plan.deinit();
+
+    var producer = base_contract(.{ .scalar = .{ .core_type = "i32", .byte_size = 4, .alignment = 4 } }, &.{}, &.{});
+    producer.measured_payload = .{ .source_type = &source, .value_plan = &measured_plan };
+
+    try contract.validate_contract(producer);
+    try std.testing.expectEqual(@as(usize, 9), measured_plan.nodes.len);
+    try std.testing.expectEqual(@as(usize, 3), measured_plan.linear_assets.len);
+
+    var mismatched_source = producer;
+    mismatched_source.measured_payload.?.source_type = &u32_type;
+    try std.testing.expectError(error.InvalidPayloadLayout, contract.validate_contract(mismatched_source));
+
+    const malformed = producer;
+    measured_plan.nodes[0].alignment = 3;
+    try std.testing.expectError(error.InvalidPayloadLayout, contract.validate_contract(malformed));
+}
+
+test "producer contract ties measured owned resources to explicit source paths" {
+    var ticket = try wit_abi_types.AbiType.resource(std.testing.allocator, "ticket", .own);
+    defer ticket.deinit();
+    var source = try wit_abi_types.AbiType.record(std.testing.allocator, &.{.{ .name = "ticket", .value = &ticket }});
+    defer source.deinit();
+
+    const measured = marshal_types.MeasuredNode{
+        .layout = .{ .record = .{
+            .byte_size = 4,
+            .alignment = 4,
+            .fields = &.{.{ .name = "ticket", .offset = 0, .byte_size = 4, .alignment = 4, .indirect = null }},
+        } },
+        .children = &.{.{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } }},
+    };
+    var measured_plan = try value_plan.build(std.testing.allocator, .{
+        .package = "do:test-producer@0.1.0",
+        .world = "producer",
+        .member = "source",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    }, &source, .lower, measured);
+    defer measured_plan.deinit();
+
+    const fields = [_]p3_async_manifest.RecordField{
+        .{ .name = "ticket", .core_type = "i32", .offset = 0 },
+    };
+    const path = [_][]const u8{"ticket"};
+    const leaves = [_]contract.OwnershipLeaf{
+        .{ .path = &path, .resource = "ticket", .handle_offset = 0, .drop_import = "[resource-drop]ticket", .bit = 0 },
+    };
+    var producer = base_contract(.{ .record = record_layout("resource-entry", &fields) }, &leaves, &.{});
+    producer.measured_payload = .{ .source_type = &source, .value_plan = &measured_plan };
+    try contract.validate_contract(producer);
+
+    const missing_path = [_][]const u8{"missing"};
+    const invalid_leaves = [_]contract.OwnershipLeaf{
+        .{ .path = &missing_path, .resource = "ticket", .handle_offset = 0, .drop_import = "[resource-drop]ticket", .bit = 0 },
+    };
+    const invalid = base_contract(.{ .record = record_layout("resource-entry", &fields) }, &invalid_leaves, &.{});
+    var invalid_producer = invalid;
+    invalid_producer.measured_payload = producer.measured_payload;
+    try std.testing.expectError(error.InvalidOwnershipPath, contract.validate_contract(invalid_producer));
+}
+
+test "producer contract requires ownership parents to name measured aggregate paths" {
+    var ticket = try wit_abi_types.AbiType.resource(std.testing.allocator, "ticket", .own);
+    defer ticket.deinit();
+    var inner = try wit_abi_types.AbiType.record(std.testing.allocator, &.{.{ .name = "ticket", .value = &ticket }});
+    defer inner.deinit();
+    var source = try wit_abi_types.AbiType.record(std.testing.allocator, &.{.{ .name = "inner", .value = &inner }});
+    defer source.deinit();
+
+    const measured = marshal_types.MeasuredNode{
+        .layout = .{ .record = .{
+            .byte_size = 4,
+            .alignment = 4,
+            .fields = &.{.{ .name = "inner", .offset = 0, .byte_size = 4, .alignment = 4, .indirect = null }},
+        } },
+        .children = &.{.{
+            .layout = .{ .record = .{
+                .byte_size = 4,
+                .alignment = 4,
+                .fields = &.{.{ .name = "ticket", .offset = 0, .byte_size = 4, .alignment = 4, .indirect = null }},
+            } },
+            .children = &.{.{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } }},
+        }},
+    };
+    var measured_plan = try value_plan.build(std.testing.allocator, .{
+        .package = "do:test-producer@0.1.0",
+        .world = "producer",
+        .member = "source",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    }, &source, .lower, measured);
+    defer measured_plan.deinit();
+
+    const fields = [_]p3_async_manifest.RecordField{
+        .{ .name = "ticket", .core_type = "i32", .offset = 0 },
+    };
+    const leaf_path = [_][]const u8{ "inner", "ticket" };
+    const parent_path = [_][]const u8{"inner"};
+    const leaves = [_]contract.OwnershipLeaf{
+        .{ .path = &leaf_path, .resource = "ticket", .handle_offset = 0, .drop_import = "[resource-drop]ticket", .bit = 0 },
+    };
+    const parents = [_]contract.OwnershipParent{.{ .path = &parent_path, .bit = 1 }};
+    var producer = base_contract(.{ .record = record_layout("resource-entry", &fields) }, &leaves, &parents);
+    producer.measured_payload = .{ .source_type = &source, .value_plan = &measured_plan };
+    try contract.validate_contract(producer);
+
+    const missing_parent_path = [_][]const u8{"missing"};
+    const invalid_parents = [_]contract.OwnershipParent{.{ .path = &missing_parent_path, .bit = 1 }};
+    var invalid = producer;
+    invalid.ownership.parents = &invalid_parents;
+    try std.testing.expectError(error.InvalidOwnershipParent, contract.validate_contract(invalid));
 }
 
 test "producer contract rejects duplicate ownership bits" {

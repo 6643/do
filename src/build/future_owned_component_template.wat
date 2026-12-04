@@ -28,15 +28,15 @@
   (import "[export]do:future-owned-canonical/probe@0.1.0" "[task-return]run" (func $task-return (type $task-return)))
 
   (memory (export "memory") 1)
-  ;; Frame: 0 waitable-set, 4 future reader, 8 mode, 12 payload, 16 ticket, 20 ticket-present.
+  ;; Frame: 0 waitable-set, 4 future reader, 8 mode, @PAYLOAD_OFFSET@ payload, @RESOURCE_OFFSET@ ticket, @PRESENCE_OFFSET@ ticket-present.
   (global $frame-next (mut i32) (i32.const 1024))
 
   (func $layout-markers
     ;; [future-owned-payload]
-    i32.const 12
+    i32.const @PAYLOAD_OFFSET@
     drop
     ;; [future-owned-ticket-present]
-    i32.const 20
+    i32.const @PRESENCE_OFFSET@
     drop
   )
 
@@ -83,7 +83,7 @@
   (func $release-ticket (param $frame i32) (local $ticket i32)
     ;; [future-owned-resource-drop]
     local.get $frame
-    i32.const 20
+    i32.const @PRESENCE_OFFSET@
     i32.add
     i32.load
     i32.eqz
@@ -91,17 +91,17 @@
       return
     end
     local.get $frame
-    i32.const 20
+    i32.const @PRESENCE_OFFSET@
     i32.add
     i32.const 0
     i32.store
     local.get $frame
-    i32.const 16
+    i32.const @RESOURCE_OFFSET@
     i32.add
     i32.load
     local.set $ticket
     local.get $frame
-    i32.const 16
+    i32.const @RESOURCE_OFFSET@
     i32.add
     i32.const 0
     i32.store
@@ -143,28 +143,28 @@
 
   (func $accept-read (param $frame i32) (param $payload i32) (result i32) (local $ticket i32)
     local.get $frame
-    i32.const 12
+    i32.const @PAYLOAD_OFFSET@
     i32.add
     local.get $payload
     i32.load
     i32.store
     local.get $frame
-    i32.const 12
+    i32.const @PAYLOAD_OFFSET@
     i32.add
     i32.load
     local.set $ticket
     local.get $frame
-    i32.const 12
+    i32.const @PAYLOAD_OFFSET@
     i32.add
     i32.const 0
     i32.store
     local.get $frame
-    i32.const 16
+    i32.const @RESOURCE_OFFSET@
     i32.add
     local.get $ticket
     i32.store
     local.get $frame
-    i32.const 20
+    i32.const @PRESENCE_OFFSET@
     i32.add
     i32.const 1
     i32.store
@@ -187,7 +187,7 @@
       if (result i32)
         local.get $frame
         local.get $frame
-        i32.const 12
+        i32.const @PAYLOAD_OFFSET@
         i32.add
         call $accept-read
       else
@@ -211,7 +211,7 @@
     i32.store
     local.get $future
     local.get $frame
-    i32.const 12
+    i32.const @PAYLOAD_OFFSET@
     i32.add
     call $future-read
     local.tee $code
@@ -245,7 +245,7 @@
     else
       local.get $frame
       local.get $frame
-      i32.const 12
+      i32.const @PAYLOAD_OFFSET@
       i32.add
       call $accept-read
     end
@@ -269,17 +269,17 @@
     local.get $mode
     i32.store
     local.get $frame
-    i32.const 12
+    i32.const @PAYLOAD_OFFSET@
     i32.add
     i32.const 0
     i32.store
     local.get $frame
-    i32.const 16
+    i32.const @RESOURCE_OFFSET@
     i32.add
     i32.const 0
     i32.store
     local.get $frame
-    i32.const 20
+    i32.const @PRESENCE_OFFSET@
     i32.add
     i32.const 0
     i32.store

@@ -1072,36 +1072,8 @@ build_fixture() {
         >"$output.stdout" 2>"$output.stderr"
 }
 
-arc_residual_symbols=(
-    '__arc_'
-    'emit_arc_runtime_prelude'
-    'runtime_arc_wat'
-    'runtime_prelude_wat'
-    'codegen_ownership'
-)
-
-assert_active_arc_residuals() {
-    local symbol matches
-    for symbol in "${arc_residual_symbols[@]}"; do
-        matches="$(rg -l --glob '*.zig' "$symbol" "$ROOT_DIR/src/build" || true)"
-        if [[ -z "$matches" ]]; then
-            printf '[FAIL] expected pre-cutover ARC residual is absent: %s\n' "$symbol" >&2
-            return 1
-        fi
-        printf '[PASS] active pre-cutover ARC residual: %s (%s files)\n' "$symbol" "$(printf '%s\n' "$matches" | sed '/^$/d' | wc -l)"
-    done
-}
-
 assert_no_active_arc_residuals() {
-    local symbol matches
-    for symbol in "${arc_residual_symbols[@]}"; do
-        matches="$(rg -l --glob '*.zig' "$symbol" "$ROOT_DIR/src/build" || true)"
-        if [[ -n "$matches" ]]; then
-            printf '[FAIL] active ARC residual remains after cutover: %s\n%s\n' "$symbol" "$matches" >&2
-            return 1
-        fi
-        printf '[PASS] no active ARC residual: %s\n' "$symbol"
-    done
+    bash "$ROOT_DIR/src/build/test/check_gc_arc_inventory.sh" --post-cutover
 }
 
 assert_gc_text_output_shape() {
@@ -1120,22 +1092,6 @@ assert_gc_text_output_shape() {
     }
 }
 
-assert_gc_managed_output_shape() {
-    local wat_file="$1"
-    rg -q '^  \(type \$do_[a-zA-Z0-9_]+ ' "$wat_file" || {
-        printf '[FAIL] GC output lacks a typed managed object: %s\n' "$wat_file" >&2
-        return 1
-    }
-    rg -q '\(ref null \$do_[a-zA-Z0-9_]+' "$wat_file" || {
-        printf '[FAIL] GC output lacks a typed managed reference: %s\n' "$wat_file" >&2
-        return 1
-    }
-    rg -q 'struct\.new|array\.new' "$wat_file" || {
-        printf '[FAIL] GC output lacks typed allocation/update instruction: %s\n' "$wat_file" >&2
-        return 1
-    }
-}
-
 run_default_gc_gate() {
     local gate_output="$TMP_DIR/default-build-gate.output"
     if ! DO_BIN="$DO_BIN" \
@@ -1147,19 +1103,6 @@ run_default_gc_gate() {
     fi
     tail -n 1 "$gate_output"
     printf '[PASS] admitted generated-output residual scan covered all fixtures\n'
-}
-
-run_gc_core_oracle() {
-    local wat_file="$1"
-    "$TOOLCHAIN_BIN" parse-core "$wat_file" -o "$TMP_DIR/gc-core.wasm" >/dev/null
-    "$WASMTIME_BIN" compile -W gc=y -o "$TMP_DIR/gc-core.compiled" "$wat_file"
-    local result
-    result="$($WASMTIME_BIN -W gc=y --invoke probe "$wat_file")"
-    if [[ "$result" != 27815 ]]; then
-        printf '[FAIL] --gc-core Wasmtime oracle returned %s, expected 27815\n' "$result" >&2
-        return 1
-    fi
-    printf '[PASS] --gc-core Wasmtime oracle returned %s\n' "$result"
 }
 
 check_inventory() {
@@ -1243,62 +1186,30 @@ if ! build_fixture "$residual_fixture" "$residual_wat"; then
     cat "$residual_wat.stderr" >&2
     exit 1
 fi
-if [[ "$MODE" == baseline ]]; then
-    if rg -q '__arc_' "$residual_wat"; then
-        printf '[FAIL] migrated field-reflection output still contains ARC marker: %s\n' "$residual_fixture" >&2
-        exit 1
-    fi
-    if ! rg -q ';; gc-sync' "$residual_wat" || ! rg -q ';; field-reflect-gc type=User' "$residual_wat"; then
-        printf '[FAIL] migrated field-reflection output lacks typed GC markers: %s\n' "$residual_fixture" >&2
-        exit 1
-    fi
-    printf '[PASS] migrated field-reflection build is GC-only: %s\n' "$(basename "$residual_fixture")"
-    assert_active_arc_residuals
-else
-    if rg -q '__arc_' "$residual_wat"; then
-        printf '[FAIL] residual default output still contains ARC marker: %s\n' "$residual_fixture" >&2
-        exit 1
-    fi
-    printf '[PASS] residual default build is ARC-free: %s\n' "$(basename "$residual_fixture")"
-    assert_no_active_arc_residuals
+if rg -q '__arc_' "$residual_wat"; then
+    printf '[FAIL] residual default output still contains ARC marker: %s\n' "$residual_fixture" >&2
+    exit 1
 fi
+printf '[PASS] residual default build is ARC-free: %s\n' "$(basename "$residual_fixture")"
+assert_no_active_arc_residuals
 
 gc_core_fixture="$ROOT_DIR/examples/gc-p3-runtime/managed-struct-preserve-field.do"
-gc_core_wat="$TMP_DIR/gc-core.wat"
-if [[ "$MODE" == baseline ]]; then
-    if ! build_fixture "$gc_core_fixture" "$gc_core_wat" --gc-core; then
-        printf '[FAIL] --gc-core migration oracle was not accepted: %s\n' "$gc_core_fixture" >&2
-        cat "$gc_core_wat.stderr" >&2
-        exit 1
-    fi
-    if rg -q '__arc_' "$gc_core_wat"; then
-        printf '[FAIL] --gc-core output contains ARC marker: %s\n' "$gc_core_fixture" >&2
-        exit 1
-    fi
-    assert_gc_managed_output_shape "$gc_core_wat"
-    run_gc_core_oracle "$gc_core_wat"
-else
-    cutover_wat="$TMP_DIR/gc-core-cutover.wat"
-    if build_fixture "$gc_core_fixture" "$cutover_wat" --gc-core; then
-        printf '[FAIL] --gc-core was accepted after cutover\n' >&2
-        exit 1
-    fi
-    if [[ -e "$cutover_wat" ]]; then
-        printf '[FAIL] --gc-core rejection left an output artifact: %s\n' "$cutover_wat" >&2
-        exit 1
-    fi
-    if ! rg -q 'error\[UnexpectedCliArg\]' "$cutover_wat.stderr"; then
-        printf '[FAIL] --gc-core rejection lacks a selector diagnostic\n' >&2
-        cat "$cutover_wat.stderr" >&2
-        exit 1
-    fi
-    printf '[PASS] --gc-core is rejected after cutover\n'
+cutover_wat="$TMP_DIR/gc-core-cutover.wat"
+if build_fixture "$gc_core_fixture" "$cutover_wat" --gc-core; then
+    printf '[FAIL] --gc-core was accepted after cutover\n' >&2
+    exit 1
 fi
+if [[ -e "$cutover_wat" ]]; then
+    printf '[FAIL] --gc-core rejection left an output artifact: %s\n' "$cutover_wat" >&2
+    exit 1
+fi
+if ! rg -q 'error\[UnexpectedCliArg\]' "$cutover_wat.stderr"; then
+    printf '[FAIL] --gc-core rejection lacks a selector diagnostic\n' >&2
+    cat "$cutover_wat.stderr" >&2
+    exit 1
+fi
+printf '[PASS] --gc-core is rejected after cutover\n'
 
 check_inventory 0
 
-if [[ "$MODE" == baseline ]]; then
-    printf 'G5c residual baseline gate passed: bounded Future G5b equivalence, admitted GC, residual ARC, gc-core oracle, manifest random/text/list<u32>/scalar-record/mixed/mixed-lower/managed-field/managed-field-lower/byte-list-record/list<Tuple>/nested-record/mixed-text-u32-list lift-lower/two-u32-list lower equivalence including three-level and four-level nested lower/lift, default multi-managed-text and C14 nested-record/mixed-lower/mixed-text-u32-list-lower/mixed-text-u32-list-lift/two-u32-list lower host/equivalence/negative, inventory complete\n'
-else
-    printf 'G5c cutover residual gate passed: bounded Future G5b equivalence, admitted GC, mixed-lower coverage, no ARC residual, no gc-core selector, inventory complete\n'
-fi
+printf 'G5c cutover residual gate passed: bounded Future G5b equivalence, admitted GC, mixed-lower coverage, no ARC production residual, no gc-core selector, inventory complete\n'

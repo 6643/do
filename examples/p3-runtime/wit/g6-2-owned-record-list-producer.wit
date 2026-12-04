@@ -10,8 +10,8 @@ interface types {
 }
 
 interface source {
-  use types.{ticket};
-  make-ticket: func(seed: u32) -> own<ticket>;
+  use types.{list-entry};
+  make-entry: func(seed: u32) -> list-entry;
 }
 
 interface sink {

@@ -38,7 +38,7 @@ test -s "$wat"
 test -s "$wit"
 cmp "$wit" "$probe_wit"
 test "$(sha256sum "$wit" | awk '{print $1}')" = \
-  cf7d047069cd9b30066debc88ce8edc159c9d2a90a310e56e384bb42c19cd6eb
+  8feb303ff5150142314a3b8b0aab59c4ca1b177b3f2981eaaa68bed38470ea88
 
 rg -Fq 'package do:g6-2-owned-record-list-producer@0.1.0;' "$wit"
 rg -Fq 'interface types {' "$wit"
@@ -47,6 +47,7 @@ rg -Fq 'values: list<u32>,' "$wit"
 rg -Fq 'ticket: own<ticket>,' "$wit"
 rg -Fq 'consume-via-stream: async func(' "$wit"
 rg -Fq 'data: stream<list-entry>' "$wit"
+rg -Fq 'make-entry: func(seed: u32) -> list-entry;' "$wit"
 rg -Fq 'world owned-record-list-producer' "$wit"
 rg -Fq 'export produce: async func(mode: u32) -> result<_, error-code>;' "$wit"
 if rg -q 'do:g6-2-(c-min|batched|dynamic|scalar-list)-producer|stream<resource-entry>' "$wit"; then
@@ -74,7 +75,7 @@ if rg -Fq '__arc_' "$wat"; then
   printf 'list-owned-record producer emitted an ARC symbol\n' >&2
   exit 1
 fi
-if rg -Eq '\(ref (null|extern|func|eq|struct|array)' "$wat"; then
+if rg -q -e '\(ref (null|extern|func|eq|struct|array)' "$wat"; then
   printf 'list-owned-record producer crosses a Wasm GC reference boundary\n' >&2
   exit 1
 fi

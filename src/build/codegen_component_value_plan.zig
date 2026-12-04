@@ -52,6 +52,7 @@ pub const LinearAsset = struct {
 pub const ResourceLeaf = struct {
     node_index: u32,
     path: []u32,
+    type_name: []u8,
     mode: wit_types.ResourceMode,
 };
 
@@ -124,7 +125,10 @@ pub const ValuePlan = struct {
             if (node.canonical_words.len != 0) self.allocator.free(node.canonical_words);
         }
         for (self.linear_assets) |asset| self.allocator.free(asset.path);
-        for (self.resources) |resource| self.allocator.free(resource.path);
+        for (self.resources) |resource| {
+            self.allocator.free(resource.path);
+            self.allocator.free(resource.type_name);
+        }
         if (self.nodes.len != 0) self.allocator.free(self.nodes);
         if (self.linear_assets.len != 0) self.allocator.free(self.linear_assets);
         if (self.resources.len != 0) self.allocator.free(self.resources);
@@ -187,7 +191,10 @@ const BuildContext = struct {
             if (node.canonical_words.len != 0) self.allocator.free(node.canonical_words);
         }
         for (self.linear_assets.items) |asset| self.allocator.free(asset.path);
-        for (self.resources.items) |resource| self.allocator.free(resource.path);
+        for (self.resources.items) |resource| {
+            self.allocator.free(resource.path);
+            self.allocator.free(resource.type_name);
+        }
         self.nodes.deinit(self.allocator);
         self.linear_assets.deinit(self.allocator);
         self.resources.deinit(self.allocator);
@@ -259,14 +266,25 @@ const BuildContext = struct {
         try self.cleanup_order.append(self.allocator, .{ .kind = .linear, .index = asset_index, .node_index = node_index });
     }
 
-    fn append_resource(self: *BuildContext, node_index: u32, path: []const u32, mode: wit_types.ResourceMode) !void {
+    fn append_resource(
+        self: *BuildContext,
+        node_index: u32,
+        path: []const u32,
+        type_name: []const u8,
+        mode: wit_types.ResourceMode,
+    ) !void {
         const resource_index: u32 = @intCast(self.resources.items.len);
+        try self.cleanup_order.append(self.allocator, .{ .kind = .resource, .index = resource_index, .node_index = node_index });
+        const owned_path = try self.allocator.dupe(u32, path);
+        errdefer self.allocator.free(owned_path);
+        const owned_type_name = try self.allocator.dupe(u8, type_name);
+        errdefer self.allocator.free(owned_type_name);
         try self.resources.append(self.allocator, .{
             .node_index = node_index,
-            .path = try self.allocator.dupe(u32, path),
+            .path = owned_path,
+            .type_name = owned_type_name,
             .mode = mode,
         });
-        try self.cleanup_order.append(self.allocator, .{ .kind = .resource, .index = resource_index, .node_index = node_index });
     }
 };
 
@@ -307,7 +325,10 @@ pub fn build(
     }
     const resources = try context.resources.toOwnedSlice(allocator);
     errdefer {
-        for (resources) |resource| allocator.free(resource.path);
+        for (resources) |resource| {
+            allocator.free(resource.path);
+            allocator.free(resource.type_name);
+        }
         allocator.free(resources);
     }
 
@@ -380,7 +401,12 @@ fn build_node(
         .scalar => if (measured.children.len != 0) return error.MeasuredChildCountMismatch,
         .resource => {
             if (measured.children.len != 0) return error.MeasuredChildCountMismatch;
-            try context.append_resource(index, path, source.resource_mode() orelse return error.UnsupportedValueShape);
+            try context.append_resource(
+                index,
+                path,
+                source.resource_name() orelse return error.UnsupportedValueShape,
+                source.resource_mode() orelse return error.UnsupportedValueShape,
+            );
         },
         .text => {
             if (measured.children.len != 0) return error.MeasuredChildCountMismatch;

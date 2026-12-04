@@ -9,6 +9,7 @@ const pilot_emitter = @import("codegen_component_producer_emitter.zig");
 const runtime_counters = @import("codegen_component_producer_runtime_counters.zig");
 const wit_abi_layout = @import("wit_abi_layout.zig");
 const wit_abi_types = @import("wit_abi_types.zig");
+const producer_expression = @import("codegen_component_producer_expression.zig");
 
 const canonical_core_wat = @embedFile("owned_record_stream_producer_template.wat");
 
@@ -44,6 +45,7 @@ pub const OwnedRecordStreamProducerPlan = struct {
     error_type_name: []const u8,
     root_name: []const u8,
     mode_name: []const u8,
+    source_argument: ?u32,
     layout: p3_async_manifest.RecordLayout,
     producer: p3_async_manifest.ProducerCanonical,
     contract: producer_contract.ProducerContract,
@@ -78,8 +80,14 @@ pub const OwnedRecordStreamProducerPlan = struct {
             !find_record_decl(tokens, "ResourceEntry", "Ticket") or
             !find_error_decl(tokens, "ProducerError") or
             count_error_decls(tokens, "ProducerError") != 1 or
-            !find_producer_function(tokens, "produce", "ProducerError") or
             !find_empty_start(tokens)) return error.UnsupportedP3OwnedRecordStreamProducer;
+        const producer_function = producer_expression.parse(
+            tokens,
+            "produce",
+            "ProducerError",
+            source.name,
+            ticket.name,
+        ) orelse return error.UnsupportedP3OwnedRecordStreamProducer;
         if (count_top_level_declarations(tokens) != 7 or
             count_top_level_functions(tokens) != 2 or
             count_named_functions(tokens, "produce") != 1 or
@@ -127,6 +135,11 @@ pub const OwnedRecordStreamProducerPlan = struct {
             .error_type_name = "ProducerError",
             .root_name = "produce",
             .mode_name = "mode",
+            .source_argument = switch (producer_function) {
+                .registered_sentinel => null,
+                .source_call => |argument| argument,
+                .source_parameter => return error.UnsupportedP3OwnedRecordStreamProducer,
+            },
             .layout = shape.record_layout,
             .producer = shape.producer,
             .contract = contract,
@@ -156,6 +169,14 @@ pub fn emit_component_wat(allocator: std.mem.Allocator, plan: OwnedRecordStreamP
     if (std.mem.indexOf(u8, wat, "__arc_") != null) {
         allocator.free(wat);
         return error.UnsupportedP3OwnedRecordStreamProducer;
+    }
+    if (plan.source_argument) |argument| {
+        const dynamic_wat = emit_source_argument(allocator, wat, argument) catch |err| {
+            allocator.free(wat);
+            return err;
+        };
+        allocator.free(wat);
+        return dynamic_wat;
     }
     return wat;
 }
@@ -192,7 +213,8 @@ pub fn emit_component_wat_pilot_runtime_counters(
 }
 
 fn validate_direct_plan(plan: OwnedRecordStreamProducerPlan) pilot_emitter.PilotError!void {
-    if (!std.mem.eql(u8, plan.descriptor.locator, "do:g6-2-owned-record-producer@0.1.0") or
+    if (plan.source_argument != null or
+        !std.mem.eql(u8, plan.descriptor.locator, "do:g6-2-owned-record-producer@0.1.0") or
         !std.mem.eql(u8, plan.descriptor.member, "consume-via-stream") or
         !std.mem.eql(u8, plan.descriptor.effect, "record-resource-stream-producer") or
         !same_string_list(plan.descriptor.params, &.{"stream<resource-entry>"}) or
@@ -623,25 +645,6 @@ fn find_error_decl(tokens: []const lexer.Token, name: []const u8) bool {
     return false;
 }
 
-fn find_producer_function(tokens: []const lexer.Token, name: []const u8, error_name: []const u8) bool {
-    var idx: usize = 0;
-    while (idx + 10 < tokens.len) : (idx += 1) {
-        if (!tok_eq(tokens[idx], name) or !tok_eq(tokens[idx + 1], "(")) continue;
-        const params_close = find_matching(tokens, idx + 1, "(", ")") orelse continue;
-        if (params_close != idx + 4 or !tok_eq(tokens[idx + 2], "mode") or !tok_eq(tokens[idx + 3], "u32") or
-            !tok_eq(tokens[params_close + 1], "-") or !tok_eq(tokens[params_close + 2], ">") or
-            !tok_eq(tokens[params_close + 3], "Result") or !tok_eq(tokens[params_close + 4], "<") or
-            !tok_eq(tokens[params_close + 5], "nil") or !tok_eq(tokens[params_close + 6], ",") or
-            !tok_eq(tokens[params_close + 7], error_name) or !tok_eq(tokens[params_close + 8], ">") or
-            !tok_eq(tokens[params_close + 9], "{")) continue;
-        const body_close = find_matching(tokens, params_close + 9, "{", "}") orelse continue;
-        return body_close == params_close + 14 and tok_eq(tokens[params_close + 10], "return") and
-            tok_eq(tokens[params_close + 11], "Ok") and tok_eq(tokens[params_close + 12], "(") and
-            tok_eq(tokens[params_close + 13], ")");
-    }
-    return false;
-}
-
 fn find_empty_start(tokens: []const lexer.Token) bool {
     var idx: usize = 0;
     while (idx + 4 < tokens.len) : (idx += 1) {
@@ -727,6 +730,56 @@ fn tok_eq(token: lexer.Token, expected: []const u8) bool {
     return std.mem.eql(u8, token.lexeme, expected);
 }
 
+fn emit_source_argument(allocator: std.mem.Allocator, template: []const u8, argument: u32) ![]u8 {
+    const source_argument_text = try std.fmt.allocPrint(allocator, "{d}", .{argument});
+    defer allocator.free(source_argument_text);
+    const core_argument: i32 = @bitCast(argument);
+    const core_argument_text = try std.fmt.allocPrint(allocator, "{d}", .{core_argument});
+    defer allocator.free(core_argument_text);
+
+    const marker = try std.fmt.allocPrint(allocator, "[producer-ticket-seed] {s}", .{source_argument_text});
+    defer allocator.free(marker);
+    const with_marker = try replace_template_once(
+        allocator,
+        template,
+        "[producer-ticket-seed] 111",
+        marker,
+    );
+    defer allocator.free(with_marker);
+
+    const drop_argument = try std.fmt.allocPrint(allocator, "i32.const {s}\n    drop", .{core_argument_text});
+    defer allocator.free(drop_argument);
+    const with_drop_argument = try replace_template_once(
+        allocator,
+        with_marker,
+        "i32.const 111\n    drop",
+        drop_argument,
+    );
+    defer allocator.free(with_drop_argument);
+
+    const call_argument = try std.fmt.allocPrint(allocator, "i32.const {s}\n    call $make-ticket", .{core_argument_text});
+    defer allocator.free(call_argument);
+    return replace_template_once(
+        allocator,
+        with_drop_argument,
+        "i32.const 111\n    call $make-ticket",
+        call_argument,
+    );
+}
+
+fn replace_template_once(
+    allocator: std.mem.Allocator,
+    template: []const u8,
+    old: []const u8,
+    replacement: []const u8,
+) ![]u8 {
+    const offset = std.mem.indexOf(u8, template, old) orelse return error.UnsupportedP3OwnedRecordStreamProducer;
+    if (std.mem.indexOf(u8, template[offset + old.len ..], old) != null) {
+        return error.UnsupportedP3OwnedRecordStreamProducer;
+    }
+    return std.mem.replaceOwned(u8, allocator, template, old, replacement);
+}
+
 const exact_source =
     \\make_ticket = @host_func("do:g6-2-owned-record-producer/source@0.1.0", "make-ticket", (u32) -> Ticket)
     \\consume = @host_async_func("do:g6-2-owned-record-producer@0.1.0", "consume-via-stream", (StreamWriter<ResourceEntry>) -> Result<nil, ProducerError>)
@@ -790,6 +843,63 @@ test "owned record producer emitter preserves the pinned direct-record contracts
     try std.testing.expect(std.mem.indexOf(u8, wit, "package do:g6-2-owned-record-producer@0.1.0;\n") != null);
     try std.testing.expect(std.mem.indexOf(u8, wit, "data: stream<resource-entry>\n") != null);
     try std.testing.expect(std.mem.indexOf(u8, wit, "world owned-record-producer") != null);
+}
+
+test "owned record producer emits the registered source expression argument" {
+    const source =
+        \\make_ticket = @host_func("do:g6-2-owned-record-producer/source@0.1.0", "make-ticket", (u32) -> Ticket)
+        \\consume = @host_async_func("do:g6-2-owned-record-producer@0.1.0", "consume-via-stream", (StreamWriter<ResourceEntry>) -> Result<nil, ProducerError>)
+        \\Ticket = @wasi_resource("do:g6-2-owned-record-producer/source/ticket", { .id i64 })
+        \\ResourceEntry { .ticket Ticket }
+        \\ProducerError error = Io | Pipe | InvalidMode
+        \\produce(mode u32) -> Result<nil, ProducerError> {
+        \\    ticket Ticket = make_ticket(222)
+        \\    return Ok()
+        \\}
+        \\start() {}
+    ;
+    var registry = try p3_async_manifest.Registry.load(std.testing.allocator, @embedFile("p3_async_registry.json"));
+    defer registry.deinit(std.testing.allocator);
+    const tokens = try lexer.tokenize(std.testing.allocator, source);
+    defer std.testing.allocator.free(tokens);
+
+    const plan = try OwnedRecordStreamProducerPlan.analyze(tokens, registry);
+    const wat = try emit_component_wat(std.testing.allocator, plan);
+    defer std.testing.allocator.free(wat);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "[producer-ticket-seed] 222") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "i32.const 222\n    call $make-ticket") != null);
+}
+
+test "owned record producer emits unsigned source arguments with their Core i32 bit pattern" {
+    const source = try std.mem.replaceOwned(u8, std.testing.allocator, exact_source, "return Ok()", "ticket Ticket = make_ticket(4294967295)\n    return Ok()");
+    defer std.testing.allocator.free(source);
+
+    var registry = try p3_async_manifest.Registry.load(std.testing.allocator, @embedFile("p3_async_registry.json"));
+    defer registry.deinit(std.testing.allocator);
+    const tokens = try lexer.tokenize(std.testing.allocator, source);
+    defer std.testing.allocator.free(tokens);
+
+    const plan = try OwnedRecordStreamProducerPlan.analyze(tokens, registry);
+    const wat = try emit_component_wat(std.testing.allocator, plan);
+    defer std.testing.allocator.free(wat);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "[producer-ticket-seed] 4294967295") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "i32.const -1\n    call $make-ticket") != null);
+}
+
+test "owned record producer rejects source calls outside the registered literal form" {
+    const invalid_bodies = [_][]const u8{
+        "    ticket Ticket = make_other(222)\n    return Ok()",
+        "    ticket Ticket = make_ticket(\"wrong\")\n    return Ok()",
+        "    ticket u32 = make_ticket(222)\n    return Ok()",
+        "    ticket Ticket = make_ticket(222)\n    make_ticket(333)\n    return Ok()",
+        "    if mode == 0 { ticket Ticket = make_ticket(222) }\n    return Ok()",
+    };
+
+    for (invalid_bodies) |body| {
+        const source = try std.mem.replaceOwned(u8, std.testing.allocator, exact_source, "    return Ok()", body);
+        defer std.testing.allocator.free(source);
+        try expect_plan_error(source);
+    }
 }
 
 test "owned record producer plan rejects list-shaped sink" {

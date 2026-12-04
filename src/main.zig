@@ -170,6 +170,8 @@ test {
     _ = @import("build/async_byte_budget_test.zig");
     _ = @import("build/codegen_component_async_shape_test.zig");
     _ = @import("build/codegen_component_async_differential_test.zig");
+    _ = @import("build/codegen_component_future_owned_plan_test.zig");
+    _ = @import("build/codegen_component_future_owned_test.zig");
     _ = @import("build/test/toolchain_adapter_test.zig");
     _ = @import("build/toolchain_cli.zig");
     _ = @import("build/sema_error.zig");

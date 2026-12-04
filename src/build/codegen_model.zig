@@ -152,7 +152,6 @@ pub const EmitOptions = struct {
     /// A verified manifest-backed synchronous host/WIT plan. The plan and
     /// import slices are owned by the caller for the duration of emission.
     gc_sync_host_wit_route: ?*const GcSyncHostWitRoute = null,
-    gc_core: bool = false,
     host_export: bool = false,
     host_manifest_out: ?*std.ArrayList(u8) = null,
 };

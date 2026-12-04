@@ -3,7 +3,7 @@ const generated_text = @import("codegen_text.zig");
 const lexer = @import("lexer.zig");
 const p3_async_manifest = @import("p3_async_manifest.zig");
 const producer_contract = @import("codegen_component_producer_contract.zig");
-
+const producer_expression = @import("codegen_component_producer_expression.zig");
 const canonical_core_wat = @embedFile("list_owned_record_stream_producer_template.wat");
 
 pub const ProducerError = error{UnsupportedP3ListOwnedRecordStreamProducer};
@@ -17,6 +17,8 @@ pub const ListOwnedRecordStreamProducerPlan = struct {
     error_type_name: []const u8,
     root_name: []const u8,
     mode_name: []const u8,
+    source_argument: ?u32,
+    source_uses_mode: bool,
     layout: p3_async_manifest.RecordLayout,
     list_layout: p3_async_manifest.RecordListLayout,
     producer: p3_async_manifest.ProducerCanonical,
@@ -31,8 +33,7 @@ pub const ListOwnedRecordStreamProducerPlan = struct {
             "consume-via-stream",
         ) orelse return error.UnsupportedP3ListOwnedRecordStreamProducer;
         const shape = switch (p3_async_manifest.lowering_shape(descriptor) orelse
-            return error.UnsupportedP3ListOwnedRecordStreamProducer)
-        {
+            return error.UnsupportedP3ListOwnedRecordStreamProducer) {
             .record_resource_list_owned_record_stream_producer => |value| value,
             else => return error.UnsupportedP3ListOwnedRecordStreamProducer,
         };
@@ -43,8 +44,8 @@ pub const ListOwnedRecordStreamProducerPlan = struct {
             return error.UnsupportedP3ListOwnedRecordStreamProducer;
         if (count_host_bindings(tokens) != 2 or
             !std.mem.eql(u8, source.locator, "do:g6-2-owned-record-list-producer/source@0.1.0") or
-            !std.mem.eql(u8, source.member, "make-ticket") or
-            !source_signature_is_exact(tokens, source.signature_open) or
+            !std.mem.eql(u8, source.member, "make-entry") or
+            !source_signature_is_exact(tokens, source.signature_open, "ListEntry") or
             !std.mem.eql(u8, sink.locator, descriptor.locator) or
             !std.mem.eql(u8, sink.member, descriptor.member) or
             !sink_signature_is_exact(tokens, sink.signature_open))
@@ -62,9 +63,21 @@ pub const ListOwnedRecordStreamProducerPlan = struct {
             !find_record_decl(tokens, "ListEntry") or
             !find_error_decl(tokens, "ProducerError") or
             count_error_decls(tokens, "ProducerError") != 1 or
-            !find_producer_function(tokens, "produce", "ProducerError") or
             !find_empty_start(tokens))
             return error.UnsupportedP3ListOwnedRecordStreamProducer;
+
+        const producer_function = producer_expression.parse(
+            tokens,
+            "produce",
+            "ProducerError",
+            source.name,
+            "ListEntry",
+        ) orelse return error.UnsupportedP3ListOwnedRecordStreamProducer;
+        const source_argument, const source_uses_mode = switch (producer_function) {
+            .registered_sentinel => return error.UnsupportedP3ListOwnedRecordStreamProducer,
+            .source_call => |argument| .{ argument, false },
+            .source_parameter => .{ null, true },
+        };
 
         if (count_top_level_declarations(tokens) != 7 or
             count_top_level_functions(tokens) != 2 or
@@ -88,6 +101,8 @@ pub const ListOwnedRecordStreamProducerPlan = struct {
             .error_type_name = "ProducerError",
             .root_name = "produce",
             .mode_name = "mode",
+            .source_argument = source_argument,
+            .source_uses_mode = source_uses_mode,
             .layout = shape.record_layout,
             .list_layout = shape.record_list_layout,
             .producer = shape.producer,
@@ -113,12 +128,40 @@ pub fn emit_component_wat(
     plan: ListOwnedRecordStreamProducerPlan,
 ) ![]u8 {
     try validate_internal_plan(plan);
-    const wat = try generated_text.alloc_block(allocator, 0, canonical_core_wat);
-    const legacy_marker = "__" ++ "arc_";
-    if (std.mem.indexOf(u8, wat, legacy_marker) != null) {
+    var wat = try generated_text.alloc_block(allocator, 0, canonical_core_wat);
+    errdefer allocator.free(wat);
+    if (plan.source_argument) |argument| {
+        const old =
+            "    local.get $mode\n" ++
+            "    local.get $frame\n" ++
+            "    i32.const 64\n" ++
+            "    i32.add\n" ++
+            "    call $make-entry";
+        const replacement = try std.fmt.allocPrint(
+            allocator,
+            "    i32.const {d}\n" ++
+                "    local.get $frame\n" ++
+                "    i32.const 64\n" ++
+                "    i32.add\n" ++
+                "    call $make-entry",
+            .{argument},
+        );
+        defer allocator.free(replacement);
+        const next = producer_expression.replace_template_once(allocator, wat, old, replacement) catch
+            return error.UnsupportedP3ListOwnedRecordStreamProducer;
         allocator.free(wat);
-        return error.UnsupportedP3ListOwnedRecordStreamProducer;
+        wat = next;
     }
+    const next = producer_expression.replace_template_once(
+        allocator,
+        wat,
+        "[producer-measured-payload-nodes] 0",
+        "[producer-measured-payload-nodes] 4",
+    ) catch return error.UnsupportedP3ListOwnedRecordStreamProducer;
+    allocator.free(wat);
+    wat = next;
+    const legacy_marker = "__" ++ "arc_";
+    if (std.mem.indexOf(u8, wat, legacy_marker) != null) return error.UnsupportedP3ListOwnedRecordStreamProducer;
     return wat;
 }
 
@@ -153,8 +196,8 @@ pub fn emit_component_wit(
         \\}
         \\
         \\interface source {
-        \\  use types.{ticket};
-        \\  make-ticket: func(seed: u32) -> own<ticket>;
+        \\  use types.{list-entry};
+        \\  make-entry: func(seed: u32) -> list-entry;
         \\}
         \\
         \\interface sink {
@@ -187,6 +230,9 @@ pub fn emit_component_wit_for_tokens(
 fn validate_internal_plan(plan: ListOwnedRecordStreamProducerPlan) ProducerError!void {
     producer_contract.validate_contract(plan.contract) catch
         return error.UnsupportedP3ListOwnedRecordStreamProducer;
+    if ((plan.source_argument == null) != plan.source_uses_mode) {
+        return error.UnsupportedP3ListOwnedRecordStreamProducer;
+    }
     if (!std.mem.eql(u8, plan.contract.descriptor_id, plan.descriptor.locator) or
         plan.contract.descriptor_hash == null or
         !std.mem.eql(u8, plan.contract.descriptor_hash.?, plan.descriptor.wit_sha256 orelse "") or
@@ -251,9 +297,9 @@ fn shape_matches(shape: p3_async_manifest.ListOwnedRecordStreamProducerShape) bo
         shape.record_list_layout.max_items == 3 and
         shape.producer.stream_capacity == 1 and
         std.mem.eql(u8, shape.producer.source_module, "do:g6-2-owned-record-list-producer/source@0.1.0") and
-        std.mem.eql(u8, shape.producer.source_import_name, "make-ticket") and
-        equal_core_types(shape.producer.source_core_params, &.{"i32"}) and
-        equal_core_types(shape.producer.source_core_results, &.{"i32"}) and
+        std.mem.eql(u8, shape.producer.source_import_name, "make-entry") and
+        equal_core_types(shape.producer.source_core_params, &.{ "i32", "i32" }) and
+        equal_core_types(shape.producer.source_core_results, &.{}) and
         std.mem.eql(u8, shape.producer.resource_drop_import, "[resource-drop]ticket") and
         std.mem.eql(u8, shape.producer.terminal, "task-return") and
         shape.producer.runtime_count_param == null and shape.producer.runtime_max == null and
@@ -270,8 +316,8 @@ fn stream_matches(stream: p3_async_manifest.StreamCanonical) bool {
         named_operation_matches(stream.cancel_write, "[stream-cancel-write-0]consume-via-stream", &.{"i32"}, &.{"i32"}) and
         named_operation_matches(stream.drop_readable, "[stream-drop-readable-0]consume-via-stream", &.{"i32"}, &.{}) and
         named_operation_matches(stream.drop_writable, "[stream-drop-writable-0]consume-via-stream", &.{"i32"}, &.{}) and
-        named_operation_matches(stream.read, "[async-lower][stream-read-0]consume-via-stream", &.{"i32", "i32", "i32"}, &.{"i32"}) and
-        named_operation_matches(stream.write, "[async-lower][stream-write-0]consume-via-stream", &.{"i32", "i32", "i32"}, &.{"i32"});
+        named_operation_matches(stream.read, "[async-lower][stream-read-0]consume-via-stream", &.{ "i32", "i32", "i32" }, &.{"i32"}) and
+        named_operation_matches(stream.write, "[async-lower][stream-write-0]consume-via-stream", &.{ "i32", "i32", "i32" }, &.{"i32"});
 }
 
 fn named_operation_matches(
@@ -328,8 +374,7 @@ fn find_host_binding(tokens: []const lexer.Token, wanted: BindingKind) ?HostBind
             !tok_eq(tokens[idx + 4], "(") or tokens[idx + 5].kind != .string or
             !tok_eq(tokens[idx + 6], ",") or tokens[idx + 7].kind != .string or
             !tok_eq(tokens[idx + 8], ",") or !tok_eq(tokens[idx + 9], "(")) continue;
-        const kind: BindingKind = if (tok_eq(tokens[idx + 3], "host_func")) .source else if
-            (tok_eq(tokens[idx + 3], "host_async_func")) .sink else continue;
+        const kind: BindingKind = if (tok_eq(tokens[idx + 3], "host_func")) .source else if (tok_eq(tokens[idx + 3], "host_async_func")) .sink else continue;
         if (kind != wanted) continue;
         const close = find_matching(tokens, idx + 9, "(", ")") orelse continue;
         if (close + 3 >= tokens.len or !tok_eq(tokens[close + 1], "-") or
@@ -418,11 +463,11 @@ fn count_top_level_declarations(tokens: []const lexer.Token) usize {
     return count;
 }
 
-fn source_signature_is_exact(tokens: []const lexer.Token, open: usize) bool {
+fn source_signature_is_exact(tokens: []const lexer.Token, open: usize, result_type: []const u8) bool {
     const close = find_matching(tokens, open, "(", ")") orelse return false;
     return close == open + 2 and tok_eq(tokens[open + 1], "u32") and close + 3 < tokens.len and
         tok_eq(tokens[close + 1], "-") and tok_eq(tokens[close + 2], ">") and
-        tok_eq(tokens[close + 3], "Ticket");
+        tok_eq(tokens[close + 3], result_type);
 }
 
 fn sink_signature_is_exact(tokens: []const lexer.Token, open: usize) bool {
@@ -482,25 +527,6 @@ fn find_error_decl(tokens: []const lexer.Token, name: []const u8) bool {
             tok_eq(tokens[idx + 2], "=") and tok_eq(tokens[idx + 3], "Io") and
             tok_eq(tokens[idx + 4], "|") and tok_eq(tokens[idx + 5], "Pipe") and
             tok_eq(tokens[idx + 6], "|") and tok_eq(tokens[idx + 7], "InvalidMode")) return true;
-    }
-    return false;
-}
-
-fn find_producer_function(tokens: []const lexer.Token, name: []const u8, error_name: []const u8) bool {
-    var idx: usize = 0;
-    while (idx + 10 < tokens.len) : (idx += 1) {
-        if (!tok_eq(tokens[idx], name) or !tok_eq(tokens[idx + 1], "(")) continue;
-        const params_close = find_matching(tokens, idx + 1, "(", ")") orelse continue;
-        if (params_close != idx + 4 or !tok_eq(tokens[idx + 2], "mode") or
-            !tok_eq(tokens[idx + 3], "u32") or !tok_eq(tokens[params_close + 1], "-") or
-            !tok_eq(tokens[params_close + 2], ">") or !tok_eq(tokens[params_close + 3], "Result") or
-            !tok_eq(tokens[params_close + 4], "<") or !tok_eq(tokens[params_close + 5], "nil") or
-            !tok_eq(tokens[params_close + 6], ",") or !tok_eq(tokens[params_close + 7], error_name) or
-            !tok_eq(tokens[params_close + 8], ">") or !tok_eq(tokens[params_close + 9], "{")) continue;
-        const body_close = find_matching(tokens, params_close + 9, "{", "}") orelse continue;
-        return body_close == params_close + 14 and tok_eq(tokens[params_close + 10], "return") and
-            tok_eq(tokens[params_close + 11], "Ok") and tok_eq(tokens[params_close + 12], "(") and
-            tok_eq(tokens[params_close + 13], ")");
     }
     return false;
 }

@@ -12,7 +12,7 @@ if [[ ! -x "$ZIG_BIN" ]]; then
 fi
 
 # Keep temporary files under an explicitly configured worktree root when one
-# is supplied. The integration harness inherits RUN_WASM and RUN_GC_CORE.
+# is supplied. The integration harness inherits RUN_WASM and RUN_GC_SYNC_ORACLE.
 if [[ -n "${TMPDIR:-}" ]]; then
     mkdir -p "$TMPDIR"
 fi

@@ -94,6 +94,14 @@ name = "do-p3-owned-error-resource-cancel-host-runner"
 path = "src/bin/owned_error_resource_cancel.rs"
 
 [[bin]]
+name = "do-p3-nested-owned-error-result-host-runner"
+path = "src/bin/nested_owned_error_result.rs"
+
+[[bin]]
+name = "do-p3-nested-owned-error-cancel-host-runner"
+path = "src/bin/nested_owned_error_resource_cancel.rs"
+
+[[bin]]
 name = "do-p3-http-service-host-runner"
 path = "src/bin/http_service.rs"
 

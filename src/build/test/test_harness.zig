@@ -22,7 +22,7 @@ const OrderedMarkerPair = struct {
 
 const GcCoreOracleCase = struct {
     fixture: []const u8,
-    mode: ?[]const u8,
+    function_name: []const u8,
 };
 
 const GcRuntimeOracleProbe = struct {
@@ -50,21 +50,21 @@ const GcAssemblyCase = struct {
     reference_replacement: []const u8,
 };
 
-const gc_core_oracle_cases = [_]GcCoreOracleCase{
-    .{ .fixture = "text-identity.do", .mode = "identity" },
-    .{ .fixture = "text-identity-renamed.do", .mode = "relay" },
-    .{ .fixture = "list-set.do", .mode = "update" },
-    .{ .fixture = "list-put.do", .mode = "append_byte" },
-    .{ .fixture = "parameterized-list-set.do", .mode = "set_at" },
-    .{ .fixture = "parameterized-list-set-renamed.do", .mode = "replace" },
-    .{ .fixture = "managed-struct-set.do", .mode = null },
-    .{ .fixture = "managed-struct-renamed.do", .mode = null },
-    .{ .fixture = "managed-struct-preserve-field.do", .mode = null },
-    .{ .fixture = "managed-struct-payload.do", .mode = "update" },
-    .{ .fixture = "managed-struct-payload-renamed.do", .mode = "rewrite" },
-    .{ .fixture = "nested-managed-struct.do", .mode = "replace" },
-    .{ .fixture = "unbounded-nested-field-path.do", .mode = "read_tag" },
-    .{ .fixture = "managed-tuple-text-bytes.do", .mode = "rewrite" },
+const gc_sync_oracle_cases = [_]GcCoreOracleCase{
+    .{ .fixture = "text-identity.do", .function_name = "identity" },
+    .{ .fixture = "text-identity-renamed.do", .function_name = "relay" },
+    .{ .fixture = "list-set.do", .function_name = "update" },
+    .{ .fixture = "list-put.do", .function_name = "append_byte" },
+    .{ .fixture = "parameterized-list-set.do", .function_name = "set_at" },
+    .{ .fixture = "parameterized-list-set-renamed.do", .function_name = "replace" },
+    .{ .fixture = "managed-struct-set.do", .function_name = "update" },
+    .{ .fixture = "managed-struct-renamed.do", .function_name = "rewrite" },
+    .{ .fixture = "managed-struct-preserve-field.do", .function_name = "update" },
+    .{ .fixture = "managed-struct-payload.do", .function_name = "update" },
+    .{ .fixture = "managed-struct-payload-renamed.do", .function_name = "rewrite" },
+    .{ .fixture = "nested-managed-struct.do", .function_name = "replace" },
+    .{ .fixture = "unbounded-nested-field-path.do", .function_name = "read_tag" },
+    .{ .fixture = "managed-tuple-text-bytes.do", .function_name = "rewrite" },
 };
 
 const gc_runtime_oracle_cases = [_]GcRuntimeOracleCase{
@@ -619,6 +619,49 @@ const pure_lowering_cases = [_]PureLoweringCase{
         .forbidden_markers = &.{"do:resource-probe/http@0.1.0"},
     },
     .{
+        .name = "nested owned-error async resource Result lowering",
+        .source = "examples/p3-runtime/nested-owned-error-resource-probe.do",
+        .build_flag = "--p3-async-component",
+        .world = "nested-owned-error-result-probe",
+        .wit_snapshot = "src/build/p3_async_resource_owned_error_nested_probe.wit",
+        .markers = &.{
+            "[async-lower]send",
+            "[resource-drop]request",
+            "[resource-drop]response",
+            "[resource-drop]error-resource",
+            ";; [canonical-buffer-bytes] 16",
+            ";; [resource-value-plan] nodes=6 linear-assets=1 resources=2 words=4",
+            "[resource-list-layout] pointer=4 length=8 response=12 error=4 stride=4 alloc=cabi_realloc free=cabi_realloc",
+            "(type $task-return (func (param i32 i32 i32 i32)))",
+        },
+        .forbidden_markers = &.{"[task-return]helper"},
+        .compile_core_gc = true,
+        .validate_core = true,
+    },
+    .{
+        .name = "nested owned-error async resource cancellation lowering",
+        .source = "examples/p3-runtime/nested-owned-error-resource-cancel-component.do",
+        .build_flag = "--p3-async-component",
+        .world = "nested-owned-error-resource-cancel-probe",
+        .wit_snapshot = "src/build/p3_async_resource_owned_error_nested_cancel_probe.wit",
+        .markers = &.{
+            "[async-lower]send",
+            "[resource-drop]request",
+            "[resource-drop]response",
+            "[resource-drop]error-resource",
+            ";; [canonical-buffer-bytes] 16",
+            "[resource-value-plan] nodes=6 linear-assets=1 resources=2 words=4",
+            "[resource-result-cancel]",
+            "local.get $result-ptr",
+            "call $resource-drop-0",
+            "call $resource-drop-1",
+            "call $cabi_realloc",
+            "(type $task-return (func))",
+        },
+        .forbidden_markers = &.{"(type $task-return (func (param i32"},
+        .validate_core = true,
+    },
+    .{
         .name = "resource probe lowering",
         .source = "examples/p3-runtime/resource-probe.do",
         .build_flag = "--p3-resource-probe-component",
@@ -974,6 +1017,35 @@ const rust_runtime_cases = [_]RustRuntimeCase{
             },
         },
     },
+    .{
+        .name = "nested owned-error async resource Result runtime",
+        .source = "examples/p3-runtime/nested-owned-error-resource-probe.do",
+        .build_flag = "--p3-async-component",
+        .world = "nested-owned-error-result-probe",
+        .wit_snapshot = "src/build/p3_async_resource_owned_error_nested_probe.wit",
+        .runner_bin = "do-p3-nested-owned-error-result-host-runner",
+        .expectations = &.{
+            .{ .mode = "ready", .markers = &.{ "request consumed=1", "response create=1", "response drop=1", "error-resource create=0", "table-empty=true" } },
+            .{ .mode = "pending", .markers = &.{ "request consumed=1", "response create=1", "response drop=1", "error-resource create=0", "table-empty=true" } },
+            .{ .mode = "error", .markers = &.{ "request consumed=1", "response create=0", "error-resource create=1", "error-resource drop=1", "table-empty=true" } },
+            .{ .mode = "empty", .markers = &.{ "nested values=empty", "response create=1", "response drop=1", "table-empty=true" } },
+            .{ .mode = "early-drop", .markers = &.{ "pending future drops=1", "response create=0", "error-resource create=0", "table-empty=true" } },
+            .{ .mode = "repeat", .markers = &.{ "request consumed=2", "response create=2", "response drop=2", "error-resource create=0", "table-empty=true" } },
+        },
+    },
+    .{
+        .name = "nested owned-error async resource cancellation runtime",
+        .source = "examples/p3-runtime/nested-owned-error-resource-cancel-component.do",
+        .build_flag = "--p3-async-component",
+        .world = "nested-owned-error-resource-cancel-probe",
+        .wit_snapshot = "src/build/p3_async_resource_owned_error_nested_cancel_probe.wit",
+        .runner_bin = "do-p3-nested-owned-error-cancel-host-runner",
+        .expectations = &.{
+            .{ .mode = "ready", .markers = &.{ "request consumed=1", "response create=1", "response drop=1", "error-resource create=0", "table-empty=true" } },
+            .{ .mode = "error", .markers = &.{ "request consumed=1", "response create=0", "error-resource create=1", "error-resource drop=1", "table-empty=true" } },
+            .{ .mode = "cancel", .markers = &.{ "request consumed=1", "pending future drops=1", "response create=0", "error-resource create=0", "table-empty=true" } },
+        },
+    },
 };
 
 const MapSyncComponentCase = struct {
@@ -1138,8 +1210,8 @@ fn run_all(init: std.process.Init) !void {
             .external_dependency_negative_matrix => try run_external_dependency_negative_matrix(init, repo_root, do_bin, toolchain_bin, temp.path),
             .socket_abi_matrix => try run_socket_abi_matrix(init, repo_root, do_bin, temp.path),
             .structural_gate => try run_structural_gate(init, repo_root),
-            .gc_core_oracle => if (std.mem.eql(u8, init.environ_map.get("RUN_GC_CORE") orelse "0", "1"))
-                try run_gc_core_oracle(init, repo_root, temp.path),
+            .gc_sync_oracle => if (std.mem.eql(u8, init.environ_map.get("RUN_GC_SYNC_ORACLE") orelse "0", "1"))
+                try run_gc_sync_oracle(init, repo_root, temp.path),
             .gc_runtime_oracle => try run_gc_runtime_oracle(init, repo_root, toolchain_bin, temp.path),
             .gc_assembly_matrix => try run_gc_assembly_matrix(init, repo_root, toolchain_bin, temp.path),
             .map_core_probe => try run_map_core_probe(init, repo_root, toolchain_bin, temp.path),
@@ -1150,6 +1222,9 @@ fn run_all(init: std.process.Init) !void {
             .gc_component_boundary => try run_gc_component_boundary(init, repo_root),
             .gc_tuple_list_lift_host => try run_gc_tuple_list_lift_host(init, repo_root),
             .gc_tuple_u32_list_lift_host => try run_gc_tuple_u32_list_lift_host(init, repo_root),
+            .gc_span_failure_host => try run_gc_span_failure_host(init, repo_root),
+            .future_owned_resource_host => try run_future_owned_resource_host(init, repo_root),
+            .recursive_producer_host => try run_recursive_producer_host(init, repo_root),
         }
         try print_case_passed(init.io, case.name);
     }
@@ -1183,6 +1258,52 @@ fn run_gc_tuple_u32_list_lift_host(init: std.process.Init, repo_root: []const u8
     defer result.deinit(init.gpa);
     try expect_success(init, &result);
     try process.assert_stdout_contains(result, "GC Tuple u32-list lift host execution passed result=770 receive-calls=1");
+}
+
+fn run_gc_span_failure_host(init: std.process.Init, repo_root: []const u8) !void {
+    const script = try join(init.gpa, repo_root, "examples/gc-p3-runtime/test_gc_marshal_span_failure_host.sh");
+    defer init.gpa.free(script);
+    const argv = [_][]const u8{ "bash", script };
+    var result = try process.run_checked(init.gpa, init.io, .{
+        .argv = &argv,
+        .environ = init.environ_map,
+        .cwd = repo_root,
+        .timeout_ms = 600_000,
+    });
+    defer result.deinit(init.gpa);
+    try expect_success(init, &result);
+    try process.assert_stdout_contains(result, "GC empty span null pointer/zero length host execution passed");
+    try process.assert_stdout_contains(result, "GC out-of-bounds span cleanup passed alloc-requests=3 frees=3 free-order=[3, 2, 1] host-calls=0 guard=tripped post-cleanup-trap=suppressed");
+}
+
+fn run_future_owned_resource_host(init: std.process.Init, repo_root: []const u8) !void {
+    const script = try join(init.gpa, repo_root, "examples/p3-runtime/test_do_future_owned_component.sh");
+    defer init.gpa.free(script);
+    const argv = [_][]const u8{ "bash", script };
+    var result = try process.run_checked(init.gpa, init.io, .{
+        .argv = &argv,
+        .environ = init.environ_map,
+        .cwd = repo_root,
+        .timeout_ms = 600_000,
+    });
+    defer result.deinit(init.gpa);
+    try expect_success(init, &result);
+    try process.assert_stdout_contains(result, "do future<own<ticket>> compiler Component gate passed");
+}
+
+fn run_recursive_producer_host(init: std.process.Init, repo_root: []const u8) !void {
+    const script = try join(init.gpa, repo_root, "examples/p3-runtime/test_rust_recursive_producer.sh");
+    defer init.gpa.free(script);
+    const argv = [_][]const u8{ "bash", script };
+    var result = try process.run_checked(init.gpa, init.io, .{
+        .argv = &argv,
+        .environ = init.environ_map,
+        .cwd = repo_root,
+        .timeout_ms = 600_000,
+    });
+    defer result.deinit(init.gpa);
+    try expect_success(init, &result);
+    try process.assert_stdout_contains(result, "recursive producer Rust/Wasmtime lifecycle gate passed cases=19");
 }
 
 fn run_compiler_fixture_matrix(
@@ -2379,7 +2500,7 @@ fn run_gc_default_matrix(
         if (!try file_exists(init.io, wasm)) return error.MissingCompiledArtifact;
         fixture_count += 1;
     }
-    if (fixture_count != 88) return error.GcFixtureManifestDrift;
+    if (fixture_count != 89) return error.GcFixtureManifestDrift;
 }
 
 fn assert_gc_default_wat(name: []const u8, source: []const u8) !void {
@@ -2848,7 +2969,7 @@ fn run_gc_component_boundary(init: std.process.Init, repo_root: []const u8) !voi
     }
 }
 
-fn run_gc_core_oracle(init: std.process.Init, repo_root: []const u8, temp_path: []const u8) !void {
+fn run_gc_sync_oracle(init: std.process.Init, repo_root: []const u8, temp_path: []const u8) !void {
     const toolchain = init.environ_map.get("DO_HARNESS_TOOLCHAIN_BIN") orelse
         return error.MissingHarnessEnvironment;
     const zig_name = init.environ_map.get("ZIG_BIN") orelse "zig";
@@ -2858,32 +2979,21 @@ fn run_gc_core_oracle(init: std.process.Init, repo_root: []const u8, temp_path: 
     defer init.gpa.free(probe);
     const example_root = try join(init.gpa, repo_root, "examples/gc-p3-runtime");
     defer init.gpa.free(example_root);
-    const lib_root = try join(init.gpa, repo_root, "lib");
-    defer init.gpa.free(lib_root);
-
-    for (gc_core_oracle_cases) |case| {
+    for (gc_sync_oracle_cases) |case| {
         const fixture = try join(init.gpa, example_root, case.fixture);
         defer init.gpa.free(fixture);
         const stem = std.fs.path.basename(case.fixture)[0 .. std.fs.path.basename(case.fixture).len - ".do".len];
         const wat = try std.fmt.allocPrint(init.gpa, "{s}/{s}.gc-oracle.wat", .{ temp_path, stem });
         defer init.gpa.free(wat);
-        if (case.mode) |mode| {
-            const args = [_][]const u8{ zig_bin, "run", probe, "--", fixture, wat, mode };
-            var generated = try process.run_checked(init.gpa, init.io, .{
-                .argv = &args,
-                .environ = init.environ_map,
-                .cwd = repo_root,
-                .timeout_ms = 120_000,
-            });
-            defer generated.deinit(init.gpa);
-            try expect_success(init, &generated);
-        } else {
-            const do_bin = init.environ_map.get("DO_HARNESS_DO_BIN") orelse return error.MissingHarnessEnvironment;
-            const build_args = [_][]const u8{ "build", fixture, "--gc-core", "-o", wat };
-            var generated = try run_do_args(init, do_bin, &build_args, lib_root, repo_root, 120_000);
-            defer generated.deinit(init.gpa);
-            try expect_success(init, &generated);
-        }
+        const args = [_][]const u8{ zig_bin, "run", probe, "--", fixture, wat, case.function_name };
+        var generated = try process.run_checked(init.gpa, init.io, .{
+            .argv = &args,
+            .environ = init.environ_map,
+            .cwd = repo_root,
+            .timeout_ms = 120_000,
+        });
+        defer generated.deinit(init.gpa);
+        try expect_success(init, &generated);
         try expect_file(init.io, wat);
 
         const wasm = try std.fmt.allocPrint(init.gpa, "{s}.wasm", .{wat});
@@ -3189,10 +3299,12 @@ fn run_async_map_component(
     defer init.gpa.free(manifest);
     const linker = try join(init.gpa, repo_root, "examples/p3-runtime/rust-host-runner/zig-cc.sh");
     defer init.gpa.free(linker);
+    const absolute_linker = try std.Io.Dir.cwd().realPathFileAlloc(init.io, linker, init.gpa);
+    defer init.gpa.free(absolute_linker);
     const env = [_]process.EnvVar{
-        .{ .name = "CC", .value = linker },
-        .{ .name = "CXX", .value = linker },
-        .{ .name = "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER", .value = linker },
+        .{ .name = "CC", .value = absolute_linker },
+        .{ .name = "CXX", .value = absolute_linker },
+        .{ .name = "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER", .value = absolute_linker },
     };
 
     for (async_map_component_cases) |case| {
@@ -3557,10 +3669,12 @@ fn run_rust_runtime_matrix(
     defer init.gpa.free(manifest);
     const linker = try join(init.gpa, repo_root, "examples/p3-runtime/rust-host-runner/zig-cc.sh");
     defer init.gpa.free(linker);
+    const absolute_linker = try std.Io.Dir.cwd().realPathFileAlloc(init.io, linker, init.gpa);
+    defer init.gpa.free(absolute_linker);
     const env = [_]process.EnvVar{
-        .{ .name = "CC", .value = linker },
-        .{ .name = "CXX", .value = linker },
-        .{ .name = "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER", .value = linker },
+        .{ .name = "CC", .value = absolute_linker },
+        .{ .name = "CXX", .value = absolute_linker },
+        .{ .name = "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER", .value = absolute_linker },
     };
 
     for (rust_runtime_cases) |case| {
@@ -3977,7 +4091,7 @@ fn report_case_failure(init: std.process.Init, result: process.CommandResult) !v
 }
 
 test "integration harness case table has required routes" {
-    try std.testing.expectEqual(@as(usize, 27), test_cases.cases.len);
+    try std.testing.expectEqual(@as(usize, 31), test_cases.cases.len);
 }
 
 test "GC runtime oracle matrix covers async frame and C ABI probes" {
@@ -4118,7 +4232,7 @@ test "p3 pure lowering matrix has explicit cases" {
 }
 
 test "rust runtime matrix has explicit cases" {
-    try std.testing.expectEqual(@as(usize, 1), rust_runtime_cases.len);
+    try std.testing.expectEqual(@as(usize, 3), rust_runtime_cases.len);
     const case = rust_runtime_cases[0];
     try std.testing.expectEqualStrings("examples/p3-runtime/async-call-component.do", case.source);
     try std.testing.expectEqualStrings("--p3-async-call-component", case.build_flag);
@@ -4133,6 +4247,11 @@ test "rust runtime matrix has explicit cases" {
     for (case.expectations) |expectation| {
         try std.testing.expect(expectation.markers.len > 0);
     }
+    try std.testing.expectEqualStrings("examples/p3-runtime/nested-owned-error-resource-probe.do", rust_runtime_cases[1].source);
+    try std.testing.expectEqual(@as(usize, 6), rust_runtime_cases[1].expectations.len);
+    try std.testing.expectEqualStrings("early-drop", rust_runtime_cases[1].expectations[4].mode);
+    try std.testing.expectEqualStrings("repeat", rust_runtime_cases[1].expectations[5].mode);
+    try std.testing.expectEqualStrings("examples/p3-runtime/nested-owned-error-resource-cancel-component.do", rust_runtime_cases[2].source);
 }
 
 test "map synchronous Component matrix has explicit lower and lift cases" {

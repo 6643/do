@@ -249,6 +249,13 @@ pub const AbiType = struct {
         };
     }
 
+    pub fn resource_name(self: *const AbiType) ?[]const u8 {
+        return switch (self.shape) {
+            .resource => |value| value.name,
+            else => null,
+        };
+    }
+
     pub fn option_value(self: *const AbiType) ?*const AbiType {
         return switch (self.shape) {
             .option => |value| value,

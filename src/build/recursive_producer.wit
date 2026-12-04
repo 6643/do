@@ -1,0 +1,32 @@
+package do:recursive-producer@0.1.0;
+
+interface types {
+  enum error-code { io, pipe, invalid-mode }
+  resource ticket {}
+  record details {
+    pairs: map<u32, tuple<u32, list<u32>>>,
+  }
+  record entry {
+    data: details,
+    ticket: own<ticket>,
+  }
+}
+
+interface source {
+  use types.{entry};
+  make-entry: func(seed: u32) -> entry;
+}
+
+interface sink {
+  use types.{entry, error-code};
+  consume-via-stream: async func(
+    data: stream<entry>
+  ) -> result<_, error-code>;
+}
+
+world recursive-producer {
+  use types.{error-code};
+  import source;
+  import sink;
+  export produce: async func(mode: u32) -> result<_, error-code>;
+}

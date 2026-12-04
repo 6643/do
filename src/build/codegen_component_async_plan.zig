@@ -8,6 +8,12 @@ const module_graph = @import("module_graph.zig");
 const p3_async_manifest = @import("p3_async_manifest.zig");
 const producer_contract = @import("codegen_component_producer_contract.zig");
 const generated_async_scalar_plan = @import("codegen_generated_async_scalar_plan.zig");
+const component_value_plan = @import("codegen_component_value_plan.zig");
+const component_resource_plan = @import("codegen_component_resource_plan.zig");
+const marshal_types = @import("codegen_component_marshal_types.zig");
+const wit_abi_layout = @import("wit_abi_layout.zig");
+const wit_abi_types = @import("wit_abi_types.zig");
+const producer_expression = @import("codegen_component_producer_expression.zig");
 
 pub const GeneratedAsyncScalarPlan = generated_async_scalar_plan.GeneratedAsyncScalarPlan;
 
@@ -17,6 +23,7 @@ pub const ProducerContractAnalysis = struct {
     contract: ProducerContract,
     sink_binding_name: []const u8,
     source_binding_name: ?[]const u8,
+    source_call_argument: ?u32,
 };
 
 pub const ProducerContractAnalysisError = error{
@@ -38,6 +45,7 @@ pub fn analyze_producer_contract(
     var sink_binding_name: ?[]const u8 = null;
     var sink_binding_count: usize = 0;
     var source_binding_name: ?[]const u8 = null;
+    var source_binding: ?ProducerHostBinding = null;
     var source_binding_count: usize = 0;
     var async_source_binding_count: usize = 0;
     var sink_binding: ?ProducerHostBinding = null;
@@ -60,14 +68,37 @@ pub fn analyze_producer_contract(
             async_source_binding_count += 1;
         } else {
             source_binding_name = binding.name;
+            source_binding = binding;
             source_binding_count += 1;
         }
     }
 
     if (sink_binding_count != 1) return error.UnsupportedP3AsyncComponent;
     const selected_sink = sink_binding orelse return error.UnsupportedP3AsyncComponent;
-    if (signature_contains_ownership_qualifier(tokens, selected_sink) or
-        !producer_source_is_registered_sentinel(tokens)) return error.UnsupportedP3AsyncComponent;
+    if (signature_contains_ownership_qualifier(tokens, selected_sink)) return error.UnsupportedP3AsyncComponent;
+
+    const parsed_source = producer_expression.parse(
+        tokens,
+        "produce",
+        "ProducerError",
+        source_binding_name orelse "",
+        "Ticket",
+    ) orelse return error.UnsupportedP3AsyncComponent;
+    const source_call_argument: ?u32 = switch (parsed_source) {
+        .registered_sentinel => null,
+        .source_call => |argument| blk: {
+            const expected_locator = "do:g6-2-owned-record-producer@0.1.0";
+            const selected_source = source_binding orelse return error.UnsupportedP3AsyncComponent;
+            if (!std.mem.eql(u8, descriptor.locator, expected_locator) or
+                source_binding_count != 1 or async_source_binding_count != 0 or
+                !producer_source_signature_is_exact(tokens, selected_source, "Ticket"))
+            {
+                return error.UnsupportedP3AsyncComponent;
+            }
+            break :blk argument;
+        },
+        .source_parameter => return error.UnsupportedP3AsyncComponent,
+    };
     // Scalar-list producers source their values from the descriptor's own
     // async operation and therefore have no separate host source binding.
     if (normalized.ownership.leaves.len != 0 and
@@ -80,6 +111,7 @@ pub fn analyze_producer_contract(
         .contract = normalized,
         .sink_binding_name = sink_binding_name.?,
         .source_binding_name = source_binding_name,
+        .source_call_argument = source_call_argument,
     };
 }
 
@@ -123,36 +155,16 @@ fn signature_contains_ownership_qualifier(tokens: []const lexer.Token, binding: 
     return false;
 }
 
-/// The private producer descriptors are backed by canonical emitters whose
-/// Do-side producer body is intentionally only a registration sentinel. Any
-/// expression, call, branch, or async operation must be rejected before an
-/// emitter can consume the normalized contract.
-fn producer_source_is_registered_sentinel(tokens: []const lexer.Token) bool {
-    var depth: usize = 0;
-    var idx: usize = 0;
-    while (idx + 1 < tokens.len) : (idx += 1) {
-        if (tok_eq(tokens[idx], "{")) {
-            depth += 1;
-            continue;
-        }
-        if (tok_eq(tokens[idx], "}")) {
-            if (depth > 0) depth -= 1;
-            continue;
-        }
-        if (depth != 0) continue;
-        if (!tok_eq(tokens[idx], "produce") or !tok_eq(tokens[idx + 1], "(")) continue;
-        const params_close = find_matching(tokens, idx + 1, "(", ")") orelse return false;
-        var body_open = params_close + 1;
-        while (body_open < tokens.len and !tok_eq(tokens[body_open], "{")) : (body_open += 1) {}
-        if (body_open >= tokens.len) return false;
-        const body_close = find_matching(tokens, body_open, "{", "}") orelse return false;
-        return body_close == body_open + 5 and
-            tok_eq(tokens[body_open + 1], "return") and
-            tok_eq(tokens[body_open + 2], "Ok") and
-            tok_eq(tokens[body_open + 3], "(") and
-            tok_eq(tokens[body_open + 4], ")");
-    }
-    return false;
+fn producer_source_signature_is_exact(
+    tokens: []const lexer.Token,
+    binding: ProducerHostBinding,
+    result_type: []const u8,
+) bool {
+    const open = binding.signature_open;
+    const close = binding.signature_close;
+    return binding.kind == .sync and close == open + 2 and tok_eq(tokens[open + 1], "u32") and
+        close + 4 < tokens.len and tok_eq(tokens[close + 1], "-") and tok_eq(tokens[close + 2], ">") and
+        tok_eq(tokens[close + 3], result_type) and tok_eq(tokens[close + 4], ")");
 }
 
 pub fn analyze_generated_async_scalar(
@@ -173,6 +185,18 @@ pub const PayloadShape = enum {
     scalar_unit,
     scalar_result,
     resource_result_2word,
+    resource_result_nested,
+};
+
+pub const ResourcePayloadPlan = struct {
+    value: component_value_plan.ValuePlan,
+    resources: component_resource_plan.ResourcePlan,
+
+    pub fn deinit(self: *ResourcePayloadPlan, allocator: std.mem.Allocator) void {
+        self.value.deinit();
+        component_resource_plan.deinit_resource_plan(allocator, self.resources);
+        self.* = undefined;
+    }
 };
 
 pub const GenericAsyncComponentPlan = struct {
@@ -647,6 +671,7 @@ pub const Operation = struct {
     payload_shape: PayloadShape,
     result_payload: ?p3_async_manifest.ResultPayload,
     error_variants: []const p3_async_manifest.ErrorVariantPayload = &.{},
+    resource_payload_plan: ?ResourcePayloadPlan = null,
 };
 
 pub const ComponentAsyncFunctionPlan = struct {
@@ -674,7 +699,12 @@ pub const ComponentAsyncFunctionPlan = struct {
         }
 
         var operations = std.ArrayList(Operation).empty;
-        errdefer operations.deinit(allocator);
+        errdefer {
+            for (operations.items) |*operation| {
+                if (operation.resource_payload_plan) |*payload| payload.deinit(allocator);
+            }
+            operations.deinit(allocator);
+        }
         var argument = ScalarBinding{ .name = function.parameter_name, .argument = .parameter };
         var pending_future: ?[]const u8 = null;
         var terminal: ?TerminalAction = null;
@@ -720,7 +750,8 @@ pub const ComponentAsyncFunctionPlan = struct {
                     const descriptor = registry.find(host.locator, host.member) orelse return error.UnsupportedP3WaitForComponent;
                     const allows_cancel_nil_result = parse_cancel(tokens, binding.next_idx, function.body_end, binding.name) == function.body_end and
                         type_tokens_equal(tokens, function.result_start, function.result_end, "nil");
-                    const validated = try validate_operation_descriptor(
+                    var validated = try validate_operation_descriptor(
+                        allocator,
                         tokens,
                         function,
                         binding,
@@ -729,6 +760,7 @@ pub const ComponentAsyncFunctionPlan = struct {
                         contract,
                         allows_cancel_nil_result,
                     );
+                    errdefer if (validated.resource_payload_plan) |*payload| payload.deinit(allocator);
                     const shape = validated.shape;
                     if (payload_shape) |existing| {
                         if (existing != shape) return error.UnsupportedP3WaitForComponent;
@@ -742,7 +774,9 @@ pub const ComponentAsyncFunctionPlan = struct {
                         .payload_shape = shape,
                         .result_payload = validated.result_payload,
                         .error_variants = validated.error_variants,
+                        .resource_payload_plan = validated.resource_payload_plan,
                     });
+                    validated.resource_payload_plan = null;
                     pending_future = binding.name;
                     idx = binding.next_idx;
                     continue;
@@ -759,7 +793,7 @@ pub const ComponentAsyncFunctionPlan = struct {
                     continue;
                 }
             }
-            if (payload_shape == .resource_result_2word) {
+            if (payload_shape == .resource_result_2word or payload_shape == .resource_result_nested) {
                 if (parse_return_await(tokens, idx, function.body_end, future_name)) |next_idx| {
                     if (next_idx != function.body_end) return error.UnsupportedP3WaitForComponent;
                     pending_future = null;
@@ -804,6 +838,9 @@ pub const ComponentAsyncFunctionPlan = struct {
     }
 
     pub fn deinit(self: *ComponentAsyncFunctionPlan, allocator: std.mem.Allocator) void {
+        for (self.operations) |*operation| {
+            if (operation.resource_payload_plan) |*payload| payload.deinit(allocator);
+        }
         allocator.free(self.operations);
         if (self.async_plan) |*plan| plan.deinit(allocator);
         self.* = undefined;
@@ -2218,13 +2255,13 @@ fn analyze_if_eq_parameter_literal(
     var second: Operation = undefined;
     var operations: []Operation = undefined;
     if (else_close == function.body_end - 1) {
-        first = try parse_if_branch_operation(tokens, then_open + 1, then_close, function, parameter_storage, registry, null, true);
-        second = try parse_if_branch_operation(tokens, else_open + 1, else_close, function, parameter_storage, registry, first.descriptor, true);
+        first = try parse_if_branch_operation(allocator, tokens, then_open + 1, then_close, function, parameter_storage, registry, null, true);
+        second = try parse_if_branch_operation(allocator, tokens, else_open + 1, else_close, function, parameter_storage, registry, first.descriptor, true);
         operations = try allocator.dupe(Operation, &.{ first, second });
     } else {
-        first = try parse_if_branch_operation(tokens, then_open + 1, then_close, function, parameter_storage, registry, null, false);
-        second = try parse_if_branch_operation(tokens, else_open + 1, else_close, function, parameter_storage, registry, first.descriptor, false);
-        const joined = try parse_if_branch_operation(tokens, else_close + 1, function.body_end, function, parameter_storage, registry, first.descriptor, true);
+        first = try parse_if_branch_operation(allocator, tokens, then_open + 1, then_close, function, parameter_storage, registry, null, false);
+        second = try parse_if_branch_operation(allocator, tokens, else_open + 1, else_close, function, parameter_storage, registry, first.descriptor, false);
+        const joined = try parse_if_branch_operation(allocator, tokens, else_close + 1, function.body_end, function, parameter_storage, registry, first.descriptor, true);
         operations = try allocator.dupe(Operation, &.{ first, second, joined });
     }
     errdefer allocator.free(operations);
@@ -2268,7 +2305,8 @@ fn analyze_loop_countdown(
         return error.UnsupportedP3WaitForComponent;
     const host = find_host_binding(tokens, binding.host_name) orelse return error.UnsupportedP3WaitForComponent;
     const descriptor = registry.find(host.locator, host.member) orelse return error.UnsupportedP3WaitForComponent;
-    const validated = try validate_operation_descriptor(tokens, function, binding, descriptor, parameter_storage, null, false);
+    var validated = try validate_operation_descriptor(allocator, tokens, function, binding, descriptor, parameter_storage, null, false);
+    defer validated.deinit(allocator);
     if (validated.shape != .scalar_unit) return error.UnsupportedP3WaitForComponent;
     const after_await = parse_await(tokens, binding.next_idx, loop_close, binding.name) orelse return error.UnsupportedP3WaitForComponent;
     const after_decrement = parse_countdown_decrement(tokens, after_await, loop_close, counter.name) orelse return error.UnsupportedP3WaitForComponent;
@@ -2310,6 +2348,7 @@ fn parse_countdown_break(tokens: []const lexer.Token, idx: usize, end: usize, co
 }
 
 fn parse_if_branch_operation(
+    allocator: std.mem.Allocator,
     tokens: []const lexer.Token,
     start: usize,
     end: usize,
@@ -2322,7 +2361,8 @@ fn parse_if_branch_operation(
     const binding = parse_future_binding(tokens, start, end, function.parameter_name) orelse return error.UnsupportedP3WaitForComponent;
     const host = find_host_binding(tokens, binding.host_name) orelse return error.UnsupportedP3WaitForComponent;
     const descriptor = registry.find(host.locator, host.member) orelse return error.UnsupportedP3WaitForComponent;
-    const validated = try validate_operation_descriptor(tokens, function, binding, descriptor, parameter_storage, contract, false);
+    var validated = try validate_operation_descriptor(allocator, tokens, function, binding, descriptor, parameter_storage, contract, false);
+    defer validated.deinit(allocator);
     if (validated.shape != .scalar_unit) return error.UnsupportedP3WaitForComponent;
     const after_await = parse_await(tokens, binding.next_idx, end, binding.name) orelse return error.UnsupportedP3WaitForComponent;
     if (require_terminal_return) {
@@ -2427,6 +2467,7 @@ fn collect_async_plan(
 }
 
 fn validate_operation_descriptor(
+    allocator: std.mem.Allocator,
     tokens: []const lexer.Token,
     function: Function,
     binding: FutureBinding,
@@ -2458,10 +2499,23 @@ fn validate_operation_descriptor(
         },
         .resource_result_2word => |resource| blk: {
             if (!std.mem.eql(u8, function.parameter_type, resource.source_param) or parameter_storage != .unsupported) return error.UnsupportedP3WaitForComponent;
-            break :blk .{ .shape = .resource_result_2word, .result_payload = null };
+            break :blk .{
+                .shape = .resource_result_2word,
+                .result_payload = null,
+                .resource_payload_plan = try build_resource_payload_plan(allocator, descriptor),
+            };
+        },
+        .resource_result_nested => |resource| blk: {
+            if (!std.mem.eql(u8, function.parameter_type, resource.source_param) or parameter_storage != .unsupported) return error.UnsupportedP3WaitForComponent;
+            break :blk .{
+                .shape = .resource_result_nested,
+                .result_payload = null,
+                .resource_payload_plan = try build_resource_payload_plan(allocator, descriptor),
+            };
         },
         else => return error.UnsupportedP3WaitForComponent,
     };
+    errdefer if (validated.resource_payload_plan) |*payload| payload.deinit(allocator);
     validated.error_variants = descriptor.canonical.error_variants;
     const payload_shape = validated.shape;
     const future_result = if (payload_shape == .scalar_unit) "nil" else descriptor.result;
@@ -2479,7 +2533,144 @@ const ValidatedPayload = struct {
     shape: PayloadShape,
     result_payload: ?p3_async_manifest.ResultPayload,
     error_variants: []const p3_async_manifest.ErrorVariantPayload = &.{},
+    resource_payload_plan: ?ResourcePayloadPlan = null,
+
+    fn deinit(self: *ValidatedPayload, allocator: std.mem.Allocator) void {
+        if (self.resource_payload_plan) |*payload| payload.deinit(allocator);
+        self.resource_payload_plan = null;
+    }
 };
+
+pub fn build_resource_payload_plan(
+    allocator: std.mem.Allocator,
+    descriptor: p3_async_manifest.Descriptor,
+) !ResourcePayloadPlan {
+    const recursive_payload = descriptor.canonical.recursive_payload orelse return error.UnsupportedP3WaitForComponent;
+    p3_async_manifest.validate_recursive_payload_canonical(allocator, &recursive_payload) catch
+        return error.UnsupportedP3WaitForComponent;
+    var value = try component_value_plan.build(
+        allocator,
+        .{
+            .package = descriptor.wit.package,
+            .world = descriptor.wit.world,
+            .member = descriptor.wit.operation,
+            .revision = "p3-async-registry-v1",
+            .schema_hash = descriptor.wit_sha256 orelse descriptor.locator,
+        },
+        &recursive_payload.source_type,
+        .lift,
+        recursive_payload.measured,
+    );
+    errdefer value.deinit();
+
+    if (recursive_payload.resource_actions.len != value.resources.len) return error.UnsupportedP3WaitForComponent;
+    const policies = try allocator.alloc(component_resource_plan.ResourceTransferPolicy, value.resources.len);
+    defer allocator.free(policies);
+    const used_actions = try allocator.alloc(bool, recursive_payload.resource_actions.len);
+    defer allocator.free(used_actions);
+    @memset(used_actions, false);
+
+    for (value.resources, 0..) |resource, resource_index| {
+        var matched_action: ?usize = null;
+        for (recursive_payload.resource_actions, 0..) |action, action_index| {
+            if (!std.mem.eql(u8, resource.type_name, action.resource)) continue;
+            const action_path = try recursive_payload_action_path_indices(allocator, &recursive_payload.source_type, action.path);
+            defer allocator.free(action_path);
+            if (!std.mem.eql(u32, resource.path, action_path)) continue;
+            if (matched_action != null or used_actions[action_index]) return error.UnsupportedP3WaitForComponent;
+            matched_action = action_index;
+        }
+        const action_index = matched_action orelse return error.UnsupportedP3WaitForComponent;
+        used_actions[action_index] = true;
+        policies[resource_index] = .{
+            .path = resource.path,
+            .direction = .own_out,
+            .drop_authority = true,
+        };
+    }
+    const resources = try component_resource_plan.build_resource_plan_from_value_plan(
+        allocator,
+        &value,
+        policies,
+        .drop_owned,
+    );
+    return .{ .value = value, .resources = resources };
+}
+
+pub fn recursive_payload_action_path_indices(
+    allocator: std.mem.Allocator,
+    source: *const wit_abi_types.AbiType,
+    path: []const []const u8,
+) ![]u32 {
+    var indices = std.ArrayList(u32).empty;
+    errdefer indices.deinit(allocator);
+    var current = source;
+    for (path) |segment| {
+        const step = recursive_payload_path_step(current, segment) orelse return error.UnsupportedP3WaitForComponent;
+        try indices.append(allocator, step.index);
+        current = step.value;
+    }
+    return indices.toOwnedSlice(allocator);
+}
+
+const RecursivePayloadPathStep = struct {
+    index: u32,
+    value: *const wit_abi_types.AbiType,
+};
+
+fn recursive_payload_path_step(
+    source: *const wit_abi_types.AbiType,
+    segment: []const u8,
+) ?RecursivePayloadPathStep {
+    return switch (source.kind()) {
+        .list => if (std.mem.eql(u8, segment, "element"))
+            .{ .index = 0, .value = source.list_element().? }
+        else
+            null,
+        .map => if (std.mem.eql(u8, segment, "key"))
+            .{ .index = 0, .value = source.map_key().? }
+        else if (std.mem.eql(u8, segment, "value"))
+            .{ .index = 1, .value = source.map_value().? }
+        else
+            null,
+        .tuple => blk: {
+            const index = std.fmt.parseInt(usize, segment, 10) catch break :blk null;
+            const value = source.tuple_element_at(index) orelse break :blk null;
+            break :blk .{ .index = @intCast(index), .value = value };
+        },
+        .record => blk: {
+            const count = source.record_field_count().?;
+            for (0..count) |index| {
+                const field = source.record_field_at(index).?;
+                if (std.mem.eql(u8, field.name, segment)) {
+                    break :blk .{ .index = @intCast(index), .value = field.value };
+                }
+            }
+            break :blk null;
+        },
+        .result => if (std.mem.eql(u8, segment, "ok"))
+            .{ .index = 0, .value = source.result_ok() orelse return null }
+        else if (std.mem.eql(u8, segment, "err"))
+            .{ .index = 1, .value = source.result_err() orelse return null }
+        else
+            null,
+        .option => if (std.mem.eql(u8, segment, "some"))
+            .{ .index = 1, .value = source.option_value() orelse return null }
+        else
+            null,
+        .variant => blk: {
+            const count = source.variant_case_count().?;
+            for (0..count) |index| {
+                const case = source.variant_case_at(index).?;
+                if (!std.mem.eql(u8, case.name, segment)) continue;
+                const value = case.payload orelse break :blk null;
+                break :blk .{ .index = @intCast(index), .value = value };
+            }
+            break :blk null;
+        },
+        .unit, .scalar, .text, .resource => null,
+    };
+}
 
 fn parse_async_function(tokens: []const lexer.Token) ?Function {
     var idx: usize = 0;
@@ -4197,6 +4388,32 @@ test "producer contract source analysis binds the measured source and sink" {
     try std.testing.expectEqualStrings(descriptor.wit_sha256.?, analysis.contract.descriptor_hash.?);
 }
 
+test "producer contract source analysis accepts one registered source call" {
+    const source =
+        \\make_ticket = @host_func("do:g6-2-owned-record-producer/source@0.1.0", "make-ticket", (u32) -> Ticket)
+        \\consume = @host_async_func("do:g6-2-owned-record-producer@0.1.0", "consume-via-stream", (StreamWriter<ResourceEntry>) -> Result<nil, ProducerError>)
+        \\Ticket = @wasi_resource("do:g6-2-owned-record-producer/source/ticket", { .id i64 })
+        \\ResourceEntry { .ticket Ticket }
+        \\ProducerError error = Io | Pipe | InvalidMode
+        \\produce(mode u32) -> Result<nil, ProducerError> {
+        \\    ticket Ticket = make_ticket(222)
+        \\    return Ok()
+        \\}
+        \\start() {}
+    ;
+    const tokens = try lexer.tokenize(std.testing.allocator, source);
+    defer std.testing.allocator.free(tokens);
+    var registry = try p3_async_manifest.Registry.load(std.testing.allocator, @embedFile("p3_async_registry.json"));
+    defer registry.deinit(std.testing.allocator);
+    const descriptor = registry.find("do:g6-2-owned-record-producer@0.1.0", "consume-via-stream") orelse
+        return error.TestUnexpectedResult;
+    const shape = p3_async_manifest.lowering_shape(descriptor) orelse return error.TestUnexpectedResult;
+
+    const analysis = try analyze_producer_contract(tokens, descriptor, shape);
+    try std.testing.expectEqualStrings("make_ticket", analysis.source_binding_name.?);
+    try std.testing.expectEqual(@as(u32, 222), analysis.source_call_argument.?);
+}
+
 test "producer contract source analysis rejects a missing typed source binding" {
     const source =
         \\consume = @host_async_func("do:g6-2-owned-record-producer@0.1.0", "consume-via-stream", (StreamWriter<ResourceEntry>) -> Result<nil, ProducerError>)
@@ -4363,4 +4580,69 @@ test "StreamMirrorPlan rejects a dynamic mirror bound" {
     defer registry.deinit(std.testing.allocator);
 
     try std.testing.expectError(error.UnsupportedP3StreamMirrorComponent, StreamMirrorPlan.analyze(tokens, registry));
+}
+
+test "component async plan admits the nested resource result shape" {
+    const source =
+        \\send = @host_async_func("do:resource-probe-owned-error-nested/http@0.1.0", "send", (HttpRequest) -> Result<ResponseEnvelope, HttpErrorResource>)
+        \\HttpRequest = @wasi_resource("do:resource-probe-owned-error-nested/http/request", { .id i64 })
+        \\HttpResponse = @wasi_resource("do:resource-probe-owned-error-nested/http/response", { .id i64 })
+        \\HttpErrorResource = @wasi_resource("do:resource-probe-owned-error-nested/http/error-resource", { .id i64 })
+        \\ResponseEnvelope {
+        \\    values [u32]
+        \\    response HttpResponse
+        \\}
+        \\async run(request HttpRequest) -> Result<ResponseEnvelope, HttpErrorResource> {
+        \\    pending Future<Result<ResponseEnvelope, HttpErrorResource>> = send(request)
+        \\    return @await(pending)
+        \\}
+        \\start() {}
+    ;
+    const tokens = try lexer.tokenize(std.testing.allocator, source);
+    defer std.testing.allocator.free(tokens);
+    var registry = try p3_async_manifest.Registry.load(std.testing.allocator, @embedFile("p3_async_registry.json"));
+    defer registry.deinit(std.testing.allocator);
+
+    var plan = try ComponentAsyncFunctionPlan.analyze(std.testing.allocator, tokens, registry);
+    defer plan.deinit(std.testing.allocator);
+    try std.testing.expectEqualStrings("Result<ResponseEnvelope,HttpErrorResource>", plan.operations[0].descriptor.result);
+    try std.testing.expectEqual(@as(usize, 4), plan.operations[0].descriptor.canonical.completion_params.len);
+    try std.testing.expectEqual(PayloadShape.resource_result_nested, plan.operations[0].payload_shape);
+    if (plan.operations[0].resource_payload_plan) |*payload| {
+        try std.testing.expectEqual(component_value_plan.Direction.lift, payload.value.direction);
+        try std.testing.expectEqual(@as(usize, 6), payload.value.nodes.len);
+        try std.testing.expectEqual(@as(usize, 1), payload.value.linear_assets.len);
+        try std.testing.expectEqual(@as(usize, 2), payload.value.resources.len);
+        try std.testing.expectEqualSlices(wit_abi_layout.CoreWord, &.{ .i32, .i32, .i32, .i32 }, payload.value.canonical_words);
+
+        const list_asset = payload.value.linear_assets[0];
+        try std.testing.expectEqualSlices(u32, &.{ 0, 0 }, list_asset.path);
+        try std.testing.expectEqual(@as(?u32, 0), list_asset.pointer_offset);
+        try std.testing.expectEqual(@as(?u32, 4), list_asset.length_offset);
+        try std.testing.expectEqual(@as(?u32, 4), list_asset.element_byte_size);
+        try std.testing.expectEqual(@as(?u32, 4), list_asset.element_stride);
+        try std.testing.expectEqual(wit_abi_layout.AllocationAction.cabi_realloc, list_asset.allocation);
+        try std.testing.expectEqual(wit_abi_layout.FreeAction.cabi_realloc, list_asset.free);
+
+        try std.testing.expectEqualStrings("response", payload.value.resources[0].type_name);
+        try std.testing.expectEqualSlices(u32, &.{ 0, 1 }, payload.value.resources[0].path);
+        try std.testing.expectEqualStrings("error-resource", payload.value.resources[1].type_name);
+        try std.testing.expectEqualSlices(u32, &.{1}, payload.value.resources[1].path);
+        try std.testing.expectEqual(@as(usize, 2), payload.resources.transfers.len);
+        try std.testing.expectEqualSlices(u32, &.{ 0, 1 }, payload.resources.transfers[0].path);
+        try std.testing.expectEqualSlices(u32, &.{1}, payload.resources.transfers[1].path);
+        try std.testing.expectEqual(component_resource_plan.TerminalAction.drop_owned, payload.resources.terminal_action);
+        try component_resource_plan.claim_terminal(&payload.resources, .completed);
+        try std.testing.expectEqual(component_resource_plan.TerminalState.completed, payload.resources.terminal_state);
+        try std.testing.expectError(
+            error.TerminalAlreadyDecided,
+            component_resource_plan.claim_terminal(&payload.resources, .failed),
+        );
+        try std.testing.expectError(
+            error.TerminalAlreadyDecided,
+            component_resource_plan.claim_terminal(&payload.resources, .completed),
+        );
+    } else {
+        return error.TestUnexpectedResult;
+    }
 }

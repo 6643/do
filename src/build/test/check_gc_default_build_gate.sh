@@ -169,6 +169,7 @@ ordinary-host-record-byte-list-lift-call.do
 ordinary-host-record-byte-list-lower-call.do
 ordinary-host-record-mixed-text-byte-list-lift-call.do
 ordinary-host-record-mixed-text-byte-u32-lists-lower-call.do
+ordinary-host-record-mixed-text-two-u32-lists-empty-lower-call.do
 ordinary-host-record-mixed-text-two-u32-lists-lift-call.do
 ordinary-host-record-mixed-text-two-u32-lists-lower-call.do
 ordinary-host-record-mixed-text-u32-list-lift-call.do

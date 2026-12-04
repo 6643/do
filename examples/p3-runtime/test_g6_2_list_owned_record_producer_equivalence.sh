@@ -54,7 +54,7 @@ DO_LIB_ROOT="$repo_root/lib" "$do_bin" build "$source" \
   --p3-async-component --p3-wit-output "$generated_wit" -o "$generated_wat"
 cmp "$generated_wit" "$probe_wit"
 test "$(sha256sum "$generated_wit" | awk '{print $1}')" = \
-  cf7d047069cd9b30066debc88ce8edc159c9d2a90a310e56e384bb42c19cd6eb
+  8feb303ff5150142314a3b8b0aab59c4ca1b177b3f2981eaaa68bed38470ea88
 cmp "$generated_wat" "$canonical_wat"
 if rg -Fq '__arc_' "$generated_wat"; then
   printf 'list-owned-record generated WAT emitted an ARC symbol\n' >&2
@@ -78,7 +78,11 @@ fi
 
 bin=do-p3-g6-2-list-owned-record-producer
 cargo build --quiet --locked --manifest-path "$runner_dir/Cargo.toml" --bin "$bin"
-runner="$runner_dir/target/debug/$bin"
+cargo_target_dir=${CARGO_TARGET_DIR:-"$runner_dir/target"}
+if [[ "$cargo_target_dir" != /* ]]; then
+  cargo_target_dir="$PWD/$cargo_target_dir"
+fi
+runner="$cargo_target_dir/debug/$bin"
 test -x "$runner"
 
 for mode in ready pending sink-error-before sink-error-after \

@@ -82,5 +82,9 @@ if rg -q '^    check_inventory 1$' "$GATE" || ! rg -q '^check_inventory 0$' "$GA
     printf '[FAIL] G5c residual baseline gate still expects an open migration inventory\n' >&2
     exit 1
 fi
+if ! rg -q 'check_gc_arc_inventory\.sh.*--post-cutover' "$GATE"; then
+    printf '[FAIL] G5c cutover residual gate does not validate post-cutover ARC classification\n' >&2
+    exit 1
+fi
 
 printf '[PASS] G5c residual gate includes verified Future G5b, C14 nested-record, mixed-lower default-routes, mixed text/u32-list lift/lower, byte-list record lift, u32-list record-lift, two-u32-list lower, and mixed text/byte-u32-list lower gates\n'

@@ -3,6 +3,7 @@ const marshal = @import("codegen_component_marshal_plan.zig");
 const value_plan = @import("codegen_component_value_plan.zig");
 const wit_types = @import("wit_abi_types.zig");
 const wit_layout = @import("wit_abi_layout.zig");
+const component_resources = @import("codegen_component_resource_plan.zig");
 
 fn descriptor() value_plan.DescriptorIdentity {
     return .{
@@ -12,6 +13,18 @@ fn descriptor() value_plan.DescriptorIdentity {
         .revision = "wit-resolver-v1",
         .schema_hash = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     };
+}
+
+fn build_nested_response_resource_plan(
+    allocator: std.mem.Allocator,
+    payload: *const value_plan.ValuePlan,
+) !component_resources.ResourcePlan {
+    return component_resources.build_resource_plan_from_value_plan(
+        allocator,
+        payload,
+        &.{.{ .path = &.{ 0, 0 }, .direction = .own_out, .drop_authority = true }},
+        .drop_owned,
+    );
 }
 
 test "recursive value plan records nested list map tuple text offsets" {
@@ -600,6 +613,103 @@ test "recursive value plan records owned resource leaf" {
     try std.testing.expectEqual(wit_types.ResourceMode.own, plan.resources[0].mode);
     try std.testing.expectEqualSlices(u32, &.{0}, plan.resources[0].path);
     try std.testing.expectEqualSlices(wit_layout.CoreWord, &.{.i32}, plan.canonical_words);
+}
+
+test "recursive value plan records nested async Result resource payload" {
+    var response = try wit_types.AbiType.resource(std.testing.allocator, "response", .own);
+    defer response.deinit();
+    var response_record = try wit_types.AbiType.record(std.testing.allocator, &.{
+        .{ .name = "response", .value = &response },
+    });
+    defer response_record.deinit();
+    var error_code = wit_types.AbiType.scalar(std.testing.allocator, .u32);
+    defer error_code.deinit();
+    var source = try wit_types.AbiType.result(std.testing.allocator, &response_record, &error_code);
+    defer source.deinit();
+
+    const measured = marshal.MeasuredNode{
+        .layout = .{ .variant = .{
+            .tag_offset = 0,
+            .payload_offset = 4,
+            .byte_size = 8,
+            .alignment = 4,
+            .cases = &.{
+                .{ .name = "ok", .tag = 0, .payload_required = true, .payload = .{ .offset = 4, .byte_size = 4, .alignment = 4, .core_type = .i32 } },
+                .{ .name = "err", .tag = 1, .payload_required = true, .payload = .{ .offset = 4, .byte_size = 4, .alignment = 4, .core_type = .i32 } },
+            },
+        } },
+        .children = &.{
+            .{
+                .layout = .{ .record = .{
+                    .byte_size = 4,
+                    .alignment = 4,
+                    .fields = &.{.{ .name = "response", .offset = 0, .byte_size = 4, .alignment = 4, .indirect = null }},
+                } },
+                .children = &.{.{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } }},
+            },
+            .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+        },
+    };
+
+    var plan = try value_plan.build(std.testing.allocator, descriptor(), &source, .lift, measured);
+    defer plan.deinit();
+
+    try std.testing.expectEqual(@as(usize, 4), plan.nodes.len);
+    try std.testing.expectEqual(@as(usize, 1), plan.resources.len);
+    try std.testing.expectEqualSlices(u32, &.{ 0, 0 }, plan.resources[0].path);
+    try std.testing.expect(@hasField(@TypeOf(plan.resources[0]), "type_name"));
+    if (@hasField(@TypeOf(plan.resources[0]), "type_name")) {
+        try std.testing.expectEqualStrings("response", plan.resources[0].type_name);
+    }
+    try std.testing.expect(@hasDecl(component_resources, "build_resource_plan_from_value_plan"));
+    if (@hasDecl(component_resources, "build_resource_plan_from_value_plan")) {
+        var resource_plan = try build_nested_response_resource_plan(std.testing.allocator, &plan);
+        defer component_resources.deinit_resource_plan(std.testing.allocator, resource_plan);
+
+        try std.testing.expectEqual(@as(usize, 1), resource_plan.transfers.len);
+        try std.testing.expectEqualStrings("response", resource_plan.transfers[0].type_name);
+        try std.testing.expectEqualSlices(u32, &.{ 0, 0 }, resource_plan.transfers[0].path);
+        try std.testing.expectEqual(component_resources.TransferDirection.own_out, resource_plan.transfers[0].direction);
+        try std.testing.expectEqual(component_resources.TerminalAction.drop_owned, resource_plan.terminal_action);
+        try std.testing.expectEqual(component_resources.TerminalState.pending, resource_plan.terminal_state);
+        try component_resources.claim_terminal(&resource_plan, .completed);
+        try std.testing.expectEqual(component_resources.TerminalState.completed, resource_plan.terminal_state);
+        try std.testing.expectError(
+            error.TerminalAlreadyDecided,
+            component_resources.claim_terminal(&resource_plan, .failed),
+        );
+
+        var failed_plan = try build_nested_response_resource_plan(std.testing.allocator, &plan);
+        defer component_resources.deinit_resource_plan(std.testing.allocator, failed_plan);
+        try component_resources.claim_terminal(&failed_plan, .failed);
+        try std.testing.expectEqual(component_resources.TerminalState.failed, failed_plan.terminal_state);
+        try std.testing.expectError(
+            error.TerminalAlreadyDecided,
+            component_resources.claim_terminal(&failed_plan, .completed),
+        );
+
+        var cancelled_plan = try build_nested_response_resource_plan(std.testing.allocator, &plan);
+        defer component_resources.deinit_resource_plan(std.testing.allocator, cancelled_plan);
+        try component_resources.claim_terminal(&cancelled_plan, .cancelled);
+        try std.testing.expectEqual(component_resources.TerminalState.cancelled, cancelled_plan.terminal_state);
+        try std.testing.expectError(
+            error.TerminalAlreadyDecided,
+            component_resources.claim_terminal(&cancelled_plan, .early_drop),
+        );
+
+        var early_dropped_plan = try build_nested_response_resource_plan(std.testing.allocator, &plan);
+        defer component_resources.deinit_resource_plan(std.testing.allocator, early_dropped_plan);
+        try component_resources.claim_terminal(&early_dropped_plan, .early_drop);
+        try std.testing.expectEqual(component_resources.TerminalState.early_dropped, early_dropped_plan.terminal_state);
+        try std.testing.expectError(
+            error.TerminalAlreadyDecided,
+            component_resources.claim_terminal(&early_dropped_plan, .cancelled),
+        );
+    }
+    try std.testing.expectEqual(@as(usize, 0), plan.linear_assets.len);
+    try std.testing.expectEqualSlices(wit_layout.CoreWord, &.{ .i32, .i32 }, plan.canonical_words);
+    try std.testing.expectEqual(@as(usize, 1), plan.cleanup_ledger.entries.len);
+    try std.testing.expectEqual(value_plan.CleanupEntryKind.resource, plan.cleanup_ledger.entries[0].kind);
 }
 
 test "measured synchronous plan owns the recursive value plan" {

@@ -1,0 +1,24 @@
+package do:resource-async-test-second-tree@0.1.0;
+
+interface http {
+  resource request {}
+  resource response {}
+  resource error-resource {}
+
+  record response-envelope {
+    prefix-a: u32,
+    prefix-b: u32,
+    values: list<u32>,
+    marker: u32,
+    response: own<response>,
+  }
+
+  send: async func(request: request) -> result<response-envelope, own<error-resource>>;
+}
+
+world nested-owned-error-second-tree-probe {
+  use http.{request, response, error-resource, response-envelope};
+
+  import http;
+  export run: async func(request: request) -> result<response-envelope, own<error-resource>>;
+}

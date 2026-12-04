@@ -535,7 +535,7 @@ fn build_node(allocator: std.mem.Allocator, source: *const wit_types.AbiType, of
             // List nodes are finite trees. Their element shape is admitted or
             // rejected later against its measured layout and operation plan.
             switch (element.kind()) {
-                .scalar, .text, .list, .tuple, .record, .option, .result, .variant => {},
+                .scalar, .text, .list, .map, .tuple, .record, .option, .result, .variant => {},
                 else => return error.UnsupportedMarshalShape,
             }
             var children = try allocator.alloc(MarshalNode, 1);
@@ -1087,7 +1087,7 @@ fn bind_measured_list_element(
     measured: MeasuredNode,
     placement_offset: u32,
 ) anyerror!void {
-    if (source.kind() == .list or source.kind() == .tuple or source.kind() == .record or
+    if (source.kind() == .text or source.kind() == .list or source.kind() == .map or source.kind() == .tuple or source.kind() == .record or
         source.kind() == .option or source.kind() == .result or source.kind() == .variant)
     {
         try bind_measured_node(allocator, node, source, measured, 0);
@@ -1649,6 +1649,48 @@ test "marshal plan binds a tuple byte list child from measured facts" {
     try std.testing.expectEqual(@as(u32, 4), plan.root.children[1].measured.?.offset);
     try std.testing.expectEqual(@as(?u32, 0), plan.root.children[1].measured.?.pointer_offset);
     try std.testing.expectEqual(@as(?u32, 4), plan.root.children[1].measured.?.length_offset);
+}
+
+test "marshal plan binds measured text children in a list" {
+    var text = wit_types.AbiType.text(std.testing.allocator);
+    defer text.deinit();
+    var source = try wit_types.AbiType.list(std.testing.allocator, &text);
+    defer source.deinit();
+
+    const plan = try build_sync_value_plan_with_layout(std.testing.allocator, .{
+        .package = "demo:marshal-list-text-plan@1.0.0",
+        .world = "probe",
+        .member = "api.exchange",
+        .revision = "wit-resolver-v1",
+        .schema_hash = "sha256:2323232323232323232323232323232323232323232323232323232323232323",
+    }, &source, .lower, .{
+        .layout = .{ .list = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .element_byte_size = 8,
+            .element_stride = 8,
+            .element_alignment = 4,
+            .ticket_offset = 0,
+            .capacity = 2,
+            .accepted_lengths = &.{ 0, 1, 2 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } },
+        .children = &.{.{ .layout = .{ .text = .{
+            .pointer_offset = 0,
+            .length_offset = 4,
+            .byte_size = 8,
+            .alignment = 4,
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        } } }},
+    });
+    defer deinit_sync_value_plan(std.testing.allocator, plan);
+
+    try std.testing.expectEqual(NodeKind.list, plan.root.kind);
+    try std.testing.expectEqual(NodeKind.text, plan.root.children[0].kind);
+    try std.testing.expectEqual(@as(?u32, 0), plan.root.children[0].measured.?.pointer_offset);
+    try std.testing.expectEqual(@as(?u32, 4), plan.root.children[0].measured.?.length_offset);
 }
 
 test "marshal plan admits a list of scalar tuples" {

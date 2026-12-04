@@ -17,7 +17,7 @@ pub const Kind = enum {
     external_dependency_negative_matrix,
     socket_abi_matrix,
     structural_gate,
-    gc_core_oracle,
+    gc_sync_oracle,
     gc_runtime_oracle,
     gc_assembly_matrix,
     map_core_probe,
@@ -28,6 +28,9 @@ pub const Kind = enum {
     gc_component_boundary,
     gc_tuple_list_lift_host,
     gc_tuple_u32_list_lift_host,
+    gc_span_failure_host,
+    future_owned_resource_host,
+    recursive_producer_host,
 };
 
 pub const Case = struct {
@@ -54,7 +57,7 @@ pub const cases = [_]Case{
     .{ .name = "external dependency negative matrix", .kind = .external_dependency_negative_matrix },
     .{ .name = "socket ABI matrix", .kind = .socket_abi_matrix },
     .{ .name = "structural gate bridge", .kind = .structural_gate },
-    .{ .name = "Core GC oracle bridge", .kind = .gc_core_oracle },
+    .{ .name = "parsed GC sync oracle bridge", .kind = .gc_sync_oracle },
     .{ .name = "GC runtime oracle matrix", .kind = .gc_runtime_oracle },
     .{ .name = "GC assembly matrix", .kind = .gc_assembly_matrix },
     .{ .name = "bounded map Core ABI probe", .kind = .map_core_probe },
@@ -65,11 +68,14 @@ pub const cases = [_]Case{
     .{ .name = "GC Component boundary and resource cleanup", .kind = .gc_component_boundary },
     .{ .name = "Tuple byte-list lift Component host execution", .kind = .gc_tuple_list_lift_host },
     .{ .name = "Tuple u32-list lift Component host execution", .kind = .gc_tuple_u32_list_lift_host },
+    .{ .name = "GC runtime span failure and partial cleanup", .kind = .gc_span_failure_host },
+    .{ .name = "Future-owned resource lifecycle host execution", .kind = .future_owned_resource_host },
+    .{ .name = "recursive producer Wasmtime lifecycle", .kind = .recursive_producer_host },
 };
 
 test "integration case table is stable and non-empty" {
     const std = @import("std");
-    try std.testing.expect(cases.len >= 25);
+    try std.testing.expect(cases.len >= 30);
     try std.testing.expectEqual(Kind.compiler_smoke, cases[0].kind);
     try std.testing.expectEqual(Kind.wit_map, cases[1].kind);
     try std.testing.expectEqual(Kind.component_assembly, cases[2].kind);
@@ -88,7 +94,7 @@ test "integration case table is stable and non-empty" {
     try std.testing.expectEqual(Kind.external_dependency_negative_matrix, cases[15].kind);
     try std.testing.expectEqual(Kind.socket_abi_matrix, cases[16].kind);
     try std.testing.expectEqual(Kind.structural_gate, cases[17].kind);
-    try std.testing.expectEqual(Kind.gc_core_oracle, cases[18].kind);
+    try std.testing.expectEqual(Kind.gc_sync_oracle, cases[18].kind);
     try std.testing.expectEqual(Kind.gc_runtime_oracle, cases[19].kind);
     try std.testing.expectEqual(Kind.gc_assembly_matrix, cases[20].kind);
     try std.testing.expectEqual(Kind.map_core_probe, cases[21].kind);
@@ -99,4 +105,7 @@ test "integration case table is stable and non-empty" {
     try std.testing.expectEqual(Kind.gc_component_boundary, cases[26].kind);
     try std.testing.expectEqual(Kind.gc_tuple_list_lift_host, cases[27].kind);
     try std.testing.expectEqual(Kind.gc_tuple_u32_list_lift_host, cases[28].kind);
+    try std.testing.expectEqual(Kind.gc_span_failure_host, cases[29].kind);
+    try std.testing.expectEqual(Kind.future_owned_resource_host, cases[30].kind);
+    try std.testing.expectEqual(Kind.recursive_producer_host, cases[31].kind);
 }

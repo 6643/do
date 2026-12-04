@@ -10,6 +10,7 @@ const sema_function_support = @import("sema_function_support.zig");
 const p3_async_manifest = @import("p3_async_manifest.zig");
 const p3_filesystem_wit_manifest = @import("p3_filesystem_wit_manifest.zig");
 const resource_abi_registry = @import("resource_abi_registry.zig");
+const codegen_component_recursive_producer = @import("codegen_component_recursive_producer.zig");
 
 const compact_token_range_equals = sema_tokens.compact_token_range_equals;
 const contains_name = sema_tokens.contains_name;
@@ -124,12 +125,18 @@ pub fn check_p3_async_host_imports(allocator: std.mem.Allocator, tokens: []const
         const async_invocation = descriptor_is_async_invocation(descriptor);
         if (is_host_func and async_invocation) return mark_error_at(tokens, idx, error.UnknownP3AsyncHostDescriptor);
         if (is_host_async_func and !async_invocation) return mark_error_at(tokens, idx, error.UnknownP3AsyncHostDescriptor);
+        if (shape != null and shape.? == .recursive_record_stream_producer) {
+            var plan = codegen_component_recursive_producer.analyze(allocator, tokens, registry) catch
+                return mark_error_at(tokens, idx, error.InvalidImportDecl);
+            defer plan.deinit();
+            continue;
+        }
         const sig_start = open_idx + 5;
         if (!p3_async_signature_matches(tokens, sig_start, close_idx, descriptor)) return mark_error_at(tokens, sig_start, error.P3AsyncHostSignatureMismatch);
         if (shape == null and !is_pinned_http_client_send_descriptor(descriptor) and
             !std.mem.eql(u8, descriptor.effect, "async")) return mark_error_at(tokens, idx, error.UnknownP3AsyncHostDescriptor);
         const is_stream_effect = if (shape) |resolved_shape| switch (resolved_shape) {
-            .http_request_constructor, .http_stream_reader, .stream_reader_acquire, .filesystem_byte_stream_reader, .filesystem_byte_stream_writer, .stream_writer, .record_stream_reader, .record_resource_list_stream_reader, .owned_record_stream_producer, .record_resource_mixed_stream_producer, .record_resource_pair_stream_producer, .record_resource_nested_stream_producer, .record_resource_triple_stream_producer, .record_resource_pair_parameterized_stream_producer, .record_resource_list_owned_record_stream_producer, .record_resource_two_list_owned_record_stream_producer, .record_resource_list_stream_producer, .record_resource_list_stream_dynamic_producer, .record_resource_list_stream_batched_producer, .scalar_list_stream_producer, .variant_resource_stream_reader => true,
+            .http_request_constructor, .http_stream_reader, .stream_reader_acquire, .filesystem_byte_stream_reader, .filesystem_byte_stream_writer, .stream_writer, .record_stream_reader, .record_resource_list_stream_reader, .owned_record_stream_producer, .record_resource_mixed_stream_producer, .record_resource_pair_stream_producer, .record_resource_nested_stream_producer, .record_resource_triple_stream_producer, .record_resource_pair_parameterized_stream_producer, .record_resource_list_owned_record_stream_producer, .recursive_record_stream_producer, .record_resource_two_list_owned_record_stream_producer, .record_resource_list_stream_producer, .record_resource_list_stream_dynamic_producer, .record_resource_list_stream_batched_producer, .scalar_list_stream_producer, .variant_resource_stream_reader => true,
             else => false,
         } else false;
         if (!is_stream_effect and !std.mem.eql(u8, descriptor.effect, "async") and
@@ -174,6 +181,7 @@ fn descriptor_is_async_invocation(descriptor: p3_async_manifest.Descriptor) bool
         std.mem.eql(u8, descriptor.effect, "record-resource-triple-stream-producer") or
         std.mem.eql(u8, descriptor.effect, "record-resource-pair-parameterized-stream-producer") or
         std.mem.eql(u8, descriptor.effect, "record-resource-list-owned-record-stream-producer") or
+        std.mem.eql(u8, descriptor.effect, "recursive-record-stream-producer") or
         std.mem.eql(u8, descriptor.effect, "record-resource-two-list-owned-record-stream-producer") or
         std.mem.eql(u8, descriptor.effect, "record-resource-list-stream-dynamic-producer") or
         std.mem.eql(u8, descriptor.effect, "record-resource-list-stream-batched-producer") or
@@ -3007,6 +3015,27 @@ test "list-owned-record producer host_async_func imports accept the exact record
     defer std.testing.allocator.free(tokens);
 
     try check_p3_async_host_imports(std.testing.allocator, tokens);
+}
+
+test "recursive producer check accepts the pinned source and recursive payload" {
+    const source = @embedFile("test/check/797_recursive_producer.do");
+    const tokens = try lexer.tokenize(std.testing.allocator, source);
+    defer std.testing.allocator.free(tokens);
+    try check_p3_async_host_imports(std.testing.allocator, tokens);
+}
+
+test "recursive producer check rejects a transformed payload expression" {
+    const source = try std.mem.replaceOwned(
+        u8,
+        std.testing.allocator,
+        @embedFile("test/check/797_recursive_producer.do"),
+        "entry Entry = make_entry(mode)\n    return Ok()",
+        "entry Entry = make_entry(mode)\n    changed Entry = entry\n    return Ok()",
+    );
+    defer std.testing.allocator.free(source);
+    const tokens = try lexer.tokenize(std.testing.allocator, source);
+    defer std.testing.allocator.free(tokens);
+    try std.testing.expectError(error.InvalidImportDecl, check_p3_async_host_imports(std.testing.allocator, tokens));
 }
 
 test "two-list owned-record producer host_async_func imports accept the exact record writer signature" {

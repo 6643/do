@@ -17,7 +17,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-source="$repo_root/examples/p3-runtime/g6-2-owned-record-producer.do"
+source="$repo_root/examples/p3-runtime/g6-2-owned-record-producer-source-call.do"
 probe_wit="$repo_root/examples/p3-runtime/wit/g6-2-owned-record-producer.wit"
 wat="$tmp_dir/generated.wat"
 wit="$tmp_dir/generated.wit"
@@ -68,7 +68,7 @@ run_mode() {
   local expected_future_drops="$8"
   local output
   output=$(cargo run --quiet --locked --manifest-path "$runner_dir/Cargo.toml" \
-    --bin "$bin" -- "$component" "$mode")
+    --bin "$bin" -- "$component" "$mode" --expect-seed=222)
   printf '%s\n' "$output"
   rg -Fq "mode=$mode" <<<"$output"
   rg -Fq "received=$expected_received" <<<"$output"
@@ -81,15 +81,15 @@ run_mode() {
   rg -Fq 'table-empty=true' <<<"$output"
 }
 
-run_mode ready '[111]' 'Ok(())' 1 1 0 1 1
-run_mode pending '[111]' 'Ok(())' 1 1 1 1 1
+run_mode ready '[222]' 'Ok(())' 1 1 0 1 1
+run_mode pending '[222]' 'Ok(())' 1 1 1 1 1
 run_mode sink-error-before '[]' 'Err(Pipe)' 1 1 0 1 1
-run_mode sink-error-after '[111]' 'Err(Pipe)' 1 1 0 1 1
+run_mode sink-error-after '[222]' 'Err(Pipe)' 1 1 0 1 1
 run_mode cancel-before-transfer '[]' 'Err(Pipe)' 1 1 0 1 1
-run_mode cancel-after-transfer '[111]' 'Err(Pipe)' 1 1 0 1 1
+run_mode cancel-after-transfer '[222]' 'Err(Pipe)' 1 1 0 1 1
 run_mode early-drop-before-transfer '[]' 'Err(Pipe)' 1 1 0 1 1
-run_mode early-drop-after-transfer '[111]' 'Err(Pipe)' 1 1 0 1 1
-run_mode repeat '[111, 111]' 'Ok(())' 2 2 0 2 2
+run_mode early-drop-after-transfer '[222]' 'Err(Pipe)' 1 1 0 1 1
+run_mode repeat '[222, 222]' 'Ok(())' 2 2 0 2 2
 run_mode invalid '[]' 'Err(InvalidMode)' 0 0 0 0 0
 
 printf 'G6.2 owned-record producer compiler-generated Rust/Wasmtime gate passed\n'

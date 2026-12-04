@@ -94,7 +94,7 @@ pub fn run(init: std.process.Init, args: []const []const u8) !void {
             try diag.print_compile_error(io, parsed_cli.input_path, loaded.source, loaded.tokens, err, null);
             std.process.exit(1);
         };
-    } else try compile_program_wat(io, allocator, parsed_cli.input_path, parsed_cli.component_core, parsed_cli.p3_wait_for_component, parsed_cli.p3_async_map_component, parsed_cli.p3_resource_probe_component, parsed_cli.p3_wasi_filesystem_preopen_component, parsed_cli.p3_wasi_filesystem_stat_component, parsed_cli.p3_wasi_sockets_create_bind_drop_component, parsed_cli.p3_resource_async_component, parsed_cli.p3_async_component, parsed_cli.p3_async_call_component, parsed_cli.p3_async_host_arg_component, parsed_cli.p3_owned_future_component, parsed_cli.p3_async_component_v2, parsed_cli.p3_async_v2_scalar_i64_component, parsed_cli.gc_core, parsed_cli.host_export, if (parsed_cli.host_manifest_path != null) &host_manifest else null, &loaded, if (gc_host_route_storage) |*route| route else null);
+    } else try compile_program_wat(io, allocator, parsed_cli.input_path, parsed_cli.component_core, parsed_cli.p3_wait_for_component, parsed_cli.p3_async_map_component, parsed_cli.p3_resource_probe_component, parsed_cli.p3_wasi_filesystem_preopen_component, parsed_cli.p3_wasi_filesystem_stat_component, parsed_cli.p3_wasi_sockets_create_bind_drop_component, parsed_cli.p3_resource_async_component, parsed_cli.p3_async_component, parsed_cli.p3_async_call_component, parsed_cli.p3_async_host_arg_component, parsed_cli.p3_owned_future_component, parsed_cli.p3_async_component_v2, parsed_cli.p3_async_v2_scalar_i64_component, parsed_cli.host_export, if (parsed_cli.host_manifest_path != null) &host_manifest else null, &loaded, if (gc_host_route_storage) |*route| route else null);
     defer allocator.free(wat);
 
     std.Io.Dir.cwd().writeFile(io, .{ .sub_path = parsed_cli.output_path, .data = wat }) catch |err| {
@@ -355,7 +355,6 @@ pub fn compile_program_wat(
     p3_owned_future_component: bool,
     p3_async_component_v2: bool,
     p3_async_v2_scalar_i64_component: bool,
-    gc_core: bool,
     host_export: bool,
     host_manifest_out: ?*std.ArrayList(u8),
     loaded: *const LoadedProgram,
@@ -379,7 +378,6 @@ pub fn compile_program_wat(
         p3_owned_future_component,
         p3_async_component_v2,
         p3_async_v2_scalar_i64_component,
-        gc_core,
         host_export,
         host_manifest_out,
         loaded.source,
@@ -408,7 +406,6 @@ fn compile_program_wat_parts(
     p3_owned_future_component: bool,
     p3_async_component_v2: bool,
     p3_async_v2_scalar_i64_component: bool,
-    gc_core: bool,
     host_export: bool,
     host_manifest_out: ?*std.ArrayList(u8),
     source: []const u8,
@@ -441,7 +438,6 @@ fn compile_program_wat_parts(
         .p3_owned_future_component = p3_owned_future_component,
         .p3_async_component_v2 = p3_async_component_v2,
         .p3_async_v2_scalar_i64_component = p3_async_v2_scalar_i64_component,
-        .gc_core = gc_core,
         .host_export = host_export,
         .host_manifest_out = host_manifest_out,
         .gc_sync_host_wit_route = gc_host_route,

@@ -402,13 +402,28 @@ fn install_types(linker: &mut Linker<State>, stats: Arc<Mutex<Stats>>) -> wasmti
 
 fn install_source(linker: &mut Linker<State>, stats: Arc<Mutex<Stats>>) -> wasmtime::Result<()> {
     let mut source = linker.instance(SOURCE_INSTANCE)?;
-    source.func_wrap("make-ticket", move |mut store, (seed,): (u32,)| {
+    source.func_wrap("make-entry", move |mut store, (mode,): (u32,)| {
+        let (seed, values) = match mode {
+            0 => (111, vec![]),
+            1 => (222, vec![11, 22]),
+            2 => (333, vec![12]),
+            3 => (444, vec![13, 14, 15]),
+            4 => (555, vec![16]),
+            5 => (666, vec![17, 18]),
+            6 => (777, vec![19, 20, 21]),
+            7 => (888, vec![22, 23]),
+            _ => {
+                return Err(wasmtime::Error::msg(format!(
+                    "producer mode was not validated before make-entry: {mode}"
+                )));
+            }
+        };
         let ticket = store.data_mut().table.push(Ticket { seed })?;
         stats
             .lock()
             .expect("list-owned-record source stats mutex poisoned")
             .created += 1;
-        Ok((ticket,))
+        Ok((ListEntry { values, ticket },))
     })?;
     Ok(())
 }

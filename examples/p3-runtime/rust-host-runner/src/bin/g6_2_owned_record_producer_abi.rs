@@ -17,7 +17,7 @@ const RECORD_OFFSET: u32 = 64;
 const RECORD_BYTE_SIZE: u32 = 4;
 const RECORD_TICKET_OFFSET: u32 = 0;
 const STREAM_CAPACITY: u32 = 1;
-const TICKET_SEED: u32 = 111;
+const DEFAULT_TICKET_SEED: u32 = 111;
 
 pub struct Ticket {
     seed: u32,
@@ -151,18 +151,18 @@ impl Mode {
         }
     }
 
-    fn expected_received(self) -> &'static [u32] {
+    fn expected_received(self, seed: u32) -> Vec<u32> {
         match self {
             Self::Ready
             | Self::Pending
             | Self::SinkErrorAfter
             | Self::CancelAfterTransfer
-            | Self::EarlyDropAfterTransfer => &[TICKET_SEED],
+            | Self::EarlyDropAfterTransfer => vec![seed],
             Self::SinkErrorBefore
             | Self::CancelBeforeTransfer
             | Self::EarlyDropBeforeTransfer
-            | Self::Invalid => &[],
-            Self::Repeat => &[TICKET_SEED, TICKET_SEED],
+            | Self::Invalid => vec![],
+            Self::Repeat => vec![seed, seed],
         }
     }
 
@@ -419,6 +419,12 @@ async fn run(component_path: &Path, mode: Mode) -> Result<()> {
             .get_typed_func::<(u32,), (std::result::Result<(), ErrorCode>,)>(&mut store, "produce"),
     )?;
     let counter_mode = std::env::args().nth(3);
+    let expected_seed = counter_mode
+        .as_deref()
+        .and_then(|arg| arg.strip_prefix("--expect-seed="))
+        .map(str::parse::<u32>)
+        .transpose()?
+        .unwrap_or(DEFAULT_TICKET_SEED);
     let callback_counters = matches!(
         counter_mode.as_deref(),
         Some("--counter") | Some("--counter-tuple-diagnostic")
@@ -480,7 +486,7 @@ async fn run(component_path: &Path, mode: Mode) -> Result<()> {
     );
     let expected_result = mode.expected_result();
     let expected_created = mode.expected_invocations();
-    let expected_received = mode.expected_received();
+    let expected_received = mode.expected_received(expected_seed);
     let expected_host_calls = expected_created;
     let expected_pending = u32::from(mode == Mode::Pending);
     let expected_stream_drops = expected_created;
@@ -569,7 +575,7 @@ async fn run(component_path: &Path, mode: Mode) -> Result<()> {
         RECORD_BYTE_SIZE,
         RECORD_TICKET_OFFSET,
         STREAM_CAPACITY,
-        TICKET_SEED,
+        expected_seed,
         if callback_counters {
             format!(
                 " counter-source=component-callback frame-allocations={} frame-releases={}",

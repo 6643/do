@@ -63,7 +63,7 @@ pub fn build(b: *std.Build) void {
     const toolchain_tests = b.addTest(.{
         .name = "toolchain-tests",
         .root_module = toolchain_test_module,
-        .filters = &.{"toolchain"},
+        .filters = &.{ "toolchain", "future-owned", "nested async Result resource payload" },
     });
     const run_toolchain_tests = b.addRunArtifact(toolchain_tests);
 

@@ -5,6 +5,8 @@ const p3_async_manifest = @import("p3_async_manifest.zig");
 const gc_roots = @import("codegen_gc_roots.zig");
 const component_abi = @import("codegen_component_abi_plan.zig");
 const component_resources = @import("codegen_component_resource_plan.zig");
+const component_value_plan = @import("codegen_component_value_plan.zig");
+const wit_abi_types = @import("wit_abi_types.zig");
 
 pub const FutureOwnedPlan = struct {
     registry: p3_async_manifest.Registry,
@@ -26,11 +28,13 @@ pub const FutureOwnedPlan = struct {
     presence_offset: u32,
     root_plan: gc_roots.SuspendableRootPlan,
     abi_plan: component_abi.AbiPlan,
+    payload_plan: component_value_plan.ValuePlan,
     resource_plan: component_resources.ResourcePlan,
 
     pub fn deinit(self: *FutureOwnedPlan, allocator: std.mem.Allocator) void {
         gc_roots.deinit_suspendable_root_plan(allocator, self.root_plan);
         component_abi.deinit_abi_plan(allocator, self.abi_plan);
+        self.payload_plan.deinit();
         component_resources.deinit_resource_plan(allocator, self.resource_plan);
         allocator.free(self.root_name);
         allocator.free(self.mode_name);
@@ -102,6 +106,30 @@ pub fn analyze(allocator: std.mem.Allocator, tokens: []const lexer.Token) !Futur
         return error.UnsupportedP3OwnedFutureComponent;
     }
 
+    var payload_type = wit_abi_types.AbiType.resource(allocator, resource.type_name, .own) catch
+        return error.UnsupportedP3OwnedFutureComponent;
+    defer payload_type.deinit();
+
+    var payload_plan = component_value_plan.build(
+        allocator,
+        .{
+            .package = host.descriptor.wit.package,
+            .world = host.descriptor.wit.world,
+            .member = host.descriptor.wit.operation,
+            .revision = "p3-async-registry-v1",
+            .schema_hash = host.descriptor.wit_sha256 orelse return error.UnsupportedP3OwnedFutureComponent,
+        },
+        &payload_type,
+        .lift,
+        .{ .layout = .{ .scalar = .{
+            .offset = owned.resource_offset,
+            .byte_size = 4,
+            .alignment = 4,
+            .core_type = .i32,
+        } } },
+    ) catch return error.UnsupportedP3OwnedFutureComponent;
+    errdefer payload_plan.deinit();
+
     const root_plan = gc_roots.build_suspendable_root_plan(allocator, &.{}) catch
         return error.UnsupportedP3OwnedFutureComponent;
     errdefer gc_roots.deinit_suspendable_root_plan(allocator, root_plan);
@@ -117,14 +145,16 @@ pub fn analyze(allocator: std.mem.Allocator, tokens: []const lexer.Token) !Futur
         }},
     }) catch return error.UnsupportedP3OwnedFutureComponent;
     errdefer component_abi.deinit_abi_plan(allocator, abi_plan);
-    const resource_plan = component_resources.build_resource_plan(allocator, .{
-        .transfers = &.{.{
-            .type_name = resource.type_name,
+    const resource_plan = component_resources.build_resource_plan_from_value_plan(
+        allocator,
+        &payload_plan,
+        &.{.{
+            .path = &.{},
             .direction = .own_out,
             .drop_authority = true,
         }},
-        .terminal_actions = &.{.drop_owned},
-    }) catch return error.UnsupportedP3OwnedFutureComponent;
+        .drop_owned,
+    ) catch return error.UnsupportedP3OwnedFutureComponent;
     errdefer component_resources.deinit_resource_plan(allocator, resource_plan);
 
     const root_name = try allocator.dupe(u8, root.name);
@@ -173,6 +203,7 @@ pub fn analyze(allocator: std.mem.Allocator, tokens: []const lexer.Token) !Futur
         .presence_offset = owned.presence_offset,
         .root_plan = root_plan,
         .abi_plan = abi_plan,
+        .payload_plan = payload_plan,
         .resource_plan = resource_plan,
     };
 }

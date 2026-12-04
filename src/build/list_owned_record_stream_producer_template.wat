@@ -1,6 +1,6 @@
 (module
   (type $resource-drop (func (param i32)))
-  (type $make-ticket (func (param i32) (result i32)))
+  (type $make-entry (func (param i32 i32)))
   (type $async-lower (func (param i32 i32) (result i32)))
   (type $stream-new (func (result i64)))
   (type $stream-cancel (func (param i32) (result i32)))
@@ -24,8 +24,8 @@
 
   (import "do:g6-2-owned-record-list-producer/types@0.1.0" "[resource-drop]ticket"
     (func $ticket-drop (type $resource-drop)))
-  (import "do:g6-2-owned-record-list-producer/source@0.1.0" "make-ticket"
-    (func $make-ticket (type $make-ticket)))
+  (import "do:g6-2-owned-record-list-producer/source@0.1.0" "make-entry"
+    (func $make-entry (type $make-entry)))
   (import "do:g6-2-owned-record-list-producer/sink@0.1.0" "[async-lower]consume-via-stream"
     (func $sink-call (type $async-lower)))
   (import "do:g6-2-owned-record-list-producer/sink@0.1.0" "[stream-new-0]consume-via-stream"
@@ -108,8 +108,8 @@
     ;; [producer-stream-capacity] 1
     i32.const 1
     drop
-    ;; [producer-ticket-seed] 111
-    i32.const 111
+    ;; [producer-measured-payload-nodes] 0
+    i32.const 0
     drop
     ;; [producer-record-transfer]
     ;; [producer-list-release-exactly-once]
@@ -553,16 +553,7 @@
   (func $make-record (param $frame i32) (param $mode i32) (result i32)
     (local $count i32)
     (local $ptr i32)
-    (local $index i32)
-    (local $handle i32)
-    ;; Invalid mode is rejected before stream, task, ticket, or list setup.
-    local.get $mode
-    i32.const 255
-    i32.eq
-    if
-      i32.const -1
-      return
-    end
+    ;; Reject unknown modes before acquiring a source record.
     local.get $mode
     call $mode-length
     local.tee $count
@@ -572,73 +563,59 @@
       i32.const -1
       return
     end
-    i32.const 0
-    i32.const 0
-    i32.const 4
-    local.get $count
-    i32.eqz
-    if (result i32)
-      i32.const 4
-    else
-      local.get $count
-      i32.const 4
-      i32.mul
-    end
-    call $cabi-realloc
-    local.tee $ptr
-    i32.eqz
-    if
-      i32.const -1
-      return
-    end
+    local.get $mode
     local.get $frame
     i32.const 64
     i32.add
-    local.get $ptr
-    i32.store
-    local.get $frame
-    i32.const 68
-    i32.add
-    local.get $count
-    i32.store
-    i32.const 0
-    local.set $index
-    block $created
-      loop $create-loop
-        local.get $index
-        local.get $count
-        i32.ge_u
-        br_if $created
-        local.get $ptr
-        local.get $index
-        i32.const 4
-        i32.mul
-        i32.add
-        local.get $mode
-        local.get $index
-        call $mode-element
-        i32.store
-        local.get $index
-        i32.const 1
-        i32.add
-        local.set $index
-        br $create-loop
-      end
-    end
-    local.get $mode
-    call $mode-seed
-    call $make-ticket
-    local.set $handle
-    local.get $frame
-    i32.const 72
-    i32.add
-    local.get $handle
-    i32.store
+    call $make-entry
     local.get $frame
     i32.const 20
     i32.add
     i32.const 1
     i32.store
+
+    ;; The measured producer shape admits at most three u32 list elements.
+    local.get $frame
+    i32.load offset=68
+    i32.const 3
+    i32.gt_u
+    if
+      i32.const -1
+      return
+    end
+
+    ;; Canonical empty lists may have a null pointer. Give the cleanup ledger
+    ;; a four-byte owned span so its release remains observable and exact.
+    local.get $frame
+    i32.load offset=64
+    local.tee $ptr
+    i32.eqz
+    if
+      local.get $frame
+      i32.load offset=68
+      i32.eqz
+      if
+        i32.const 0
+        i32.const 0
+        i32.const 4
+        i32.const 4
+        call $cabi-realloc
+        local.tee $ptr
+        i32.eqz
+        if
+          i32.const -1
+          return
+        end
+        local.get $frame
+        i32.const 64
+        i32.add
+        local.get $ptr
+        i32.store
+      else
+        i32.const -1
+        return
+      end
+    end
     i32.const 0
   )
 

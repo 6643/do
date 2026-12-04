@@ -33,6 +33,14 @@ const ManagedStructPayloadProbe = struct {
     scalar_field_type: []const u8,
 };
 
+const ManagedStructUnaryPayloadProbe = struct {
+    function_name: []const u8,
+    struct_name: []const u8,
+    managed_field_name: []const u8,
+    scalar_field_name: ?[]const u8,
+    managed_field_first: bool,
+};
+
 const ManagedStructCallPayloadProbe = struct {
     function_name: []const u8,
     producer_name: []const u8,
@@ -302,6 +310,7 @@ const ProbeCallShape = union(enum) {
     byte_list_put,
     fixed_list_update,
     parameterized_list_update,
+    managed_struct_unary_payload_update: ManagedStructUnaryPayloadProbe,
     managed_struct_payload_update: ManagedStructPayloadProbe,
     managed_struct_call_payload_update: ManagedStructCallPayloadProbe,
     managed_struct_call_text_update: ManagedStructCallTextProbe,
@@ -623,6 +632,9 @@ fn probe_call_shape(func: FuncDecl, structs: []const StructDecl, payload_enums: 
         if (try find_nested_managed_struct_probe(func, structs)) |probe| {
             return .{ .nested_managed_struct_update = probe };
         }
+    }
+    if (try find_managed_struct_unary_payload_probe(func, structs)) |probe| {
+        return .{ .managed_struct_unary_payload_update = probe };
     }
     if (try find_managed_struct_call_payload_probe(func, structs)) |probe| {
         return .{ .managed_struct_call_payload_update = probe };
@@ -1783,6 +1795,41 @@ fn find_managed_struct_payload_probe(func: FuncDecl, structs: []const StructDecl
     };
 }
 
+fn find_managed_struct_unary_payload_probe(
+    func: FuncDecl,
+    structs: []const StructDecl,
+) !?ManagedStructUnaryPayloadProbe {
+    if (func.params.len != 1 or func.results.len != 1 or
+        !std.mem.eql(u8, func.results[0], func.params[0].ty)) return null;
+    const decl = find_struct_decl(structs, func.params[0].ty) orelse return null;
+    if (decl.fields.len == 0 or decl.fields.len > 2) return null;
+
+    var managed_field_name: ?[]const u8 = null;
+    var scalar_field_name: ?[]const u8 = null;
+    for (decl.fields) |field| {
+        if (std.mem.eql(u8, field.ty, "[u8]")) {
+            if (managed_field_name != null) return null;
+            managed_field_name = public_decl_name(field.name);
+            continue;
+        }
+        if (std.mem.eql(u8, field.ty, "i32")) {
+            if (scalar_field_name != null) return null;
+            scalar_field_name = public_decl_name(field.name);
+            continue;
+        }
+        return null;
+    }
+    const managed_name = managed_field_name orelse return null;
+    if (!is_direct_managed_payload_list_index_set(func, managed_name)) return null;
+    return .{
+        .function_name = func.name,
+        .struct_name = func.params[0].ty,
+        .managed_field_name = managed_name,
+        .scalar_field_name = scalar_field_name,
+        .managed_field_first = std.mem.eql(u8, public_decl_name(decl.fields[0].name), managed_name),
+    };
+}
+
 fn find_managed_scalar_array_field_probe(func: FuncDecl, structs: []const StructDecl) !?ManagedScalarArrayFieldProbe {
     if (func.params.len != 2) return null;
     if (!std.mem.eql(u8, func.results[0], func.params[0].ty)) return null;
@@ -1959,6 +2006,53 @@ fn is_direct_managed_payload_set(func: FuncDecl, managed_field_name: []const u8)
     return value_end == close_idx and value_end == value_start + 1 and
         func.tokens[value_start].kind == .ident and
         std.mem.eql(u8, func.tokens[value_start].lexeme, func.params[1].name);
+}
+
+fn is_direct_managed_payload_list_index_set(func: FuncDecl, managed_field_name: []const u8) bool {
+    if (func.params.len != 1) return false;
+    const range = body_expr_range(func) orelse return false;
+    const tokens = func.tokens;
+    if (range.start + 2 >= range.end or !tok_eq(tokens[range.start], "@") or
+        !tok_eq(tokens[range.start + 1], "set") or !tok_eq(tokens[range.start + 2], "(")) return false;
+    const outer_close = find_matching_in_range(tokens, range.start + 2, "(", ")", range.end) catch return false;
+    if (outer_close + 1 != range.end) return false;
+
+    const root_end = find_arg_end(tokens, range.start + 3, outer_close);
+    if (root_end != range.start + 4 or !tok_eq(tokens[root_end], ",") or
+        tokens[range.start + 3].kind != .ident or
+        !std.mem.eql(u8, tokens[range.start + 3].lexeme, func.params[0].name)) return false;
+    const field_start = root_end + 1;
+    const field_end = find_arg_end(tokens, field_start, outer_close);
+    if (field_end != field_start + 1 or !tok_eq(tokens[field_end], ",") or
+        !field_token_matches(tokens[field_start], managed_field_name)) return false;
+
+    const update_start = field_end + 1;
+    if (update_start + 2 >= outer_close or !tok_eq(tokens[update_start], "@") or
+        !tok_eq(tokens[update_start + 1], "set") or !tok_eq(tokens[update_start + 2], "(")) return false;
+    const update_close = find_matching_in_range(tokens, update_start + 2, "(", ")", outer_close) catch return false;
+    if (update_close + 1 != outer_close) return false;
+
+    const receiver_start = update_start + 3;
+    if (receiver_start + 2 >= update_close or !tok_eq(tokens[receiver_start], "@") or
+        !tok_eq(tokens[receiver_start + 1], "get") or !tok_eq(tokens[receiver_start + 2], "(")) return false;
+    const receiver_close = find_matching_in_range(tokens, receiver_start + 2, "(", ")", update_close) catch return false;
+    const receiver_root_end = find_arg_end(tokens, receiver_start + 3, receiver_close);
+    const receiver_field_start = receiver_root_end + 1;
+    if (receiver_root_end != receiver_start + 4 or !tok_eq(tokens[receiver_root_end], ",") or
+        tokens[receiver_start + 3].kind != .ident or
+        !std.mem.eql(u8, tokens[receiver_start + 3].lexeme, func.params[0].name) or
+        receiver_close != receiver_field_start + 1 or
+        !field_token_matches(tokens[receiver_field_start], managed_field_name)) return false;
+
+    const index_separator = receiver_close + 1;
+    if (index_separator >= update_close or !tok_eq(tokens[index_separator], ",")) return false;
+    const index_start = index_separator + 1;
+    const index_end = find_arg_end(tokens, index_start, update_close);
+    if (index_end >= update_close or !tok_eq(tokens[index_end], ",") or
+        index_end != index_start + 1 or !tok_eq(tokens[index_start], "0")) return false;
+    const value_start = index_end + 1;
+    return value_start + 1 == update_close and tokens[value_start].kind == .number and
+        std.mem.eql(u8, tokens[value_start].lexeme, "65");
 }
 
 fn is_nested_scalar_set_body(func: FuncDecl, child_field_name: []const u8, scalar_field_name: []const u8) bool {
@@ -2208,6 +2302,9 @@ fn append_byte_list_probe(
         .managed_struct_payload_update => |probe| {
             return append_managed_struct_payload_probe(allocator, out, wat, probe);
         },
+        .managed_struct_unary_payload_update => |probe| {
+            return append_managed_struct_unary_payload_probe(allocator, out, wat, probe);
+        },
         .managed_struct_call_payload_update => |probe| {
             return append_managed_struct_call_payload_probe(allocator, out, wat, probe);
         },
@@ -2319,6 +2416,7 @@ fn append_byte_list_probe(
         .byte_list_put => unreachable,
         .fixed_list_update => 0,
         .parameterized_list_update => 1,
+        .managed_struct_unary_payload_update => unreachable,
         .managed_struct_payload_update => unreachable,
         .managed_struct_call_payload_update => unreachable,
         .managed_struct_call_text_update => unreachable,
@@ -2361,6 +2459,7 @@ fn append_byte_list_probe(
         .byte_list_put => unreachable,
         .fixed_list_update => 1,
         .parameterized_list_update => 2,
+        .managed_struct_unary_payload_update => unreachable,
         .managed_struct_payload_update => unreachable,
         .managed_struct_call_payload_update => unreachable,
         .managed_struct_call_text_update => unreachable,
@@ -3902,6 +4001,69 @@ fn append_managed_struct_payload_probe(
     );
 }
 
+fn append_managed_struct_unary_payload_probe(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    wat: []const u8,
+    probe: ManagedStructUnaryPayloadProbe,
+) !void {
+    const module_end = std.mem.lastIndexOf(u8, wat, ")\n") orelse return error.InvalidGcSyncProbeWat;
+    if (module_end + 2 != wat.len) return error.InvalidGcSyncProbeWat;
+    const struct_name = try lowered_wat_name(allocator, probe.struct_name);
+    defer allocator.free(struct_name);
+    const managed_field_name = try lowered_wat_name(allocator, probe.managed_field_name);
+    defer allocator.free(managed_field_name);
+    const scalar_field_name = if (probe.scalar_field_name) |name|
+        try lowered_wat_name(allocator, name)
+    else
+        null;
+    defer if (scalar_field_name) |name| allocator.free(name);
+
+    try out.appendSlice(allocator, wat[0..module_end]);
+    try generated_text.append_fmt_block(allocator, out, 2, "  (func (export \"probe\") (result i32)\n    (local $original (ref ${[struct_name]s}))\n    (local $updated (ref null ${[struct_name_2]s}))\n", .{
+        .struct_name = struct_name,
+        .struct_name_2 = struct_name,
+    });
+    if (probe.managed_field_first) {
+        try out.appendSlice(allocator,
+            \\    i32.const 1
+            \\    i32.const 2
+            \\    i32.const 3
+            \\    array.new_fixed $do_u8 3
+            \\
+        );
+        if (scalar_field_name != null) try out.appendSlice(allocator, "    i32.const 9\n");
+    } else {
+        try out.appendSlice(allocator, "    i32.const 9\n");
+        try out.appendSlice(allocator,
+            \\    i32.const 1
+            \\    i32.const 2
+            \\    i32.const 3
+            \\    array.new_fixed $do_u8 3
+            \\
+        );
+    }
+    try generated_text.append_fmt_block(allocator, out, 4, "    struct.new ${[struct_name]s}\n    local.tee $original\n    call ${[function_name]s}\n    local.set $updated\n    local.get $original\n    local.get $updated\n    ref.as_non_null\n    ref.eq\n    if unreachable end\n", .{
+        .struct_name = struct_name,
+        .function_name = probe.function_name,
+    });
+    try append_managed_field_checks(allocator, out, struct_name, managed_field_name, "original", 3, &.{ 1, 2, 3 });
+    try append_managed_field_checks(allocator, out, struct_name, managed_field_name, "updated", 3, &.{ 65, 2, 3 });
+    if (scalar_field_name) |name| {
+        try generated_text.append_fmt_block(allocator, out, 4, "    local.get $original\n    ref.as_non_null\n    struct.get ${[struct_name]s} ${[field_name]s}\n    i32.const 9\n    i32.ne\n    if unreachable end\n    local.get $updated\n    ref.as_non_null\n    struct.get ${[struct_name_2]s} ${[field_name_2]s}\n    i32.const 9\n    i32.ne\n    if unreachable end\n", .{
+            .struct_name = struct_name,
+            .field_name = name,
+            .struct_name_2 = struct_name,
+            .field_name_2 = name,
+        });
+    }
+    try generated_text.append_block(allocator, out, 0,
+        \\    i32.const 27815)
+        \\)
+        \\
+    );
+}
+
 fn append_managed_scalar_array_field_probe(
     allocator: std.mem.Allocator,
     out: *std.ArrayList(u8),
@@ -4975,6 +5137,27 @@ test "GC sync probe classifies managed struct payload update" {
             try std.testing.expectEqualStrings("Box", probe.struct_name);
             try std.testing.expectEqualStrings("value", probe.managed_field_name);
             try std.testing.expectEqualStrings("tag", probe.scalar_field_name);
+        },
+        else => return error.TestExpectedEqual,
+    }
+}
+
+test "GC sync probe classifies a unary managed struct byte-list update" {
+    const source =
+        \\Box {
+        \\    value [u8]
+        \\    tag i32
+        \\}
+        \\update(box Box) -> Box {
+        \\    return @set(box, .value, @set(@get(box, .value), 0, 65))
+        \\}
+        \\start() {}
+    ;
+    switch (try classify_test_source(source, "update")) {
+        .managed_struct_unary_payload_update => |probe| {
+            try std.testing.expectEqualStrings("Box", probe.struct_name);
+            try std.testing.expectEqualStrings("value", probe.managed_field_name);
+            try std.testing.expectEqualStrings("tag", probe.scalar_field_name.?);
         },
         else => return error.TestExpectedEqual,
     }

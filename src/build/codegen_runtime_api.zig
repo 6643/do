@@ -18,7 +18,6 @@ const codegen_component_resource_async = @import("codegen_component_resource_asy
 const codegen_component_resource_probe = @import("codegen_component_resource_probe.zig");
 const codegen_component_wasi_filesystem_preopen = @import("codegen_component_wasi_filesystem_preopen.zig");
 const codegen_component_wasi_sockets = @import("codegen_component_wasi_sockets.zig");
-const codegen_gc_core = @import("codegen_gc_core.zig");
 const codegen_gc_diagnostic_compat = @import("codegen_gc_diagnostic_compat.zig");
 const codegen_gc_sync = @import("codegen_gc_sync.zig");
 const codegen_host_imports = @import("codegen_host_imports.zig");
@@ -108,9 +107,6 @@ pub fn emit_wat_with_options(
     }
     if (options.p3_async_component)
         return codegen_component_async.emit_component_wat(allocator, program, tokens, module_graph);
-    if (options.gc_core)
-        return codegen_gc_core.emit_gc_core_wat(allocator, program, tokens);
-
     if (options.p3_wait_for_component)
         return finalize_component_wat(allocator, codegen_p3_wait_for.emit_component_wat(allocator, program, tokens, module_graph));
     if (try codegen_task_bridge.emit_if_supported(allocator, program, tokens)) |wat| return wat;

@@ -28,6 +28,16 @@ test "future-owned plan admits the exact private source shape" {
     try std.testing.expectEqual(@as(u32, 16), result.resource_offset);
     try std.testing.expectEqual(@as(u32, 20), result.presence_offset);
     try std.testing.expectEqual(@as(usize, 0), result.root_plan.fields.len);
+    try std.testing.expect(@hasField(@TypeOf(result), "payload_plan"));
+    if (@hasField(@TypeOf(result), "payload_plan")) {
+        try std.testing.expectEqual(@as(usize, 1), result.payload_plan.nodes.len);
+        try std.testing.expectEqual(.resource, result.payload_plan.nodes[0].kind);
+        try std.testing.expectEqualStrings("Ticket", result.payload_plan.resources[0].type_name);
+        try std.testing.expectEqualSlices(u32, &.{}, result.payload_plan.resources[0].path);
+        try std.testing.expectEqual(result.resource_offset, result.payload_plan.nodes[0].offset);
+        try std.testing.expectEqualSlices(u32, result.payload_plan.resources[0].path, result.resource_plan.transfers[0].path);
+        try std.testing.expectEqualStrings(result.payload_plan.resources[0].type_name, result.resource_plan.transfers[0].type_name);
+    }
     try std.testing.expectEqual(@as(usize, 1), result.resource_plan.transfers.len);
     try std.testing.expectEqual(resources.TransferDirection.own_out, result.resource_plan.transfers[0].direction);
     try std.testing.expectEqual(resources.TerminalAction.drop_owned, result.resource_plan.terminal_action);

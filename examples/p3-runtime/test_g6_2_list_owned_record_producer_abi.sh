@@ -36,14 +36,14 @@ done
 
 "$toolchain_bin" probe >/dev/null
 test "$(sha256sum "$wit" | awk '{print $1}')" = \
-  cf7d047069cd9b30066debc88ce8edc159c9d2a90a310e56e384bb42c19cd6eb
+  8feb303ff5150142314a3b8b0aab59c4ca1b177b3f2981eaaa68bed38470ea88
 rg -Fq 'package do:g6-2-owned-record-list-producer@0.1.0;' "$wit"
 rg -Fq 'world owned-record-list-producer' "$wit"
 rg -Fq 'record list-entry' "$wit"
 rg -Fq 'values: list<u32>' "$wit"
 rg -Fq 'ticket: own<ticket>' "$wit"
 rg -Fq 'data: stream<list-entry>' "$wit"
-rg -Fq 'make-ticket: func(seed: u32) -> own<ticket>;' "$wit"
+rg -Fq 'make-entry: func(seed: u32) -> list-entry;' "$wit"
 
 for marker in \
   'producer-record-byte-size' \
@@ -87,7 +87,11 @@ fi
 
 bin=do-p3-g6-2-list-owned-record-producer-abi
 cargo build --quiet --locked --manifest-path "$runner_dir/Cargo.toml" --bin "$bin"
-runner="$runner_dir/target/debug/$bin"
+cargo_target_dir=${CARGO_TARGET_DIR:-"$runner_dir/target"}
+if [[ "$cargo_target_dir" != /* ]]; then
+  cargo_target_dir="$PWD/$cargo_target_dir"
+fi
+runner="$cargo_target_dir/debug/$bin"
 test -x "$runner"
 
 run_mode() {
