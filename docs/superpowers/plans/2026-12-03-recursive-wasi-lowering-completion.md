@@ -41,12 +41,12 @@
 - Consumes: `wit_abi_types.AbiType`, `marshal_types.MeasuredNode`, and canonical descriptor hashes.
 - Produces: an owned recursive payload type/layout tree that can be converted to an `AbiType` and `MeasuredNode` without descriptor-specific emitter code.
 
-- [ ] Add RED test `recursive producer metadata parses nested aggregate type and layout trees` for a nested tuple/list descriptor. Assert each parsed child offset, stride, storage action, and resource path.
-- [ ] Run `zig test src/build/p3_async_manifest.zig --test-filter "recursive producer metadata parses nested aggregate"` and confirm the new metadata is rejected or unavailable before implementation.
-- [ ] Add RED test `recursive producer metadata rejects malformed child layout` with an out-of-bounds child and a missing allocation/free action. Require descriptor validation failure.
-- [ ] Run `zig test src/build/p3_async_manifest.zig --test-filter "recursive producer metadata rejects malformed child layout"` and confirm the expected validation error.
-- [ ] Implement generic recursive payload metadata parsing and validation. Preserve registry hash pinning and ensure type and layout child counts/kinds agree.
-- [ ] Run `zig test src/build/p3_async_manifest.zig` and `zig fmt --check src/build/p3_async_manifest.zig`.
+- [x] Add RED test `recursive producer metadata parses nested aggregate type and layout trees` for a nested tuple/list descriptor. Assert each parsed child offset, stride, storage action, and resource path.
+- [x] Run `zig test src/build/p3_async_manifest.zig --test-filter "recursive producer metadata parses nested aggregate"` and confirm the new metadata is rejected or unavailable before implementation.
+- [x] Add RED test `recursive producer metadata rejects malformed child layout` with an out-of-bounds child and a missing allocation/free action. Require descriptor validation failure.
+- [x] Run `zig test src/build/p3_async_manifest.zig --test-filter "recursive producer metadata rejects malformed child layout"` and confirm the expected validation error.
+- [x] Implement generic recursive payload metadata parsing and validation. Preserve registry hash pinning and ensure type and layout child counts/kinds agree.
+- [x] Run `zig test src/build/p3_async_manifest.zig` and `zig fmt --check src/build/p3_async_manifest.zig`.
 
 ### Task 58: Analyze Registered Producer Calls From Their Measured Descriptors
 
@@ -138,9 +138,9 @@
 ### Task 62 已验证的完成边界
 
 - **同步 lower/lift** 覆盖确定性的混合 list/map/record/tuple 聚合树, 深度为 1、3、5、8, 两个方向各生成一个模块. 回归检查 measured offsets/strides、父 span guard、子 span 先于父 span 释放. 八个 Core Wasm 模块均通过 `wasm-tools parse` 和 `wasm-tools validate`.
-- **Producer** 三个 hash-pinned 注册项均经过 analyzer、Core Wasm 生成和 Component 验证, 分别为 `do:recursive-producer@0.1.0`、`do:recursive-producer-scalar@0.1.0` 和 `do:recursive-producer-tuple-list@0.1.0`. 输入表达式仍为一个已注册 source call, 返回值原样转发到注册 sink. 嵌套 map/resource descriptor 的 14 个 Component/Wasmtime 生命周期场景通过. Scalar 和 tuple/list descriptor 本轮通过 Core Wasm 与 Component 验证, 尚未单独做 Wasmtime host 执行.
+- **Producer** 三个 hash-pinned 注册项均经过 analyzer、Core Wasm 生成和 Component 验证, 分别为 `do:recursive-producer@0.1.0`、`do:recursive-producer-scalar@0.1.0` 和 `do:recursive-producer-tuple-list@0.1.0`. 输入表达式仍为一个已注册 source call, 返回值原样转发到注册 sink. 当前 Rust/Wasmtime gate 共通过 20 个场景, 包括嵌套 map/resource 的 14 个生命周期场景、scalar 的零值与高位值、tuple/list 的空与非空值、source-result payload-span failure, 以及 host-result canonical-lowering failure.
 - **Async/resource** 使用递归 measured metadata 适配注册的嵌套结果和资源所有权路径. Wasmtime 覆盖 ready、pending、error、cancel、empty、early-drop 和 repeat, 并检查 exactly-once drops 与空 ResourceTable.
 - **G5c** cutover gate 覆盖 89 个默认 GC fixture, 55 行 ARC inventory 的 normal-route matches 为 0, production dependency closure 为 172 modules / 0 forbidden, migration inventory 为 15 complete / 0 pending.
 - **全量集成** `./src/build/test/run_tests.sh` 的日志记录 32 个 integration cases 全部通过, Build Summary 为 14/14 steps succeeded.
 
-Malformed、cyclic、out-of-bounds 或 unmeasured layout, 缺失 cleanup action 或资源所有权路径, 未注册或 hash/signature drift 的 descriptor, 以及 producer 中的 unknown call、变换和分支保持 fail-closed. 本次聚合树测试验证了指定的确定性组合和深度, 不构成所有可能聚合拓扑的穷举证明. Partial-allocation failure 在 standalone Core Wasm 中执行 production payload emitter; producer Component 本身的注入式 allocator failure 未覆盖. Public ownership syntax、广义 borrowing、任意 producer expression 和 cyclic type graph 仍在本计划范围之外.
+Malformed、cyclic、out-of-bounds 或 unmeasured layout, 缺失 cleanup action 或资源所有权路径, 未注册或 hash/signature drift 的 descriptor, 以及 producer 中的 unknown call、变换和分支保持 fail-closed. 本次聚合树测试验证了指定的确定性组合和深度, 不构成所有可能聚合拓扑的穷举证明. Standalone Core Wasm partial-allocation test 与两个 Component allocator-failure case 均已运行. Source-result payload-span failure 在 canonical lowering 完成后注入 OOB span, validator 返回 `Err(InvalidMode)`, 两个有效 span 按逆序释放, sink 未调用, ResourceTable 为空. Host-result canonical-lowering failure 在 Wasmtime 50.0.0 的观测为第三次 realloc 返回越界指针后 trap, 前两个 span 未释放, source resource 未 drop, sink 未调用, source-return marker 为零, ResourceTable 非空. Public ownership syntax、广义 borrowing、任意 producer expression 和 cyclic type graph 仍在本计划范围之外.

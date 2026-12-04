@@ -1,20 +1,29 @@
 use anyhow::{Context, Result, bail};
 use futures::channel::oneshot;
+use std::alloc::{Layout, alloc_zeroed, dealloc};
 use std::collections::{HashMap, VecDeque};
 use std::future::Future;
+use std::mem::size_of;
 use std::path::Path;
 use std::pin::Pin;
+use std::ptr::{copy_nonoverlapping, write_bytes};
 use std::sync::{Arc, Mutex};
 use std::task::{Context as TaskContext, Poll};
 use wasmtime::component::{
     Component, Linker, Resource, ResourceTable, ResourceType, Source, StreamConsumer, StreamReader,
     StreamResult,
 };
-use wasmtime::{Config, Engine, Store, StoreContextMut};
+use wasmtime::{Config, Engine, LinearMemory, MemoryCreator, MemoryType, Store, StoreContextMut};
 
 const TYPES_INSTANCE: &str = "do:recursive-producer/types@0.1.0";
 const SOURCE_INSTANCE: &str = "do:recursive-producer/source@0.1.0";
 const SINK_INSTANCE: &str = "do:recursive-producer/sink@0.1.0";
+const TEST_TRACE_INSTANCE: &str = "do:recursive-producer/test-trace@0.1.0";
+const TEST_ALLOCATOR_MEMORY_BYTES: usize = 3 * 65_536;
+const TEST_MEMORY_PAGE_BYTES: usize = 65_536;
+const TEST_TRACE_WORD_COUNT: usize = 8;
+const TEST_TRACE_BYTES: usize = TEST_TRACE_WORD_COUNT * size_of::<u32>();
+const TEST_TRACE_MAGIC: u32 = 0x5250_5244;
 const SCALAR_SOURCE_INSTANCE: &str = "do:recursive-producer-scalar/source@0.1.0";
 const SCALAR_SINK_INSTANCE: &str = "do:recursive-producer-scalar/sink@0.1.0";
 const TUPLE_LIST_SOURCE_INSTANCE: &str = "do:recursive-producer-tuple-list/source@0.1.0";
@@ -386,6 +395,314 @@ struct State {
     table: ResourceTable,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum TestAllocatorEvent {
+    SourceReturned,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct TrackedMemory {
+    initial_size: usize,
+    byte_size: usize,
+    byte_capacity: usize,
+    pointer: usize,
+}
+
+#[derive(Clone)]
+struct TestMemoryCreator {
+    memories: Arc<Mutex<Vec<TrackedMemory>>>,
+}
+
+struct TestLinearMemory {
+    memories: Arc<Mutex<Vec<TrackedMemory>>>,
+    memory_index: usize,
+    byte_size: usize,
+    byte_capacity: usize,
+    maximum: Option<usize>,
+    pointer: usize,
+    layout: Layout,
+}
+
+#[derive(Debug)]
+struct TestAllocatorMemoryTrace {
+    allocation_count: u32,
+    release_count: u32,
+    release_order: u32,
+    pointers: [u32; 3],
+    source_return_count: u32,
+}
+
+impl Default for TestMemoryCreator {
+    fn default() -> Self {
+        Self {
+            memories: Arc::new(Mutex::new(Vec::new())),
+        }
+    }
+}
+
+impl TestMemoryCreator {
+    fn read_allocator_trace(&self) -> Result<TestAllocatorMemoryTrace> {
+        let memories = self
+            .memories
+            .lock()
+            .map_err(|_| anyhow::anyhow!("test memory trace mutex poisoned"))?;
+        let matching_memories = memories
+            .iter()
+            .filter(|memory| memory.initial_size == TEST_ALLOCATOR_MEMORY_BYTES)
+            .copied()
+            .collect::<Vec<_>>();
+        if matching_memories.len() != 1 {
+            bail!(
+                "expected one three-page test memory, found {} memories={memories:?}",
+                matching_memories.len()
+            );
+        }
+        let memory = matching_memories[0];
+        if memory.pointer == 0
+            || memory.byte_size < TEST_TRACE_BYTES
+            || memory.byte_capacity < memory.byte_size
+            || memory.byte_size > isize::MAX as usize
+            || memory.pointer % TEST_MEMORY_PAGE_BYTES != 0
+        {
+            bail!("test memory trace area is unavailable: {memory:?}");
+        }
+
+        let trace_start = memory.byte_size - TEST_TRACE_BYTES;
+        // SAFETY: the Store owns this memory and the invocation has returned. Holding the memory
+        // record lock prevents growth or drop while the trace bytes are read. No guest task can
+        // mutate the memory after the invocation returns.
+        let bytes =
+            unsafe { std::slice::from_raw_parts(memory.pointer as *const u8, memory.byte_size) };
+        let allocation_count = read_memory_word(bytes, trace_start)?;
+        let release_count = read_memory_word(bytes, trace_start + size_of::<u32>())?;
+        let release_order = read_memory_word(bytes, trace_start + 2 * size_of::<u32>())?;
+        let pointers = [
+            read_memory_word(bytes, trace_start + 3 * size_of::<u32>())?,
+            read_memory_word(bytes, trace_start + 4 * size_of::<u32>())?,
+            read_memory_word(bytes, trace_start + 5 * size_of::<u32>())?,
+        ];
+        let source_return_count = read_memory_word(bytes, trace_start + 6 * size_of::<u32>())?;
+        let trace_magic = read_memory_word(bytes, trace_start + 7 * size_of::<u32>())?;
+        if trace_magic != TEST_TRACE_MAGIC {
+            bail!(
+                "test allocator memory trace marker mismatch expected=0x{TEST_TRACE_MAGIC:x} actual=0x{trace_magic:x} memory={memory:?}"
+            );
+        }
+        if allocation_count > 3 || release_count > 3 {
+            bail!(
+                "test allocator memory trace count is out of range allocations={allocation_count} releases={release_count}"
+            );
+        }
+        drop(memories);
+
+        Ok(TestAllocatorMemoryTrace {
+            allocation_count,
+            release_count,
+            release_order,
+            pointers,
+            source_return_count,
+        })
+    }
+
+    fn record_memory(&self, memory: TrackedMemory) -> std::result::Result<usize, String> {
+        let mut memories = self
+            .memories
+            .lock()
+            .map_err(|_| "test memory trace mutex poisoned".to_owned())?;
+        let index = memories.len();
+        memories.push(memory);
+        Ok(index)
+    }
+}
+
+fn read_memory_word(bytes: &[u8], offset: usize) -> Result<u32> {
+    let end = offset
+        .checked_add(size_of::<u32>())
+        .context("test memory trace offset overflowed")?;
+    let word = bytes
+        .get(offset..end)
+        .context("test memory trace word is outside the accessible memory")?;
+    let word: [u8; 4] = word
+        .try_into()
+        .map_err(|_| anyhow::anyhow!("test memory trace word has an invalid size"))?;
+    Ok(u32::from_le_bytes(word))
+}
+
+fn allocate_test_memory(byte_size: usize) -> std::result::Result<(usize, Layout), String> {
+    if byte_size % TEST_MEMORY_PAGE_BYTES != 0 {
+        return Err(format!(
+            "test linear memory size is not page-aligned: {byte_size}"
+        ));
+    }
+    let allocation_size = byte_size.max(TEST_MEMORY_PAGE_BYTES);
+    let layout = Layout::from_size_align(allocation_size, TEST_MEMORY_PAGE_BYTES)
+        .map_err(|error| format!("invalid test memory layout: {error}"))?;
+    let pointer = unsafe { alloc_zeroed(layout) };
+    if pointer.is_null() {
+        return Err(format!(
+            "unable to allocate {allocation_size} bytes for test memory"
+        ));
+    }
+    Ok((pointer as usize, layout))
+}
+
+// SAFETY: this creator accepts only unshared wasm32 memories with 64-KiB pages. Allocations are
+// zeroed, page-aligned, and paired with an Engine that requests no guard region, so Wasmtime
+// retains explicit bounds checks. Growth zero-fills new bytes and may relocate because the Engine
+// enables memory movement.
+unsafe impl MemoryCreator for TestMemoryCreator {
+    fn new_memory(
+        &self,
+        ty: MemoryType,
+        minimum: usize,
+        maximum: Option<usize>,
+        reserved_size_in_bytes: Option<usize>,
+        guard_size_in_bytes: usize,
+    ) -> std::result::Result<Box<dyn LinearMemory>, String> {
+        if ty.is_shared() || ty.is_64() || ty.page_size() != TEST_MEMORY_PAGE_BYTES as u64 {
+            return Err(
+                "test memory creator only supports unshared wasm32 memories with 64-KiB pages"
+                    .to_owned(),
+            );
+        }
+        if guard_size_in_bytes != 0 {
+            return Err(format!(
+                "test memory creator requires a zero guard region, got {guard_size_in_bytes}"
+            ));
+        }
+        if minimum % TEST_MEMORY_PAGE_BYTES != 0 {
+            return Err(format!(
+                "test linear memory minimum is not page-aligned: {minimum}"
+            ));
+        }
+        if maximum.is_some_and(|maximum| minimum > maximum) {
+            return Err("test memory minimum exceeds its maximum".to_owned());
+        }
+        if reserved_size_in_bytes.is_some() && maximum.is_none() {
+            return Err("test memory reservation requires a finite maximum".to_owned());
+        }
+        let byte_capacity = reserved_size_in_bytes.unwrap_or(minimum).max(minimum);
+        if maximum.is_some_and(|maximum| byte_capacity > maximum) {
+            return Err("test memory reservation exceeds its maximum".to_owned());
+        }
+        if reserved_size_in_bytes.is_some()
+            && maximum.is_some_and(|maximum| byte_capacity < maximum)
+        {
+            return Err("test memory reservation cannot hold its maximum".to_owned());
+        }
+        let (pointer, layout) = allocate_test_memory(byte_capacity)?;
+        let memory = TrackedMemory {
+            initial_size: minimum,
+            byte_size: minimum,
+            byte_capacity,
+            pointer,
+        };
+        let memory_index = match self.record_memory(memory) {
+            Ok(memory_index) => memory_index,
+            Err(error) => {
+                unsafe {
+                    dealloc(pointer as *mut u8, layout);
+                }
+                return Err(error);
+            }
+        };
+        Ok(Box::new(TestLinearMemory {
+            memories: Arc::clone(&self.memories),
+            memory_index,
+            byte_size: minimum,
+            byte_capacity,
+            maximum,
+            pointer,
+            layout,
+        }))
+    }
+}
+
+// SAFETY: the allocation remains valid until this object is dropped. It is zero-initialized,
+// page-aligned, and only grows through `grow_to`, which updates its tracked base pointer.
+unsafe impl LinearMemory for TestLinearMemory {
+    fn byte_size(&self) -> usize {
+        self.byte_size
+    }
+
+    fn byte_capacity(&self) -> usize {
+        self.byte_capacity
+    }
+
+    fn grow_to(&mut self, new_size: usize) -> wasmtime::Result<()> {
+        if new_size < self.byte_size || self.maximum.is_some_and(|maximum| new_size > maximum) {
+            return Err(wasmtime::Error::msg(format!(
+                "test memory cannot grow from {} to {new_size} bytes",
+                self.byte_size
+            )));
+        }
+        if new_size == self.byte_size {
+            return Ok(());
+        }
+        if new_size % TEST_MEMORY_PAGE_BYTES != 0 {
+            return Err(wasmtime::Error::msg(format!(
+                "test memory growth is not page-aligned: {new_size}"
+            )));
+        }
+
+        let mut memories = self
+            .memories
+            .lock()
+            .map_err(|_| wasmtime::Error::msg("test memory trace mutex poisoned"))?;
+        let memory = memories
+            .get_mut(self.memory_index)
+            .ok_or_else(|| wasmtime::Error::msg("test memory record disappeared"))?;
+        if new_size > self.byte_capacity {
+            let (pointer, layout) = allocate_test_memory(new_size).map_err(wasmtime::Error::msg)?;
+            let old_pointer = self.pointer;
+            let old_layout = self.layout;
+            unsafe {
+                copy_nonoverlapping(old_pointer as *const u8, pointer as *mut u8, self.byte_size);
+            }
+            self.pointer = pointer;
+            self.layout = layout;
+            self.byte_capacity = new_size;
+            self.byte_size = new_size;
+            memory.byte_size = self.byte_size;
+            memory.byte_capacity = self.byte_capacity;
+            memory.pointer = self.pointer;
+            unsafe {
+                dealloc(old_pointer as *mut u8, old_layout);
+            }
+        } else {
+            unsafe {
+                write_bytes(
+                    (self.pointer as *mut u8).add(self.byte_size),
+                    0,
+                    new_size - self.byte_size,
+                );
+            }
+            self.byte_size = new_size;
+            memory.byte_size = self.byte_size;
+        }
+        Ok(())
+    }
+
+    fn as_ptr(&self) -> *mut u8 {
+        self.pointer as *mut u8
+    }
+}
+
+impl Drop for TestLinearMemory {
+    fn drop(&mut self) {
+        if let Ok(mut memories) = self.memories.lock()
+            && let Some(memory) = memories.get_mut(self.memory_index)
+        {
+            memory.byte_size = 0;
+            memory.byte_capacity = 0;
+            memory.pointer = 0;
+        }
+        unsafe {
+            dealloc(self.pointer as *mut u8, self.layout);
+        }
+    }
+}
+
 #[derive(Default)]
 struct ScalarStats {
     source_calls: u32,
@@ -641,6 +958,34 @@ fn install_types(linker: &mut Linker<State>, stats: Arc<Mutex<Stats>>) -> wasmti
             Ok(())
         },
     )?;
+    Ok(())
+}
+
+fn install_test_allocator_trace(
+    linker: &mut Linker<State>,
+    events: Arc<Mutex<Vec<TestAllocatorEvent>>>,
+) -> wasmtime::Result<()> {
+    let mut test_trace = linker.instance(TEST_TRACE_INSTANCE)?;
+    test_trace.func_wrap("trace-event", move |_, (event, pointer): (u32, u32)| {
+        let event = match event {
+            3 if pointer == 0 => TestAllocatorEvent::SourceReturned,
+            3 => {
+                return Err(wasmtime::Error::msg(
+                    "source-return trace event must use a zero pointer",
+                ));
+            }
+            other => {
+                return Err(wasmtime::Error::msg(format!(
+                    "unknown test allocator trace event {other}"
+                )));
+            }
+        };
+        events
+            .lock()
+            .map_err(|_| wasmtime::Error::msg("test allocator trace mutex poisoned"))?
+            .push(event);
+        Ok(())
+    })?;
     Ok(())
 }
 
@@ -922,18 +1267,25 @@ async fn call_produce(
     )?)?)
 }
 
-fn component_engine() -> Result<Engine> {
+fn component_engine(memory_creator: Option<Arc<dyn MemoryCreator>>) -> Result<Engine> {
     let mut config = Config::new();
     config.wasm_component_model(true);
     config.wasm_component_model_map(true);
     config.wasm_component_model_async(true);
     config.wasm_component_model_more_async_builtins(true);
     config.concurrency_support(true);
+    if let Some(memory_creator) = memory_creator {
+        config.memory_reservation(0);
+        config.memory_reservation_for_growth(0);
+        config.memory_guard_size(0);
+        config.memory_may_move(true);
+        config.with_host_memory(memory_creator);
+    }
     map_wasmtime(Engine::new(&config))
 }
 
 async fn run_scalar(component_path: &Path, case: ScalarCase) -> Result<()> {
-    let engine = component_engine()?;
+    let engine = component_engine(None)?;
     let component = map_wasmtime(Component::from_file(&engine, component_path))
         .with_context(|| format!("load component {}", component_path.display()))?;
     let stats = Arc::new(Mutex::new(ScalarStats::default()));
@@ -990,7 +1342,7 @@ async fn run_scalar(component_path: &Path, case: ScalarCase) -> Result<()> {
 }
 
 async fn run_tuple_list(component_path: &Path, case: TupleListCase) -> Result<()> {
-    let engine = component_engine()?;
+    let engine = component_engine(None)?;
     let component = map_wasmtime(Component::from_file(&engine, component_path))
         .with_context(|| format!("load component {}", component_path.display()))?;
     let stats = Arc::new(Mutex::new(TupleListStats::default()));
@@ -1050,8 +1402,52 @@ async fn run_tuple_list(component_path: &Path, case: TupleListCase) -> Result<()
     Ok(())
 }
 
-async fn run_allocator_failure(component_path: &Path) -> Result<()> {
-    let engine = component_engine()?;
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum AllocatorFailureSurface {
+    PayloadSpanValidation,
+    HostResultCanonicalLowering,
+}
+
+impl AllocatorFailureSurface {
+    fn case(self) -> Case {
+        match self {
+            Self::PayloadSpanValidation => Case::AllocatorFailure,
+            Self::HostResultCanonicalLowering => Case::Ready,
+        }
+    }
+
+    fn runner_label(self) -> &'static str {
+        match self {
+            Self::PayloadSpanValidation => "allocator-failure",
+            Self::HostResultCanonicalLowering => "host-lowering-failure",
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::PayloadSpanValidation => "payload-span-validation",
+            Self::HostResultCanonicalLowering => "host-result-canonical-lowering",
+        }
+    }
+
+    fn expected_source_return_count(self) -> u32 {
+        match self {
+            Self::PayloadSpanValidation => 1,
+            Self::HostResultCanonicalLowering => 0,
+        }
+    }
+}
+
+async fn run_allocator_failure(
+    component_path: &Path,
+    surface: AllocatorFailureSurface,
+) -> Result<()> {
+    let test_memory_creator = (surface == AllocatorFailureSurface::HostResultCanonicalLowering)
+        .then(TestMemoryCreator::default);
+    let memory_creator = test_memory_creator
+        .as_ref()
+        .map(|creator| Arc::new(creator.clone()) as Arc<dyn MemoryCreator>);
+    let engine = component_engine(memory_creator)?;
     let component = map_wasmtime(Component::from_file(&engine, component_path))
         .with_context(|| format!("load component {}", component_path.display()))?;
     let stats = Arc::new(Mutex::new(Stats::default()));
@@ -1060,14 +1456,21 @@ async fn run_allocator_failure(component_path: &Path) -> Result<()> {
     map_wasmtime(install_source(
         &mut linker,
         Arc::clone(&stats),
-        Case::AllocatorFailure,
+        surface.case(),
     ))?;
     map_wasmtime(install_sink(
         &mut linker,
         Arc::clone(&stats),
-        Case::AllocatorFailure,
+        surface.case(),
         Arc::new(Mutex::new(VecDeque::new())),
     ))?;
+    let trace_events = Arc::new(Mutex::new(Vec::new()));
+    if surface == AllocatorFailureSurface::HostResultCanonicalLowering {
+        map_wasmtime(install_test_allocator_trace(
+            &mut linker,
+            Arc::clone(&trace_events),
+        ))?;
+    }
     let mut store = Store::new(
         &engine,
         State {
@@ -1091,6 +1494,9 @@ async fn run_allocator_failure(component_path: &Path) -> Result<()> {
         map_wasmtime(instance.get_typed_func::<(), (u32,)>(&mut store, "test-release-count"))?;
     let test_release_order =
         map_wasmtime(instance.get_typed_func::<(), (u32,)>(&mut store, "test-release-order"))?;
+    let source_return_count = map_wasmtime(
+        instance.get_typed_func::<(), (u32,)>(&mut store, "test-source-return-count"),
+    )?;
 
     let (frame_allocator_safe,) =
         map_wasmtime(frame_allocator_safe.call_async(&mut store, ()).await)?;
@@ -1101,77 +1507,228 @@ async fn run_allocator_failure(component_path: &Path) -> Result<()> {
     let invocation = store
         .run_concurrent(async |accessor| produce.call_concurrent(&accessor, (0,)).await)
         .await;
-    match invocation {
-        Ok(Ok((Err(ErrorCode::InvalidMode),))) => {}
-        Ok(Ok((result,))) => {
-            let (requests,) = map_wasmtime(test_realloc_count.call_async(&mut store, ()).await)?;
-            let (releases,) = map_wasmtime(test_release_count.call_async(&mut store, ()).await)?;
+    let invocation_error = match &invocation {
+        Err(error) => Some(format!("{error:#}")),
+        Ok(Err(error)) => Some(format!("{error:#}")),
+        Ok(Ok(_)) => None,
+    };
+    let host_error_matches = surface != AllocatorFailureSurface::HostResultCanonicalLowering
+        || invocation_error
+            .as_deref()
+            .is_some_and(|message| message.contains("beyond end of memory"));
+    let (result_label, host_error) = match (surface, invocation) {
+        (
+            AllocatorFailureSurface::PayloadSpanValidation,
+            Ok(Ok((Err(ErrorCode::InvalidMode),))),
+        ) => ("Err(InvalidMode)", None),
+        (AllocatorFailureSurface::PayloadSpanValidation, Ok(Ok((result,)))) => {
+            bail!("expected payload validation to return InvalidMode, got {result:?}")
+        }
+        (AllocatorFailureSurface::PayloadSpanValidation, Ok(Err(error))) => {
+            bail!("payload-span validation trapped before returning cleanup status: {error:#}")
+        }
+        (AllocatorFailureSurface::HostResultCanonicalLowering, Err(_))
+        | (AllocatorFailureSurface::HostResultCanonicalLowering, Ok(Err(_))) => (
+            "Err(Wasmtime)",
+            host_error_matches.then_some("realloc-return-beyond-end-of-memory"),
+        ),
+        (AllocatorFailureSurface::HostResultCanonicalLowering, Ok(Ok((result,)))) => {
+            bail!("expected host-result canonical lowering to fail, got {result:?}")
+        }
+        (_, Err(error)) => bail!("{} invocation failed: {error:#}", surface.runner_label()),
+    };
+
+    let trace_events = trace_events
+        .lock()
+        .expect("test allocator trace mutex poisoned")
+        .clone();
+    let memory_trace = match surface {
+        AllocatorFailureSurface::PayloadSpanValidation => None,
+        AllocatorFailureSurface::HostResultCanonicalLowering => Some(
+            test_memory_creator
+                .as_ref()
+                .context("host-result failure has no test memory creator")?
+                .read_allocator_trace()?,
+        ),
+    };
+    let expected_oob_pointer = u32::try_from(TEST_ALLOCATOR_MEMORY_BYTES + 4)
+        .context("test allocator OOB pointer exceeds the Wasm32 address space")?;
+    let (
+        producer_counts,
+        allocator_requests,
+        allocator_releases,
+        release_order,
+        source_return_count,
+        oob_pointer,
+        valid_oob_pointer,
+        source_trace_matches_marker,
+        valid_prior_spans_allocated,
+        valid_prior_spans_released,
+    ) = match surface {
+        AllocatorFailureSurface::PayloadSpanValidation => {
+            let (producer_allocations,) =
+                map_wasmtime(allocation_count.call_async(&mut store, ()).await)?;
+            let (producer_releases,) =
+                map_wasmtime(release_count.call_async(&mut store, ()).await)?;
+            let (allocator_requests,) =
+                map_wasmtime(test_realloc_count.call_async(&mut store, ()).await)?;
+            let (allocator_releases,) =
+                map_wasmtime(test_release_count.call_async(&mut store, ()).await)?;
             let (release_order,) =
                 map_wasmtime(test_release_order.call_async(&mut store, ()).await)?;
-            bail!(
-                "expected producer payload validation to reject the allocator span, got {result:?}; allocator-requests={requests} allocator-releases={releases} release-order=0x{release_order:x}"
-            );
+            let (source_return_count,) =
+                map_wasmtime(source_return_count.call_async(&mut store, ()).await)?;
+            let valid_prior_spans_released = allocator_requests == 3
+                && allocator_releases == 2
+                && release_order == 0x21
+                && producer_allocations == 2
+                && producer_releases == 2;
+            let valid_prior_spans_allocated = allocator_requests == 3 && producer_allocations == 2;
+            (
+                Some((producer_allocations, producer_releases)),
+                allocator_requests,
+                allocator_releases,
+                release_order,
+                source_return_count,
+                None,
+                true,
+                true,
+                valid_prior_spans_allocated,
+                valid_prior_spans_released,
+            )
         }
-        Ok(Err(error)) => bail!(
-            "allocator-failure trapped before the producer returned its cleanup result: {error:#}"
-        ),
-        Err(error) => bail!("allocator-failure invocation failed: {error:#}"),
-    }
-
-    let (producer_allocations,) = map_wasmtime(allocation_count.call_async(&mut store, ()).await)?;
-
-    let (producer_releases,) = map_wasmtime(release_count.call_async(&mut store, ()).await)?;
-    let (allocator_requests,) = map_wasmtime(test_realloc_count.call_async(&mut store, ()).await)?;
-    let (allocator_releases,) = map_wasmtime(test_release_count.call_async(&mut store, ()).await)?;
-    let (release_order,) = map_wasmtime(test_release_order.call_async(&mut store, ()).await)?;
+        AllocatorFailureSurface::HostResultCanonicalLowering => {
+            let trace = memory_trace
+                .as_ref()
+                .context("host-result failure did not produce an allocator memory trace")?;
+            let [first, second, oob_pointer] = trace.pointers;
+            let host_source_return_count = u32::try_from(
+                trace_events
+                    .iter()
+                    .filter(|event| **event == TestAllocatorEvent::SourceReturned)
+                    .count(),
+            )
+            .context("test allocator source-return event count exceeds u32")?;
+            let source_return_count = trace.source_return_count;
+            let source_trace_matches_marker = trace_events
+                .iter()
+                .all(|event| *event == TestAllocatorEvent::SourceReturned)
+                && host_source_return_count == source_return_count;
+            let valid_oob_pointer =
+                trace.allocation_count == 3 && oob_pointer == expected_oob_pointer;
+            let valid_prior_spans_allocated =
+                trace.allocation_count == 3 && first != 0 && second != 0 && first != second;
+            let valid_prior_spans_released = valid_prior_spans_allocated
+                && trace.release_count == 2
+                && trace.release_order == 0x21;
+            (
+                None,
+                trace.allocation_count,
+                trace.release_count,
+                trace.release_order,
+                source_return_count,
+                Some(oob_pointer),
+                valid_oob_pointer,
+                source_trace_matches_marker,
+                valid_prior_spans_allocated,
+                valid_prior_spans_released,
+            )
+        }
+    };
+    let cleanup_state_matches_observation = match surface {
+        AllocatorFailureSurface::PayloadSpanValidation => valid_prior_spans_released,
+        AllocatorFailureSurface::HostResultCanonicalLowering => {
+            valid_prior_spans_allocated && allocator_releases == 0 && release_order == 0
+        }
+    };
     let snapshot = stats
         .lock()
         .expect("recursive producer allocator-failure stats mutex poisoned");
     let table_empty = store.data().table.is_empty();
-    let valid_prior_spans_released = allocator_requests == 3
-        && allocator_releases == 2
-        && release_order == 0x21
-        && producer_allocations == 2
-        && producer_releases == 2;
+    let source_return_count_matches = source_return_count == surface.expected_source_return_count();
+    let resource_state_matches_observation = match surface {
+        AllocatorFailureSurface::PayloadSpanValidation => {
+            snapshot.resource_drops == 1 && table_empty
+        }
+        AllocatorFailureSurface::HostResultCanonicalLowering => {
+            snapshot.resource_drops == 0 && !table_empty
+        }
+    };
     if snapshot.source_calls != 1
         || snapshot.created != 1
-        || snapshot.resource_drops != 1
         || snapshot.sink_calls != 0
-        || !valid_prior_spans_released
-        || !table_empty
+        || !cleanup_state_matches_observation
+        || !valid_oob_pointer
+        || !host_error_matches
+        || !source_return_count_matches
+        || !source_trace_matches_marker
+        || !resource_state_matches_observation
     {
         bail!(
-            "recursive producer allocator-failure mismatch source-calls={} resource-created={} resource-drops={} sink-calls={} producer-allocations={} producer-releases={} allocator-requests={} allocator-releases={} release-order=0x{:x} table-empty={}",
+            "recursive producer allocator-failure mismatch surface={} result={} wasmtime-error={:?} source-calls={} resource-created={} resource-drops={} sink-calls={} source-return-count={} producer-counts={:?} allocator-requests={} allocator-releases={} release-order=0x{:x} oob-pointer={:?} valid-oob-pointer={} valid-prior-spans-allocated={} valid-prior-spans-released={} cleanup-state-matches-observation={} source-trace-matches-marker={} source-return-count-matches={} resource-state-matches-observation={} trace-events={:?} memory-trace={:?} table-empty={}",
+            surface.label(),
+            result_label,
+            invocation_error,
             snapshot.source_calls,
             snapshot.created,
             snapshot.resource_drops,
             snapshot.sink_calls,
-            producer_allocations,
-            producer_releases,
+            source_return_count,
+            producer_counts,
             allocator_requests,
             allocator_releases,
             release_order,
+            oob_pointer,
+            valid_oob_pointer,
+            valid_prior_spans_allocated,
+            valid_prior_spans_released,
+            cleanup_state_matches_observation,
+            source_trace_matches_marker,
+            source_return_count_matches,
+            resource_state_matches_observation,
+            trace_events,
+            memory_trace,
             table_empty,
         );
     }
 
+    let host_error_details = host_error
+        .map(|error| format!(" host-error={error}"))
+        .unwrap_or_default();
+    let producer_count_details = producer_counts
+        .map(|(allocations, releases)| {
+            format!(" producer-allocations={allocations} producer-releases={releases}")
+        })
+        .unwrap_or_default();
+    let oob_pointer_details = oob_pointer
+        .map(|pointer| format!(" oob-pointer={pointer}"))
+        .unwrap_or_default();
     println!(
-        "case=allocator-failure failure-surface=payload-span-validation result=Err(InvalidMode) source-calls={} resource-created={} resource-drops={} sink-calls={} producer-allocations={} producer-releases={} allocator-requests={} allocator-releases={} release-order=0x{:x} valid-prior-spans-released=true table-empty=true",
+        "case={} failure-surface={} result={}{} source-calls={} resource-created={} resource-drops={} sink-calls={}{} source-return-count={} allocator-requests={} allocator-releases={} release-order=0x{:x}{} valid-oob-pointer={} valid-prior-spans-allocated={} valid-prior-spans-released={} table-empty={}",
+        surface.runner_label(),
+        surface.label(),
+        result_label,
+        host_error_details,
         snapshot.source_calls,
         snapshot.created,
         snapshot.resource_drops,
         snapshot.sink_calls,
-        producer_allocations,
-        producer_releases,
+        producer_count_details,
+        source_return_count,
         allocator_requests,
         allocator_releases,
         release_order,
+        oob_pointer_details,
+        valid_oob_pointer,
+        valid_prior_spans_allocated,
+        valid_prior_spans_released,
+        table_empty,
     );
     Ok(())
 }
 
 async fn run(component_path: &Path, case: Case) -> Result<()> {
-    let engine = component_engine()?;
+    let engine = component_engine(None)?;
     let component = map_wasmtime(Component::from_file(&engine, component_path))
         .with_context(|| format!("load component {}", component_path.display()))?;
     let stats = Arc::new(Mutex::new(Stats::default()));
@@ -1336,7 +1893,20 @@ fn main() -> Result<()> {
             "tuple-list-nonempty" => {
                 run_tuple_list(Path::new(&component_path), TupleListCase::Nonempty).await
             }
-            "allocator-failure" => run_allocator_failure(Path::new(&component_path)).await,
+            "allocator-failure" => {
+                run_allocator_failure(
+                    Path::new(&component_path),
+                    AllocatorFailureSurface::PayloadSpanValidation,
+                )
+                .await
+            }
+            "host-lowering-failure" => {
+                run_allocator_failure(
+                    Path::new(&component_path),
+                    AllocatorFailureSurface::HostResultCanonicalLowering,
+                )
+                .await
+            }
             _ => run(Path::new(&component_path), Case::parse(&case_name)?).await,
         }
     })

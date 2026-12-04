@@ -48,7 +48,9 @@ fn main() -> Result<()> {
     let callback_calls = Arc::clone(&calls);
     map_wasmtime(api.func_new("send", move |_store, _ty, params, results| {
         if params.len() != 1 || !results.is_empty() {
-            return Err(wasmtime::Error::msg("unexpected list Tuple lower signature"));
+            return Err(wasmtime::Error::msg(
+                "unexpected list Tuple lower signature",
+            ));
         }
         let values = match &params[0] {
             Val::List(values) => values,

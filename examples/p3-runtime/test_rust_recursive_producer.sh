@@ -36,6 +36,11 @@ failure_wit="$tmp_dir/allocator-failure.wit"
 failure_core_wasm="$tmp_dir/allocator-failure.core.wasm"
 failure_embedded="$tmp_dir/allocator-failure.embedded.wasm"
 failure_component="$tmp_dir/allocator-failure.component.wasm"
+host_lower_wit="$tmp_dir/host-lowering-failure.wit"
+host_lower_wat="$tmp_dir/host-lowering-failure.wat"
+host_lower_core_wasm="$tmp_dir/host-lowering-failure.core.wasm"
+host_lower_embedded="$tmp_dir/host-lowering-failure.embedded.wasm"
+host_lower_component="$tmp_dir/host-lowering-failure.component.wasm"
 scalar_generated_wat="$tmp_dir/scalar-generated.wat"
 scalar_generated_wit="$tmp_dir/scalar-generated.wit"
 scalar_core_wasm="$tmp_dir/scalar.core.wasm"
@@ -237,23 +242,41 @@ run_typed_case "$scalar_component" scalar-nonzero
 run_typed_case "$tuple_list_component" tuple-list-empty
 run_typed_case "$tuple_list_component" tuple-list-nonempty
 
-python3 - "$test_wit" "$failure_wit" <<'PY'
+python3 - "$test_wit" "$failure_wit" "$host_lower_wit" <<'PY'
 import pathlib
 import re
 import sys
 
-test_wit_path, failure_wit_path = map(pathlib.Path, sys.argv[1:])
+test_wit_path, failure_wit_path, host_lower_wit_path = map(pathlib.Path, sys.argv[1:])
 wit = test_wit_path.read_text()
 world = re.compile(r"(world recursive-producer\s*\{)([\s\S]*?)(\n\})")
 wit, replacements = world.subn(
     r"\1\2\n  export test-realloc-count: func() -> u32;\n"
     r"  export test-release-count: func() -> u32;\n"
-    r"  export test-release-order: func() -> u32;\3",
+    r"  export test-release-order: func() -> u32;\n"
+    r"  export test-source-return-count: func() -> u32;\3",
     wit,
 )
 if replacements != 1:
     raise SystemExit(f"expected one recursive-producer world, found {replacements}")
 failure_wit_path.write_text(wit)
+
+trace_interfaces = """interface test-trace {
+  trace-event: func(event: u32, pointer: u32);
+}
+
+"""
+world_marker = "world recursive-producer {"
+if wit.count(world_marker) != 1:
+    raise SystemExit("expected one recursive-producer world marker")
+host_wit = wit.replace(world_marker, trace_interfaces + world_marker, 1)
+host_wit, replacements = world.subn(
+    r"\1\2\n  import test-trace;\3",
+    host_wit,
+)
+if replacements != 1:
+    raise SystemExit(f"expected one host-lowering recursive-producer world, found {replacements}")
+host_lower_wit_path.write_text(host_wit)
 PY
 
 python3 "$repo_root/examples/p3-runtime/inject_recursive_producer_test_allocator.py" \
@@ -276,4 +299,22 @@ rg -Fq 'allocator-requests=3 allocator-releases=2 release-order=0x21' <<<"$failu
 rg -Fq 'valid-prior-spans-released=true' <<<"$failure_output"
 rg -Fq 'table-empty=true' <<<"$failure_output"
 
-printf 'recursive producer Rust/Wasmtime lifecycle gate passed cases=19 map=map<u32,tuple<u32,list<u32>>> scalar=true tuple-list=true component-allocator-failure=true table-empty=true\n'
+python3 "$repo_root/examples/p3-runtime/inject_recursive_producer_test_allocator.py" \
+  --boundary host-result-canonical-lowering "$test_wat" "$host_lower_wat"
+"$toolchain_bin" parse-core "$host_lower_wat" -o "$host_lower_core_wasm"
+"$toolchain_bin" embed-component "$host_lower_wit" "$host_lower_core_wasm" recursive-producer \
+  --features component-async-map -o "$host_lower_embedded"
+"$toolchain_bin" new-component "$host_lower_embedded" -o "$host_lower_component"
+"$toolchain_bin" validate-component "$host_lower_component" --features component-async-map
+
+host_lower_output=$("$runner" "$host_lower_component" host-lowering-failure)
+printf '%s\n' "$host_lower_output"
+rg -Fq 'case=host-lowering-failure failure-surface=host-result-canonical-lowering' <<<"$host_lower_output"
+rg -Fq 'result=Err(Wasmtime) host-error=realloc-return-beyond-end-of-memory' <<<"$host_lower_output"
+rg -Fq 'source-calls=1 resource-created=1 resource-drops=0' <<<"$host_lower_output"
+rg -Fq 'sink-calls=0 source-return-count=0' <<<"$host_lower_output"
+rg -Fq 'allocator-requests=3 allocator-releases=0 release-order=0x0' <<<"$host_lower_output"
+rg -Fq 'oob-pointer=196612' <<<"$host_lower_output"
+rg -Fq 'valid-oob-pointer=true valid-prior-spans-allocated=true valid-prior-spans-released=false table-empty=false' <<<"$host_lower_output"
+
+printf 'recursive producer Rust/Wasmtime lifecycle gate passed cases=20 map=map<u32,tuple<u32,list<u32>>> scalar=true tuple-list=true component-allocator-failure=true host-lowering-failure=true host-lowering-prior-frees=0 resource-table-nonempty=true\n'

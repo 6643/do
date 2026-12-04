@@ -30,17 +30,19 @@ fn main() -> Result<()> {
     let mut api = map_wasmtime(linker.instance("demo:marshal-list-tuple-lift/api@1.0.0"))?;
     let calls = Arc::new(AtomicU32::new(0));
     let callback_calls = Arc::clone(&calls);
-    map_wasmtime(api.func_new("receive", move |_store, _ty, params, results| {
-        if !params.is_empty() || results.len() != 1 {
-            return Err(wasmtime::Error::msg("unexpected list Tuple lift signature"));
-        }
-        results[0] = Val::List(vec![
-            Val::Tuple(vec![Val::U32(7), Val::S64(10)]),
-            Val::Tuple(vec![Val::U32(8), Val::S64(20)]),
-        ]);
-        callback_calls.fetch_add(1, Ordering::SeqCst);
-        Ok(())
-    }))?;
+    map_wasmtime(
+        api.func_new("receive", move |_store, _ty, params, results| {
+            if !params.is_empty() || results.len() != 1 {
+                return Err(wasmtime::Error::msg("unexpected list Tuple lift signature"));
+            }
+            results[0] = Val::List(vec![
+                Val::Tuple(vec![Val::U32(7), Val::S64(10)]),
+                Val::Tuple(vec![Val::U32(8), Val::S64(20)]),
+            ]);
+            callback_calls.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }),
+    )?;
 
     let mut store = Store::new(&engine, State);
     let instance = map_wasmtime(linker.instantiate(&mut store, &component))?;
@@ -48,7 +50,9 @@ fn main() -> Result<()> {
     let (result,) = map_wasmtime(run.call(&mut store, ()))?;
     let callback_count = calls.load(Ordering::SeqCst);
     if result != 45 || callback_count != 1 {
-        bail!("expected result=45 receive-calls=1, got result={result} receive-calls={callback_count}");
+        bail!(
+            "expected result=45 receive-calls=1, got result={result} receive-calls={callback_count}"
+        );
     }
     println!("GC list Tuple lift host execution passed result=45 receive-calls=1");
     Ok(())
