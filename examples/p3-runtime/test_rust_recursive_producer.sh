@@ -41,6 +41,10 @@ host_lower_wat="$tmp_dir/host-lowering-failure.wat"
 host_lower_core_wasm="$tmp_dir/host-lowering-failure.core.wasm"
 host_lower_embedded="$tmp_dir/host-lowering-failure.embedded.wasm"
 host_lower_component="$tmp_dir/host-lowering-failure.component.wasm"
+host_alloc_failure_wat="$tmp_dir/host-result-allocation-failure.wat"
+host_alloc_failure_core_wasm="$tmp_dir/host-result-allocation-failure.core.wasm"
+host_alloc_failure_embedded="$tmp_dir/host-result-allocation-failure.embedded.wasm"
+host_alloc_failure_component="$tmp_dir/host-result-allocation-failure.component.wasm"
 scalar_generated_wat="$tmp_dir/scalar-generated.wat"
 scalar_generated_wit="$tmp_dir/scalar-generated.wit"
 scalar_core_wasm="$tmp_dir/scalar.core.wasm"
@@ -317,4 +321,22 @@ rg -Fq 'allocator-requests=3 allocator-releases=0 release-order=0x0' <<<"$host_l
 rg -Fq 'oob-pointer=196612' <<<"$host_lower_output"
 rg -Fq 'valid-oob-pointer=true valid-prior-spans-allocated=true valid-prior-spans-released=false table-empty=false' <<<"$host_lower_output"
 
-printf 'recursive producer Rust/Wasmtime lifecycle gate passed cases=20 map=map<u32,tuple<u32,list<u32>>> scalar=true tuple-list=true component-allocator-failure=true host-lowering-failure=true host-lowering-prior-frees=0 resource-table-nonempty=true\n'
+python3 "$repo_root/examples/p3-runtime/inject_recursive_producer_test_allocator.py" \
+  --boundary host-result-allocation-failure "$test_wat" "$host_alloc_failure_wat"
+"$toolchain_bin" parse-core "$host_alloc_failure_wat" -o "$host_alloc_failure_core_wasm"
+"$toolchain_bin" embed-component "$host_lower_wit" "$host_alloc_failure_core_wasm" recursive-producer \
+  --features component-async-map -o "$host_alloc_failure_embedded"
+"$toolchain_bin" new-component "$host_alloc_failure_embedded" -o "$host_alloc_failure_component"
+"$toolchain_bin" validate-component "$host_alloc_failure_component" --features component-async-map
+
+host_alloc_failure_output=$("$runner" "$host_alloc_failure_component" host-result-allocation-failure)
+printf '%s\n' "$host_alloc_failure_output"
+rg -Fq 'case=host-result-allocation-failure failure-surface=host-result-allocation-failure' <<<"$host_alloc_failure_output"
+rg -Fq 'result=Err(Wasmtime) host-error=allocator-memory-growth-failed' <<<"$host_alloc_failure_output"
+rg -Fq 'source-calls=1 resource-created=1 resource-drops=0 guest-wit-destructor-calls=0' <<<"$host_alloc_failure_output"
+rg -Fq 'sink-calls=0 source-return-count=0' <<<"$host_alloc_failure_output"
+rg -Fq 'allocator-requests=3 allocator-releases=2 release-order=0x21' <<<"$host_alloc_failure_output"
+rg -Fq 'allocator-growth-failure=true reused-seeded-block=true' <<<"$host_alloc_failure_output"
+rg -Fq 'valid-prior-spans-allocated=true valid-prior-spans-released=true table-empty=false host-rust-drops=1' <<<"$host_alloc_failure_output"
+
+printf 'recursive producer Rust/Wasmtime lifecycle gate passed cases=21 map=map<u32,tuple<u32,list<u32>>> scalar=true tuple-list=true component-allocator-failure=true host-lowering-failure=true host-result-allocation-failure=true rollback-order=0x21 resource-table-nonempty=true host-rust-drop-on-store-destruction=true\n'

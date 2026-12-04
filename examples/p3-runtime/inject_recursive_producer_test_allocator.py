@@ -12,6 +12,10 @@ ALLOCATOR_START = '  (func $cabi-realloc (export "cabi_realloc") (type $cabi-rea
 ALLOCATOR_ORIGINAL_START = "  (func $cabi-realloc-original (type $cabi-realloc)\n"
 MEMORY_PATTERN = re.compile(r'^  \(memory \(export "memory"\) [^)\n]+\)\n', re.MULTILINE)
 TEST_TRACE_IMPORT = '  (import "do:recursive-producer/test-trace@0.1.0" "trace-event" (func $test-trace (param i32 i32)))\n'
+HOST_RESULT_BOUNDARIES = {
+    "host-result-canonical-lowering",
+    "host-result-allocation-failure",
+}
 
 TEST_GLOBALS = """  (global $__test_realloc_count (mut i32) (i32.const 0))
   (global $__test_release_count (mut i32) (i32.const 0))
@@ -123,16 +127,7 @@ TEST_ALLOCATOR = """  (func $cabi-realloc (export "cabi_realloc") (type $cabi-re
       i32.const 3
       i32.eq
       if
-        memory.size
-        i32.const 65536
-        i32.mul
-        i32.const 4
-        i32.add
-        local.tee $ptr
-        global.set $__test_pointer_3
-        __TEST_RECORD_OOB__
-        local.get $ptr
-        return
+        __TEST_THIRD_ALLOCATION__
       end
       local.get $old
       local.get $old-size
@@ -193,10 +188,50 @@ TEST_PROBE = """  (func $test-allocator-span-valid (result i32)
   )
 """
 
+TEST_THIRD_ALLOCATION_OOB = """        memory.size
+        i32.const 65536
+        i32.mul
+        i32.const 4
+        i32.add
+        local.tee $ptr
+        global.set $__test_pointer_3
+        __TEST_RECORD_OOB__
+        local.get $ptr
+        return
+"""
+
+TEST_THIRD_ALLOCATION_GROWTH_FAILURE = """        __TEST_RECORD_OOB__
+        local.get $old
+        local.get $old-size
+        local.get $align
+        i32.const 131072
+        call $cabi-realloc-original
+        return
+"""
+
+TEST_SEED_REUSABLE_BLOCK = """  (func $test-seed-reusable-block
+    (local $ptr i32)
+    i32.const 0
+    i32.const 0
+    i32.const 4
+    i32.const 4096
+    call $cabi-realloc-original
+    local.tee $ptr
+    global.set $__test_pointer_3
+    local.get $ptr
+    i32.const 4096
+    i32.const 4
+    i32.const 0
+    call $cabi-realloc-original
+    drop
+  )
+"""
+
 PRODUCER_VALIDATION = """    local.get $frame
     i32.const 64
     i32.add
     call $make-entry
+    call $host-result-allocation-commit
     local.get $frame
     i32.const 20
     i32.add
@@ -212,6 +247,7 @@ PRODUCER_VALIDATION_WITH_TEST_PROBE = """    local.get $frame
     i32.const 64
     i32.add
     call $make-entry
+    call $host-result-allocation-commit
     global.get $__test_source_return_count
     i32.const 1
     i32.add
@@ -237,6 +273,7 @@ PRODUCER_VALIDATION_WITHOUT_TEST_PROBE = """    local.get $frame
     i32.const 64
     i32.add
     call $make-entry
+    call $host-result-allocation-commit
     global.get $__test_source_return_count
     i32.const 1
     i32.add
@@ -291,7 +328,7 @@ def instrument(wat: str, boundary: str) -> str:
     memory_matches = list(MEMORY_PATTERN.finditer(wat))
     if len(memory_matches) != 1:
         raise SystemExit(f"expected exactly one exported memory declaration, found {len(memory_matches)}")
-    if boundary == "host-result-canonical-lowering":
+    if boundary in HOST_RESULT_BOUNDARIES:
         memory = memory_matches[0]
         memory_declaration = replace_once(
             memory.group(),
@@ -319,7 +356,7 @@ def instrument(wat: str, boundary: str) -> str:
             replacement,
             "__TEST_RECORD_SOURCE_RETURN__",
             "call $test-record-allocator-state"
-            if boundary == "host-result-canonical-lowering"
+            if boundary in HOST_RESULT_BOUNDARIES
             else "",
             "source-return memory trace",
         )
@@ -332,6 +369,8 @@ def instrument(wat: str, boundary: str) -> str:
 """,
             "source-return trace marker",
         )
+        if boundary == "host-result-allocation-failure":
+            replacement = "    call $test-seed-reusable-block\n" + replacement
     wat = replace_once(wat, PRODUCER_VALIDATION, replacement, "producer payload validation boundary")
 
     wat = replace_once(wat, ALLOCATOR_START, ALLOCATOR_ORIGINAL_START, "$cabi-realloc definition")
@@ -341,8 +380,19 @@ def instrument(wat: str, boundary: str) -> str:
     test_allocator = TEST_ALLOCATOR
     record_call = (
         "call $test-record-allocator-state"
-        if boundary == "host-result-canonical-lowering"
+        if boundary in HOST_RESULT_BOUNDARIES
         else ""
+    )
+    third_allocation = TEST_THIRD_ALLOCATION_OOB
+    seed_function = ""
+    if boundary == "host-result-allocation-failure":
+        third_allocation = TEST_THIRD_ALLOCATION_GROWTH_FAILURE
+        seed_function = TEST_SEED_REUSABLE_BLOCK
+    test_allocator = replace_once(
+        test_allocator,
+        "__TEST_THIRD_ALLOCATION__",
+        third_allocation,
+        "third allocator request behavior",
     )
     for marker, description in (
         ("__TEST_RECORD_RELEASE__", "allocator release memory trace"),
@@ -352,8 +402,16 @@ def instrument(wat: str, boundary: str) -> str:
         test_allocator = replace_once(test_allocator, marker, record_call, description)
 
     probe = TEST_PROBE if boundary == "payload-validation" else ""
-    if boundary == "host-result-canonical-lowering":
-        wat = wat[:-1] + TEST_TRACE_MEMORY_WRITER + test_allocator + probe + TEST_EXPORTS + ")\n"
+    if boundary in HOST_RESULT_BOUNDARIES:
+        wat = (
+            wat[:-1]
+            + TEST_TRACE_MEMORY_WRITER
+            + seed_function
+            + test_allocator
+            + probe
+            + TEST_EXPORTS
+            + ")\n"
+        )
     else:
         wat = wat[:-1] + test_allocator + probe + TEST_EXPORTS + ")\n"
     return wat
@@ -363,7 +421,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--boundary",
-        choices=("payload-validation", "host-result-canonical-lowering"),
+        choices=(
+            "payload-validation",
+            "host-result-canonical-lowering",
+            "host-result-allocation-failure",
+        ),
         default="payload-validation",
     )
     parser.add_argument("input", type=Path)
