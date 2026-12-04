@@ -84,7 +84,7 @@
 - [x] Update the recursive producer status, roadmap, and runtime README to describe the exact measured variant capability and its lifecycle evidence.
 - [x] Mark the completed Host OOB Store-disposal plan steps and preserve its measured trap/disposal boundary.
 - [x] Run `./src/build/test/run_tests.sh`, `./examples/p3-runtime/test_rust_recursive_producer.sh`, `rustfmt --edition 2024 --check examples/p3-runtime/rust-host-runner/src/bin/recursive_producer_abi.rs`, `bash -n examples/p3-runtime/test_rust_recursive_producer.sh`, and `git diff --check`.
-- [ ] Review the complete branch diff, commit the scoped changes, and push the existing feature branch.
+- [x] Review the complete branch diff, commit the scoped changes, and push the existing feature branch.
 
 **Expected:** the full compiler and integration gate passes. The branch records only the selected variant shape plus the already-authorized Host OOB cleanup work.
 
