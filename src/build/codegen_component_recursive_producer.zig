@@ -21,6 +21,7 @@ const wit_fixtures = [_]WitFixture{
     .{ .world = "recursive-producer", .source_member = "make-entry", .element = "entry", .source = @embedFile("recursive_producer.wit") },
     .{ .world = "recursive-producer-scalar", .source_member = "make-value", .element = "u32", .source = @embedFile("recursive_producer_scalar.wit") },
     .{ .world = "recursive-producer-tuple-list", .source_member = "make-values", .element = "tuple<u64,list<u32>>", .source = @embedFile("recursive_producer_tuple_list.wit") },
+    .{ .world = "recursive-producer-variant", .source_member = "make-event", .element = "event", .source = @embedFile("recursive_producer_variant.wit") },
 };
 const expected_descriptor_hash = "055f2a97788ddb59f12a4d6986748c2dc800aef054d200e02850f6f9e5d3c533";
 
@@ -185,6 +186,11 @@ fn build_ownership(
                 .map => {
                     name.* = if (step == 0) "key" else "value";
                     current = (if (step == 0) current.map_key() else current.map_value()) orelse return error.UnsupportedP3RecursiveProducer;
+                },
+                .variant => {
+                    const variant_case = current.variant_case_at(step) orelse return error.UnsupportedP3RecursiveProducer;
+                    name.* = variant_case.name;
+                    current = variant_case.payload orelse return error.UnsupportedP3RecursiveProducer;
                 },
                 else => return error.UnsupportedP3RecursiveProducer,
             }
@@ -492,6 +498,24 @@ const TypeMatcher = struct {
                     if (!token_at(tokens, next, if (index + 1 == count) ">" else ",")) return null;
                     next += 1;
                 }
+            },
+            .variant => {
+                const case_count = expected.variant_case_count() orelse return null;
+                var cursor = start;
+                for (0..case_count) |case_index| {
+                    const variant_case = expected.variant_case_at(case_index) orelse return null;
+                    if (variant_case.payload) |payload| {
+                        cursor = (try self.match(tokens, cursor, payload)) orelse return null;
+                    } else {
+                        if (!token_at(tokens, cursor, "nil")) return null;
+                        cursor += 1;
+                    }
+                    if (case_index + 1 < case_count) {
+                        if (!token_at(tokens, cursor, "|")) return null;
+                        cursor += 1;
+                    }
+                }
+                next = cursor;
             },
             .record, .resource => {
                 if (tokens[start].kind != .ident) return null;
@@ -887,4 +911,85 @@ test "recursive producer admits distinct measured scalar and aggregate descripto
         try std.testing.expectEqual(@as(usize, case[3]), plan.value_plan.linear_assets.len);
         try std.testing.expectEqual(@as(usize, case[4]), plan.value_plan.resources.len);
     }
+}
+
+test "toolchain recursive producer admits the exact three-case variant source" {
+    const source = @embedFile("test/check/800_recursive_producer_variant.do");
+    const tokens = try lexer.tokenize(std.testing.allocator, source);
+    defer std.testing.allocator.free(tokens);
+    var registry = try p3_async_manifest.Registry.load(std.testing.allocator, @embedFile("p3_async_registry.json"));
+    defer registry.deinit(std.testing.allocator);
+
+    var plan = try analyze(std.testing.allocator, tokens, registry);
+    defer plan.deinit();
+
+    try std.testing.expectEqual(wit_abi_types.AbiTypeKind.variant, plan.source_type.kind());
+    try std.testing.expectEqual(@as(usize, 3), plan.value_plan.nodes.len);
+    try std.testing.expectEqual(@as(usize, 2), plan.measured.children.len);
+    try std.testing.expectEqual(@as(usize, 1), plan.value_plan.resources.len);
+    try std.testing.expectEqual(@as(usize, 1), plan.ownership.leaves.len);
+    try std.testing.expectEqualSlices(u8, @embedFile("recursive_producer_variant.wit"), plan.wit_source);
+}
+
+test "toolchain recursive producer variant rejects descriptor and source drift" {
+    const source = @embedFile("test/check/800_recursive_producer_variant.do");
+    var registry = try p3_async_manifest.Registry.load(std.testing.allocator, @embedFile("p3_async_registry.json"));
+    defer registry.deinit(std.testing.allocator);
+    const descriptor_index = for (registry.descriptors, 0..) |descriptor, index| {
+        if (std.mem.eql(u8, descriptor.locator, "do:recursive-producer-variant@0.1.0") and
+            std.mem.eql(u8, descriptor.member, "consume-via-stream")) break index;
+    } else return error.TestUnexpectedResult;
+    const original = registry.descriptors[descriptor_index];
+
+    var hash_drift = original;
+    hash_drift.wit_sha256 = "0000000000000000000000000000000000000000000000000000000000000000";
+    registry.descriptors[descriptor_index] = hash_drift;
+    try expect_rejected_producer_source(source, registry);
+    registry.descriptors[descriptor_index] = original;
+
+    var missing_action = original;
+    var canonical = missing_action.canonical;
+    var payload = canonical.recursive_payload.?;
+    payload.resource_actions = &.{};
+    canonical.recursive_payload = payload;
+    missing_action.canonical = canonical;
+    registry.descriptors[descriptor_index] = missing_action;
+    try expect_rejected_producer_source(source, registry);
+    registry.descriptors[descriptor_index] = original;
+
+    try std.testing.expectEqual(@as(usize, 3), std.mem.count(u8, source, "Ticket | nil | u32"));
+    const reordered = try std.mem.replaceOwned(
+        u8,
+        std.testing.allocator,
+        source,
+        "Ticket | nil | u32",
+        "u32 | nil | Ticket",
+    );
+    defer std.testing.allocator.free(reordered);
+    try expect_rejected_producer_source(reordered, registry);
+
+    const non_source_call = try std.mem.replaceOwned(
+        u8,
+        std.testing.allocator,
+        source,
+        "make_event(mode)",
+        "event",
+    );
+    defer std.testing.allocator.free(non_source_call);
+    try expect_rejected_producer_source(non_source_call, registry);
+}
+
+test "recursive producer emits the registered variant resource drop import" {
+    const source = @embedFile("test/check/800_recursive_producer_variant.do");
+    const tokens = try lexer.tokenize(std.testing.allocator, source);
+    defer std.testing.allocator.free(tokens);
+
+    const wat = try emit_component_wat_for_tokens(std.testing.allocator, tokens);
+    defer std.testing.allocator.free(wat);
+
+    try std.testing.expect(std.mem.indexOf(
+        u8,
+        wat,
+        "(import \"do:recursive-producer-variant/types@0.1.0\" \"[resource-drop]ticket\"",
+    ) != null);
 }

@@ -5,8 +5,10 @@ classifies the pinned descriptor before selecting a lowering: scalar/unit
 clocks, `wasi:cli/run.run` with `Result<nil, nil>`, the private two-word
 resource `Result` probe, the fixed `wasi:http/client.send` service, the fixed
 `wasi:filesystem/types.descriptor.read-directory` one-to-three-entry slice, or
-the private fixed `ResourceTriple` and owned-record producer routes. It emits
-Core WAT plus a WIT sidecar for component assembly. Generic Stream, generic
+the private fixed `ResourceTriple` and owned-record producer routes, or the
+private recursive producer's scalar, tuple/list, recursive-record, and exact
+measured variant routes. It emits Core WAT plus a WIT sidecar for component
+assembly. Generic Stream, generic
 record streams, arbitrary list/producer shapes, HTTP `error-code` shapes
 outside the fixed `wasi:http/client.send` service route, and every unclassified
 descriptor are rejected rather than falling into a probe template. Ordinary
@@ -71,6 +73,21 @@ The companion negative gate rejects arbitrary expressions, shared leases,
 borrowed async payloads, and hop overflow before WAT. This is internal reuse
 only: generic producer lowering, public ownership syntax, unmeasured list or
 variant shapes, and general async/resource lowering remain unsupported.
+
+The private recursive producer route separately admits scalar, tuple/list,
+recursive-record, and one measured variant shape. Its new
+`do:recursive-producer-variant@0.1.0` descriptor has WIT hash
+`ad7a6a7430ab77f6c2a97a3ef5e635ae49b6278166fd586091c4f7ce2d485e64` and accepts
+only `ticket(own<ticket>) | idle | value(u32)` with tags `0/1/2`, tag offset
+`0`, payload offset `4`, size `8`, and alignment `4`. The Rust/Wasmtime gate
+checks active-case cleanup, transfer, sink failure, cancellation, early drop,
+repeat calls, and an injected unknown tag. The unknown tag returns
+`Err(InvalidMode)` without a guest destructor call or sink call, leaves the
+ResourceTable non-empty until Store destruction, then drops the host Rust ticket
+once. Run `bash test_rust_recursive_producer.sh` for the 31-case gate, including
+the scalar and tuple/list host values plus allocator rollback and Host OOB
+Store-disposal probes. Generic producer/resource lowering, borrowed payloads,
+other variant shapes, and general async/resource lowering remain pending.
 
 The colorless async-call probe is a separate opt-in target:
 `async-call-component.do` with `--p3-async-call-component`. It keeps `helper()`

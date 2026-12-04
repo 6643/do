@@ -62,6 +62,11 @@ const Child = struct {
     active: bool,
 };
 
+const VariantBranch = struct {
+    tag: u32,
+    child: ?Child,
+};
+
 const Slot = struct {
     offset: u32,
     size: u32,
@@ -100,6 +105,7 @@ const Builder = struct {
                 !std.mem.eql(wit_layout.CoreWord, node.canonical_words, indirect.core_words)) return error.InvalidPayloadAsset;
         }
         if (index != 0 and (node.path.len != parent_path.len + 1 or !std.mem.startsWith(u32, node.path, parent_path) or node.path[parent_path.len] != ordinal)) return error.InvalidNodePath;
+        if (measured.layout == .variant) return self.visit_variant(index, node, measured, expected_slot_indirect);
         const count: usize = switch (measured.layout) {
             .scalar => |facts| blk: {
                 if (node.kind != .scalar and node.kind != .resource) return error.MeasuredKindMismatch;
@@ -135,7 +141,7 @@ const Builder = struct {
                     else => unreachable,
                 };
             },
-            .variant => return error.UnsupportedPayloadLayout,
+            .variant => unreachable,
         };
         const implicit_byte = measured.layout == .byte_list and measured.children.len == 0;
         if (!implicit_byte and measured.children.len != count) return error.MeasuredChildCountMismatch;
@@ -230,6 +236,93 @@ const Builder = struct {
 
         const active = needs_body;
         return .{ .index = index, .offset = 0, .active = active };
+    }
+
+    fn visit_variant(
+        self: *Builder,
+        index: usize,
+        node: value_plan.LayoutNode,
+        measured: MeasuredNode,
+        expected_slot_indirect: ?wit_layout.IndirectMeasurement,
+    ) anyerror!Child {
+        if (node.kind != .variant or node.indirect != null or node.slot_indirect != null or
+            measured.slot_indirect != null or expected_slot_indirect != null) return error.UnsupportedPayloadLayout;
+        const facts = measured.layout.variant;
+        if (facts.indirect != null or facts.cases.len == 0) return error.UnsupportedPayloadLayout;
+        try check_node_storage(node, facts.byte_size, facts.alignment);
+
+        const tag_end = @as(u64, facts.tag_offset) + 4;
+        if (facts.tag_offset % @min(facts.alignment, 4) != 0 or tag_end > facts.byte_size or
+            facts.payload_offset < tag_end or facts.payload_offset > facts.byte_size) return error.InvalidPayloadSlot;
+
+        var branches: std.ArrayList(VariantBranch) = .empty;
+        defer branches.deinit(self.allocator);
+        var child_index: usize = 0;
+        for (facts.cases, 0..) |case, case_index| {
+            for (facts.cases[0..case_index]) |previous| {
+                if (previous.tag == case.tag or std.mem.eql(u8, previous.name, case.name)) return error.UnsupportedPayloadLayout;
+            }
+            if (case.name.len == 0 or case.payload_required != (case.payload != null)) return error.UnsupportedPayloadLayout;
+            if (case.payload) |payload| {
+                if (child_index >= measured.children.len) return error.MeasuredChildCountMismatch;
+                if (payload.byte_size == 0 or !std.math.isPowerOfTwo(payload.alignment) or
+                    payload.offset % payload.alignment != 0 or payload.offset < facts.payload_offset or
+                    @as(u64, payload.offset) + payload.byte_size > facts.byte_size) return error.InvalidPayloadSlot;
+                const overlaps_tag = @as(u64, payload.offset) < tag_end and facts.tag_offset < @as(u64, payload.offset) + payload.byte_size;
+                if (overlaps_tag) return error.InvalidPayloadSlot;
+
+                const child_offset = try std.math.add(u32, node.offset, payload.offset);
+                const child = try self.visit(measured.children[child_index], node.path, case_index, child_offset, null);
+                const child_node = self.plan.nodes[child.index];
+                if (child_node.byte_size != payload.byte_size or child_node.alignment != payload.alignment or
+                    child_node.canonical_words.len != 1 or child_node.canonical_words[0] != payload.core_type)
+                {
+                    return error.InvalidPayloadSlot;
+                }
+                try branches.append(self.allocator, .{ .tag = case.tag, .child = .{ .index = child.index, .offset = payload.offset, .active = child.active } });
+                child_index += 1;
+            } else {
+                try branches.append(self.allocator, .{ .tag = case.tag, .child = null });
+            }
+        }
+        if (child_index != measured.children.len) return error.MeasuredChildCountMismatch;
+        for (self.plan.cleanup_ledger.entries) |entry| {
+            if (entry.node_index == index) return error.MissingPayloadCleanup;
+        }
+
+        try self.emit_variant(index, facts.tag_offset, branches.items);
+        return .{ .index = index, .offset = 0, .active = true };
+    }
+
+    fn emit_variant(self: *Builder, index: usize, tag_offset: u32, branches: []const VariantBranch) !void {
+        try self.out.print(
+            \\  (func $payload-visit-{d} (param $base i32) (param $op i32) (result i32)
+            \\    (local $tag i32)
+            \\    (local.set $tag (i32.load offset={d} (local.get $base)))
+            \\
+        , .{ index, tag_offset });
+        for (branches) |branch| {
+            try self.out.print("    (if (i32.eq (local.get $tag) (i32.const {d})) (then\n", .{branch.tag});
+            if (branch.child) |child| {
+                if (child.active) {
+                    try self.out.print(
+                        "      (if (i32.eqz (call $payload-visit-{d} (i32.add (local.get $base) (i32.const {d})) (local.get $op))) (then (return (i32.const 0))))\n",
+                        .{ child.index, child.offset },
+                    );
+                }
+            }
+            try self.out.print(
+                \\      (if (i32.eq (local.get $op) (i32.const 2)) (then
+                \\        (i32.store offset={d} (local.get $base) (i32.const -1))))
+                \\      (return (i32.const 1))))
+                \\
+            , .{tag_offset});
+        }
+        try self.out.writeAll(
+            \\    (if (i32.eqz (local.get $op)) (then (return (i32.const 0))))
+            \\    (i32.const 1))
+            \\
+        );
     }
 
     fn emit_record_children(self: *Builder, index: usize, function_name: []const u8, children: []const Child) !void {

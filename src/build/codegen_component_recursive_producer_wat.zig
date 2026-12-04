@@ -120,16 +120,27 @@ fn measured_ownership(
         if (!std.mem.eql(u8, resource.type_name, leaf.resource) or leaf.path.len != resource.path.len) continue;
         var node = root;
         for (resource.path, leaf.path) |index, name| {
-            if (index >= node.children.len) return null;
+            var child_index: usize = @intCast(index);
             const matches = switch (node.layout) {
                 .record => |r| index < r.fields.len and std.mem.eql(u8, r.fields[index].name, name),
                 .tuple => (std.fmt.parseInt(u32, name, 10) catch break) == index,
                 .list => index == 0 and std.mem.eql(u8, name, "element"),
                 .map => index < 2 and std.mem.eql(u8, name, if (index == 0) "key" else "value"),
+                .variant => |variant| blk: {
+                    if (child_index >= variant.cases.len) break :blk false;
+                    const case = variant.cases[child_index];
+                    if (!std.mem.eql(u8, case.name, name) or case.payload == null) break :blk false;
+
+                    child_index = 0;
+                    for (variant.cases[0..@intCast(index)]) |previous| {
+                        if (previous.payload != null) child_index += 1;
+                    }
+                    break :blk true;
+                },
                 else => false,
             };
-            if (!matches) break;
-            node = node.children[index];
+            if (!matches or child_index >= node.children.len) break;
+            node = node.children[child_index];
         } else return leaf;
     }
     return null;

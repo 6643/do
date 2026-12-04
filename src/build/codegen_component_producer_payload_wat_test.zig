@@ -1065,6 +1065,106 @@ test "recursive producer releases partial payload allocations before terminal fa
     try parse_and_run_partial_failure_module(allocator, module, "recursive-producer-partial-failure");
 }
 
+test "producer payload WAT validates and cleans only the active variant case" {
+    const allocator = std.testing.allocator;
+    var ticket = try wit_abi_types.AbiType.resource(allocator, "ticket", .own);
+    defer ticket.deinit();
+    var value = wit_abi_types.AbiType.scalar(allocator, .u32);
+    defer value.deinit();
+    var event = try wit_abi_types.AbiType.variant(allocator, &.{
+        .{ .tag = 0, .name = "ticket", .payload = &ticket },
+        .{ .tag = 1, .name = "idle", .payload = null },
+        .{ .tag = 2, .name = "value", .payload = &value },
+    });
+    defer event.deinit();
+
+    const ticket_payload = marshal_types.MeasuredNode{ .layout = .{ .scalar = .{
+        .offset = 4,
+        .byte_size = 4,
+        .alignment = 4,
+        .core_type = .i32,
+    } } };
+    const value_payload = marshal_types.MeasuredNode{ .layout = .{ .scalar = .{
+        .offset = 4,
+        .byte_size = 4,
+        .alignment = 4,
+        .core_type = .i32,
+    } } };
+    const measured = marshal_types.MeasuredNode{
+        .layout = .{ .variant = .{
+            .tag_offset = 0,
+            .payload_offset = 4,
+            .byte_size = 8,
+            .alignment = 4,
+            .cases = &.{
+                .{ .name = "ticket", .tag = 0, .payload_required = true, .payload = .{ .offset = 4, .byte_size = 4, .alignment = 4, .core_type = .i32 } },
+                .{ .name = "idle", .tag = 1, .payload_required = false, .payload = null },
+                .{ .name = "value", .tag = 2, .payload_required = true, .payload = .{ .offset = 4, .byte_size = 4, .alignment = 4, .core_type = .i32 } },
+            },
+        } },
+        .children = &.{ ticket_payload, value_payload },
+    };
+    var plan = try value_plan.build(allocator, .{
+        .package = "do:recursive-producer-variant@0.1.0",
+        .world = "recursive-producer-variant",
+        .member = "source.make-event",
+        .revision = "p3-async-wit-v1",
+        .schema_hash = "sha256:recursive-producer-variant-v1",
+    }, &event, .lower, measured);
+    defer plan.deinit();
+
+    const wat = try producer_payload_wat.emit(allocator, &plan, measured, &.{"$payload-ticket-drop"});
+    defer allocator.free(wat);
+
+    const module = try std.fmt.allocPrint(allocator,
+        \\(module
+        \\  (memory 1)
+        \\  (global $ticket-drop-count (mut i32) (i32.const 0))
+        \\  (global $last-ticket-drop (mut i32) (i32.const 0))
+        \\  (func $payload-ticket-drop (param $handle i32)
+        \\    (global.set $last-ticket-drop (local.get $handle))
+        \\    (global.set $ticket-drop-count (i32.add (global.get $ticket-drop-count) (i32.const 1))))
+        \\  {s}
+        \\  (func (export "_start")
+        \\    ;; A ticket case transfers without dropping the owned handle.
+        \\    i32.const 100 i32.const 0 i32.store
+        \\    i32.const 104 i32.const 73 i32.store
+        \\    i32.const 100 call $validate-payload i32.const 1 i32.ne if unreachable end
+        \\    i32.const 100 i32.const 0 call $release-payload
+        \\    global.get $ticket-drop-count i32.eqz if else unreachable end
+        \\    i32.const 104 i32.load i32.const 73 i32.ne if unreachable end
+        \\    ;; An untransferred ticket is dropped once, then the variant is inert.
+        \\    i32.const 104 i32.const 77 i32.store
+        \\    i32.const 100 i32.const 1 call $release-payload
+        \\    global.get $ticket-drop-count i32.const 1 i32.ne if unreachable end
+        \\    global.get $last-ticket-drop i32.const 77 i32.ne if unreachable end
+        \\    i32.const 100 i32.const 1 call $release-payload
+        \\    global.get $ticket-drop-count i32.const 1 i32.ne if unreachable end
+        \\    ;; Payload-looking words in idle and value cases are not resources.
+        \\    i32.const 100 i32.const 1 i32.store
+        \\    i32.const 104 i32.const 81 i32.store
+        \\    i32.const 100 call $validate-payload i32.const 1 i32.ne if unreachable end
+        \\    i32.const 100 i32.const 1 call $release-payload
+        \\    global.get $ticket-drop-count i32.const 1 i32.ne if unreachable end
+        \\    i32.const 100 i32.const 2 i32.store
+        \\    i32.const 104 i32.const 82 i32.store
+        \\    i32.const 100 call $validate-payload i32.const 1 i32.ne if unreachable end
+        \\    i32.const 100 i32.const 1 call $release-payload
+        \\    global.get $ticket-drop-count i32.const 1 i32.ne if unreachable end
+        \\    ;; Unknown tags fail validation and never call the ticket destructor.
+        \\    i32.const 100 i32.const 99 i32.store
+        \\    i32.const 104 i32.const 91 i32.store
+        \\    i32.const 100 call $validate-payload i32.eqz if else unreachable end
+        \\    i32.const 100 i32.const 1 call $release-payload
+        \\    global.get $ticket-drop-count i32.const 1 i32.ne if unreachable end
+        \\  )
+        \\)
+    , .{wat});
+    defer allocator.free(module);
+
+    try parse_and_run_module(allocator, module, "variant-payload");
+}
+
 fn parse_and_run_module(allocator: std.mem.Allocator, module: []const u8, name: []const u8) !void {
     var temp_dir = std.testing.tmpDir(.{});
     defer temp_dir.cleanup();
