@@ -320,6 +320,7 @@ rg -Fq 'sink-calls=0 source-return-count=0' <<<"$host_lower_output"
 rg -Fq 'allocator-requests=3 allocator-releases=0 release-order=0x0' <<<"$host_lower_output"
 rg -Fq 'oob-pointer=196612' <<<"$host_lower_output"
 rg -Fq 'valid-oob-pointer=true valid-prior-spans-allocated=true valid-prior-spans-released=false table-empty=false' <<<"$host_lower_output"
+rg -Fq 'host-rust-drops=1 guest-wit-destructor-after-store-drop=0 linear-memory-dropped=true' <<<"$host_lower_output"
 
 python3 "$repo_root/examples/p3-runtime/inject_recursive_producer_test_allocator.py" \
   --boundary host-result-allocation-failure "$test_wat" "$host_alloc_failure_wat"

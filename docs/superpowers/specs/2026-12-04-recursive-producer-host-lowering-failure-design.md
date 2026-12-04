@@ -27,9 +27,9 @@ The changes cover test-generated WAT, the recursive producer Rust/Wasmtime runne
 
 ## Test design
 
-The WAT rewriter injects the OOB pointer directly from the third fresh allocator request. It writes allocation, free, and source-return counters into a bounded trace area at the end of the test memory. A test-only host import records the source-return event after `make-entry` returns to guest code. Wasmtime 50 poisons the Store after the OOB trap, so the runner reads the memory trace and ResourceTable after catching the invocation error.
+The WAT rewriter injects the OOB pointer directly from the third fresh allocator request. It writes allocation, free, and source-return counters into a bounded trace area at the end of the test memory. A test-only host import records the source-return event after `make-entry` returns to guest code. Wasmtime 50 poisons the Store after the OOB trap, so the runner reads the memory trace and ResourceTable after catching the invocation error and before dropping the Store.
 
-The test passes when Wasmtime reports the realloc return beyond the end of memory, the third pointer equals the end of the three-page memory plus four bytes, and the source-return marker and sink count are zero. The measured Wasmtime 50.0.0 result has three allocation requests, zero releases, zero source-resource drops, and a non-empty ResourceTable. The test records this result so a later Wasmtime version or a separately authorized cleanup change has an explicit behavior boundary.
+The test passes when Wasmtime reports the realloc return beyond the end of memory, the third pointer equals the end of the three-page memory plus four bytes, and the source-return marker and sink count are zero. The measured Wasmtime 50.0.0 trap snapshot has three allocation requests, zero releases, zero source-resource drops, and a non-empty ResourceTable. After the runner drops the Store, the host `Ticket::Drop` count is one, the guest WIT destructor count remains zero, and the tracked test-memory pointer, byte size, and byte capacity are all zero. This records Store-scoped disposal separately from per-span rollback, which remains unmeasured at this failure boundary.
 
 ## Verification
 

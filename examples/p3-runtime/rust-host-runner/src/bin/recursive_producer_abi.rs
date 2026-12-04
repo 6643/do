@@ -418,6 +418,13 @@ struct TrackedMemory {
     pointer: usize,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct TestMemoryLifecycle {
+    pointer: usize,
+    byte_size: usize,
+    byte_capacity: usize,
+}
+
 #[derive(Clone)]
 struct TestMemoryCreator {
     memories: Arc<Mutex<Vec<TrackedMemory>>>,
@@ -511,6 +518,30 @@ impl TestMemoryCreator {
             release_order,
             pointers,
             source_return_count,
+        })
+    }
+
+    fn read_memory_lifecycle(&self) -> Result<TestMemoryLifecycle> {
+        let memories = self
+            .memories
+            .lock()
+            .map_err(|_| anyhow::anyhow!("test memory lifecycle mutex poisoned"))?;
+        let matching_memories = memories
+            .iter()
+            .filter(|memory| memory.initial_size == TEST_ALLOCATOR_MEMORY_BYTES)
+            .copied()
+            .collect::<Vec<_>>();
+        if matching_memories.len() != 1 {
+            bail!(
+                "expected one three-page test memory lifecycle record, found {} memories={memories:?}",
+                matching_memories.len()
+            );
+        }
+        let memory = matching_memories[0];
+        Ok(TestMemoryLifecycle {
+            pointer: memory.pointer,
+            byte_size: memory.byte_size,
+            byte_capacity: memory.byte_capacity,
         })
     }
 
@@ -1470,8 +1501,12 @@ async fn run_allocator_failure(
     let component = map_wasmtime(Component::from_file(&engine, component_path))
         .with_context(|| format!("load component {}", component_path.display()))?;
     let stats = Arc::new(Mutex::new(Stats::default()));
-    let host_drop_counter = (surface == AllocatorFailureSurface::HostResultAllocationFailure)
-        .then(|| Arc::new(AtomicUsize::new(0)));
+    let host_drop_counter = matches!(
+        surface,
+        AllocatorFailureSurface::HostResultCanonicalLowering
+            | AllocatorFailureSurface::HostResultAllocationFailure
+    )
+    .then(|| Arc::new(AtomicUsize::new(0)));
     let mut linker: Linker<State> = Linker::new(&engine);
     map_wasmtime(install_types(&mut linker, Arc::clone(&stats)))?;
     map_wasmtime(install_source(
@@ -1748,7 +1783,37 @@ async fn run_allocator_failure(
         }
         None => None,
     };
-    let host_rust_drop_matches = matches!(host_rust_drop_count, None | Some(1));
+    let guest_wit_destructor_after_store_drop =
+        (surface == AllocatorFailureSurface::HostResultCanonicalLowering).then(|| {
+            stats
+                .lock()
+                .expect("recursive producer post-disposal stats mutex poisoned")
+                .resource_drops
+        });
+    let post_disposal_memory_lifecycle =
+        if surface == AllocatorFailureSurface::HostResultCanonicalLowering {
+            Some(
+                test_memory_creator
+                    .as_ref()
+                    .context("host-lowering failure has no test memory creator")?
+                    .read_memory_lifecycle()?,
+            )
+        } else {
+            None
+        };
+    let linear_memory_dropped = post_disposal_memory_lifecycle.is_some_and(|memory| {
+        memory.pointer == 0 && memory.byte_size == 0 && memory.byte_capacity == 0
+    });
+    let host_rust_drop_matches = match surface {
+        AllocatorFailureSurface::HostResultCanonicalLowering => host_rust_drop_count == Some(1),
+        AllocatorFailureSurface::PayloadSpanValidation
+        | AllocatorFailureSurface::HostResultAllocationFailure => {
+            matches!(host_rust_drop_count, None | Some(1))
+        }
+    };
+    let post_disposal_observation_matches = guest_wit_destructor_after_store_drop
+        .is_none_or(|count| count == 0)
+        && (post_disposal_memory_lifecycle.is_none() || linear_memory_dropped);
     if source_calls != 1
         || created != 1
         || sink_calls != 0
@@ -1759,9 +1824,10 @@ async fn run_allocator_failure(
         || !source_trace_matches_marker
         || !resource_state_matches_observation
         || !host_rust_drop_matches
+        || !post_disposal_observation_matches
     {
         bail!(
-            "recursive producer allocator-failure mismatch surface={} result={} wasmtime-error={:?} source-calls={} resource-created={} resource-drops={} sink-calls={} source-return-count={} producer-counts={:?} allocator-requests={} allocator-releases={} release-order=0x{:x} failure-pointer={:?} valid-failure-boundary={} valid-prior-spans-allocated={} valid-prior-spans-released={} seeded-block-reused={} cleanup-state-matches-observation={} source-trace-matches-marker={} source-return-count-matches={} resource-state-matches-observation={} host-rust-drops={:?} trace-events={:?} memory-trace={:?} table-empty={}",
+            "recursive producer allocator-failure mismatch surface={} result={} wasmtime-error={:?} source-calls={} resource-created={} resource-drops={} sink-calls={} source-return-count={} producer-counts={:?} allocator-requests={} allocator-releases={} release-order=0x{:x} failure-pointer={:?} valid-failure-boundary={} valid-prior-spans-allocated={} valid-prior-spans-released={} seeded-block-reused={} cleanup-state-matches-observation={} source-trace-matches-marker={} source-return-count-matches={} resource-state-matches-observation={} host-rust-drops={:?} guest-wit-destructor-after-store-drop={:?} linear-memory-dropped={} post-disposal-memory={:?} trace-events={:?} memory-trace={:?} table-empty={}",
             surface.label(),
             result_label,
             invocation_error,
@@ -1784,6 +1850,9 @@ async fn run_allocator_failure(
             source_return_count_matches,
             resource_state_matches_observation,
             host_rust_drop_count,
+            guest_wit_destructor_after_store_drop,
+            linear_memory_dropped,
+            post_disposal_memory_lifecycle,
             trace_events,
             memory_trace,
             table_empty,
@@ -1814,8 +1883,15 @@ async fn run_allocator_failure(
     let host_rust_drop_details = host_rust_drop_count
         .map(|count| format!(" host-rust-drops={count}"))
         .unwrap_or_default();
+    let post_disposal_details = guest_wit_destructor_after_store_drop
+        .map(|count| {
+            format!(
+                " guest-wit-destructor-after-store-drop={count} linear-memory-dropped={linear_memory_dropped}"
+            )
+        })
+        .unwrap_or_default();
     println!(
-        "case={} failure-surface={} result={}{} source-calls={} resource-created={} resource-drops={} guest-wit-destructor-calls={} sink-calls={}{} source-return-count={} allocator-requests={} allocator-releases={} release-order=0x{:x}{}{} valid-prior-spans-allocated={} valid-prior-spans-released={} table-empty={}{}",
+        "case={} failure-surface={} result={}{} source-calls={} resource-created={} resource-drops={} guest-wit-destructor-calls={} sink-calls={}{} source-return-count={} allocator-requests={} allocator-releases={} release-order=0x{:x}{}{} valid-prior-spans-allocated={} valid-prior-spans-released={} table-empty={}{}{}",
         surface.runner_label(),
         surface.label(),
         result_label,
@@ -1836,6 +1912,7 @@ async fn run_allocator_failure(
         valid_prior_spans_released,
         table_empty,
         host_rust_drop_details,
+        post_disposal_details,
     );
     Ok(())
 }
