@@ -62,7 +62,7 @@ The WIT, WIT hash, generated Component, production allocator, compiler admission
 
 ## Observed result
 
-The 21-case recursive producer Rust/Wasmtime gate passes with Wasmtime 50.0.0. At the host-lowering trap snapshot it records three allocator requests, zero span releases, zero source-return count, zero sink calls, zero guest WIT destructor calls, and a non-empty `ResourceTable`. After explicit Store disposal, the host Rust `Ticket::Drop` count is one, the guest WIT destructor count remains zero, and the tracked test-memory pointer, byte size, and byte capacity are zero. The gate reads guest-memory trace bytes and `ResourceTable` state before Store disposal, then reads only host counters and memory metadata afterward.
+The current 31-case recursive producer Rust/Wasmtime gate passes with Wasmtime 50.0.0. At the host-lowering trap snapshot it records three allocator requests, zero span releases, zero source-return count, zero sink calls, zero guest WIT destructor calls, and a non-empty `ResourceTable`. After explicit Store disposal, the host Rust `Ticket::Drop` count is one, the guest WIT destructor count remains zero, and the tracked test-memory pointer, byte size, and byte capacity are zero. The gate reads guest-memory trace bytes and `ResourceTable` state before Store disposal, then reads only host counters and memory metadata afterward.
 
 ## Verification
 

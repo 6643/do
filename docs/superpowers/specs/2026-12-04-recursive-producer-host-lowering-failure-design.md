@@ -1,6 +1,6 @@
 # Recursive Producer Host Lowering Failure Design
 
-Status: Implemented, with the observed Wasmtime 50.0.0 rollback result recorded below
+Status: Implemented. Wasmtime 50.0.0 does not release earlier spans after rejecting the OOB pointer.
 
 ## Intent
 
@@ -17,7 +17,7 @@ The user selected approach 1. It supplies the missing runtime evidence with the 
 ## Goals
 
 - Return a non-trapping OOB span on the third fresh `cabi_realloc` request while Wasmtime lowers the host source result.
-- Catch the resulting Wasmtime error and observe whether the first two valid allocations are released exactly once in reverse order, producing release order `0x21`.
+- Catch the resulting Wasmtime error and record whether earlier valid allocations are released, including their count and order.
 - Observe source calls, resource creation and drops, sink calls, ResourceTable state, and a guest marker placed after the source call returns.
 - Keep this probe separate from the existing payload-span-validation failure case.
 
@@ -29,7 +29,7 @@ The changes cover test-generated WAT, the recursive producer Rust/Wasmtime runne
 
 The WAT rewriter injects the OOB pointer directly from the third fresh allocator request. It writes allocation, free, and source-return counters into a bounded trace area at the end of the test memory. A test-only host import records the source-return event after `make-entry` returns to guest code. Wasmtime 50 poisons the Store after the OOB trap, so the runner reads the memory trace and ResourceTable after catching the invocation error and before dropping the Store.
 
-The test passes when Wasmtime reports the realloc return beyond the end of memory, the third pointer equals the end of the three-page memory plus four bytes, and the source-return marker and sink count are zero. The measured Wasmtime 50.0.0 trap snapshot has three allocation requests, zero releases, zero source-resource drops, and a non-empty ResourceTable. After the runner drops the Store, the host `Ticket::Drop` count is one, the guest WIT destructor count remains zero, and the tracked test-memory pointer, byte size, and byte capacity are all zero. This records Store-scoped disposal separately from per-span rollback, which remains unmeasured at this failure boundary.
+The test passes when Wasmtime reports the realloc return beyond the end of memory, the third pointer equals the end of the three-page memory plus four bytes, and the source-return marker and sink count are zero. The measured Wasmtime 50.0.0 trap snapshot has three allocation requests, zero span releases, zero guest WIT resource destructor calls, and a non-empty `ResourceTable`. After the runner drops the Store, the host `Ticket::Drop` count is one, the guest WIT destructor count remains zero, and the tracked test-memory pointer, byte size, and byte capacity are all zero. This records Store-scoped disposal separately from per-span rollback and confirms that Wasmtime performs no per-span release at this failure boundary.
 
 ## Verification
 
