@@ -84,7 +84,7 @@
 - [x] Update the current producer record with the in-allocator rollback result and preserve the separate Wasmtime OOB observation.
 - [x] Mark this design and plan complete with the exact focused and full-gate results.
 - [x] Run the Rust formatter, shell syntax check, Python syntax check, `git diff --check`, and the full repository test harness.
-- [ ] Review the complete diff, confirm only scoped files changed, commit the verified work, and push the commit to the configured remote.
+- [x] Review the complete diff, confirm only scoped files changed, commit the verified work, and push the commit to the configured remote.
 
 ## Completion Contract
 
