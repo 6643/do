@@ -2158,6 +2158,16 @@ fn parse_recursive_payload_type(
         const mode = parse_resource_mode(object.get("mode")) catch return error.InvalidP3AsyncManifest;
         return wit_abi_types.AbiType.resource(allocator, name, mode) catch |err| return invalid_manifest_or_oom(err);
     }
+    if (std.mem.eql(u8, kind, "option")) {
+        if (!object_has_only_fields(object, &.{ "kind", "value" })) return error.InvalidP3AsyncManifest;
+        var option_value = try parse_recursive_payload_type(
+            allocator,
+            object.get("value") orelse return error.InvalidP3AsyncManifest,
+            depth + 1,
+        );
+        defer option_value.deinit();
+        return wit_abi_types.AbiType.option(allocator, &option_value) catch |err| return invalid_manifest_or_oom(err);
+    }
     if (std.mem.eql(u8, kind, "result")) {
         if (!object_has_only_fields(object, &.{ "kind", "ok", "err" })) return error.InvalidP3AsyncManifest;
         var ok_type = try parse_recursive_payload_type(allocator, object.get("ok") orelse return error.InvalidP3AsyncManifest, depth + 1);
@@ -9520,3 +9530,19 @@ const recursive_result_payload_test_json =
     \\]},
     \\"resource_actions":[{"path":["ok"],"resource":"response","drop_import":"[resource-drop]response"},{"path":["err"],"resource":"error-resource","drop_import":"[resource-drop]error-resource"}]}
 ;
+
+test "recursive producer payload parser accepts option source types" {
+    const type_json =
+        \\{"kind":"option","value":{"kind":"scalar","scalar":"u32"}}
+    ;
+    var parsed = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, type_json, .{});
+    defer parsed.deinit();
+
+    var parsed_type = try parse_recursive_payload_type(std.testing.allocator, parsed.value, 0);
+    defer parsed_type.deinit();
+
+    try std.testing.expectEqual(wit_abi_types.AbiTypeKind.option, parsed_type.kind());
+    const option_value = parsed_type.option_value() orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqual(wit_abi_types.AbiTypeKind.scalar, option_value.kind());
+    try std.testing.expectEqual(wit_abi_types.ScalarKind.u32, option_value.scalar_kind().?);
+}
