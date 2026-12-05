@@ -2362,6 +2362,202 @@
         }
     },
         {
+            "locator": "do:recursive-producer-list-entry@0.1.0",
+            "member": "consume-via-stream",
+            "effect": "recursive-record-stream-producer",
+            "params": [
+                "stream<list-entry>"
+            ],
+            "result": "Result<nil,error-code>",
+            "resource": null,
+            "wit_sha256": "aeb5ad95b570f8e46d40221d575282b7dc36f93832d086b12ad0326009dee2ba",
+            "canonical": {
+                "core_params": [
+                    "i32",
+                    "i32"
+                ],
+                "core_results": [
+                    "i32"
+                ],
+                "completion_params": [
+                    "i32",
+                    "i32"
+                ],
+                "completion": "task-return",
+                "async_import_module": "do:recursive-producer-list-entry/sink@0.1.0",
+                "async_import_name": "[async-lower]consume-via-stream",
+                "recursive_payload": {
+                    "source_type": {
+                        "kind": "record",
+                        "fields": [
+                            {
+                                "name": "values",
+                                "type": {
+                                    "kind": "list",
+                                    "element": {
+                                        "kind": "scalar",
+                                        "scalar": "u32"
+                                    }
+                                }
+                            },
+                            {
+                                "name": "ticket",
+                                "type": {
+                                    "kind": "resource",
+                                    "name": "ticket",
+                                    "mode": "own"
+                                }
+                            }
+                        ]
+                    },
+                    "measured": {
+                        "kind": "record",
+                        "byte_size": 12,
+                        "alignment": 4,
+                        "fields": [
+                            {
+                                "name": "values",
+                                "offset": 0,
+                                "byte_size": 8,
+                                "alignment": 4,
+                                "node": {
+                                    "kind": "list",
+                                    "pointer_offset": 0,
+                                    "length_offset": 4,
+                                    "element_byte_size": 4,
+                                    "element_stride": 4,
+                                    "element_alignment": 4,
+                                    "ticket_offset": 0,
+                                    "capacity": 3,
+                                    "accepted_lengths": [
+                                        0,
+                                        1,
+                                        2,
+                                        3
+                                    ],
+                                    "allocation": "cabi_realloc",
+                                    "free": "cabi_realloc",
+                                    "element": {
+                                        "kind": "scalar",
+                                        "offset": 0,
+                                        "byte_size": 4,
+                                        "alignment": 4,
+                                        "core_type": "i32"
+                                    }
+                                }
+                            },
+                            {
+                                "name": "ticket",
+                                "offset": 8,
+                                "byte_size": 4,
+                                "alignment": 4,
+                                "node": {
+                                    "kind": "scalar",
+                                    "offset": 0,
+                                    "byte_size": 4,
+                                    "alignment": 4,
+                                    "core_type": "i32"
+                                }
+                            }
+                        ]
+                    },
+                    "resource_actions": [
+                        {
+                            "path": [
+                                "ticket"
+                            ],
+                            "resource": "ticket",
+                            "drop_import": "[resource-drop]ticket"
+                        }
+                    ]
+                },
+                "producer": {
+                    "source_module": "do:recursive-producer-list-entry/source@0.1.0",
+                    "source_import_name": "make-entry",
+                    "source_core_params": [
+                        "i32",
+                        "i32"
+                    ],
+                    "source_core_results": [],
+                    "resource_drop_import": "[resource-drop]ticket",
+                    "stream_capacity": 1,
+                    "terminal": "task-return",
+                    "runtime_mode_param": "u32"
+                },
+                "stream": {
+                    "element": "list-entry",
+                    "new": {
+                        "import_name": "[stream-new-0]consume-via-stream",
+                        "core_params": [],
+                        "core_results": [
+                            "i64"
+                        ]
+                    },
+                    "cancel_read": {
+                        "import_name": "[stream-cancel-read-0]consume-via-stream",
+                        "core_params": [
+                            "i32"
+                        ],
+                        "core_results": [
+                            "i32"
+                        ]
+                    },
+                    "cancel_write": {
+                        "import_name": "[stream-cancel-write-0]consume-via-stream",
+                        "core_params": [
+                            "i32"
+                        ],
+                        "core_results": [
+                            "i32"
+                        ]
+                    },
+                    "drop_readable": {
+                        "import_name": "[stream-drop-readable-0]consume-via-stream",
+                        "core_params": [
+                            "i32"
+                        ],
+                        "core_results": []
+                    },
+                    "drop_writable": {
+                        "import_name": "[stream-drop-writable-0]consume-via-stream",
+                        "core_params": [
+                            "i32"
+                        ],
+                        "core_results": []
+                    },
+                    "read": {
+                        "import_name": "[async-lower][stream-read-0]consume-via-stream",
+                        "core_params": [
+                            "i32",
+                            "i32",
+                            "i32"
+                        ],
+                        "core_results": [
+                            "i32"
+                        ]
+                    },
+                    "write": {
+                        "import_name": "[async-lower][stream-write-0]consume-via-stream",
+                        "core_params": [
+                            "i32",
+                            "i32",
+                            "i32"
+                        ],
+                        "core_results": [
+                            "i32"
+                        ]
+                    }
+                }
+            },
+            "wit": {
+                "package": "do:recursive-producer-list-entry@0.1.0",
+                "interface": "sink",
+                "operation": "consume-via-stream",
+                "world": "recursive-producer-list-entry",
+                "parameter": "data"
+            }
+        },
+        {
             "locator": "do:recursive-producer-scalar@0.1.0",
             "member": "consume-via-stream",
             "effect": "recursive-record-stream-producer",

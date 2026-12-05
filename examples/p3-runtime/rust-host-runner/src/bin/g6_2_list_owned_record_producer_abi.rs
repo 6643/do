@@ -2,17 +2,20 @@ use anyhow::{Context, Result, bail};
 use std::future::Future;
 use std::path::Path;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::{Context as TaskContext, Poll};
 use wasmtime::component::{
     Component, Linker, Resource, ResourceTable, ResourceType, Source, StreamConsumer, StreamReader,
     StreamResult,
 };
-use wasmtime::{Config, Engine, Store, StoreContextMut};
+use wasmtime::{Config, Engine, MemoryCreator, Store, StoreContextMut};
 
-const TYPES_INSTANCE: &str = "do:g6-2-owned-record-list-producer/types@0.1.0";
-const SOURCE_INSTANCE: &str = "do:g6-2-owned-record-list-producer/source@0.1.0";
-const SINK_INSTANCE: &str = "do:g6-2-owned-record-list-producer/sink@0.1.0";
+const DEFAULT_PACKAGE: &str = "do:g6-2-owned-record-list-producer";
+
+#[path = "../test_memory.rs"]
+mod test_memory;
+use test_memory::{TEST_ALLOCATOR_MEMORY_BYTES, TEST_MEMORY_PAGE_BYTES, TestMemoryCreator};
 
 const RECORD_OFFSET: u32 = 64;
 const RECORD_BYTE_SIZE: u32 = 12;
@@ -26,6 +29,15 @@ const STREAM_CAPACITY: u32 = 1;
 
 pub struct Ticket {
     seed: u32,
+    host_drop_probe: Option<Arc<AtomicUsize>>,
+}
+
+impl Drop for Ticket {
+    fn drop(&mut self) {
+        if let Some(probe) = &self.host_drop_probe {
+            probe.fetch_add(1, Ordering::SeqCst);
+        }
+    }
 }
 
 #[derive(
@@ -215,10 +227,26 @@ impl Mode {
     fn expected_stream_drops(self) -> u32 {
         self.expected_invocations()
     }
+
+    fn expected_guest_list_spans(self) -> u32 {
+        match self {
+            Self::Ready | Self::Invalid => 0,
+            Self::Repeat => 2,
+            Self::Pending
+            | Self::SinkErrorBefore
+            | Self::SinkErrorAfter
+            | Self::CancelBeforeTransfer
+            | Self::CancelAfterTransfer
+            | Self::EarlyDropBeforeTransfer
+            | Self::EarlyDropAfterTransfer => 1,
+        }
+    }
 }
 
 #[derive(Default)]
 struct Stats {
+    source_calls: u32,
+    nonempty_source_lists: u32,
     created: u32,
     resource_drops: u32,
     received: Vec<(Vec<u32>, u32)>,
@@ -380,8 +408,12 @@ fn map_wasmtime<T>(result: wasmtime::Result<T>) -> Result<T> {
     result.map_err(|error| anyhow::anyhow!("{error:#}"))
 }
 
-fn install_types(linker: &mut Linker<State>, stats: Arc<Mutex<Stats>>) -> wasmtime::Result<()> {
-    let mut types = linker.instance(TYPES_INSTANCE)?;
+fn install_types(
+    linker: &mut Linker<State>,
+    instance_name: &str,
+    stats: Arc<Mutex<Stats>>,
+) -> wasmtime::Result<()> {
+    let mut types = linker.instance(instance_name)?;
     types.resource(
         "ticket",
         ResourceType::host::<Ticket>(),
@@ -400,8 +432,13 @@ fn install_types(linker: &mut Linker<State>, stats: Arc<Mutex<Stats>>) -> wasmti
     Ok(())
 }
 
-fn install_source(linker: &mut Linker<State>, stats: Arc<Mutex<Stats>>) -> wasmtime::Result<()> {
-    let mut source = linker.instance(SOURCE_INSTANCE)?;
+fn install_source(
+    linker: &mut Linker<State>,
+    instance_name: &str,
+    stats: Arc<Mutex<Stats>>,
+    host_drop_probe: Option<Arc<AtomicUsize>>,
+) -> wasmtime::Result<()> {
+    let mut source = linker.instance(instance_name)?;
     source.func_wrap("make-entry", move |mut store, (mode,): (u32,)| {
         let (seed, values) = match mode {
             0 => (111, vec![]),
@@ -418,11 +455,17 @@ fn install_source(linker: &mut Linker<State>, stats: Arc<Mutex<Stats>>) -> wasmt
                 )));
             }
         };
-        let ticket = store.data_mut().table.push(Ticket { seed })?;
-        stats
+        let nonempty_values = !values.is_empty();
+        let ticket = store.data_mut().table.push(Ticket {
+            seed,
+            host_drop_probe: host_drop_probe.as_ref().map(Arc::clone),
+        })?;
+        let mut stats = stats
             .lock()
-            .expect("list-owned-record source stats mutex poisoned")
-            .created += 1;
+            .expect("list-owned-record source stats mutex poisoned");
+        stats.source_calls += 1;
+        stats.created += 1;
+        stats.nonempty_source_lists += u32::from(nonempty_values);
         Ok((ListEntry { values, ticket },))
     })?;
     Ok(())
@@ -430,10 +473,11 @@ fn install_source(linker: &mut Linker<State>, stats: Arc<Mutex<Stats>>) -> wasmt
 
 fn install_sink(
     linker: &mut Linker<State>,
+    instance_name: &str,
     stats: Arc<Mutex<Stats>>,
     mode: Mode,
 ) -> wasmtime::Result<()> {
-    let mut sink = linker.instance(SINK_INSTANCE)?;
+    let mut sink = linker.instance(instance_name)?;
     let host_stats = Arc::clone(&stats);
     sink.func_wrap_concurrent(
         "consume-via-stream",
@@ -484,7 +528,138 @@ async fn call_produce(
     )?)?)
 }
 
-async fn run(component_path: &Path, mode: Mode) -> Result<()> {
+async fn run_first_allocation_oob(component_path: &Path, package: &str) -> Result<()> {
+    if package != "do:recursive-producer-list-entry" {
+        bail!("first-allocation OOB case requires the recursive-producer-list-entry package");
+    }
+
+    let mut config = Config::new();
+    config.wasm_component_model(true);
+    config.wasm_component_model_async(true);
+    config.wasm_component_model_more_async_builtins(true);
+    config.concurrency_support(true);
+    let test_memory_creator = TestMemoryCreator::default();
+    config.memory_reservation(0);
+    config.memory_reservation_for_growth(0);
+    config.memory_guard_size(0);
+    config.memory_may_move(true);
+    config.with_host_memory(Arc::new(test_memory_creator.clone()) as Arc<dyn MemoryCreator>);
+
+    let engine = map_wasmtime(Engine::new(&config))?;
+    let component = map_wasmtime(Component::from_file(&engine, component_path))
+        .with_context(|| format!("load component {}", component_path.display()))?;
+    let stats = Arc::new(Mutex::new(Stats::default()));
+    let host_drop_probe = Arc::new(AtomicUsize::new(0));
+    let mut linker: Linker<State> = Linker::new(&engine);
+    let types_instance = format!("{package}/types@0.1.0");
+    let source_instance = format!("{package}/source@0.1.0");
+    let sink_instance = format!("{package}/sink@0.1.0");
+    map_wasmtime(install_types(
+        &mut linker,
+        &types_instance,
+        Arc::clone(&stats),
+    ))?;
+    map_wasmtime(install_source(
+        &mut linker,
+        &source_instance,
+        Arc::clone(&stats),
+        Some(Arc::clone(&host_drop_probe)),
+    ))?;
+    map_wasmtime(install_sink(
+        &mut linker,
+        &sink_instance,
+        Arc::clone(&stats),
+        Mode::Pending,
+    ))?;
+    let mut store = Store::new(
+        &engine,
+        State {
+            table: ResourceTable::new(),
+        },
+    );
+    let instance = map_wasmtime(linker.instantiate_async(&mut store, &component).await)?;
+    let produce = map_wasmtime(
+        instance
+            .get_typed_func::<(u32,), (std::result::Result<(), ErrorCode>,)>(&mut store, "produce"),
+    )?;
+    let invocation = store
+        .run_concurrent(async |accessor| {
+            produce
+                .call_concurrent(&accessor, (Mode::Pending.input(),))
+                .await
+        })
+        .await;
+    let invocation_error = match &invocation {
+        Err(error) => Some(format!("{error:#}")),
+        Ok(Err(error)) => Some(format!("{error:#}")),
+        Ok(Ok(_)) => None,
+    };
+    let host_error_matches = invocation_error
+        .as_deref()
+        .is_some_and(|message| message.contains("beyond end of memory"));
+
+    let allocator_memory_trace = test_memory_creator.read_allocator_trace()?;
+    let allocator_requests = allocator_memory_trace.allocation_count;
+    let allocator_releases = allocator_memory_trace.release_count;
+    let release_order = allocator_memory_trace.release_order;
+    let source_return_count = allocator_memory_trace.source_return_count;
+    let memory_pages = u32::try_from(TEST_ALLOCATOR_MEMORY_BYTES / TEST_MEMORY_PAGE_BYTES)
+        .context("test allocator page count exceeds u32")?;
+    let oob_pointer = allocator_memory_trace.pointers[2];
+    let allocator_trace_matches = allocator_memory_trace.allocation_count == 1
+        && allocator_memory_trace.release_count == 0
+        && allocator_memory_trace.release_order == 0
+        && allocator_memory_trace.pointers[..2] == [0, 0]
+        && allocator_memory_trace.source_return_count == 0
+        && allocator_memory_trace.seed_pointer == 0;
+    let expected_oob_pointer = memory_pages
+        .checked_mul(65_536)
+        .and_then(|memory_bytes| memory_bytes.checked_add(4))
+        .context("test memory size overflows the wasm32 OOB pointer calculation")?;
+    let valid_oob_pointer = oob_pointer == expected_oob_pointer;
+
+    let snapshot = stats
+        .lock()
+        .expect("list-owned-record first-allocation OOB stats mutex poisoned");
+    let source_calls = snapshot.source_calls;
+    let nonempty_source_lists = snapshot.nonempty_source_lists;
+    let resource_created = snapshot.created;
+    let guest_destructor_count = snapshot.resource_drops;
+    let sink_calls = snapshot.host_calls;
+    let table_empty = store.data().table.is_empty();
+    drop(snapshot);
+    let host_drop_count_before_store = host_drop_probe.load(Ordering::SeqCst);
+    drop(store);
+    let host_drop_count = host_drop_probe.load(Ordering::SeqCst);
+
+    if !host_error_matches
+        || source_calls != 1
+        || nonempty_source_lists != 1
+        || resource_created != 1
+        || guest_destructor_count != 0
+        || sink_calls != 0
+        || source_return_count != 0
+        || allocator_requests != 1
+        || allocator_releases != 0
+        || release_order != 0
+        || !allocator_trace_matches
+        || !valid_oob_pointer
+        || table_empty
+        || host_drop_count_before_store != 0
+        || host_drop_count != 1
+    {
+        bail!(
+            "ListEntry first-allocation OOB mismatch error={invocation_error:?} allocator-memory-trace={allocator_memory_trace:?} source-calls={source_calls} nonempty-source-lists={nonempty_source_lists} resource-created={resource_created} guest-destructor-count={guest_destructor_count} sink-calls={sink_calls} source-return-count={source_return_count} allocator-requests={allocator_requests} allocator-releases={allocator_releases} release-order=0x{release_order:x} oob-pointer={oob_pointer} memory-pages={memory_pages} valid-oob-pointer={valid_oob_pointer} allocator-trace-matches={allocator_trace_matches} table-empty={table_empty} host-drop-count-before-store={host_drop_count_before_store} host-drop-count={host_drop_count}"
+        );
+    }
+
+    println!(
+        "case=host-result-first-allocation-oob failure-surface=host-result-canonical-lowering result=Err(Wasmtime) host-error=realloc-return-beyond-end-of-memory source-calls={source_calls} nonempty-source-lists={nonempty_source_lists} resource-created={resource_created} resource-drops={guest_destructor_count} sink-calls={sink_calls} guest-destructor-count={guest_destructor_count} source-return-count={source_return_count} allocator-requests={allocator_requests} allocator-releases={allocator_releases} release-order=0x{release_order:x} oob-pointer={oob_pointer} memory-pages={memory_pages} valid-oob-pointer={valid_oob_pointer} table-empty={table_empty} host-drop-count-before-store={host_drop_count_before_store} host-drop-count={host_drop_count}"
+    );
+    Ok(())
+}
+
+async fn run(component_path: &Path, mode: Mode, package: Option<&str>) -> Result<()> {
     let mut config = Config::new();
     config.wasm_component_model(true);
     config.wasm_component_model_async(true);
@@ -496,9 +671,27 @@ async fn run(component_path: &Path, mode: Mode) -> Result<()> {
         .with_context(|| format!("load component {}", component_path.display()))?;
     let stats = Arc::new(Mutex::new(Stats::default()));
     let mut linker: Linker<State> = Linker::new(&engine);
-    map_wasmtime(install_types(&mut linker, Arc::clone(&stats)))?;
-    map_wasmtime(install_source(&mut linker, Arc::clone(&stats)))?;
-    map_wasmtime(install_sink(&mut linker, Arc::clone(&stats), mode))?;
+    let package_name = package.unwrap_or(DEFAULT_PACKAGE);
+    let types_instance = format!("{package_name}/types@0.1.0");
+    let source_instance = format!("{package_name}/source@0.1.0");
+    let sink_instance = format!("{package_name}/sink@0.1.0");
+    map_wasmtime(install_types(
+        &mut linker,
+        &types_instance,
+        Arc::clone(&stats),
+    ))?;
+    map_wasmtime(install_source(
+        &mut linker,
+        &source_instance,
+        Arc::clone(&stats),
+        None,
+    ))?;
+    map_wasmtime(install_sink(
+        &mut linker,
+        &sink_instance,
+        Arc::clone(&stats),
+        mode,
+    ))?;
     let mut store = Store::new(
         &engine,
         State {
@@ -521,6 +714,19 @@ async fn run(component_path: &Path, mode: Mode) -> Result<()> {
         call_produce(&mut store, &produce, mode.input()).await?
     };
 
+    let guest_list_spans = if package.is_some() {
+        let allocation_count =
+            map_wasmtime(instance.get_typed_func::<(), (u32,)>(&mut store, "allocation-count"))?;
+        let release_count =
+            map_wasmtime(instance.get_typed_func::<(), (u32,)>(&mut store, "release-count"))?;
+        Some((
+            map_wasmtime(allocation_count.call_async(&mut store, ()).await)?.0,
+            map_wasmtime(release_count.call_async(&mut store, ()).await)?.0,
+        ))
+    } else {
+        None
+    };
+
     let snapshot = stats
         .lock()
         .expect("list-owned-record final stats mutex poisoned");
@@ -536,6 +742,10 @@ async fn run(component_path: &Path, mode: Mode) -> Result<()> {
     let expected_pending_future_drops = mode.expected_pending_future_drops();
     let expected_cancel_calls = expected_pending_future_drops;
     let table_empty = store.data().table.is_empty();
+    let expected_guest_spans = mode.expected_guest_list_spans();
+    let guest_spans_match = guest_list_spans.map_or(true, |(allocations, releases)| {
+        allocations == expected_guest_spans && releases == expected_guest_spans
+    });
     if result.0 != expected_result
         || snapshot.received != expected_received
         || snapshot.created != expected_invocations
@@ -550,9 +760,10 @@ async fn run(component_path: &Path, mode: Mode) -> Result<()> {
         || snapshot.cancel_calls != expected_cancel_calls
         || snapshot.list_read_releases != expected_received.len() as u32
         || !table_empty
+        || !guest_spans_match
     {
         bail!(
-            "list-owned-record ABI mismatch mode={} result={:?} expected={:?} received={:?} expected-received={:?} resource-created={} resource-drops={} host-calls={} poll-calls={} expected-poll-calls={} stream-drops={} expected-stream-drops={} future-drops={} future-polls={} future-completions={} pending-future-drops={} pending-polls={} cancel-calls={} list-read-releases={} expected-list-read-releases={} list-releases={} table-empty={}",
+            "list-owned-record ABI mismatch mode={} result={:?} expected={:?} received={:?} expected-received={:?} resource-created={} resource-drops={} host-calls={} poll-calls={} expected-poll-calls={} stream-drops={} expected-stream-drops={} future-drops={} future-polls={} future-completions={} pending-future-drops={} pending-polls={} cancel-calls={} list-read-releases={} expected-list-read-releases={} list-releases={} guest-list-spans={:?} expected-guest-list-spans={} table-empty={}",
             mode.label(),
             result.0,
             expected_result,
@@ -574,12 +785,19 @@ async fn run(component_path: &Path, mode: Mode) -> Result<()> {
             snapshot.list_read_releases,
             expected_received.len(),
             expected_list_releases,
+            guest_list_spans,
+            expected_guest_spans,
             table_empty,
         );
     }
 
+    let guest_span_summary = guest_list_spans
+        .map(|(allocations, releases)| {
+            format!(" guest-list-spans allocated={allocations} released={releases}")
+        })
+        .unwrap_or_default();
     println!(
-        "mode={} received={:?} resource-created={} resource-drops={} host-calls={} poll-calls={} stream-drops={} future-drops={} future-polls={} future-completions={} pending-future-drops={} pending-polls={} cancel-calls={} list-read-releases={} list-releases={} table-empty=true result={:?} layout=record-offset:{} record-byte-size:{} record-alignment:{} values-pointer-offset:{} values-length-offset:{} ticket-offset:{} list-stride:{} list-capacity:{} stream-capacity:{}",
+        "mode={} received={:?} resource-created={} resource-drops={} host-calls={} poll-calls={} stream-drops={} future-drops={} future-polls={} future-completions={} pending-future-drops={} pending-polls={} cancel-calls={} list-read-releases={} list-releases={} table-empty=true{} result={:?} layout=record-offset:{} record-byte-size:{} record-alignment:{} values-pointer-offset:{} values-length-offset:{} ticket-offset:{} list-stride:{} list-capacity:{} stream-capacity:{}",
         mode.label(),
         snapshot.received,
         snapshot.created,
@@ -595,6 +813,7 @@ async fn run(component_path: &Path, mode: Mode) -> Result<()> {
         snapshot.cancel_calls,
         snapshot.list_read_releases,
         expected_list_releases,
+        guest_span_summary,
         result.0,
         RECORD_OFFSET,
         RECORD_BYTE_SIZE,
@@ -610,13 +829,30 @@ async fn run(component_path: &Path, mode: Mode) -> Result<()> {
 }
 
 fn main() -> Result<()> {
-    let component_path = std::env::args()
-        .nth(1)
-        .context("usage: g6_2_list_owned_record_producer_abi <component.wasm> <mode>")?;
-    let mode = Mode::parse(
-        &std::env::args()
-            .nth(2)
-            .context("missing list-owned-record producer mode")?,
+    let mut arguments = std::env::args().skip(1);
+    let component_path = arguments.next().context(
+        "usage: g6_2_list_owned_record_producer_abi <component.wasm> <mode> [package-root]",
     )?;
-    futures::executor::block_on(run(Path::new(&component_path), mode))
+    let mode_name = arguments
+        .next()
+        .context("missing list-owned-record producer mode")?;
+    if mode_name == "host-result-first-allocation-oob" {
+        let package = arguments
+            .next()
+            .context("missing package root for the first-allocation OOB case")?;
+        if arguments.next().is_some() {
+            bail!("unexpected arguments after package root");
+        }
+        return futures::executor::block_on(run_first_allocation_oob(
+            Path::new(&component_path),
+            &package,
+        ));
+    }
+
+    let mode = Mode::parse(&mode_name)?;
+    let package = arguments.next();
+    if arguments.next().is_some() {
+        bail!("unexpected arguments after package root");
+    }
+    futures::executor::block_on(run(Path::new(&component_path), mode, package.as_deref()))
 }

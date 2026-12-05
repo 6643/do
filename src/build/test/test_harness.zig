@@ -1303,7 +1303,7 @@ fn run_recursive_producer_host(init: std.process.Init, repo_root: []const u8) !v
     });
     defer result.deinit(init.gpa);
     try expect_success(init, &result);
-    try process.assert_stdout_contains(result, "recursive producer Rust/Wasmtime lifecycle gate passed cases=21");
+    try process.assert_stdout_contains(result, "recursive producer Rust/Wasmtime lifecycle gate passed cases=32");
 }
 
 fn run_compiler_fixture_matrix(

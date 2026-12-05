@@ -12,6 +12,9 @@ scalar_source="$repo_root/src/build/test/check/798_recursive_producer_scalar.do"
 scalar_wit_source="$repo_root/src/build/recursive_producer_scalar.wit"
 tuple_list_source="$repo_root/src/build/test/check/799_recursive_producer_tuple_list.do"
 tuple_list_wit_source="$repo_root/src/build/recursive_producer_tuple_list.wit"
+list_entry_source="$repo_root/src/build/test/check/800_recursive_producer_list_entry.do"
+list_entry_wit_source="$repo_root/src/build/recursive_producer_list_entry.wit"
+list_entry_wit_snapshot="$repo_root/examples/p3-runtime/wit/recursive-producer-list-entry.wit"
 tmp_root=${TMPDIR:-"$repo_root/.tmp/do-tmp"}
 mkdir -p "$tmp_root"
 export TMPDIR="$tmp_root"
@@ -55,6 +58,21 @@ tuple_list_generated_wit="$tmp_dir/tuple-list-generated.wit"
 tuple_list_core_wasm="$tmp_dir/tuple-list.core.wasm"
 tuple_list_embedded="$tmp_dir/tuple-list.embedded.wasm"
 tuple_list_component="$tmp_dir/tuple-list.component.wasm"
+list_entry_generated_wat="$tmp_dir/list-entry-generated.wat"
+list_entry_generated_wit="$tmp_dir/list-entry-generated.wit"
+list_entry_core_wasm="$tmp_dir/list-entry.core.wasm"
+list_entry_embedded="$tmp_dir/list-entry.embedded.wasm"
+list_entry_component="$tmp_dir/list-entry.component.wasm"
+list_entry_test_wat="$tmp_dir/list-entry-test.wat"
+list_entry_test_wit="$tmp_dir/list-entry-test.wit"
+list_entry_test_core_wasm="$tmp_dir/list-entry-test.core.wasm"
+list_entry_test_embedded="$tmp_dir/list-entry-test.embedded.wasm"
+list_entry_test_component="$tmp_dir/list-entry-test.component.wasm"
+list_entry_oob_wat="$tmp_dir/list-entry-first-oob.wat"
+list_entry_oob_wit="$tmp_dir/list-entry-first-oob.wit"
+list_entry_oob_core_wasm="$tmp_dir/list-entry-first-oob.core.wasm"
+list_entry_oob_embedded="$tmp_dir/list-entry-first-oob.embedded.wasm"
+list_entry_oob_component="$tmp_dir/list-entry-first-oob.component.wasm"
 
 test -x "$do_bin"
 test -x "$toolchain_bin"
@@ -165,12 +183,90 @@ test -f "$scalar_source"
 test -f "$scalar_wit_source"
 test -f "$tuple_list_source"
 test -f "$tuple_list_wit_source"
+test -f "$list_entry_source"
+test -f "$list_entry_wit_source"
+test -f "$list_entry_wit_snapshot"
 build_registered_component scalar "$scalar_source" "$scalar_wit_source" \
   recursive-producer-scalar "$scalar_generated_wat" "$scalar_generated_wit" \
   "$scalar_core_wasm" "$scalar_embedded" "$scalar_component"
 build_registered_component tuple-list "$tuple_list_source" "$tuple_list_wit_source" \
   recursive-producer-tuple-list "$tuple_list_generated_wat" "$tuple_list_generated_wit" \
   "$tuple_list_core_wasm" "$tuple_list_embedded" "$tuple_list_component"
+build_registered_component list-entry "$list_entry_source" "$list_entry_wit_snapshot" \
+  recursive-producer-list-entry "$list_entry_generated_wat" "$list_entry_generated_wit" \
+  "$list_entry_core_wasm" "$list_entry_embedded" "$list_entry_component"
+
+python3 - "$list_entry_generated_wit" "$list_entry_generated_wat" "$list_entry_test_wit" "$list_entry_test_wat" <<'PY'
+import pathlib
+import re
+import sys
+
+generated_wit, generated_wat, test_wit, test_wat = map(pathlib.Path, sys.argv[1:])
+wit = generated_wit.read_text()
+world = re.compile(r"(world recursive-producer-list-entry\s*\{)([\s\S]*?)(\n\})")
+wit, replacements = world.subn(
+    r"\1\2\n  export allocation-count: func() -> u32;\n"
+    r"  export release-count: func() -> u32;\3",
+    wit,
+)
+if replacements != 1:
+    raise SystemExit(f"expected one ListEntry producer world, found {replacements}")
+test_wit.write_text(wit)
+
+wat = generated_wat.read_text().rstrip()
+for global_name in ("$list-allocation-count", "$list-release-count"):
+    if f"(global {global_name}" not in wat:
+        raise SystemExit(f"missing guest counter global {global_name}")
+if not wat.endswith(")"):
+    raise SystemExit("generated ListEntry core WAT does not end with a module delimiter")
+counter_exports = '''
+  (func (export "allocation-count") (result i32)
+    global.get $list-allocation-count
+  )
+  (func (export "release-count") (result i32)
+    global.get $list-release-count
+  )
+'''
+test_wat.write_text(wat[:-1] + counter_exports + ")\n")
+PY
+
+python3 - "$list_entry_test_wit" "$list_entry_oob_wit" <<'PY'
+import pathlib
+import re
+import sys
+
+test_wit_path, oob_wit_path = map(pathlib.Path, sys.argv[1:])
+wit = test_wit_path.read_text()
+world = re.compile(r"(world recursive-producer-list-entry\s*\{)([\s\S]*?)(\n\})")
+extra_exports = (
+    "  export test-realloc-count: func() -> u32;\n"
+    "  export test-release-count: func() -> u32;\n"
+    "  export test-release-order: func() -> u32;\n"
+    "  export test-source-return-count: func() -> u32;\n"
+    "  export test-oob-pointer: func() -> u32;\n"
+    "  export test-memory-pages: func() -> u32;"
+)
+wit, replacements = world.subn(
+    r"\1\2\n" + extra_exports + r"\3",
+    wit,
+)
+if replacements != 1:
+    raise SystemExit(f"expected one ListEntry producer world, found {replacements}")
+oob_wit_path.write_text(wit)
+PY
+
+"$toolchain_bin" parse-core "$list_entry_test_wat" -o "$list_entry_test_core_wasm"
+"$toolchain_bin" embed-component "$list_entry_test_wit" "$list_entry_test_core_wasm" recursive-producer-list-entry \
+  --features component-async-map -o "$list_entry_test_embedded"
+"$toolchain_bin" new-component "$list_entry_test_embedded" -o "$list_entry_test_component"
+"$toolchain_bin" validate-component "$list_entry_test_component" --features component-async-map
+python3 "$repo_root/examples/p3-runtime/inject_recursive_producer_test_allocator.py" \
+  --boundary list-entry-first-allocation-oob "$list_entry_test_wat" "$list_entry_oob_wat"
+"$toolchain_bin" parse-core "$list_entry_oob_wat" -o "$list_entry_oob_core_wasm"
+"$toolchain_bin" embed-component "$list_entry_oob_wit" "$list_entry_oob_core_wasm" recursive-producer-list-entry \
+  --features component-async-map -o "$list_entry_oob_embedded"
+"$toolchain_bin" new-component "$list_entry_oob_embedded" -o "$list_entry_oob_component"
+"$toolchain_bin" validate-component "$list_entry_oob_component" --features component-async-map
 
 if ! command -v cc >/dev/null 2>&1; then
   export CC="$runner_dir/zig-cc.sh"
@@ -188,6 +284,11 @@ if [[ "$cargo_target_dir" != /* ]]; then
 fi
 runner="$cargo_target_dir/debug/$bin"
 test -x "$runner"
+
+list_entry_bin=do-p3-g6-2-list-owned-record-producer-abi
+cargo build --quiet --locked --manifest-path "$runner_dir/Cargo.toml" --bin "$list_entry_bin"
+list_entry_runner="$cargo_target_dir/debug/$list_entry_bin"
+test -x "$list_entry_runner"
 
 run_case() {
   local case_name="$1"
@@ -226,6 +327,24 @@ run_typed_case() {
   rg -Fq 'table-empty=true' <<<"$output"
 }
 
+run_list_entry_mode() {
+  local mode="$1"
+  local expected_received="$2"
+  local expected_result="$3"
+  local expected_created="$4"
+  local expected_guest_spans="$5"
+  local output
+  output=$("$list_entry_runner" "$list_entry_test_component" "$mode" "do:recursive-producer-list-entry")
+  printf '%s\n' "$output"
+  rg -Fq "mode=$mode" <<<"$output"
+  rg -Fq "received=$expected_received" <<<"$output"
+  rg -Fq "resource-created=$expected_created resource-drops=$expected_created" <<<"$output"
+  rg -Fq "guest-list-spans allocated=$expected_guest_spans released=$expected_guest_spans" <<<"$output"
+  rg -Fq "result=$expected_result" <<<"$output"
+  rg -Fq 'table-empty=true' <<<"$output"
+  rg -Fq 'layout=record-offset:64 record-byte-size:12 record-alignment:4 values-pointer-offset:0 values-length-offset:4 ticket-offset:8 list-stride:4 list-capacity:3 stream-capacity:1' <<<"$output"
+}
+
 payload='[(1, 10, [100, 101]), (2, 20, [200])]'
 run_case ready "[($payload, 111)]" 'Ok(())' 1 1 1 3 3
 run_case empty-map '[([], 112)]' 'Ok(())' 1 1 1 0 0
@@ -245,6 +364,26 @@ run_typed_case "$scalar_component" scalar-zero
 run_typed_case "$scalar_component" scalar-nonzero
 run_typed_case "$tuple_list_component" tuple-list-empty
 run_typed_case "$tuple_list_component" tuple-list-nonempty
+run_list_entry_mode ready '[([], 111)]' 'Ok(())' 1 0
+run_list_entry_mode pending '[([11, 22], 222)]' 'Ok(())' 1 1
+run_list_entry_mode sink-error-before '[]' 'Err(Pipe)' 1 1
+run_list_entry_mode sink-error-after '[([12], 333)]' 'Err(Pipe)' 1 1
+run_list_entry_mode cancel-before-transfer '[]' 'Err(Pipe)' 1 1
+run_list_entry_mode cancel-after-transfer '[([16], 555)]' 'Err(Pipe)' 1 1
+run_list_entry_mode early-drop-before-transfer '[]' 'Err(Pipe)' 1 1
+run_list_entry_mode early-drop-after-transfer '[([19, 20, 21], 777)]' 'Err(Pipe)' 1 1
+run_list_entry_mode repeat '[([22, 23], 888), ([22, 23], 888)]' 'Ok(())' 2 2
+run_list_entry_mode invalid '[]' 'Err(InvalidMode)' 0 0
+
+list_entry_oob_output=$("$list_entry_runner" "$list_entry_oob_component" host-result-first-allocation-oob "do:recursive-producer-list-entry")
+printf '%s\n' "$list_entry_oob_output"
+rg -Fq 'case=host-result-first-allocation-oob failure-surface=host-result-canonical-lowering result=Err(Wasmtime) host-error=realloc-return-beyond-end-of-memory' <<<"$list_entry_oob_output"
+rg -Fq 'source-calls=1 nonempty-source-lists=1 resource-created=1 resource-drops=0 sink-calls=0' <<<"$list_entry_oob_output"
+rg -Fq 'nonempty-source-lists=1' <<<"$list_entry_oob_output"
+rg -Fq 'source-return-count=0 allocator-requests=1 allocator-releases=0 release-order=0x0' <<<"$list_entry_oob_output"
+rg -Fq 'guest-destructor-count=0' <<<"$list_entry_oob_output"
+rg -Fq 'valid-oob-pointer=true' <<<"$list_entry_oob_output"
+rg -Fq 'table-empty=false host-drop-count-before-store=0 host-drop-count=1' <<<"$list_entry_oob_output"
 
 python3 - "$test_wit" "$failure_wit" "$host_lower_wit" <<'PY'
 import pathlib
@@ -338,4 +477,4 @@ rg -Fq 'source-calls=1 resource-created=1 resource-drops=0 sink-calls=0' <<<"$al
 rg -Fq 'source-return-count=0 allocator-requests=3 allocator-releases=2 release-order=0x21' <<<"$allocation_failure_output"
 rg -Fq 'valid-prior-spans-allocated=true valid-prior-spans-released=true seed-block-reused=true table-empty=false host-drop-count=1' <<<"$allocation_failure_output"
 
-printf 'recursive producer Rust/Wasmtime lifecycle gate passed cases=21 map=map<u32,tuple<u32,list<u32>>> scalar=true tuple-list=true component-allocator-failure=true host-lowering-failure=true host-result-allocation-failure=true allocator-rollback-order=0x21 host-rust-drop=1 host-lowering-prior-frees=0 resource-table-nonempty=true\n'
+printf 'recursive producer Rust/Wasmtime lifecycle gate passed cases=32 map=map<u32,tuple<u32,list<u32>>> scalar=true tuple-list=true list-entry-modes=10 list-entry-first-oob=true component-allocator-failure=true host-lowering-failure=true host-result-allocation-failure=true allocator-rollback-order=0x21 host-rust-drop=1 host-lowering-prior-frees=0 resource-table-nonempty=true\n'

@@ -1,6 +1,6 @@
 # Recursive Producer `ListEntry` Shape
 
-Status: Approved for implementation on 2026-12-05
+Status: Implemented and verified on 2026-12-05
 
 ## Intent
 
@@ -14,8 +14,9 @@ The existing descriptor is `do:g6-2-owned-record-list-producer@0.1.0`, with WIT 
 
 ## Selected Scope
 
-- Add a separate hash-pinned recursive producer package at `do:recursive-producer-list-entry@0.1.0`, with source member `make-entry`, sink member `consume-via-stream`, and world `recursive-producer-list-entry`. Keep the existing `do:g6-2-owned-record-list-producer@0.1.0` descriptor and fixed-shape route intact. The existing `8feb...` WIT hash identifies the reference shape; the new package receives its own WIT hash when implemented.
+- Add a separate recursive producer package at `do:recursive-producer-list-entry@0.1.0`, with source member `make-entry`, sink member `consume-via-stream`, and world `recursive-producer-list-entry`. Keep the existing `do:g6-2-owned-record-list-producer@0.1.0` descriptor and fixed-shape route intact. The existing `8feb...` WIT hash identifies the reference shape. Pin the new package WIT SHA-256 to `aeb5ad95b570f8e46d40221d575282b7dc36f93832d086b12ad0326009dee2ba`, and keep its source and runtime WIT snapshots byte-identical.
 - Derive the recursive type, measured list layout, source result plan, and single resource ownership path from the registered descriptor.
+- Pin list capacity to `3` and measured accepted lengths to `0, 1, 2, 3`, covering every list length exercised by the ten-mode lifecycle matrix.
 - Admit only one registered source call whose aggregate result flows unchanged to the registered sink.
 - Reuse the ten-mode lifecycle matrix from `examples/p3-runtime/test_rust_g6_2_list_owned_record_producer.sh` against the recursively generated Component.
 - Add a host-result canonical-lowering OOB case using a non-empty `values` list. Force the first fresh `cabi_realloc` result beyond the test memory, then assert the trap occurs before guest source-return and sink markers. Observe the non-empty ResourceTable at the trap and one host Rust `Drop` after Store destruction.
@@ -30,8 +31,9 @@ The existing descriptor is `do:g6-2-owned-record-list-producer@0.1.0`, with WIT 
 
 ## Verification
 
-- Confirm the new descriptor's WIT hash and measured list offsets, stride, capacity, and ownership path before Component generation.
-- Run analyzer tests for successful admission and rejection of hash/layout/ownership drift, borrowed ownership, and source/body mismatch.
-- Parse and validate the generated Component.
-- Run all ten existing lifecycle modes against the generic route, checking exactly-once resource drops, list release, and `table-empty=true`.
-- Inject OOB on the first list allocation during source-result canonical lowering. Require zero source-return and sink calls, zero guest WIT destructor calls before Store disposal, a non-empty ResourceTable at the trap, and one host Rust `Drop` after Store disposal.
+- Source and runtime WIT snapshots have SHA-256 `aeb5ad95b570f8e46d40221d575282b7dc36f93832d086b12ad0326009dee2ba`. Analyzer coverage pins the 12-byte/alignment-4 record, field offsets `0/8`, list slot offsets `0/4`, stride `4`, capacity `3`, accepted lengths `0, 1, 2, 3`, stream capacity `1`, and the owned `ticket` drop action.
+- `zig test src/build/codegen_component_recursive_producer.zig --test-filter 'recursive producer'` passes all 19 analyzer tests, including descriptor drift, malformed layout, ownership, borrowed resource, and source/body rejection.
+- The generated Component validates, and `./examples/p3-runtime/test_rust_recursive_producer.sh` passes 32 cases, including all ten ListEntry lifecycle modes.
+- The first-allocation host canonical-lowering OOB case returns pointer `196612` from a three-page memory. It records one allocator request and zero releases, source-return count zero, zero sink calls, a populated ResourceTable, zero guest destructor calls, host Rust Drop count zero before Store disposal, and one after disposal.
+- The existing third-request malformed-OOB case still records two valid earlier spans without release. The allocator-owned growth-failure case still releases both earlier spans in order `0x21`.
+- `./src/build/test/run_tests.sh` passes 14/14 build steps and 69/69 tests. Rust formatting, shell syntax, Python AST parsing, and `git diff --check` pass.

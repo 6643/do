@@ -73,6 +73,18 @@ TEST_OOB_THIRD_ALLOCATION = """        memory.size
         return
 """
 
+TEST_OOB_FIRST_ALLOCATION = """        memory.size
+        i32.const 65536
+        i32.mul
+        i32.const 4
+        i32.add
+        local.tee $ptr
+        global.set $__test_pointer_3
+        call $test-record-allocator-state
+        local.get $ptr
+        return
+"""
+
 TEST_GROWTH_FAILURE_THIRD_ALLOCATION = """        call $test-record-allocator-state
         local.get $old
         local.get $old-size
@@ -125,6 +137,7 @@ TEST_ALLOCATOR = """  (func $cabi-realloc (export "cabi_realloc") (type $cabi-re
       i32.const 1
       i32.add
       global.set $__test_release_count
+      __TEST_TRACE_RELEASE__
       local.get $old
       global.get $__test_pointer_1
       i32.eq
@@ -162,6 +175,13 @@ TEST_ALLOCATOR = """  (func $cabi-realloc (export "cabi_realloc") (type $cabi-re
       i32.const 1
       i32.add
       global.set $__test_realloc_count
+      __TEST_TRACE_REQUEST__
+      global.get $__test_realloc_count
+      i32.const 1
+      i32.eq
+      if
+__TEST_FIRST_ALLOCATION__
+      end
       global.get $__test_realloc_count
       i32.const 3
       i32.eq
@@ -211,6 +231,14 @@ TEST_EXPORTS = """  (func (export "test-realloc-count") (result i32)
   )
   (func (export "test-source-return-count") (result i32)
     global.get $__test_source_return_count
+  )
+"""
+
+TEST_OOB_EXPORTS = """  (func (export "test-oob-pointer") (result i32)
+    global.get $__test_pointer_3
+  )
+  (func (export "test-memory-pages") (result i32)
+    memory.size
   )
 """
 
@@ -327,6 +355,8 @@ def instrument(wat: str, boundary: str) -> str:
         "test-realloc-count",
         "test-release-count",
         "test-release-order",
+        "test-oob-pointer",
+        "test-memory-pages",
     ):
         if f'(export "{name}"' in wat:
             raise SystemExit(f"generated WAT already exports {name}")
@@ -337,6 +367,7 @@ def instrument(wat: str, boundary: str) -> str:
     if boundary in (
         "host-result-canonical-lowering",
         "host-result-allocation-failure",
+        "list-entry-first-allocation-oob",
     ):
         memory = memory_matches[0]
         memory_declaration = replace_once(
@@ -347,13 +378,14 @@ def instrument(wat: str, boundary: str) -> str:
         )
         wat = wat[: memory.start()] + memory_declaration + wat[memory.end() :]
         memory_matches = list(MEMORY_PATTERN.finditer(wat))
-        memory_position = memory_matches[0].start()
-        wat = (
-            wat[:memory_position]
-            + TEST_TRACE_IMPORT
-            + wat[memory_position:]
-        )
-        memory_matches = list(MEMORY_PATTERN.finditer(wat))
+        if boundary != "list-entry-first-allocation-oob":
+            memory_position = memory_matches[0].start()
+            wat = (
+                wat[:memory_position]
+                + TEST_TRACE_IMPORT
+                + wat[memory_position:]
+            )
+            memory_matches = list(MEMORY_PATTERN.finditer(wat))
     memory = memory_matches[0]
     wat = wat[: memory.end()] + TEST_GLOBALS + wat[memory.end() :]
 
@@ -369,6 +401,7 @@ def instrument(wat: str, boundary: str) -> str:
             in (
                 "host-result-canonical-lowering",
                 "host-result-allocation-failure",
+                "list-entry-first-allocation-oob",
             )
             else "",
             "source-return memory trace",
@@ -379,7 +412,12 @@ def instrument(wat: str, boundary: str) -> str:
             """    i32.const 3
     i32.const 0
     call $test-trace
-""",
+""" if boundary
+            in (
+                "host-result-canonical-lowering",
+                "host-result-allocation-failure",
+            )
+            else "",
             "source-return trace marker",
         )
     wat = replace_once(wat, PRODUCER_VALIDATION, replacement, "producer payload validation boundary")
@@ -400,12 +438,38 @@ def instrument(wat: str, boundary: str) -> str:
         third_allocation,
         "third allocation behavior",
     )
+    first_allocation = (
+        TEST_OOB_FIRST_ALLOCATION
+        if boundary == "list-entry-first-allocation-oob"
+        else ""
+    )
+    test_allocator = replace_once(
+        test_allocator,
+        "__TEST_FIRST_ALLOCATION__",
+        first_allocation,
+        "first allocation behavior",
+    )
+    trace_request = ""
+    test_allocator = replace_once(
+        test_allocator,
+        "__TEST_TRACE_REQUEST__",
+        trace_request,
+        "allocator request trace",
+    )
+    trace_release = ""
+    test_allocator = replace_once(
+        test_allocator,
+        "__TEST_TRACE_RELEASE__",
+        trace_release,
+        "allocator release trace",
+    )
     record_call = (
         "call $test-record-allocator-state"
         if boundary
         in (
             "host-result-canonical-lowering",
             "host-result-allocation-failure",
+            "list-entry-first-allocation-oob",
         )
         else ""
     )
@@ -423,21 +487,41 @@ def instrument(wat: str, boundary: str) -> str:
         )
 
     probe = TEST_PROBE if boundary == "payload-validation" else ""
+    extra_exports = (
+        TEST_OOB_EXPORTS
+        if boundary == "list-entry-first-allocation-oob"
+        else ""
+    )
+    seed_free_block = (
+        ""
+        if boundary == "list-entry-first-allocation-oob"
+        else TEST_SEED_FREE_BLOCK
+    )
     if boundary in (
         "host-result-canonical-lowering",
         "host-result-allocation-failure",
+        "list-entry-first-allocation-oob",
     ):
         wat = (
             wat[:-1]
             + TEST_TRACE_MEMORY_WRITER
             + test_allocator
             + probe
-            + TEST_SEED_FREE_BLOCK
+            + seed_free_block
             + TEST_EXPORTS
+            + extra_exports
             + ")\n"
         )
     else:
-        wat = wat[:-1] + test_allocator + probe + TEST_SEED_FREE_BLOCK + TEST_EXPORTS + ")\n"
+        wat = (
+            wat[:-1]
+            + test_allocator
+            + probe
+            + seed_free_block
+            + TEST_EXPORTS
+            + extra_exports
+            + ")\n"
+        )
     return wat
 
 
@@ -449,6 +533,7 @@ def main() -> None:
             "payload-validation",
             "host-result-canonical-lowering",
             "host-result-allocation-failure",
+            "list-entry-first-allocation-oob",
         ),
         default="payload-validation",
     )

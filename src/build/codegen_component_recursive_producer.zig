@@ -21,6 +21,7 @@ const wit_fixtures = [_]WitFixture{
     .{ .world = "recursive-producer", .source_member = "make-entry", .element = "entry", .source = @embedFile("recursive_producer.wit") },
     .{ .world = "recursive-producer-scalar", .source_member = "make-value", .element = "u32", .source = @embedFile("recursive_producer_scalar.wit") },
     .{ .world = "recursive-producer-tuple-list", .source_member = "make-values", .element = "tuple<u64,list<u32>>", .source = @embedFile("recursive_producer_tuple_list.wit") },
+    .{ .world = "recursive-producer-list-entry", .source_member = "make-entry", .element = "list-entry", .source = @embedFile("recursive_producer_list_entry.wit") },
 };
 const expected_descriptor_hash = "055f2a97788ddb59f12a4d6986748c2dc800aef054d200e02850f6f9e5d3c533";
 
@@ -70,6 +71,10 @@ pub fn analyze(
     };
     const wit_source = select_wit(descriptor, shape) orelse return error.UnsupportedP3RecursiveProducer;
     const recursive_payload = descriptor.canonical.recursive_payload orelse return error.UnsupportedP3RecursiveProducer;
+    p3_async_manifest.validate_recursive_payload_canonical(allocator, &recursive_payload) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return error.UnsupportedP3RecursiveProducer,
+    };
     const source_result = source_signature_result(tokens, source.signature_open) orelse return error.UnsupportedP3RecursiveProducer;
     if (count_host_bindings(tokens) != 2 or
         !std.mem.eql(u8, source.locator, shape.producer.source_module) or
@@ -887,4 +892,155 @@ test "recursive producer admits distinct measured scalar and aggregate descripto
         try std.testing.expectEqual(@as(usize, case[3]), plan.value_plan.linear_assets.len);
         try std.testing.expectEqual(@as(usize, case[4]), plan.value_plan.resources.len);
     }
+}
+
+test "recursive producer admits the registered ListEntry shape" {
+    const tokens = try lexer.tokenize(std.testing.allocator, @embedFile("test/check/800_recursive_producer_list_entry.do"));
+    defer std.testing.allocator.free(tokens);
+    var registry = try p3_async_manifest.Registry.load(std.testing.allocator, @embedFile("p3_async_registry.json"));
+    defer registry.deinit(std.testing.allocator);
+    var plan = try analyze(std.testing.allocator, tokens, registry);
+    defer plan.deinit();
+
+    try std.testing.expectEqual(wit_abi_types.AbiTypeKind.record, plan.source_type.kind());
+    try std.testing.expectEqual(@as(?usize, 2), plan.source_type.record_field_count());
+    const values = plan.source_type.record_field_at(0) orelse return error.TestUnexpectedResult;
+    const ticket = plan.source_type.record_field_at(1) orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqualStrings("values", values.name);
+    try std.testing.expectEqual(wit_abi_types.AbiTypeKind.list, values.value.kind());
+    try std.testing.expectEqualStrings("ticket", ticket.name);
+    try std.testing.expectEqual(wit_abi_types.AbiTypeKind.resource, ticket.value.kind());
+    try std.testing.expectEqual(wit_abi_types.ResourceMode.own, ticket.value.resource_mode().?);
+    try std.testing.expectEqual(@as(usize, 1), plan.value_plan.linear_assets.len);
+    try std.testing.expectEqual(value_plan.LinearAssetKind.list, plan.value_plan.linear_assets[0].kind);
+    try std.testing.expectEqual(@as(usize, 1), plan.value_plan.resources.len);
+    try std.testing.expectEqual(wit_abi_types.ResourceMode.own, plan.value_plan.resources[0].mode);
+    try std.testing.expectEqualStrings("ticket", plan.value_plan.resources[0].type_name);
+
+    try std.testing.expect(plan.measured.layout == .record);
+    const record = plan.measured.layout.record;
+    try std.testing.expectEqual(@as(u32, 12), record.byte_size);
+    try std.testing.expectEqual(@as(u32, 4), record.alignment);
+    try std.testing.expectEqual(@as(usize, 2), record.fields.len);
+    try std.testing.expectEqual(@as(u32, 0), record.fields[0].offset);
+    try std.testing.expectEqual(@as(u32, 8), record.fields[1].offset);
+
+    try std.testing.expect(plan.measured.children[0].layout == .list);
+    const list = plan.measured.children[0].layout.list;
+    const expected_lengths = [_]u32{ 0, 1, 2, 3 };
+    try std.testing.expectEqual(@as(u32, 0), list.pointer_offset);
+    try std.testing.expectEqual(@as(u32, 4), list.length_offset);
+    try std.testing.expectEqual(@as(u32, 4), list.element_byte_size);
+    try std.testing.expectEqual(@as(u32, 4), list.element_alignment);
+    try std.testing.expectEqual(@as(u32, 4), list.element_stride);
+    try std.testing.expectEqual(@as(u32, 3), list.capacity);
+    try std.testing.expectEqualSlices(u32, expected_lengths[0..], list.accepted_lengths);
+    try std.testing.expectEqual(@as(u32, 1), plan.descriptor.canonical.producer.?.stream_capacity);
+    try std.testing.expectEqual(@as(usize, 1), plan.ownership.leaves.len);
+    try std.testing.expectEqual(@as(u32, 8), plan.ownership.leaves[0].handle_offset);
+    try std.testing.expectEqualStrings("[resource-drop]ticket", plan.ownership.leaves[0].drop_import);
+    try std.testing.expectEqualStrings("aeb5ad95b570f8e46d40221d575282b7dc36f93832d086b12ad0326009dee2ba", plan.descriptor.wit_sha256.?);
+}
+
+test "recursive producer rejects ListEntry descriptor and source drift" {
+    const source = @embedFile("test/check/800_recursive_producer_list_entry.do");
+    var registry = try p3_async_manifest.Registry.load(std.testing.allocator, @embedFile("p3_async_registry.json"));
+    defer registry.deinit(std.testing.allocator);
+    const descriptor_index = for (registry.descriptors, 0..) |descriptor, index| {
+        if (std.mem.eql(u8, descriptor.locator, "do:recursive-producer-list-entry@0.1.0") and
+            std.mem.eql(u8, descriptor.member, "consume-via-stream")) break index;
+    } else return error.TestUnexpectedResult;
+    const original = registry.descriptors[descriptor_index];
+
+    {
+        var wrong_hash = original;
+        wrong_hash.wit_sha256 = "0000000000000000000000000000000000000000000000000000000000000000";
+        registry.descriptors[descriptor_index] = wrong_hash;
+        defer registry.descriptors[descriptor_index] = original;
+        try expect_rejected_producer_source(source, registry);
+    }
+
+    {
+        var wrong_record = original;
+        var canonical = original.canonical;
+        var payload = canonical.recursive_payload.?;
+        var measured = payload.measured;
+        var record = measured.layout.record;
+        var record_fields = [_]wit_abi_layout.FieldMeasurement{
+            record.fields[0],
+            record.fields[1],
+        };
+        record_fields[0].offset = 4;
+        record.fields = &record_fields;
+        measured.layout = .{ .record = record };
+        payload.measured = measured;
+        canonical.recursive_payload = payload;
+        wrong_record.canonical = canonical;
+        registry.descriptors[descriptor_index] = wrong_record;
+        defer registry.descriptors[descriptor_index] = original;
+        try expect_rejected_producer_source(source, registry);
+    }
+
+    {
+        var wrong_list = original;
+        var canonical = original.canonical;
+        var payload = canonical.recursive_payload.?;
+        var measured_children = [_]marshal_types.MeasuredNode{
+            payload.measured.children[0],
+            payload.measured.children[1],
+        };
+        var list = measured_children[0].layout.list;
+        list.element_stride = 2;
+        measured_children[0].layout = .{ .list = list };
+        payload.measured.children = &measured_children;
+        canonical.recursive_payload = payload;
+        wrong_list.canonical = canonical;
+        registry.descriptors[descriptor_index] = wrong_list;
+        defer registry.descriptors[descriptor_index] = original;
+        try expect_rejected_producer_source(source, registry);
+    }
+
+    {
+        var missing_ownership = original;
+        var canonical = original.canonical;
+        var payload = canonical.recursive_payload.?;
+        payload.resource_actions = &.{};
+        canonical.recursive_payload = payload;
+        missing_ownership.canonical = canonical;
+        registry.descriptors[descriptor_index] = missing_ownership;
+        defer registry.descriptors[descriptor_index] = original;
+        try expect_rejected_producer_source(source, registry);
+    }
+
+    {
+        var borrowed_resource = try wit_abi_types.AbiType.resource(std.testing.allocator, "ticket", .borrow);
+        defer borrowed_resource.deinit();
+        const original_payload = original.canonical.recursive_payload.?;
+        const values_field = original_payload.source_type.record_field_at(0) orelse return error.TestUnexpectedResult;
+        const borrowed_fields = [_]wit_abi_types.FieldSpec{
+            .{ .name = values_field.name, .value = values_field.value },
+            .{ .name = "ticket", .value = &borrowed_resource },
+        };
+        var borrowed_source_type = try wit_abi_types.AbiType.record(std.testing.allocator, &borrowed_fields);
+        defer borrowed_source_type.deinit();
+        var borrowed_descriptor = original;
+        var canonical = original.canonical;
+        var payload = canonical.recursive_payload.?;
+        payload.source_type = borrowed_source_type;
+        canonical.recursive_payload = payload;
+        borrowed_descriptor.canonical = canonical;
+        registry.descriptors[descriptor_index] = borrowed_descriptor;
+        defer registry.descriptors[descriptor_index] = original;
+        try expect_rejected_producer_source(source, registry);
+    }
+
+    const wrong_source_type = try std.mem.replaceOwned(
+        u8,
+        std.testing.allocator,
+        source,
+        "-> ListEntry",
+        "-> [u32]",
+    );
+    defer std.testing.allocator.free(wrong_source_type);
+    try expect_rejected_producer_source(wrong_source_type, registry);
 }
