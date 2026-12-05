@@ -19,6 +19,7 @@ TEST_GLOBALS = """  (global $__test_realloc_count (mut i32) (i32.const 0))
   (global $__test_pointer_1 (mut i32) (i32.const 0))
   (global $__test_pointer_2 (mut i32) (i32.const 0))
   (global $__test_pointer_3 (mut i32) (i32.const 0))
+  (global $__test_seed_pointer (mut i32) (i32.const 0))
   (global $__test_source_return_count (mut i32) (i32.const 0))
 """
 
@@ -27,7 +28,7 @@ TEST_TRACE_MEMORY_WRITER = """  (func $test-record-allocator-state
     memory.size
     i32.const 65536
     i32.mul
-    i32.const 32
+    i32.const 36
     i32.sub
     local.set $base
     local.get $base
@@ -52,8 +53,50 @@ TEST_TRACE_MEMORY_WRITER = """  (func $test-record-allocator-state
     global.get $__test_source_return_count
     i32.store offset=24
     local.get $base
-    i32.const 0x52505244
+    global.get $__test_seed_pointer
     i32.store offset=28
+    local.get $base
+    i32.const 0x52505244
+    i32.store offset=32
+  )
+"""
+
+TEST_OOB_THIRD_ALLOCATION = """        memory.size
+        i32.const 65536
+        i32.mul
+        i32.const 4
+        i32.add
+        local.tee $ptr
+        global.set $__test_pointer_3
+        __TEST_RECORD_OOB__
+        local.get $ptr
+        return
+"""
+
+TEST_GROWTH_FAILURE_THIRD_ALLOCATION = """        call $test-record-allocator-state
+        local.get $old
+        local.get $old-size
+        local.get $align
+        i32.const 131072
+        call $cabi-realloc-original
+        return
+"""
+
+TEST_SEED_FREE_BLOCK = """  (func (export "test-seed-free-block")
+    (local $ptr i32)
+    i32.const 0
+    i32.const 0
+    i32.const 4
+    i32.const 64
+    call $cabi-realloc-original
+    local.tee $ptr
+    global.set $__test_seed_pointer
+    local.get $ptr
+    i32.const 64
+    i32.const 4
+    i32.const 0
+    call $cabi-realloc-original
+    drop
   )
 """
 
@@ -123,16 +166,7 @@ TEST_ALLOCATOR = """  (func $cabi-realloc (export "cabi_realloc") (type $cabi-re
       i32.const 3
       i32.eq
       if
-        memory.size
-        i32.const 65536
-        i32.mul
-        i32.const 4
-        i32.add
-        local.tee $ptr
-        global.set $__test_pointer_3
-        __TEST_RECORD_OOB__
-        local.get $ptr
-        return
+__TEST_THIRD_ALLOCATION__
       end
       local.get $old
       local.get $old-size
@@ -193,10 +227,13 @@ TEST_PROBE = """  (func $test-allocator-span-valid (result i32)
   )
 """
 
-PRODUCER_VALIDATION = """    local.get $frame
+PRODUCER_VALIDATION = """    call $host-result-allocation-begin
+    local.get $mode
+    local.get $frame
     i32.const 64
     i32.add
     call $make-entry
+    call $host-result-allocation-commit
     local.get $frame
     i32.const 20
     i32.add
@@ -208,10 +245,13 @@ PRODUCER_VALIDATION = """    local.get $frame
     call $validate-payload
 """
 
-PRODUCER_VALIDATION_WITH_TEST_PROBE = """    local.get $frame
+PRODUCER_VALIDATION_WITH_TEST_PROBE = """    call $host-result-allocation-begin
+    local.get $mode
+    local.get $frame
     i32.const 64
     i32.add
     call $make-entry
+    call $host-result-allocation-commit
     global.get $__test_source_return_count
     i32.const 1
     i32.add
@@ -233,10 +273,13 @@ PRODUCER_VALIDATION_WITH_TEST_PROBE = """    local.get $frame
     call $validate-payload
 """
 
-PRODUCER_VALIDATION_WITHOUT_TEST_PROBE = """    local.get $frame
+PRODUCER_VALIDATION_WITHOUT_TEST_PROBE = """    call $host-result-allocation-begin
+    local.get $mode
+    local.get $frame
     i32.const 64
     i32.add
     call $make-entry
+    call $host-result-allocation-commit
     global.get $__test_source_return_count
     i32.const 1
     i32.add
@@ -291,7 +334,10 @@ def instrument(wat: str, boundary: str) -> str:
     memory_matches = list(MEMORY_PATTERN.finditer(wat))
     if len(memory_matches) != 1:
         raise SystemExit(f"expected exactly one exported memory declaration, found {len(memory_matches)}")
-    if boundary == "host-result-canonical-lowering":
+    if boundary in (
+        "host-result-canonical-lowering",
+        "host-result-allocation-failure",
+    ):
         memory = memory_matches[0]
         memory_declaration = replace_once(
             memory.group(),
@@ -319,7 +365,11 @@ def instrument(wat: str, boundary: str) -> str:
             replacement,
             "__TEST_RECORD_SOURCE_RETURN__",
             "call $test-record-allocator-state"
-            if boundary == "host-result-canonical-lowering"
+            if boundary
+            in (
+                "host-result-canonical-lowering",
+                "host-result-allocation-failure",
+            )
             else "",
             "source-return memory trace",
         )
@@ -339,23 +389,55 @@ def instrument(wat: str, boundary: str) -> str:
         raise SystemExit("generated core WAT does not end with a module delimiter")
     wat = wat.rstrip()
     test_allocator = TEST_ALLOCATOR
+    third_allocation = (
+        TEST_GROWTH_FAILURE_THIRD_ALLOCATION
+        if boundary == "host-result-allocation-failure"
+        else TEST_OOB_THIRD_ALLOCATION
+    )
+    test_allocator = replace_once(
+        test_allocator,
+        "__TEST_THIRD_ALLOCATION__",
+        third_allocation,
+        "third allocation behavior",
+    )
     record_call = (
         "call $test-record-allocator-state"
-        if boundary == "host-result-canonical-lowering"
+        if boundary
+        in (
+            "host-result-canonical-lowering",
+            "host-result-allocation-failure",
+        )
         else ""
     )
     for marker, description in (
         ("__TEST_RECORD_RELEASE__", "allocator release memory trace"),
-        ("__TEST_RECORD_OOB__", "third allocation memory trace"),
         ("__TEST_RECORD_VALID_ALLOCATION__", "valid allocation memory trace"),
     ):
         test_allocator = replace_once(test_allocator, marker, record_call, description)
+    if boundary != "host-result-allocation-failure":
+        test_allocator = replace_once(
+            test_allocator,
+            "__TEST_RECORD_OOB__",
+            record_call,
+            "third allocation memory trace",
+        )
 
     probe = TEST_PROBE if boundary == "payload-validation" else ""
-    if boundary == "host-result-canonical-lowering":
-        wat = wat[:-1] + TEST_TRACE_MEMORY_WRITER + test_allocator + probe + TEST_EXPORTS + ")\n"
+    if boundary in (
+        "host-result-canonical-lowering",
+        "host-result-allocation-failure",
+    ):
+        wat = (
+            wat[:-1]
+            + TEST_TRACE_MEMORY_WRITER
+            + test_allocator
+            + probe
+            + TEST_SEED_FREE_BLOCK
+            + TEST_EXPORTS
+            + ")\n"
+        )
     else:
-        wat = wat[:-1] + test_allocator + probe + TEST_EXPORTS + ")\n"
+        wat = wat[:-1] + test_allocator + probe + TEST_SEED_FREE_BLOCK + TEST_EXPORTS + ")\n"
     return wat
 
 
@@ -363,7 +445,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--boundary",
-        choices=("payload-validation", "host-result-canonical-lowering"),
+        choices=(
+            "payload-validation",
+            "host-result-canonical-lowering",
+            "host-result-allocation-failure",
+        ),
         default="payload-validation",
     )
     parser.add_argument("input", type=Path)

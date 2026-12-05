@@ -7,6 +7,7 @@ use std::mem::size_of;
 use std::path::Path;
 use std::pin::Pin;
 use std::ptr::{copy_nonoverlapping, write_bytes};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::{Context as TaskContext, Poll};
 use wasmtime::component::{
@@ -21,7 +22,7 @@ const SINK_INSTANCE: &str = "do:recursive-producer/sink@0.1.0";
 const TEST_TRACE_INSTANCE: &str = "do:recursive-producer/test-trace@0.1.0";
 const TEST_ALLOCATOR_MEMORY_BYTES: usize = 3 * 65_536;
 const TEST_MEMORY_PAGE_BYTES: usize = 65_536;
-const TEST_TRACE_WORD_COUNT: usize = 8;
+const TEST_TRACE_WORD_COUNT: usize = 9;
 const TEST_TRACE_BYTES: usize = TEST_TRACE_WORD_COUNT * size_of::<u32>();
 const TEST_TRACE_MAGIC: u32 = 0x5250_5244;
 const SCALAR_SOURCE_INSTANCE: &str = "do:recursive-producer-scalar/source@0.1.0";
@@ -36,6 +37,15 @@ type HostGateReceivers = Arc<Mutex<VecDeque<oneshot::Receiver<()>>>>;
 
 pub struct Ticket {
     seed: u32,
+    host_drop_probe: Option<Arc<AtomicUsize>>,
+}
+
+impl Drop for Ticket {
+    fn drop(&mut self) {
+        if let Some(probe) = &self.host_drop_probe {
+            probe.fetch_add(1, Ordering::SeqCst);
+        }
+    }
 }
 
 #[derive(
@@ -430,6 +440,7 @@ struct TestAllocatorMemoryTrace {
     release_order: u32,
     pointers: [u32; 3],
     source_return_count: u32,
+    seed_pointer: u32,
 }
 
 impl Default for TestMemoryCreator {
@@ -482,7 +493,8 @@ impl TestMemoryCreator {
             read_memory_word(bytes, trace_start + 5 * size_of::<u32>())?,
         ];
         let source_return_count = read_memory_word(bytes, trace_start + 6 * size_of::<u32>())?;
-        let trace_magic = read_memory_word(bytes, trace_start + 7 * size_of::<u32>())?;
+        let seed_pointer = read_memory_word(bytes, trace_start + 7 * size_of::<u32>())?;
+        let trace_magic = read_memory_word(bytes, trace_start + 8 * size_of::<u32>())?;
         if trace_magic != TEST_TRACE_MAGIC {
             bail!(
                 "test allocator memory trace marker mismatch expected=0x{TEST_TRACE_MAGIC:x} actual=0x{trace_magic:x} memory={memory:?}"
@@ -501,6 +513,7 @@ impl TestMemoryCreator {
             release_order,
             pointers,
             source_return_count,
+            seed_pointer,
         })
     }
 
@@ -1086,6 +1099,7 @@ fn install_source(
     linker: &mut Linker<State>,
     stats: Arc<Mutex<Stats>>,
     case: Case,
+    host_drop_probe: Option<Arc<AtomicUsize>>,
 ) -> wasmtime::Result<()> {
     let mut source = linker.instance(SOURCE_INSTANCE)?;
     source.func_wrap("make-entry", move |mut store, (mode,): (u32,)| {
@@ -1118,6 +1132,7 @@ fn install_source(
                 Case::Repeat => 888,
                 Case::Invalid => 0,
             },
+            host_drop_probe: host_drop_probe.clone(),
         })?;
         stats
             .lock()
@@ -1406,13 +1421,14 @@ async fn run_tuple_list(component_path: &Path, case: TupleListCase) -> Result<()
 enum AllocatorFailureSurface {
     PayloadSpanValidation,
     HostResultCanonicalLowering,
+    HostResultAllocationFailure,
 }
 
 impl AllocatorFailureSurface {
     fn case(self) -> Case {
         match self {
             Self::PayloadSpanValidation => Case::AllocatorFailure,
-            Self::HostResultCanonicalLowering => Case::Ready,
+            Self::HostResultCanonicalLowering | Self::HostResultAllocationFailure => Case::Ready,
         }
     }
 
@@ -1420,6 +1436,7 @@ impl AllocatorFailureSurface {
         match self {
             Self::PayloadSpanValidation => "allocator-failure",
             Self::HostResultCanonicalLowering => "host-lowering-failure",
+            Self::HostResultAllocationFailure => "host-result-allocation-failure",
         }
     }
 
@@ -1427,13 +1444,14 @@ impl AllocatorFailureSurface {
         match self {
             Self::PayloadSpanValidation => "payload-span-validation",
             Self::HostResultCanonicalLowering => "host-result-canonical-lowering",
+            Self::HostResultAllocationFailure => "host-result-allocation",
         }
     }
 
     fn expected_source_return_count(self) -> u32 {
         match self {
             Self::PayloadSpanValidation => 1,
-            Self::HostResultCanonicalLowering => 0,
+            Self::HostResultCanonicalLowering | Self::HostResultAllocationFailure => 0,
         }
     }
 }
@@ -1442,8 +1460,12 @@ async fn run_allocator_failure(
     component_path: &Path,
     surface: AllocatorFailureSurface,
 ) -> Result<()> {
-    let test_memory_creator = (surface == AllocatorFailureSurface::HostResultCanonicalLowering)
-        .then(TestMemoryCreator::default);
+    let has_test_memory = matches!(
+        surface,
+        AllocatorFailureSurface::HostResultCanonicalLowering
+            | AllocatorFailureSurface::HostResultAllocationFailure
+    );
+    let test_memory_creator = has_test_memory.then(TestMemoryCreator::default);
     let memory_creator = test_memory_creator
         .as_ref()
         .map(|creator| Arc::new(creator.clone()) as Arc<dyn MemoryCreator>);
@@ -1451,12 +1473,19 @@ async fn run_allocator_failure(
     let component = map_wasmtime(Component::from_file(&engine, component_path))
         .with_context(|| format!("load component {}", component_path.display()))?;
     let stats = Arc::new(Mutex::new(Stats::default()));
+    let host_drop_probe = matches!(
+        surface,
+        AllocatorFailureSurface::HostResultCanonicalLowering
+            | AllocatorFailureSurface::HostResultAllocationFailure
+    )
+    .then(|| Arc::new(AtomicUsize::new(0)));
     let mut linker: Linker<State> = Linker::new(&engine);
     map_wasmtime(install_types(&mut linker, Arc::clone(&stats)))?;
     map_wasmtime(install_source(
         &mut linker,
         Arc::clone(&stats),
         surface.case(),
+        host_drop_probe.clone(),
     ))?;
     map_wasmtime(install_sink(
         &mut linker,
@@ -1465,7 +1494,7 @@ async fn run_allocator_failure(
         Arc::new(Mutex::new(VecDeque::new())),
     ))?;
     let trace_events = Arc::new(Mutex::new(Vec::new()));
-    if surface == AllocatorFailureSurface::HostResultCanonicalLowering {
+    if has_test_memory {
         map_wasmtime(install_test_allocator_trace(
             &mut linker,
             Arc::clone(&trace_events),
@@ -1498,6 +1527,12 @@ async fn run_allocator_failure(
         instance.get_typed_func::<(), (u32,)>(&mut store, "test-source-return-count"),
     )?;
 
+    if surface == AllocatorFailureSurface::HostResultAllocationFailure {
+        let seed_free_block =
+            map_wasmtime(instance.get_typed_func::<(), ()>(&mut store, "test-seed-free-block"))?;
+        map_wasmtime(seed_free_block.call_async(&mut store, ()).await)?;
+    }
+
     let (frame_allocator_safe,) =
         map_wasmtime(frame_allocator_safe.call_async(&mut store, ()).await)?;
     if !frame_allocator_safe {
@@ -1512,10 +1547,15 @@ async fn run_allocator_failure(
         Ok(Err(error)) => Some(format!("{error:#}")),
         Ok(Ok(_)) => None,
     };
-    let host_error_matches = surface != AllocatorFailureSurface::HostResultCanonicalLowering
-        || invocation_error
+    let host_error_matches = match surface {
+        AllocatorFailureSurface::PayloadSpanValidation => true,
+        AllocatorFailureSurface::HostResultCanonicalLowering => invocation_error
             .as_deref()
-            .is_some_and(|message| message.contains("beyond end of memory"));
+            .is_some_and(|message| message.contains("beyond end of memory")),
+        AllocatorFailureSurface::HostResultAllocationFailure => invocation_error
+            .as_deref()
+            .is_some_and(|message| message.contains("unreachable")),
+    };
     let (result_label, host_error) = match (surface, invocation) {
         (
             AllocatorFailureSurface::PayloadSpanValidation,
@@ -1535,6 +1575,14 @@ async fn run_allocator_failure(
         (AllocatorFailureSurface::HostResultCanonicalLowering, Ok(Ok((result,)))) => {
             bail!("expected host-result canonical lowering to fail, got {result:?}")
         }
+        (AllocatorFailureSurface::HostResultAllocationFailure, Err(_))
+        | (AllocatorFailureSurface::HostResultAllocationFailure, Ok(Err(_))) => (
+            "Err(Wasmtime)",
+            host_error_matches.then_some("allocator-memory-grow-failure"),
+        ),
+        (AllocatorFailureSurface::HostResultAllocationFailure, Ok(Ok((result,)))) => {
+            bail!("expected host-result allocation to fail inside cabi_realloc, got {result:?}")
+        }
         (_, Err(error)) => bail!("{} invocation failed: {error:#}", surface.runner_label()),
     };
 
@@ -1544,7 +1592,8 @@ async fn run_allocator_failure(
         .clone();
     let memory_trace = match surface {
         AllocatorFailureSurface::PayloadSpanValidation => None,
-        AllocatorFailureSurface::HostResultCanonicalLowering => Some(
+        AllocatorFailureSurface::HostResultCanonicalLowering
+        | AllocatorFailureSurface::HostResultAllocationFailure => Some(
             test_memory_creator
                 .as_ref()
                 .context("host-result failure has no test memory creator")?
@@ -1562,6 +1611,7 @@ async fn run_allocator_failure(
         oob_pointer,
         valid_oob_pointer,
         source_trace_matches_marker,
+        seed_block_reused,
         valid_prior_spans_allocated,
         valid_prior_spans_released,
     ) = match surface {
@@ -1591,8 +1641,9 @@ async fn run_allocator_failure(
                 release_order,
                 source_return_count,
                 None,
+                Some(true),
                 true,
-                true,
+                false,
                 valid_prior_spans_allocated,
                 valid_prior_spans_released,
             )
@@ -1628,8 +1679,46 @@ async fn run_allocator_failure(
                 trace.release_order,
                 source_return_count,
                 Some(oob_pointer),
-                valid_oob_pointer,
+                Some(valid_oob_pointer),
                 source_trace_matches_marker,
+                false,
+                valid_prior_spans_allocated,
+                valid_prior_spans_released,
+            )
+        }
+        AllocatorFailureSurface::HostResultAllocationFailure => {
+            let trace = memory_trace
+                .as_ref()
+                .context("host-result allocation failure did not produce an allocator trace")?;
+            let [first, second, _failed_pointer] = trace.pointers;
+            let host_source_return_count = u32::try_from(
+                trace_events
+                    .iter()
+                    .filter(|event| **event == TestAllocatorEvent::SourceReturned)
+                    .count(),
+            )
+            .context("test allocator source-return event count exceeds u32")?;
+            let source_return_count = trace.source_return_count;
+            let source_trace_matches_marker = trace_events
+                .iter()
+                .all(|event| *event == TestAllocatorEvent::SourceReturned)
+                && host_source_return_count == source_return_count;
+            let seed_block_reused = trace.seed_pointer != 0 && first == trace.seed_pointer;
+            let valid_prior_spans_allocated =
+                trace.allocation_count == 3 && seed_block_reused && second != 0 && second != first;
+            let valid_prior_spans_released = valid_prior_spans_allocated
+                && trace.release_count == 2
+                && trace.release_order == 0x21;
+            (
+                None,
+                trace.allocation_count,
+                trace.release_count,
+                trace.release_order,
+                source_return_count,
+                None,
+                None,
+                source_trace_matches_marker,
+                seed_block_reused,
                 valid_prior_spans_allocated,
                 valid_prior_spans_released,
             )
@@ -1640,39 +1729,51 @@ async fn run_allocator_failure(
         AllocatorFailureSurface::HostResultCanonicalLowering => {
             valid_prior_spans_allocated && allocator_releases == 0 && release_order == 0
         }
+        AllocatorFailureSurface::HostResultAllocationFailure => valid_prior_spans_released,
     };
     let snapshot = stats
         .lock()
         .expect("recursive producer allocator-failure stats mutex poisoned");
+    let source_calls = snapshot.source_calls;
+    let resource_created = snapshot.created;
+    let resource_drops = snapshot.resource_drops;
+    let sink_calls = snapshot.sink_calls;
     let table_empty = store.data().table.is_empty();
+    drop(snapshot);
+    drop(store);
+    let host_drop_count = host_drop_probe.map(|probe| probe.load(Ordering::SeqCst));
+    let host_drop_count_matches = !matches!(
+        surface,
+        AllocatorFailureSurface::HostResultCanonicalLowering
+            | AllocatorFailureSurface::HostResultAllocationFailure
+    ) || host_drop_count == Some(1);
     let source_return_count_matches = source_return_count == surface.expected_source_return_count();
     let resource_state_matches_observation = match surface {
-        AllocatorFailureSurface::PayloadSpanValidation => {
-            snapshot.resource_drops == 1 && table_empty
-        }
-        AllocatorFailureSurface::HostResultCanonicalLowering => {
-            snapshot.resource_drops == 0 && !table_empty
-        }
+        AllocatorFailureSurface::PayloadSpanValidation => resource_drops == 1 && table_empty,
+        AllocatorFailureSurface::HostResultCanonicalLowering => resource_drops == 0 && !table_empty,
+        AllocatorFailureSurface::HostResultAllocationFailure => resource_drops == 0 && !table_empty,
     };
-    if snapshot.source_calls != 1
-        || snapshot.created != 1
-        || snapshot.sink_calls != 0
+    let valid_oob_pointer_matches = valid_oob_pointer.unwrap_or(true);
+    if source_calls != 1
+        || resource_created != 1
+        || sink_calls != 0
         || !cleanup_state_matches_observation
-        || !valid_oob_pointer
+        || !valid_oob_pointer_matches
         || !host_error_matches
         || !source_return_count_matches
         || !source_trace_matches_marker
         || !resource_state_matches_observation
+        || !host_drop_count_matches
     {
         bail!(
-            "recursive producer allocator-failure mismatch surface={} result={} wasmtime-error={:?} source-calls={} resource-created={} resource-drops={} sink-calls={} source-return-count={} producer-counts={:?} allocator-requests={} allocator-releases={} release-order=0x{:x} oob-pointer={:?} valid-oob-pointer={} valid-prior-spans-allocated={} valid-prior-spans-released={} cleanup-state-matches-observation={} source-trace-matches-marker={} source-return-count-matches={} resource-state-matches-observation={} trace-events={:?} memory-trace={:?} table-empty={}",
+            "recursive producer allocator-failure mismatch surface={} result={} wasmtime-error={:?} source-calls={} resource-created={} resource-drops={} sink-calls={} source-return-count={} producer-counts={:?} allocator-requests={} allocator-releases={} release-order=0x{:x} oob-pointer={:?} valid-oob-pointer={:?} valid-prior-spans-allocated={} valid-prior-spans-released={} seed-block-reused={} cleanup-state-matches-observation={} source-trace-matches-marker={} source-return-count-matches={} resource-state-matches-observation={} host-drop-count={:?} host-drop-count-matches={} trace-events={:?} memory-trace={:?} table-empty={}",
             surface.label(),
             result_label,
             invocation_error,
-            snapshot.source_calls,
-            snapshot.created,
-            snapshot.resource_drops,
-            snapshot.sink_calls,
+            source_calls,
+            resource_created,
+            resource_drops,
+            sink_calls,
             source_return_count,
             producer_counts,
             allocator_requests,
@@ -1682,10 +1783,13 @@ async fn run_allocator_failure(
             valid_oob_pointer,
             valid_prior_spans_allocated,
             valid_prior_spans_released,
+            seed_block_reused,
             cleanup_state_matches_observation,
             source_trace_matches_marker,
             source_return_count_matches,
             resource_state_matches_observation,
+            host_drop_count,
+            host_drop_count_matches,
             trace_events,
             memory_trace,
             table_empty,
@@ -1703,26 +1807,38 @@ async fn run_allocator_failure(
     let oob_pointer_details = oob_pointer
         .map(|pointer| format!(" oob-pointer={pointer}"))
         .unwrap_or_default();
+    let valid_oob_pointer_details = valid_oob_pointer
+        .map(|valid| format!(" valid-oob-pointer={valid}"))
+        .unwrap_or_default();
+    let seed_block_reused_details = (surface
+        == AllocatorFailureSurface::HostResultAllocationFailure)
+        .then(|| format!(" seed-block-reused={seed_block_reused}"))
+        .unwrap_or_default();
+    let host_drop_count_details = host_drop_count
+        .map(|count| format!(" host-drop-count={count}"))
+        .unwrap_or_default();
     println!(
-        "case={} failure-surface={} result={}{} source-calls={} resource-created={} resource-drops={} sink-calls={}{} source-return-count={} allocator-requests={} allocator-releases={} release-order=0x{:x}{} valid-oob-pointer={} valid-prior-spans-allocated={} valid-prior-spans-released={} table-empty={}",
+        "case={} failure-surface={} result={}{} source-calls={} resource-created={} resource-drops={} sink-calls={}{} source-return-count={} allocator-requests={} allocator-releases={} release-order=0x{:x}{}{} valid-prior-spans-allocated={} valid-prior-spans-released={}{} table-empty={}{}",
         surface.runner_label(),
         surface.label(),
         result_label,
         host_error_details,
-        snapshot.source_calls,
-        snapshot.created,
-        snapshot.resource_drops,
-        snapshot.sink_calls,
+        source_calls,
+        resource_created,
+        resource_drops,
+        sink_calls,
         producer_count_details,
         source_return_count,
         allocator_requests,
         allocator_releases,
         release_order,
         oob_pointer_details,
-        valid_oob_pointer,
+        valid_oob_pointer_details,
         valid_prior_spans_allocated,
         valid_prior_spans_released,
+        seed_block_reused_details,
         table_empty,
+        host_drop_count_details,
     );
     Ok(())
 }
@@ -1745,7 +1861,7 @@ async fn run(component_path: &Path, case: Case) -> Result<()> {
     let gate_receivers = Arc::new(Mutex::new(gate_receivers));
     let mut linker: Linker<State> = Linker::new(&engine);
     map_wasmtime(install_types(&mut linker, Arc::clone(&stats)))?;
-    map_wasmtime(install_source(&mut linker, Arc::clone(&stats), case))?;
+    map_wasmtime(install_source(&mut linker, Arc::clone(&stats), case, None))?;
     map_wasmtime(install_sink(
         &mut linker,
         Arc::clone(&stats),
@@ -1904,6 +2020,13 @@ fn main() -> Result<()> {
                 run_allocator_failure(
                     Path::new(&component_path),
                     AllocatorFailureSurface::HostResultCanonicalLowering,
+                )
+                .await
+            }
+            "host-result-allocation-failure" => {
+                run_allocator_failure(
+                    Path::new(&component_path),
+                    AllocatorFailureSurface::HostResultAllocationFailure,
                 )
                 .await
             }

@@ -1,6 +1,6 @@
 # Roadmap 执行状态
 
-更新时间: 2026-12-04
+更新时间: 2026-12-05
 
 **本文只保留当前状态与阻断。** 历史小任务勾选与逐条 gate 证据已从仓库移除; 追溯用 git 历史与 `CHANGELOG.md`。
 总规划: `doc/master_plan.md`。接手入口: `doc/start_here.md`。
@@ -476,7 +476,7 @@ async/resource lowering; inventory 仍为 `complete_rows=15 pending_rows=15`。
 `--p3-async-component` 下接受
 `ListEntry { values: list<u32>, ticket: own<Ticket> }` 与 capacity-one
 `stream<list-entry>`；WIT SHA-256 为
-`cf7d047069cd9b30066debc88ce8edc159c9d2a90a310e56e384bb42c19cd6eb`。
+`8feb303ff5150142314a3b8b0aab59c4ca1b177b3f2981eaaa68bed38470ea88`。
 record size/alignment 为 `12/4`，`values.ptr/len` offset 为 `0/4`，`ticket`
 offset 为 `8`，list stride/capacity 为 `4/3`，stream capacity 为 `1`；边界
 不暴露 Wasm GC reference。immutable `ProducerContract` 将 list backing
@@ -3620,3 +3620,17 @@ Task 61 验证了确定性的混合 list/map/record/tuple 同步 lower/lift 组�
 Task 62 的 G5c cutover gate 通过. 默认 GC gate 覆盖 89 个 fixture, ARC inventory 为 55 rows / 494 matches / 0 unclassified / 0 normal-route matches, production dependency closure 为 172 modules / 0 forbidden, migration inventory 为 15 complete / 0 pending. `./src/build/test/run_tests.sh` 的日志记录 32 个 integration cases 全部通过, Build Summary 为 14/14 steps succeeded.
 
 当前 producer 准入范围为三个 hash-pinned descriptor, source 表达式仅支持一个注册 source call 原样转发到注册 sink. 三项均通过 analyzer、Core Wasm 生成和 Component 验证. 20 个 Component/Wasmtime 场景覆盖嵌套 map/resource 生命周期、scalar 零值与高位值、tuple/list 空值与非空值, source-result payload-span failure, 以及 host-result canonical-lowering failure. Payload-span failure 在 source canonical lowering 完成后、producer validator 前注入第三次 fresh OOB allocation, 结果为 `Err(InvalidMode)`, 两个有效 span 按逆序释放, sink 未调用, resource 创建和释放各一次, ResourceTable 为空. Wasmtime 50.0.0 的 host-result failure 在第三次 realloc 返回越界指针时 trap, 两个有效 span 未释放, source resource 未 drop, sink 未调用, source-return marker 为零, ResourceTable 非空. 未注册或发生 hash、signature、layout、ownership drift 的输入, malformed 或 unmeasured layout, missing cleanup facts, 未支持的资源归属, 以及 producer transform、branch 和 unknown call 继续 fail-closed. 组合树证据限于测试中的确定性拓扑和四个深度, 不覆盖所有可能拓扑. Public ownership syntax、广义 borrowing、任意 producer expressions 和 cyclic type graphs 仍在范围之外.
+
+### 2026-12-05 Recursive producer rollback and Store disposal
+
+递归 producer Rust/Wasmtime gate 通过 21 个场景. Allocator-owned host-result failure 在三页固定 memory 上让第三次 test realloc 触发真实 `memory.grow` 失败. 第一块复用预置 free block, 第二块为 fresh allocation. 事务在 trap 前按逆序释放两块, `release-order=0x21`; source-return marker 和 sink calls 都为零. Trap 时 `ResourceTable` 非空且 guest WIT destructor count 为零. Store 销毁后 host Rust `Drop` 恰好一次.
+
+Malformed host-result OOB 仍独立验证 Wasmtime 50.0.0 的 post-realloc span validation. 第三次 realloc 返回 memory end 之后 4 bytes, 两个此前有效 span 在 trap 前未释放, source-return marker 和 sink calls 为零, guest WIT destructor count 为零, Trap 时 `ResourceTable` 非空. 新增的 disposal probe 确认 Store 销毁后 host Rust `Drop` 恰好一次.
+
+`./src/build/test/run_tests.sh` 通过 32 个 integration cases, Build Summary 为 14/14 steps 和 69/69 tests succeeded. Rust formatter、shell syntax、Python AST 与 `git diff --check` 通过.
+
+### 2026-12-05 Approved next recursive producer shape
+
+下一项提案为 `ListEntry { values: list<u32>, ticket: own<Ticket> }`, 对应 registry 中的 `do:g6-2-owned-record-list-producer@0.1.0`, 当前 WIT SHA-256 为 `8feb303ff5150142314a3b8b0aab59c4ca1b177b3f2981eaaa68bed38470ea88`. Source `make-entry(u32) -> ListEntry` 一次返回完整聚合值, sink 接受 `stream<list-entry>`, 与当前递归 producer 的单 source-call passthrough 契约一致. 现有 Rust/Wasmtime gate 覆盖 10 种生命周期模式, 检查 list span release、exactly-once resource drops 和空 ResourceTable.
+
+已批准用独立 hash-pinned package `do:recursive-producer-list-entry@0.1.0` 把该精确 shape 接入 descriptor-driven recursive route, 保留既有 fixed-shape route. 设计记录在 `docs/superpowers/specs/2026-12-05-recursive-producer-list-entry-design.md`. 本阶段限于一条 list 和一个 owned resource field, 不扩大到 borrowed payload 或一般 async/resource lowering.

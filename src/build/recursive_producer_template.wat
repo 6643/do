@@ -61,8 +61,111 @@
   (global $frame-next (mut i32) (i32.const 1024))
   (global $frame-free-head (mut i32) (i32.const 0))
   (global $heap-next (mut i32) (i32.const 65536))
+  (global $host-result-allocation-active (mut i32) (i32.const 0))
+  (global $host-result-allocation-top (mut i32) (i32.const 0))
   (global $list-release-count (export "producer-list-release-count") (mut i32) (i32.const 0))
   (global $list-allocation-count (export "producer-list-allocation-count") (mut i32) (i32.const 0))
+
+  (func $host-result-allocation-begin
+    global.get $host-result-allocation-active
+    if unreachable end
+    i32.const 0
+    global.set $host-result-allocation-top
+    i32.const 1
+    global.set $host-result-allocation-active
+  )
+
+  (func $host-result-allocation-register (param $block i32)
+    global.get $host-result-allocation-active
+    if
+      local.get $block
+      global.get $host-result-allocation-top
+      i32.store offset=16
+      local.get $block
+      global.set $host-result-allocation-top
+      local.get $block
+      i32.const 2
+      i32.store offset=4
+    else
+      local.get $block
+      i32.const 0
+      i32.store offset=16
+      local.get $block
+      i32.const 1
+      i32.store offset=4
+    end
+  )
+
+  (func $host-result-allocation-commit
+    (local $block i32) (local $previous i32)
+    global.get $host-result-allocation-active
+    i32.eqz
+    if unreachable end
+    global.get $host-result-allocation-top
+    local.set $block
+    (block $commit-done
+      (loop $commit-next
+        local.get $block
+        i32.eqz
+        br_if $commit-done
+        local.get $block
+        i32.load offset=16
+        local.set $previous
+        local.get $block
+        i32.const 1
+        i32.store offset=4
+        local.get $block
+        i32.const 0
+        i32.store offset=16
+        local.get $previous
+        local.set $block
+        br $commit-next
+      )
+    )
+    i32.const 0
+    global.set $host-result-allocation-top
+    i32.const 0
+    global.set $host-result-allocation-active
+  )
+
+  (func $host-result-allocation-rollback
+    (local $block i32) (local $previous i32)
+    global.get $host-result-allocation-active
+    i32.eqz
+    if unreachable end
+    i32.const 0
+    global.set $host-result-allocation-active
+    global.get $host-result-allocation-top
+    local.set $block
+    i32.const 0
+    global.set $host-result-allocation-top
+    (block $rollback-done
+      (loop $rollback-next
+        local.get $block
+        i32.eqz
+        br_if $rollback-done
+        local.get $block
+        i32.load offset=16
+        local.set $previous
+        local.get $block
+        i32.const 0
+        i32.store offset=16
+        local.get $block
+        i32.load offset=8
+        local.get $block
+        i32.add
+        local.get $block
+        i32.load offset=12
+        i32.const 1
+        i32.const 0
+        call $cabi-realloc
+        drop
+        local.get $previous
+        local.set $block
+        br $rollback-next
+      )
+    )
+  )
 
   ;; Frame: 0 result tag, 4 result payload, 8 waitable set, 12 readable,
   ;; 16 writable, 20 record ownership state, 32 sink subtask,
@@ -497,7 +600,9 @@
       i32.const -1
       return
     end
+    call $host-result-allocation-begin
 @RECEIVE@
+    call $host-result-allocation-commit
     local.get $frame
     i32.const 20
     i32.add
@@ -899,7 +1004,7 @@
         return
       end
 
-      ;; Each block stores total size, live state, payload offset, and request size.
+      ;; Each block stores total size, state, payload offset, request size, and transaction link.
       ;; Reuse a freed block when its original capacity fits this aligned request.
       i32.const 65536
       local.set $block
@@ -914,7 +1019,7 @@
           i32.eqz
           if
             local.get $block
-            i32.const 16
+            i32.const 20
             i32.add
             local.get $align
             i32.const 1
@@ -937,14 +1042,13 @@
             i32.le_u
             if
               local.get $block
-              i32.const 1
-              i32.store offset=4
-              local.get $block
               local.get $offset
               i32.store offset=8
               local.get $block
               local.get $size
               i32.store offset=12
+              local.get $block
+              call $host-result-allocation-register
               global.get $list-allocation-count
               i32.const 1
               i32.add
@@ -966,7 +1070,7 @@
       global.get $heap-next
       local.set $block
       local.get $block
-      i32.const 16
+      i32.const 20
       i32.add
       local.get $align
       i32.const 1
@@ -1007,7 +1111,11 @@
         memory.grow
         i32.const -1
         i32.eq
-        if unreachable end
+        if
+          global.get $host-result-allocation-active
+          if call $host-result-allocation-rollback end
+          unreachable
+        end
       end
       local.get $block
       local.get $end
@@ -1015,14 +1123,13 @@
       i32.sub
       i32.store
       local.get $block
-      i32.const 1
-      i32.store offset=4
-      local.get $block
       local.get $offset
       i32.store offset=8
       local.get $block
       local.get $size
       i32.store offset=12
+      local.get $block
+      call $host-result-allocation-register
       local.get $end
       global.set $heap-next
       global.get $list-allocation-count
