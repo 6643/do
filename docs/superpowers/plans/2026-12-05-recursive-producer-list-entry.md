@@ -99,7 +99,7 @@
 - [x] Record the new descriptor's WIT hash, measured layout, lifecycle cases, OOB result, and remaining generic/borrowed/async boundaries.
 - [x] Run `./examples/p3-runtime/test_rust_recursive_producer.sh` and `./src/build/test/run_tests.sh`.
 - [x] Run `rustfmt --edition 2024 --check examples/p3-runtime/rust-host-runner/src/bin/g6_2_list_owned_record_producer_abi.rs`, `bash -n examples/p3-runtime/test_rust_recursive_producer.sh`, `python3 -c 'import ast, pathlib; ast.parse(pathlib.Path("examples/p3-runtime/inject_recursive_producer_test_allocator.py").read_text())'`, and `git diff --check`.
-- [ ] Review the complete diff, commit the verified work, and push it to `origin/main`.
+- [x] Review the complete diff, commit the verified work, and push it to `origin/main`.
 
 ## Completion Contract
 
