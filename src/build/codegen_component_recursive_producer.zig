@@ -75,6 +75,11 @@ pub fn analyze(
         error.OutOfMemory => return error.OutOfMemory,
         else => return error.UnsupportedP3RecursiveProducer,
     };
+    if (std.mem.eql(u8, descriptor.wit.world, "recursive-producer-list-entry") and
+        !list_entry_measurement_matches(recursive_payload.measured))
+    {
+        return error.UnsupportedP3RecursiveProducer;
+    }
     const source_result = source_signature_result(tokens, source.signature_open) orelse return error.UnsupportedP3RecursiveProducer;
     if (count_host_bindings(tokens) != 2 or
         !std.mem.eql(u8, source.locator, shape.producer.source_module) or
@@ -269,6 +274,63 @@ fn select_wit(
     std.crypto.hash.sha2.Sha256.hash(fixture.source, &digest, .{});
     const actual = std.fmt.bytesToHex(digest, .lower);
     return if (std.mem.eql(u8, &actual, pinned)) fixture.source else null;
+}
+
+fn list_entry_measurement_matches(measured: marshal_types.MeasuredNode) bool {
+    const record = switch (measured.layout) {
+        .record => |facts| facts,
+        else => return false,
+    };
+    if (measured.slot_indirect != null or measured.children.len != 2 or
+        record.byte_size != 12 or record.alignment != 4 or record.indirect != null or record.fields.len != 2)
+    {
+        return false;
+    }
+
+    const values_field = record.fields[0];
+    const ticket_field = record.fields[1];
+    if (!std.mem.eql(u8, values_field.name, "values") or values_field.offset != 0 or
+        values_field.byte_size != 8 or values_field.alignment != 4 or values_field.indirect != null or
+        !std.mem.eql(u8, ticket_field.name, "ticket") or ticket_field.offset != 8 or
+        ticket_field.byte_size != 4 or ticket_field.alignment != 4 or ticket_field.indirect != null)
+    {
+        return false;
+    }
+
+    const values_node = measured.children[0];
+    const list = switch (values_node.layout) {
+        .list => |facts| facts,
+        else => return false,
+    };
+    const expected_lengths = [_]u32{ 0, 1, 2, 3 };
+    if (values_node.slot_indirect != null or values_node.children.len != 1 or
+        list.pointer_offset != 0 or list.length_offset != 4 or
+        list.element_byte_size != 4 or list.element_alignment != 4 or list.element_stride != 4 or
+        list.ticket_offset != 0 or list.capacity != 3 or
+        !std.mem.eql(u32, list.accepted_lengths, &expected_lengths) or
+        list.allocation != .cabi_realloc or list.free != .cabi_realloc)
+    {
+        return false;
+    }
+
+    const element_node = values_node.children[0];
+    const element = switch (element_node.layout) {
+        .scalar => |facts| facts,
+        else => return false,
+    };
+    if (element_node.slot_indirect != null or element_node.children.len != 0 or
+        element.offset != 0 or element.byte_size != 4 or element.alignment != 4 or element.core_type != .i32)
+    {
+        return false;
+    }
+
+    const ticket_node = measured.children[1];
+    const ticket = switch (ticket_node.layout) {
+        .scalar => |facts| facts,
+        else => return false,
+    };
+    return ticket_node.slot_indirect == null and ticket_node.children.len == 0 and
+        ticket.offset == 0 and ticket.byte_size == 4 and ticket.alignment == 4 and ticket.core_type == .i32;
 }
 
 fn matches_interface(module: []const u8, package: []const u8, version: usize, interface: []const u8) bool {
@@ -970,7 +1032,9 @@ test "recursive producer rejects ListEntry descriptor and source drift" {
             record.fields[0],
             record.fields[1],
         };
+        record.byte_size = 16;
         record_fields[0].offset = 4;
+        record_fields[1].offset = 12;
         record.fields = &record_fields;
         measured.layout = .{ .record = record };
         payload.measured = measured;
@@ -990,12 +1054,71 @@ test "recursive producer rejects ListEntry descriptor and source drift" {
             payload.measured.children[1],
         };
         var list = measured_children[0].layout.list;
-        list.element_stride = 2;
+        list.element_stride = 8;
         measured_children[0].layout = .{ .list = list };
         payload.measured.children = &measured_children;
         canonical.recursive_payload = payload;
         wrong_list.canonical = canonical;
         registry.descriptors[descriptor_index] = wrong_list;
+        defer registry.descriptors[descriptor_index] = original;
+        try expect_rejected_producer_source(source, registry);
+    }
+
+    {
+        var wrong_list_offsets = original;
+        var canonical = original.canonical;
+        var payload = canonical.recursive_payload.?;
+        var measured_children = [_]marshal_types.MeasuredNode{
+            payload.measured.children[0],
+            payload.measured.children[1],
+        };
+        var list = measured_children[0].layout.list;
+        list.pointer_offset = 4;
+        list.length_offset = 0;
+        measured_children[0].layout = .{ .list = list };
+        payload.measured.children = &measured_children;
+        canonical.recursive_payload = payload;
+        wrong_list_offsets.canonical = canonical;
+        registry.descriptors[descriptor_index] = wrong_list_offsets;
+        defer registry.descriptors[descriptor_index] = original;
+        try expect_rejected_producer_source(source, registry);
+    }
+
+    {
+        var wrong_list_capacity = original;
+        var canonical = original.canonical;
+        var payload = canonical.recursive_payload.?;
+        var measured_children = [_]marshal_types.MeasuredNode{
+            payload.measured.children[0],
+            payload.measured.children[1],
+        };
+        var list = measured_children[0].layout.list;
+        list.capacity = 4;
+        measured_children[0].layout = .{ .list = list };
+        payload.measured.children = &measured_children;
+        canonical.recursive_payload = payload;
+        wrong_list_capacity.canonical = canonical;
+        registry.descriptors[descriptor_index] = wrong_list_capacity;
+        defer registry.descriptors[descriptor_index] = original;
+        try expect_rejected_producer_source(source, registry);
+    }
+
+    {
+        var wrong_list_lengths = original;
+        var canonical = original.canonical;
+        var payload = canonical.recursive_payload.?;
+        var measured_children = [_]marshal_types.MeasuredNode{
+            payload.measured.children[0],
+            payload.measured.children[1],
+        };
+        const wrong_lengths = [_]u32{ 0, 1, 3 };
+        var list = measured_children[0].layout.list;
+        list.accepted_lengths = &wrong_lengths;
+        measured_children[0].layout = .{ .list = list };
+        payload.measured.children = &measured_children;
+        canonical.recursive_payload = payload;
+        wrong_list_lengths.canonical = canonical;
+        registry.descriptors[descriptor_index] = wrong_list_lengths;
         defer registry.descriptors[descriptor_index] = original;
         try expect_rejected_producer_source(source, registry);
     }

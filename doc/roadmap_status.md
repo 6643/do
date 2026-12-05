@@ -3639,10 +3639,10 @@ Malformed host-result OOB 仍独立验证 Wasmtime 50.0.0 的 post-realloc span 
 
 独立 descriptor `do:recursive-producer-list-entry@0.1.0` 已接入 recursive producer route, WIT SHA-256 为 `aeb5ad95b570f8e46d40221d575282b7dc36f93832d086b12ad0326009dee2ba`, source/runtime WIT snapshots 字节一致. `ListEntry` 测量为 12-byte record/alignment 4, `values` pointer/length offsets `0/4`, `ticket` offset `8`; `list<u32>` stride 为 4, capacity 为 3, accepted lengths 为 `0, 1, 2, 3`, stream capacity 为 1. Source `make-entry(u32)` 只允许一次调用并将完整结果原样交给 `consume-via-stream`.
 
-Analyzer 接受该精确 descriptor, 并拒绝 WIT hash、record/list layout、ownership、borrowed resource 和 source/body drift. Rust/Wasmtime recursive producer gate 通过 32 cases, 包含 ListEntry 的 10 种 ready/pending、sink error、transfer 前后 cancellation/early-drop、repeat 和 invalid 生命周期模式, 所有终态检查 ResourceTable 和 list/resource cleanup.
+Analyzer 接受该精确 descriptor, 并拒绝 WIT hash、合法但不符合 WIT ABI 的 record/list measurement drift、ownership、borrowed resource 和 source/body drift. Drift 负测覆盖 record size/field offsets、list pointer/length offsets、stride、capacity 和 accepted lengths. Rust/Wasmtime recursive producer gate 通过 32 cases, 包含 ListEntry 的 10 种 ready/pending、sink error、transfer 前后 cancellation/early-drop、repeat 和 invalid 生命周期模式, 所有终态检查 ResourceTable 和 list/resource cleanup.
 
 新增 first-fresh-allocation host-result canonical-lowering OOB 用例使用非空 `values=[11,22]`. 三页 memory 下 `cabi_realloc` 返回 `196612` (`memory.size * 65536 + 4`), Wasmtime 在 guest source-return 和 sink 前 trap. Trap 时 allocator requests/releases 为 `1/0`, source-return 为 `0`, sink calls 为 `0`, ResourceTable 非空且 guest WIT destructor 为 `0`; Store 销毁前 host Rust `Drop` 为 `0`, Store 销毁后为 `1`. 既有 third-request malformed-OOB case 仍观察两个有效先前 span 未释放; allocator-owned growth failure 仍观察 `release-order=0x21`.
 
 这些结果仅覆盖已注册的同步 single-source-call passthrough 和本记录/list/owned-resource shape. Generic/arbitrary producer/resource lowering、borrowed payload、一般 async/resource lowering 仍 pending, 下一项精确 shape 尚未选定.
 
-验证结果: `./src/build/test/run_tests.sh` 通过 14/14 build steps 和 69/69 tests, 其中 recursive producer Wasmtime lifecycle gate 为 32 cases. Rust formatter、shell syntax、Python AST parsing 和 `git diff --check` 均通过.
+验证结果: `./src/build/test/run_tests.sh` 通过 14/14 build steps、48/48 tests 和 32 integration cases, 其中 recursive producer Wasmtime lifecycle gate 为 32 cases. Zig/Rust formatting、shell syntax、Python AST parsing 和 `git diff --check` 均通过.

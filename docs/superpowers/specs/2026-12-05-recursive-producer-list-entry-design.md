@@ -32,8 +32,8 @@ The existing descriptor is `do:g6-2-owned-record-list-producer@0.1.0`, with WIT 
 ## Verification
 
 - Source and runtime WIT snapshots have SHA-256 `aeb5ad95b570f8e46d40221d575282b7dc36f93832d086b12ad0326009dee2ba`. Analyzer coverage pins the 12-byte/alignment-4 record, field offsets `0/8`, list slot offsets `0/4`, stride `4`, capacity `3`, accepted lengths `0, 1, 2, 3`, stream capacity `1`, and the owned `ticket` drop action.
-- `zig test src/build/codegen_component_recursive_producer.zig --test-filter 'recursive producer'` passes all 19 analyzer tests, including descriptor drift, malformed layout, ownership, borrowed resource, and source/body rejection.
+- `zig test src/build/codegen_component_recursive_producer.zig --test-filter 'recursive producer'` passes all 19 filtered analyzer and manifest tests, including hash drift, structurally valid record/list measurement drift, malformed layout, ownership, borrowed resource, and source/body rejection.
 - The generated Component validates, and `./examples/p3-runtime/test_rust_recursive_producer.sh` passes 32 cases, including all ten ListEntry lifecycle modes.
 - The first-allocation host canonical-lowering OOB case returns pointer `196612` from a three-page memory. It records one allocator request and zero releases, source-return count zero, zero sink calls, a populated ResourceTable, zero guest destructor calls, host Rust Drop count zero before Store disposal, and one after disposal.
 - The existing third-request malformed-OOB case still records two valid earlier spans without release. The allocator-owned growth-failure case still releases both earlier spans in order `0x21`.
-- `./src/build/test/run_tests.sh` passes 14/14 build steps and 69/69 tests. Rust formatting, shell syntax, Python AST parsing, and `git diff --check` pass.
+- `./src/build/test/run_tests.sh` passes 14/14 build steps, 48/48 tests, and 32 integration cases. Rust formatting, Zig formatting, shell syntax, Python AST parsing, and `git diff --check` pass.
