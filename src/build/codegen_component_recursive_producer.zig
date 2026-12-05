@@ -1466,3 +1466,33 @@ test "recursive producer option-u32 rejects variant measurement drift" {
         try expect_rejected_option_measurement(source, registry, descriptor_index, original, measured);
     }
 }
+
+test "recursive producer option-u32 WAT validates tags before writing" {
+    const tokens = try lexer.tokenize(std.testing.allocator, @embedFile("test/check/801_recursive_producer_option_u32.do"));
+    defer std.testing.allocator.free(tokens);
+    const wat = try emit_component_wat_for_tokens(std.testing.allocator, tokens);
+    defer std.testing.allocator.free(wat);
+
+    try std.testing.expect(std.mem.indexOf(u8, wat, "(type $make-entry (func (param i32 i32)))") != null);
+
+    const visitor_start = std.mem.indexOf(u8, wat, "(func $payload-visit-0") orelse return error.TestUnexpectedResult;
+    const visitor_tail = wat[visitor_start..];
+    const visitor_end = std.mem.indexOf(u8, visitor_tail, "\n  (func ") orelse return error.TestUnexpectedResult;
+    const visitor = visitor_tail[0..visitor_end];
+    const tag_load = std.mem.indexOf(u8, visitor, "local.set $tag (i32.load offset=0 (local.get $base))") orelse return error.TestUnexpectedResult;
+    const none_guard = std.mem.indexOf(u8, visitor, "i32.eq (local.get $tag) (i32.const 0)") orelse return error.TestUnexpectedResult;
+    const some_guard = std.mem.indexOf(u8, visitor, "i32.eq (local.get $tag) (i32.const 1)") orelse return error.TestUnexpectedResult;
+    const payload_load = std.mem.indexOf(u8, visitor, "i32.load offset=4 (local.get $base)") orelse return error.TestUnexpectedResult;
+    const invalid_tag_trap = std.mem.indexOf(u8, visitor, "unreachable") orelse return error.TestUnexpectedResult;
+
+    try std.testing.expect(tag_load < none_guard);
+    try std.testing.expect(none_guard < some_guard);
+    try std.testing.expect(std.mem.indexOf(u8, visitor[none_guard..some_guard], "i32.load offset=4") == null);
+    try std.testing.expect(some_guard < payload_load);
+    try std.testing.expect(payload_load < invalid_tag_trap);
+    const next_payload_load = payload_load + "i32.load offset=4".len;
+    try std.testing.expect(std.mem.indexOf(u8, visitor[next_payload_load..], "i32.load offset=4") == null);
+
+    const stream_write = std.mem.indexOf(u8, wat, "call $stream-write") orelse return error.TestUnexpectedResult;
+    try std.testing.expect(visitor_start + invalid_tag_trap < stream_write);
+}

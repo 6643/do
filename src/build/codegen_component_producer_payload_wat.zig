@@ -135,7 +135,11 @@ const Builder = struct {
                     else => unreachable,
                 };
             },
-            .variant => return error.UnsupportedPayloadLayout,
+            .variant => |facts| blk: {
+                if (index != 0 or !option_u32_layout_matches(node, facts)) return error.UnsupportedPayloadLayout;
+                try check_node_storage(node, facts.byte_size, facts.alignment);
+                break :blk 1;
+            },
         };
         const implicit_byte = measured.layout == .byte_list and measured.children.len == 0;
         if (!implicit_byte and measured.children.len != count) return error.MeasuredChildCountMismatch;
@@ -146,8 +150,12 @@ const Builder = struct {
             const slot = try child_slot(measured.layout, i);
             const sequence = node.kind == .list or node.kind == .map;
             const child_offset = if (sequence) slot.offset else try std.math.add(u32, node.offset, slot.offset);
+            const child_ordinal = switch (measured.layout) {
+                .variant => 1,
+                else => i,
+            };
             const child_measure = if (implicit_byte) MeasuredNode{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 1, .alignment = 1, .core_type = .i32 } } } else measured.children[i];
-            var child = try self.visit(child_measure, node.path, i, child_offset, slot.indirect);
+            var child = try self.visit(child_measure, node.path, child_ordinal, child_offset, slot.indirect);
             const child_node = self.plan.nodes[child.index];
             const container_size: u32, const container_alignment: u32 = switch (measured.layout) {
                 .list => |facts| .{ facts.element_byte_size, facts.element_alignment },
@@ -206,7 +214,7 @@ const Builder = struct {
                 !std.mem.eql(wit_layout.CoreWord, node.canonical_words, indirect.core_words)) return error.InvalidPayloadAsset;
         }
 
-        const body_active = measured_linear_span != null or resource_alias != null or children.items.len != 0;
+        const body_active = measured_linear_span != null or resource_alias != null or children.items.len != 0 or node.kind == .option;
         const needs_body = indirect_asset != null or body_active;
         if (!body_active) {
             switch (node.kind) {
@@ -222,6 +230,12 @@ const Builder = struct {
                 try self.emit_span(index, body_name, span, children.items);
             } else if (resource_alias) |alias| {
                 try self.emit_resource(index, body_name, alias);
+            } else if (node.kind == .option) {
+                const facts = switch (measured.layout) {
+                    .variant => |variant| variant,
+                    else => unreachable,
+                };
+                try self.emit_option(index, facts);
             } else {
                 try self.emit_record_children(index, body_name, children.items);
             }
@@ -247,6 +261,25 @@ const Builder = struct {
             \\    (i32.const 1))
             \\
         , .{ function_name, index, alias });
+    }
+
+    fn emit_option(self: *Builder, index: usize, facts: wit_layout.VariantMeasurement) !void {
+        const none = facts.cases[0];
+        const some = facts.cases[1];
+        const payload = some.payload orelse return error.UnsupportedPayloadLayout;
+        try self.out.print(
+            \\  (func $payload-visit-{d} (param $base i32) (param $op i32) (result i32)
+            \\    (local $tag i32)
+            \\    (if (local.get $op) (then (return (i32.const 1))))
+            \\    (local.set $tag (i32.load offset={d} (local.get $base)))
+            \\    (if (i32.eq (local.get $tag) (i32.const {d})) (then (return (i32.const 1))))
+            \\    (if (i32.eq (local.get $tag) (i32.const {d})) (then
+            \\      (drop (i32.load offset={d} (local.get $base)))
+            \\      (return (i32.const 1))))
+            \\    unreachable
+            \\  )
+            \\
+        , .{ index, facts.tag_offset, none.tag, some.tag, payload.offset });
     }
 
     fn emit_children(self: *Builder, children: []const Child, base: []const u8) !void {
@@ -336,6 +369,22 @@ fn check_node_storage(node: value_plan.LayoutNode, size: u32, alignment: u32) !v
     if (node.byte_size != size or node.alignment != alignment or size == 0 or size % alignment != 0) return error.UnsupportedPayloadLayout;
 }
 
+fn option_u32_layout_matches(node: value_plan.LayoutNode, facts: wit_layout.VariantMeasurement) bool {
+    if (node.kind != .option or node.byte_size != 8 or node.alignment != 4 or
+        facts.tag_offset != 0 or facts.payload_offset != 4 or facts.byte_size != 8 or facts.alignment != 4 or
+        facts.indirect != null or facts.cases.len != 2) return false;
+
+    const none = facts.cases[0];
+    const some = facts.cases[1];
+    const payload = some.payload orelse return false;
+    const expected_words = [_]wit_layout.CoreWord{ .i32, .i32 };
+
+    return std.mem.eql(u8, none.name, "none") and none.tag == 0 and !none.payload_required and none.payload == null and
+        std.mem.eql(u8, some.name, "some") and some.tag == 1 and some.payload_required and
+        payload.offset == 4 and payload.byte_size == 4 and payload.alignment == 4 and payload.core_type == .i32 and
+        std.mem.eql(wit_layout.CoreWord, node.canonical_words, &expected_words);
+}
+
 fn valid_scalar(facts: wit_layout.ScalarMeasurement) bool {
     if (facts.byte_size != facts.alignment) return false;
     return switch (facts.core_type) {
@@ -363,6 +412,11 @@ fn child_slot(layout: marshal_types.MeasuredLayout, i: usize) !Slot {
         .map => |facts| field_slot(if (i == 0) facts.key else facts.value),
         .list => |facts| .{ .offset = 0, .size = facts.element_byte_size, .alignment = facts.element_alignment },
         .byte_list => |facts| .{ .offset = 0, .size = facts.element_byte_size, .alignment = facts.element_alignment },
+        .variant => |facts| blk: {
+            if (i != 0 or facts.cases.len != 2) return error.UnsupportedPayloadLayout;
+            const payload = facts.cases[1].payload orelse return error.UnsupportedPayloadLayout;
+            break :blk .{ .offset = payload.offset, .size = payload.byte_size, .alignment = payload.alignment };
+        },
         else => error.UnsupportedPayloadLayout,
     };
 }
