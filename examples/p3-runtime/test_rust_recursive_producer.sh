@@ -15,6 +15,9 @@ tuple_list_wit_source="$repo_root/src/build/recursive_producer_tuple_list.wit"
 list_entry_source="$repo_root/src/build/test/check/800_recursive_producer_list_entry.do"
 list_entry_wit_source="$repo_root/src/build/recursive_producer_list_entry.wit"
 list_entry_wit_snapshot="$repo_root/examples/p3-runtime/wit/recursive-producer-list-entry.wit"
+option_source="$repo_root/src/build/test/check/801_recursive_producer_option_u32.do"
+option_wit_source="$repo_root/src/build/recursive_producer_option_u32.wit"
+option_wit_snapshot="$repo_root/examples/p3-runtime/wit/recursive-producer-option-u32.wit"
 tmp_root=${TMPDIR:-"$repo_root/.tmp/do-tmp"}
 mkdir -p "$tmp_root"
 export TMPDIR="$tmp_root"
@@ -73,6 +76,20 @@ list_entry_oob_wit="$tmp_dir/list-entry-first-oob.wit"
 list_entry_oob_core_wasm="$tmp_dir/list-entry-first-oob.core.wasm"
 list_entry_oob_embedded="$tmp_dir/list-entry-first-oob.embedded.wasm"
 list_entry_oob_component="$tmp_dir/list-entry-first-oob.component.wasm"
+option_generated_wat="$tmp_dir/option-generated.wat"
+option_generated_wit="$tmp_dir/option-generated.wit"
+option_core_wasm="$tmp_dir/option.core.wasm"
+option_embedded="$tmp_dir/option.embedded.wasm"
+option_component="$tmp_dir/option.component.wasm"
+option_test_wit="$tmp_dir/option-test.wit"
+option_test_wat="$tmp_dir/option-test.wat"
+option_test_core_wasm="$tmp_dir/option-test.core.wasm"
+option_test_embedded="$tmp_dir/option-test.embedded.wasm"
+option_test_component="$tmp_dir/option-test.component.wasm"
+option_invalid_tag_wat="$tmp_dir/option-invalid-tag.wat"
+option_invalid_tag_core_wasm="$tmp_dir/option-invalid-tag.core.wasm"
+option_invalid_tag_embedded="$tmp_dir/option-invalid-tag.embedded.wasm"
+option_invalid_tag_component="$tmp_dir/option-invalid-tag.component.wasm"
 
 test -x "$do_bin"
 test -x "$toolchain_bin"
@@ -186,6 +203,10 @@ test -f "$tuple_list_wit_source"
 test -f "$list_entry_source"
 test -f "$list_entry_wit_source"
 test -f "$list_entry_wit_snapshot"
+test -f "$option_source"
+test -f "$option_wit_source"
+test -f "$option_wit_snapshot"
+cmp "$option_wit_source" "$option_wit_snapshot"
 build_registered_component scalar "$scalar_source" "$scalar_wit_source" \
   recursive-producer-scalar "$scalar_generated_wat" "$scalar_generated_wit" \
   "$scalar_core_wasm" "$scalar_embedded" "$scalar_component"
@@ -195,6 +216,92 @@ build_registered_component tuple-list "$tuple_list_source" "$tuple_list_wit_sour
 build_registered_component list-entry "$list_entry_source" "$list_entry_wit_snapshot" \
   recursive-producer-list-entry "$list_entry_generated_wat" "$list_entry_generated_wit" \
   "$list_entry_core_wasm" "$list_entry_embedded" "$list_entry_component"
+build_registered_component option-u32 "$option_source" "$option_wit_snapshot" \
+  recursive-producer-option-u32 "$option_generated_wat" "$option_generated_wit" \
+  "$option_core_wasm" "$option_embedded" "$option_component"
+
+python3 - "$option_generated_wit" "$option_generated_wat" "$option_test_wit" "$option_test_wat" <<'PY'
+import pathlib
+import re
+import sys
+
+generated_wit, generated_wat, test_wit, test_wat = map(pathlib.Path, sys.argv[1:])
+wit = generated_wit.read_text()
+world = re.compile(r"(world recursive-producer-option-u32\s*\{)([\s\S]*?)(\n\})")
+wit, replacements = world.subn(
+    r"\1\2\n  export allocation-count: func() -> u32;\n"
+    r"  export release-count: func() -> u32;\n"
+    r"  export frame-free-head: func() -> u32;\3",
+    wit,
+)
+if replacements != 1:
+    raise SystemExit(f"expected one option producer world, found {replacements}")
+test_wit.write_text(wit)
+
+wat = generated_wat.read_text().rstrip()
+for global_name in ("$list-allocation-count", "$list-release-count", "$frame-free-head"):
+    if f"(global {global_name}" not in wat:
+        raise SystemExit(f"missing option producer counter global {global_name}")
+if not wat.endswith(")"):
+    raise SystemExit("generated option Core WAT does not end with a module delimiter")
+counter_exports = '''
+  (func (export "allocation-count") (result i32)
+    global.get $list-allocation-count
+  )
+  (func (export "release-count") (result i32)
+    global.get $list-release-count
+  )
+  (func (export "frame-free-head") (result i32)
+    global.get $frame-free-head
+  )
+'''
+test_wat.write_text(wat[:-1] + counter_exports + ")\n")
+PY
+
+"$toolchain_bin" parse-core "$option_test_wat" -o "$option_test_core_wasm"
+"$toolchain_bin" embed-component "$option_test_wit" "$option_test_core_wasm" recursive-producer-option-u32 \
+  --features component-async-map -o "$option_test_embedded"
+"$toolchain_bin" new-component "$option_test_embedded" -o "$option_test_component"
+"$toolchain_bin" validate-component "$option_test_component" --features component-async-map
+
+python3 - "$option_test_wat" "$option_invalid_tag_wat" <<'PY'
+import pathlib
+import re
+import sys
+
+test_wat_path, invalid_tag_wat_path = map(pathlib.Path, sys.argv[1:])
+wat = test_wat_path.read_text()
+source_call = re.compile(
+    r"    local\.get \$mode\n"
+    r"    local\.get \$frame\n"
+    r"    i32\.const (?P<result_area_offset>\d+)\n"
+    r"    i32\.add\n"
+    r"    call \$make-entry\n"
+    r"    call \$host-result-allocation-commit\n"
+)
+matches = list(source_call.finditer(wat))
+if len(matches) != 1:
+    raise SystemExit(f"expected one option source call, found {len(matches)}")
+
+result_area_offset = int(matches[0].group("result_area_offset"))
+tag_offset = 0
+store_offset = result_area_offset + tag_offset
+mutation = (
+    matches[0].group(0)
+    + f"    local.get $frame\n"
+    + f"    i32.const {store_offset}\n"
+    + "    i32.add\n"
+    + "    i32.const 2\n"
+    + "    i32.store\n"
+)
+invalid_tag_wat_path.write_text(source_call.sub(mutation, wat, count=1))
+PY
+
+"$toolchain_bin" parse-core "$option_invalid_tag_wat" -o "$option_invalid_tag_core_wasm"
+"$toolchain_bin" embed-component "$option_test_wit" "$option_invalid_tag_core_wasm" recursive-producer-option-u32 \
+  --features component-async-map -o "$option_invalid_tag_embedded"
+"$toolchain_bin" new-component "$option_invalid_tag_embedded" -o "$option_invalid_tag_component"
+"$toolchain_bin" validate-component "$option_invalid_tag_component" --features component-async-map
 
 python3 - "$list_entry_generated_wit" "$list_entry_generated_wat" "$list_entry_test_wit" "$list_entry_test_wat" <<'PY'
 import pathlib
@@ -327,6 +434,21 @@ run_typed_case() {
   rg -Fq 'table-empty=true' <<<"$output"
 }
 
+run_option_mode() {
+  local mode="$1"
+  local output
+  output=$("$runner" "$option_test_component" "option-$mode")
+  printf '%s\n' "$output"
+  rg -Fq "case=option-$mode" <<<"$output"
+  rg -Fq 'resource-created=0 resource-drops=0' <<<"$output"
+  rg -Fq 'allocations=0 releases=0' <<<"$output"
+  rg -Fq 'table-empty=true' <<<"$output"
+  if [[ "$mode" == ready ]]; then
+    rg -Fq 'received=[Some(41), None]' <<<"$output"
+    rg -Fq 'stale-frame-reused=true' <<<"$output"
+  fi
+}
+
 run_list_entry_mode() {
   local mode="$1"
   local expected_received="$2"
@@ -364,6 +486,22 @@ run_typed_case "$scalar_component" scalar-zero
 run_typed_case "$scalar_component" scalar-nonzero
 run_typed_case "$tuple_list_component" tuple-list-empty
 run_typed_case "$tuple_list_component" tuple-list-nonempty
+run_option_mode ready
+run_option_mode pending
+run_option_mode sink-error-before
+run_option_mode sink-error-after
+run_option_mode cancel-before-transfer
+run_option_mode cancel-after-transfer
+run_option_mode early-drop-before-transfer
+run_option_mode early-drop-after-transfer
+run_option_mode repeat
+run_option_mode invalid
+option_invalid_tag_output=$("$runner" "$option_invalid_tag_component" option-invalid-tag)
+printf '%s\n' "$option_invalid_tag_output"
+rg -Fq 'case=option-invalid-tag failure=wasmtime-trap' <<<"$option_invalid_tag_output"
+rg -Fq 'source-calls=1' <<<"$option_invalid_tag_output"
+rg -Fq 'resource-created=0 resource-drops=0 sink-calls=0' <<<"$option_invalid_tag_output"
+rg -Fq 'table-empty=true' <<<"$option_invalid_tag_output"
 run_list_entry_mode ready '[([], 111)]' 'Ok(())' 1 0
 run_list_entry_mode pending '[([11, 22], 222)]' 'Ok(())' 1 1
 run_list_entry_mode sink-error-before '[]' 'Err(Pipe)' 1 1
@@ -477,4 +615,4 @@ rg -Fq 'source-calls=1 resource-created=1 resource-drops=0 sink-calls=0' <<<"$al
 rg -Fq 'source-return-count=0 allocator-requests=3 allocator-releases=2 release-order=0x21' <<<"$allocation_failure_output"
 rg -Fq 'valid-prior-spans-allocated=true valid-prior-spans-released=true seed-block-reused=true table-empty=false host-drop-count=1' <<<"$allocation_failure_output"
 
-printf 'recursive producer Rust/Wasmtime lifecycle gate passed cases=32 map=map<u32,tuple<u32,list<u32>>> scalar=true tuple-list=true list-entry-modes=10 list-entry-first-oob=true component-allocator-failure=true host-lowering-failure=true host-result-allocation-failure=true allocator-rollback-order=0x21 host-rust-drop=1 host-lowering-prior-frees=0 resource-table-nonempty=true\n'
+printf 'recursive producer Rust/Wasmtime lifecycle gate passed cases=43 map=map<u32,tuple<u32,list<u32>>> scalar=true tuple-list=true list-entry-modes=10 option-modes=10 option-invalid-tag=true list-entry-first-oob=true component-allocator-failure=true host-lowering-failure=true host-result-allocation-failure=true allocator-rollback-order=0x21 host-rust-drop=1 host-lowering-prior-frees=0 resource-table-nonempty=true\n'
