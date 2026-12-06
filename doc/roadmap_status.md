@@ -3677,4 +3677,4 @@ Rust/Wasmtime gate 的 ready case 在同一 Store 按序转发 `[Some("hello"), 
 
 验证工具版本为 Zig `0.17.1`, `wasm-tools 1.263.0`, Rust `1.100.0`, Cargo `1.100.0`, Wasmtime Rust crate `50.0.0`. Compiler/runtime WIT SHA-256 均为 `82e41074741efde86f1ac9b185e53e5ecd0c5a1729921efa34ca6f1a0faac728`.
 
-验证结果: `zig build --prefix .. -Doptimize=ReleaseSmall` 通过. `./src/build/test/run_tests.sh` 通过 Build Summary 14/14 steps, 32 integration cases 均通过, 包括 recursive producer lifecycle gate. `./examples/p3-runtime/test_rust_recursive_producer.sh` 通过 55 cases. Zig formatting、Rust formatting、shell syntax、Python AST parsing、WIT snapshot cmp/hash 和 `git diff --check` 均通过.
+验证结果: `zig build --prefix .. -Doptimize=ReleaseSmall` 通过. `./src/build/test/run_tests.sh` 通过 Build Summary 14/14 steps 和 30 integration cases, 包括 recursive producer lifecycle gate. `./examples/p3-runtime/test_rust_recursive_producer.sh` 通过 55 cases. Zig formatting、Rust formatting、shell syntax、Python AST parsing、WIT snapshot cmp/hash 和 `git diff --check` 均通过.
