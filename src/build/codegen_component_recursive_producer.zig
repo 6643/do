@@ -21,6 +21,7 @@ const wit_fixtures = [_]WitFixture{
     .{ .world = "recursive-producer", .source_member = "make-entry", .element = "entry", .source = @embedFile("recursive_producer.wit") },
     .{ .world = "recursive-producer-scalar", .source_member = "make-value", .element = "u32", .source = @embedFile("recursive_producer_scalar.wit") },
     .{ .world = "recursive-producer-option-u32", .source_member = "make-value", .element = "option<u32>", .source = @embedFile("recursive_producer_option_u32.wit") },
+    .{ .world = "recursive-producer-option-text", .source_member = "make-value", .element = "option<string>", .source = @embedFile("recursive_producer_option_text.wit") },
     .{ .world = "recursive-producer-tuple-list", .source_member = "make-values", .element = "tuple<u64,list<u32>>", .source = @embedFile("recursive_producer_tuple_list.wit") },
     .{ .world = "recursive-producer-list-entry", .source_member = "make-entry", .element = "list-entry", .source = @embedFile("recursive_producer_list_entry.wit") },
 };
@@ -84,6 +85,8 @@ pub fn analyze(
     }
     if (std.mem.eql(u8, descriptor.locator, option_u32_locator) and
         !option_u32_measurement_matches(recursive_payload)) return error.UnsupportedP3RecursiveProducer;
+    if (std.mem.eql(u8, descriptor.locator, option_text_locator) and
+        !option_text_measurement_matches(recursive_payload)) return error.UnsupportedP3RecursiveProducer;
     const source_result = source_signature_result(tokens, source.signature_open) orelse return error.UnsupportedP3RecursiveProducer;
     if (count_host_bindings(tokens) != 2 or
         !std.mem.eql(u8, source.locator, shape.producer.source_module) or
@@ -318,6 +321,47 @@ fn option_u32_measurement_matches(payload: p3_async_manifest.RecursivePayloadCan
         else => return false,
     };
     return scalar.offset == 0 and scalar.byte_size == 4 and scalar.alignment == 4 and scalar.core_type == .i32;
+}
+
+fn option_text_measurement_matches(payload: p3_async_manifest.RecursivePayloadCanonical) bool {
+    if (payload.resource_actions.len != 0 or payload.source_type.kind() != .option) return false;
+    const some_type = payload.source_type.option_value() orelse return false;
+    if (some_type.kind() != .text) return false;
+
+    const measured = payload.measured;
+    if (measured.slot_indirect != null or measured.children.len != 1) return false;
+    const variant = switch (measured.layout) {
+        .variant => |facts| facts,
+        else => return false,
+    };
+    if (variant.indirect != null or variant.tag_offset != 0 or variant.payload_offset != 4 or
+        variant.byte_size != 12 or variant.alignment != 4 or variant.cases.len != 2)
+    {
+        return false;
+    }
+
+    const none = variant.cases[0];
+    const some = variant.cases[1];
+    if (!std.mem.eql(u8, none.name, "none") or none.tag != 0 or none.payload_required or none.payload != null or
+        !std.mem.eql(u8, some.name, "some") or some.tag != 1 or !some.payload_required)
+    {
+        return false;
+    }
+    const some_payload = some.payload orelse return false;
+    if (some_payload.offset != 4 or some_payload.byte_size != 8 or some_payload.alignment != 4 or
+        some_payload.core_type != .i32)
+    {
+        return false;
+    }
+
+    const some_node = measured.children[0];
+    if (some_node.slot_indirect != null or some_node.children.len != 0) return false;
+    const text = switch (some_node.layout) {
+        .text => |facts| facts,
+        else => return false,
+    };
+    return text.pointer_offset == 0 and text.length_offset == 4 and text.byte_size == 8 and
+        text.alignment == 4 and text.allocation == .cabi_realloc and text.free == .cabi_realloc;
 }
 
 fn list_entry_measurement_matches(measured: marshal_types.MeasuredNode) bool {
@@ -588,7 +632,11 @@ const TypeMatcher = struct {
             .text => if (!std.mem.eql(u8, name, "text")) return null,
             .option => {
                 const payload = expected.option_value() orelse return null;
-                if (payload.kind() != .scalar or (payload.scalar_kind() orelse return null) != .u32) return null;
+                switch (payload.kind()) {
+                    .scalar => if ((payload.scalar_kind() orelse return null) != .u32) return null,
+                    .text => {},
+                    else => return null,
+                }
                 next = (try self.match(tokens, start, payload)) orelse return null;
                 if (!token_at(tokens, next, "|")) return null;
                 next += 1;
@@ -1496,4 +1544,272 @@ test "recursive producer option-u32 WAT validates tags before writing" {
 
     const stream_write = std.mem.indexOf(u8, wat, "call $stream-write") orelse return error.TestUnexpectedResult;
     try std.testing.expect(visitor_start + invalid_tag_trap < stream_write);
+}
+
+const option_text_locator = "do:recursive-producer-option-text@0.1.0";
+const expected_option_text_descriptor_hash = "82e41074741efde86f1ac9b185e53e5ecd0c5a1729921efa34ca6f1a0faac728";
+
+fn option_text_descriptor_index(registry: p3_async_manifest.Registry) ?usize {
+    for (registry.descriptors, 0..) |descriptor, index| {
+        if (std.mem.eql(u8, descriptor.locator, option_text_locator) and
+            std.mem.eql(u8, descriptor.member, "consume-via-stream")) return index;
+    }
+    return null;
+}
+
+test "recursive producer option-text registry pins its WIT and measured layout" {
+    var registry = try p3_async_manifest.Registry.load(std.testing.allocator, @embedFile("p3_async_registry.json"));
+    defer registry.deinit(std.testing.allocator);
+    const descriptor_index = option_text_descriptor_index(registry) orelse return error.UnsupportedP3RecursiveProducer;
+    const descriptor = registry.descriptors[descriptor_index];
+    const producer = descriptor.canonical.producer orelse return error.TestUnexpectedResult;
+    const stream = descriptor.canonical.stream orelse return error.TestUnexpectedResult;
+
+    try std.testing.expectEqualStrings(expected_option_text_descriptor_hash, descriptor.wit_sha256 orelse return error.TestUnexpectedResult);
+    try std.testing.expectEqualStrings("stream<option<string>>", descriptor.params[0]);
+    try std.testing.expectEqualStrings("do:recursive-producer-option-text/source@0.1.0", producer.source_module);
+    try std.testing.expectEqualStrings("make-value", producer.source_import_name);
+    try std.testing.expectEqual(@as(usize, 2), producer.source_core_params.len);
+    try std.testing.expectEqualStrings("i32", producer.source_core_params[0]);
+    try std.testing.expectEqualStrings("i32", producer.source_core_params[1]);
+    try std.testing.expectEqual(@as(usize, 0), producer.source_core_results.len);
+    try std.testing.expectEqual(@as(u32, 1), producer.stream_capacity);
+    try std.testing.expectEqualStrings("option<string>", stream.element);
+
+    const payload = descriptor.canonical.recursive_payload orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqual(wit_abi_types.AbiTypeKind.option, payload.source_type.kind());
+    try std.testing.expectEqual(wit_abi_types.AbiTypeKind.text, payload.source_type.option_value().?.kind());
+    try std.testing.expectEqual(@as(usize, 0), payload.resource_actions.len);
+
+    const variant = switch (payload.measured.layout) {
+        .variant => |facts| facts,
+        else => return error.TestUnexpectedResult,
+    };
+    try std.testing.expectEqual(@as(u32, 0), variant.tag_offset);
+    try std.testing.expectEqual(@as(u32, 4), variant.payload_offset);
+    try std.testing.expectEqual(@as(u32, 12), variant.byte_size);
+    try std.testing.expectEqual(@as(u32, 4), variant.alignment);
+    try std.testing.expect(variant.indirect == null);
+    try std.testing.expectEqual(@as(usize, 2), variant.cases.len);
+    try std.testing.expectEqualStrings("none", variant.cases[0].name);
+    try std.testing.expectEqual(@as(u32, 0), variant.cases[0].tag);
+    try std.testing.expect(!variant.cases[0].payload_required);
+    try std.testing.expect(variant.cases[0].payload == null);
+    try std.testing.expectEqualStrings("some", variant.cases[1].name);
+    try std.testing.expectEqual(@as(u32, 1), variant.cases[1].tag);
+    try std.testing.expect(variant.cases[1].payload_required);
+    const some_payload = variant.cases[1].payload orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqual(@as(u32, 4), some_payload.offset);
+    try std.testing.expectEqual(@as(u32, 8), some_payload.byte_size);
+    try std.testing.expectEqual(@as(u32, 4), some_payload.alignment);
+    try std.testing.expectEqual(wit_abi_layout.CoreWord.i32, some_payload.core_type);
+    try std.testing.expectEqual(@as(usize, 1), payload.measured.children.len);
+    const text = switch (payload.measured.children[0].layout) {
+        .text => |facts| facts,
+        else => return error.TestUnexpectedResult,
+    };
+    try std.testing.expectEqual(@as(u32, 0), text.pointer_offset);
+    try std.testing.expectEqual(@as(u32, 4), text.length_offset);
+    try std.testing.expectEqual(@as(u32, 8), text.byte_size);
+    try std.testing.expectEqual(@as(u32, 4), text.alignment);
+    try std.testing.expectEqual(wit_abi_layout.AllocationAction.cabi_realloc, text.allocation);
+    try std.testing.expectEqual(wit_abi_layout.FreeAction.cabi_realloc, text.free);
+}
+
+test "recursive producer option-text analysis admits only the measured source shape" {
+    const tokens = try lexer.tokenize(std.testing.allocator, @embedFile("test/check/802_recursive_producer_option_text.do"));
+    defer std.testing.allocator.free(tokens);
+    var registry = try p3_async_manifest.Registry.load(std.testing.allocator, @embedFile("p3_async_registry.json"));
+    defer registry.deinit(std.testing.allocator);
+    var plan = try analyze(std.testing.allocator, tokens, registry);
+    defer plan.deinit();
+
+    try std.testing.expectEqual(wit_abi_types.AbiTypeKind.option, plan.source_type.kind());
+    try std.testing.expectEqual(wit_abi_types.AbiTypeKind.text, plan.source_type.option_value().?.kind());
+    try std.testing.expectEqual(@as(?u32, null), plan.argument);
+    const expected_words = [_]wit_abi_layout.CoreWord{ .i32, .i32, .i32 };
+    try std.testing.expectEqualSlices(wit_abi_layout.CoreWord, &expected_words, plan.value_plan.canonical_words);
+    try std.testing.expectEqual(@as(usize, 1), plan.value_plan.linear_assets.len);
+    try std.testing.expectEqual(@as(usize, 0), plan.value_plan.resources.len);
+    const text_asset = plan.value_plan.linear_assets[0];
+    try std.testing.expectEqual(value_plan.LinearAssetKind.text, text_asset.kind);
+    try std.testing.expectEqual(@as(?u32, 0), text_asset.pointer_offset);
+    try std.testing.expectEqual(@as(?u32, 4), text_asset.length_offset);
+    try std.testing.expectEqual(wit_abi_layout.AllocationAction.cabi_realloc, text_asset.allocation);
+    try std.testing.expectEqual(wit_abi_layout.FreeAction.cabi_realloc, text_asset.free);
+    try std.testing.expectEqualStrings(expected_option_text_descriptor_hash, plan.descriptor.wit_sha256 orelse return error.TestUnexpectedResult);
+}
+
+const OptionTextMeasurementDrift = enum {
+    case_name,
+    case_order,
+    tag,
+    payload_presence,
+    payload_offset,
+    payload_size,
+    payload_alignment,
+    payload_core_word,
+    tag_offset,
+    payload_root_offset,
+    byte_size,
+    alignment,
+    direct_indirect,
+    slot_indirect,
+    text_pointer_offset,
+    text_length_offset,
+    text_allocation,
+    text_free,
+};
+
+fn mutate_option_text_measurement(
+    measured: *marshal_types.MeasuredNode,
+    case_storage: *[2]wit_abi_layout.VariantCaseMeasurement,
+    child_storage: *[1]marshal_types.MeasuredNode,
+    drift: OptionTextMeasurementDrift,
+) void {
+    var variant = switch (measured.layout) {
+        .variant => |facts| facts,
+        else => unreachable,
+    };
+    case_storage.* = .{ variant.cases[0], variant.cases[1] };
+    child_storage[0] = measured.children[0];
+    switch (drift) {
+        .case_name => case_storage[0].name = "empty",
+        .case_order => std.mem.swap(wit_abi_layout.VariantCaseMeasurement, &case_storage[0], &case_storage[1]),
+        .tag => case_storage[1].tag = 2,
+        .payload_presence => case_storage[1].payload_required = false,
+        .payload_offset => {
+            var payload = case_storage[1].payload.?;
+            payload.offset = 0;
+            case_storage[1].payload = payload;
+        },
+        .payload_size => {
+            var payload = case_storage[1].payload.?;
+            payload.byte_size = 4;
+            case_storage[1].payload = payload;
+        },
+        .payload_alignment => {
+            var payload = case_storage[1].payload.?;
+            payload.alignment = 2;
+            case_storage[1].payload = payload;
+        },
+        .payload_core_word => {
+            var payload = case_storage[1].payload.?;
+            payload.core_type = .i64;
+            case_storage[1].payload = payload;
+        },
+        .tag_offset => variant.tag_offset = 4,
+        .payload_root_offset => variant.payload_offset = 8,
+        .byte_size => variant.byte_size = 8,
+        .alignment => variant.alignment = 8,
+        .direct_indirect => variant.indirect = .{
+            .core_words = &.{ .i32, .i32, .i32 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        },
+        .slot_indirect => measured.slot_indirect = .{
+            .core_words = &.{ .i32, .i32, .i32 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        },
+        .text_pointer_offset, .text_length_offset, .text_allocation, .text_free => {
+            var text = switch (child_storage[0].layout) {
+                .text => |facts| facts,
+                else => unreachable,
+            };
+            switch (drift) {
+                .text_pointer_offset => text.pointer_offset = 4,
+                .text_length_offset => text.length_offset = 0,
+                .text_allocation => text.allocation = .none,
+                .text_free => text.free = .none,
+                else => unreachable,
+            }
+            child_storage[0].layout = .{ .text = text };
+        },
+    }
+    variant.cases = case_storage;
+    measured.layout = .{ .variant = variant };
+    measured.children = child_storage;
+}
+
+test "recursive producer option-text rejects WIT, source and measurement drift" {
+    const source = @embedFile("test/check/802_recursive_producer_option_text.do");
+    var registry = try p3_async_manifest.Registry.load(std.testing.allocator, @embedFile("p3_async_registry.json"));
+    defer registry.deinit(std.testing.allocator);
+    const descriptor_index = option_text_descriptor_index(registry) orelse return error.UnsupportedP3RecursiveProducer;
+    const original = registry.descriptors[descriptor_index];
+
+    const tokens = try lexer.tokenize(std.testing.allocator, source);
+    defer std.testing.allocator.free(tokens);
+    var accepted = try analyze(std.testing.allocator, tokens, registry);
+    accepted.deinit();
+
+    {
+        var wrong_hash = original;
+        wrong_hash.wit_sha256 = "0000000000000000000000000000000000000000000000000000000000000000";
+        registry.descriptors[descriptor_index] = wrong_hash;
+        defer registry.descriptors[descriptor_index] = original;
+        try expect_rejected_producer_source(source, registry);
+    }
+
+    const source_mutations = [_]struct { from: []const u8, to: []const u8 }{
+        .{ .from = "-> text | nil", .to = "-> nil | text" },
+        .{ .from = "-> text | nil", .to = "-> text" },
+    };
+    for (source_mutations) |mutation| {
+        const wrong_source = try std.mem.replaceOwned(u8, std.testing.allocator, source, mutation.from, mutation.to);
+        defer std.testing.allocator.free(wrong_source);
+        try expect_rejected_producer_source(wrong_source, registry);
+    }
+
+    {
+        var wrong_abi = original;
+        var canonical = wrong_abi.canonical;
+        var producer = canonical.producer.?;
+        producer.source_core_params = &.{"i32"};
+        canonical.producer = producer;
+        wrong_abi.canonical = canonical;
+        registry.descriptors[descriptor_index] = wrong_abi;
+        defer registry.descriptors[descriptor_index] = original;
+        try expect_rejected_producer_source(source, registry);
+    }
+
+    const wrong_sink = try std.mem.replaceOwned(
+        u8,
+        std.testing.allocator,
+        source,
+        "StreamWriter<text | nil>",
+        "StreamWriter<text>",
+    );
+    defer std.testing.allocator.free(wrong_sink);
+    try expect_rejected_producer_source(wrong_sink, registry);
+
+    const payload = original.canonical.recursive_payload orelse return error.TestUnexpectedResult;
+    const drifts = [_]OptionTextMeasurementDrift{
+        .case_name,
+        .case_order,
+        .tag,
+        .payload_presence,
+        .payload_offset,
+        .payload_size,
+        .payload_alignment,
+        .payload_core_word,
+        .tag_offset,
+        .payload_root_offset,
+        .byte_size,
+        .alignment,
+        .direct_indirect,
+        .slot_indirect,
+        .text_pointer_offset,
+        .text_length_offset,
+        .text_allocation,
+        .text_free,
+    };
+    for (drifts) |drift| {
+        var measured = payload.measured;
+        var case_storage: [2]wit_abi_layout.VariantCaseMeasurement = undefined;
+        var child_storage: [1]marshal_types.MeasuredNode = undefined;
+        mutate_option_text_measurement(&measured, &case_storage, &child_storage, drift);
+        try expect_rejected_option_measurement(source, registry, descriptor_index, original, measured);
+    }
 }
