@@ -314,6 +314,7 @@ enum OptionTextCase {
     EarlyDropAfterTransfer,
     Repeat,
     Invalid,
+    NoneStale,
 }
 
 impl OptionTextCase {
@@ -329,6 +330,7 @@ impl OptionTextCase {
             "option-text-early-drop-after-transfer" => Some(Self::EarlyDropAfterTransfer),
             "option-text-repeat" => Some(Self::Repeat),
             "option-text-invalid" => Some(Self::Invalid),
+            "option-text-none-stale" => Some(Self::NoneStale),
             _ => None,
         }
     }
@@ -345,6 +347,7 @@ impl OptionTextCase {
             Self::EarlyDropAfterTransfer => "option-text-early-drop-after-transfer",
             Self::Repeat => "option-text-repeat",
             Self::Invalid => "option-text-invalid",
+            Self::NoneStale => "option-text-none-stale",
         }
     }
 
@@ -360,6 +363,7 @@ impl OptionTextCase {
             Self::EarlyDropAfterTransfer => Case::EarlyDropAfterTransfer,
             Self::Repeat => Case::Repeat,
             Self::Invalid => Case::Invalid,
+            Self::NoneStale => Case::Ready,
         }
     }
 
@@ -402,6 +406,7 @@ impl OptionTextCase {
             | Self::CancelBeforeTransfer
             | Self::EarlyDropBeforeTransfer
             | Self::Invalid => Vec::new(),
+            Self::NoneStale => vec![None],
             Self::Repeat => vec![Some("hello".to_owned()); self.expected_invocations() as usize],
             _ => vec![Some("hello".to_owned())],
         }
@@ -410,7 +415,7 @@ impl OptionTextCase {
     fn expected_allocations(self) -> u32 {
         match self {
             Self::Ready => 1,
-            Self::Invalid => 0,
+            Self::Invalid | Self::NoneStale => 0,
             _ => self.expected_invocations(),
         }
     }
@@ -1318,6 +1323,8 @@ fn install_option_text_source(
                     )));
                 }
             }
+        } else if case == OptionTextCase::NoneStale {
+            None
         } else {
             Some("hello".to_owned())
         };

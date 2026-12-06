@@ -111,6 +111,10 @@ option_text_invalid_span_wat="$tmp_dir/option-text-invalid-span.wat"
 option_text_invalid_span_core_wasm="$tmp_dir/option-text-invalid-span.core.wasm"
 option_text_invalid_span_embedded="$tmp_dir/option-text-invalid-span.embedded.wasm"
 option_text_invalid_span_component="$tmp_dir/option-text-invalid-span.component.wasm"
+option_text_none_stale_wat="$tmp_dir/option-text-none-stale.wat"
+option_text_none_stale_core_wasm="$tmp_dir/option-text-none-stale.core.wasm"
+option_text_none_stale_embedded="$tmp_dir/option-text-none-stale.embedded.wasm"
+option_text_none_stale_component="$tmp_dir/option-text-none-stale.component.wasm"
 
 test -x "$do_bin"
 test -x "$toolchain_bin"
@@ -376,6 +380,58 @@ PY
   --features component-async-map -o "$option_text_invalid_span_embedded"
 "$toolchain_bin" new-component "$option_text_invalid_span_embedded" -o "$option_text_invalid_span_component"
 "$toolchain_bin" validate-component "$option_text_invalid_span_component" --features component-async-map
+
+python3 - "$option_text_test_wat" "$option_text_none_stale_wat" <<'PY'
+import pathlib
+import re
+import sys
+
+test_wat_path, none_stale_wat_path = map(pathlib.Path, sys.argv[1:])
+wat = test_wat_path.read_text()
+source_call = re.compile(
+    r"    local\.get \$mode\n"
+    r"    local\.get \$frame\n"
+    r"    i32\.const (?P<result_area_offset>\d+)\n"
+    r"    i32\.add\n"
+    r"    call \$make-entry\n"
+    r"    call \$host-result-allocation-commit\n"
+)
+matches = list(source_call.finditer(wat))
+if len(matches) != 1:
+    raise SystemExit(f"expected one option-text source call, found {len(matches)}")
+
+match = matches[0]
+result_area_offset = int(match.group("result_area_offset"))
+pointer_offset = result_area_offset + 4
+length_offset = result_area_offset + 8
+mutation = (
+    match.group(0)
+    + f"    local.get $frame\n"
+    + f"    i32.const {result_area_offset}\n"
+    + "    i32.add\n"
+    + "    i32.const 0\n"
+    + "    i32.store8\n"
+    + f"    local.get $frame\n"
+    + f"    i32.const {pointer_offset}\n"
+    + "    i32.add\n"
+    + "    memory.size\n"
+    + "    i32.const 16\n"
+    + "    i32.shl\n"
+    + "    i32.store\n"
+    + f"    local.get $frame\n"
+    + f"    i32.const {length_offset}\n"
+    + "    i32.add\n"
+    + "    i32.const 1\n"
+    + "    i32.store\n"
+)
+none_stale_wat_path.write_text(wat[:match.start()] + mutation + wat[match.end():])
+PY
+
+"$toolchain_bin" parse-core "$option_text_none_stale_wat" -o "$option_text_none_stale_core_wasm"
+"$toolchain_bin" embed-component "$option_text_test_wit" "$option_text_none_stale_core_wasm" recursive-producer-option-text \
+  --features component-async-map -o "$option_text_none_stale_embedded"
+"$toolchain_bin" new-component "$option_text_none_stale_embedded" -o "$option_text_none_stale_component"
+"$toolchain_bin" validate-component "$option_text_none_stale_component" --features component-async-map
 
 python3 - "$option_generated_wit" "$option_generated_wat" "$option_test_wit" "$option_test_wat" <<'PY'
 import pathlib
@@ -679,6 +735,16 @@ rg -Fq 'source-calls=1 sink-calls=0' <<<"$option_text_invalid_span_output"
 rg -Fq 'allocations=1 releases=0' <<<"$option_text_invalid_span_output"
 rg -Fq 'table-empty=true' <<<"$option_text_invalid_span_output"
 
+option_text_none_stale_output=$("$runner" "$option_text_none_stale_component" option-text-none-stale)
+printf '%s\n' "$option_text_none_stale_output"
+rg -Fq 'case=option-text-none-stale' <<<"$option_text_none_stale_output"
+rg -Fq 'received=[None]' <<<"$option_text_none_stale_output"
+rg -Fq 'result=Ok(())' <<<"$option_text_none_stale_output"
+rg -Fq 'source-calls=1' <<<"$option_text_none_stale_output"
+rg -Fq 'sink-calls=1' <<<"$option_text_none_stale_output"
+rg -Fq 'allocations=0 releases=0' <<<"$option_text_none_stale_output"
+rg -Fq 'table-empty=true' <<<"$option_text_none_stale_output"
+
 run_list_entry_mode() {
   local mode="$1"
   local expected_received="$2"
@@ -845,4 +911,4 @@ rg -Fq 'source-calls=1 resource-created=1 resource-drops=0 sink-calls=0' <<<"$al
 rg -Fq 'source-return-count=0 allocator-requests=3 allocator-releases=2 release-order=0x21' <<<"$allocation_failure_output"
 rg -Fq 'valid-prior-spans-allocated=true valid-prior-spans-released=true seed-block-reused=true table-empty=false host-drop-count=1' <<<"$allocation_failure_output"
 
-printf 'recursive producer Rust/Wasmtime lifecycle gate passed cases=55 map=map<u32,tuple<u32,list<u32>>> scalar=true tuple-list=true list-entry-modes=10 option-modes=10 option-invalid-tag=true option-text-modes=10 option-text-invalid-tag=true option-text-invalid-span=true list-entry-first-oob=true component-allocator-failure=true host-lowering-failure=true host-result-allocation-failure=true allocator-rollback-order=0x21 host-rust-drop=1 host-lowering-prior-frees=0 resource-table-nonempty=true\n'
+printf 'recursive producer Rust/Wasmtime lifecycle gate passed cases=56 map=map<u32,tuple<u32,list<u32>>> scalar=true tuple-list=true list-entry-modes=10 option-modes=10 option-invalid-tag=true option-text-modes=10 option-text-invalid-tag=true option-text-invalid-span=true option-text-none-stale=true list-entry-first-oob=true component-allocator-failure=true host-lowering-failure=true host-result-allocation-failure=true allocator-rollback-order=0x21 host-rust-drop=1 host-lowering-prior-frees=0 resource-table-nonempty=true\n'
