@@ -100,7 +100,7 @@
 - [x] Step 2: Run `zig fmt --check` on changed Zig files, `cargo fmt --manifest-path examples/p3-runtime/rust-host-runner/Cargo.toml -- --check`, `bash -n examples/p3-runtime/test_rust_recursive_producer.sh`, WIT snapshot `cmp` and SHA-256 checks, the existing Python AST validation, and `git diff --check`.
 - [x] Step 3: Run `zig build --prefix .. -Doptimize=ReleaseSmall`.
 - [x] Step 4: Run `./src/build/test/run_tests.sh` and the focused Rust/Wasmtime gate.
-- [ ] Step 5: Review the complete diff, commit the roadmap, design, plan, and verification evidence, integrate the reviewed branch into `main`, and push all authorized commits to `origin/main`.
+- [x] Step 5: Review the complete diff, commit the roadmap, design, plan, and verification evidence, integrate the reviewed branch into `main`, and push all authorized commits to `origin/main`.
 
 ## Completion Contract
 
