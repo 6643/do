@@ -3659,6 +3659,22 @@ Rust/Wasmtime gate 覆盖 `ready`, `pending`, `sink-error-before`, `sink-error-a
 
 有效用例的 test-only Core WAT 在 source 返回后将 tag 后第一个 padding byte 写为 `0xff`. `Some(41)` 与后续 `None` 仍按原值到达 sink, 覆盖 one-byte tag validation 不受相邻 padding 影响.
 
-当前边界只包含上述 hash-pinned 根 `option<u32>` descriptor. Borrowed option payloads、nested/general variants、text/list/resource-bearing option payloads、general async 和 arbitrary producer expressions 仍 pending. 验证工具版本为 Zig `0.17.1`, `wasm-tools 1.263.0`, Rust `1.100.0`, Cargo `1.100.0`, Wasmtime Rust crate `50.0.0`.
+截至 `option<u32>` 阶段结束时, 范围只包含上述 hash-pinned 根 `option<u32>` descriptor. 当时 borrowed option payloads、nested/general variants、text/list/resource-bearing option payloads、general async 和 arbitrary producer expressions 仍 pending. 后续 `option<text>` 状态见下一节. 验证工具版本为 Zig `0.17.1`, `wasm-tools 1.263.0`, Rust `1.100.0`, Cargo `1.100.0`, Wasmtime Rust crate `50.0.0`.
 
 验证结果: `zig test src/build/p3_async_manifest.zig --test-filter 'recursive producer payload parser'` 通过 1/1; `zig test src/build/codegen_component_recursive_producer.zig --test-filter 'recursive producer'` 通过 25/25; `./examples/p3-runtime/test_rust_recursive_producer.sh` 通过 43 cases, 包括 10 个 option lifecycle mode、非零 padding 与非法 tag trap. `./src/build/test/run_tests.sh` 通过 14/14 build steps、48/48 tests 和 32 integration cases. Zig/Rust formatting、shell syntax、WIT snapshot cmp/hash 和 `git diff --check` 均通过.
+
+### 2026-12-06 Recursive producer option<text> implementation
+
+新增独立 descriptor `do:recursive-producer-option-text@0.1.0`, WIT SHA-256 为 `82e41074741efde86f1ac9b185e53e5ecd0c5a1729921efa34ca6f1a0faac728`. Compiler/runtime WIT snapshots 字节一致. Do 根类型 `text | nil` 映射到 WIT `option<string>`. Source `make-value(seed: u32) -> option<string>` 每次 producer invocation 只调用一次, sink 接受 `stream<option<string>>`, 并收到 source 原样返回的值.
+
+Measured root layout 为 tag offset `0`, payload offset `4`, size `12`, alignment `4`. Root canonical words 为 `[i32, i32, i32]`, source result-area Core import 使用两个 `i32` 参数且无 Core results. `none` 使用 tag `0` 且不访问 inactive text slot. `some` 使用 tag `1`, payload 位于 offset `4`, byte size `8`, alignment `4`. Child text layout 为 pointer/length offsets `0/4`, byte size `8`, alignment `4`, allocation 与 free 均使用 `cabi_realloc`.
+
+Payload visitor 用 unsigned byte load 检查 tag. Invalid tag 在 stream sink 前 trap. `some` 分支调用既有 text visitor 验证 active span, transfer 或 cleanup 后经 child visitor 释放. Invalid physical span 在 sink 前失败, 测试观察到 `allocations=1`, `releases=0` 且 `ResourceTable` 为空. Cleanup 清空 payload slot 并跳过 `cabi_realloc`, 因为无效 extent 不能安全标识分配. Guest allocation 保留在线性内存中直到 Component instance 销毁.
+
+Rust/Wasmtime gate 的 ready case 在同一 Store 按序转发 `[Some("hello"), Some(""), None]`, 并验证 source result frame 复用及 `allocations=1`, `releases=1`. Option-text 另覆盖 `ready`, `pending`, `sink-error-before`, `sink-error-after`, `cancel-before-transfer`, `cancel-after-transfer`, `early-drop-before-transfer`, `early-drop-after-transfer`, `repeat` 和 `invalid` 共 10 种生命周期模式. Test-only Core WAT 覆盖 invalid tag 与 out-of-bounds span. 全 gate 覆盖 55 次调用.
+
+本阶段仍不支持 `option<list<...>>`, `option<resource>`, borrowed option payloads, nested variants, general variants, arbitrary producer expressions, 或一般 async/resource lowering. 后续范围仍需独立选定 descriptor 并验证各自 ownership contract.
+
+验证工具版本为 Zig `0.17.1`, `wasm-tools 1.263.0`, Rust `1.100.0`, Cargo `1.100.0`, Wasmtime Rust crate `50.0.0`. Compiler/runtime WIT SHA-256 均为 `82e41074741efde86f1ac9b185e53e5ecd0c5a1729921efa34ca6f1a0faac728`.
+
+验证结果: `zig build --prefix .. -Doptimize=ReleaseSmall` 通过. `./src/build/test/run_tests.sh` 通过 Build Summary 14/14 steps, 32 integration cases 均通过, 包括 recursive producer lifecycle gate. `./examples/p3-runtime/test_rust_recursive_producer.sh` 通过 55 cases. Zig formatting、Rust formatting、shell syntax、Python AST parsing、WIT snapshot cmp/hash 和 `git diff --check` 均通过.
