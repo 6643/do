@@ -99,7 +99,7 @@
 - [x] Record the exact WIT hash, measured layout, capacity, and runtime cases. Keep generic producer/resource, borrowed async, and general async/resource status explicit.
 - [x] Run `./src/build/test/run_tests.sh`, `./examples/p3-runtime/test_rust_recursive_producer.sh`, scoped Zig/Rust formatting checks, `bash -n examples/p3-runtime/test_rust_recursive_producer.sh`, and `git diff --check`.
 - [x] Review the full branch diff, fix the Important finding, and record the deferred Minor and lifecycle ruling.
-- [ ] Commit and push the verified changes to the existing feature branch.
+- [x] Commit and push the verified changes to the existing feature branch.
 
 ## Completion Contract
 
