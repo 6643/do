@@ -75,19 +75,36 @@ only: generic producer lowering, public ownership syntax, unmeasured list or
 variant shapes, and general async/resource lowering remain unsupported.
 
 The private recursive producer route separately admits scalar, tuple/list,
-recursive-record, and one measured variant shape. Its new
+recursive-record, and two measured variant descriptors. The
 `do:recursive-producer-variant@0.1.0` descriptor has WIT hash
 `ad7a6a7430ab77f6c2a97a3ef5e635ae49b6278166fd586091c4f7ce2d485e64` and accepts
 only `ticket(own<ticket>) | idle | value(u32)` with tags `0/1/2`, tag offset
-`0`, payload offset `4`, size `8`, and alignment `4`. The Rust/Wasmtime gate
-checks active-case cleanup, transfer, sink failure, cancellation, early drop,
-repeat calls, and an injected unknown tag. The unknown tag returns
-`Err(InvalidMode)` without a guest destructor call or sink call, leaves the
-ResourceTable non-empty until Store destruction, then drops the host Rust ticket
-once. Run `bash test_rust_recursive_producer.sh` for the 31-case gate, including
-the scalar and tuple/list host values plus allocator rollback and Host OOB
-Store-disposal probes. Generic producer/resource lowering, borrowed payloads,
-other variant shapes, and general async/resource lowering remain pending.
+`0`, payload offset `4`, size `8`, and alignment `4`.
+Its Rust/Wasmtime cases check active-case cleanup, transfer, sink failure,
+cancellation, early drop, repeat calls, and an injected unknown tag. The unknown
+tag returns `Err(InvalidMode)` without a guest destructor or sink call, leaves
+the ResourceTable non-empty until Store destruction, then drops the host Rust
+ticket once.
+
+The `do:recursive-producer-variant-list@0.1.0` descriptor has WIT hash
+`2bcd2da670fc41c47b46b0e80447601e808cea5d18924659675e1c02aed33da6` and accepts
+only `ticket(own<ticket>) | idle | values(list<u32>) | value(u32)` with tags
+`0/1/2/3`. Its variant tag and payload offsets are `0/4`, with size `12` and
+alignment `4`. The `values` list stores pointer/length at offsets `0/4`, uses
+element stride and alignment `4`, and has capacity `3` with accepted lengths
+`0`, `1`, and `3`.
+
+Run `bash test_rust_recursive_producer.sh` for the 39-case Rust/Wasmtime gate.
+The list cases cover all four tags, empty and non-empty values, over-capacity
+rejection, pre-transfer sink failure, and repeated calls. Empty values allocate
+and release `0/0` spans, non-empty values use `1/1`, over-capacity returns
+`Err(InvalidMode)` without calling the sink and releases `1/1`, pre-transfer
+sink failure returns `Err(Pipe)` and releases `1/1`, and four repeated values
+release `4/4` spans. Each supported terminal path leaves `table-empty=true`.
+The same gate retains the scalar and tuple/list host values, allocator rollback,
+and Host OOB Store-disposal probes. Generic producer/resource lowering,
+borrowed payloads, other variant shapes, and general async/resource lowering
+remain pending.
 
 The colorless async-call probe is a separate opt-in target:
 `async-call-component.do` with `--p3-async-call-component`. It keeps `helper()`

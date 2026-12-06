@@ -8,6 +8,12 @@ const wit_layout = @import("wit_abi_layout.zig");
 
 const MeasuredNode = marshal_types.MeasuredNode;
 
+const recursive_producer_variant_list_package = "do:recursive-producer-variant-list@0.1.0";
+const recursive_producer_variant_list_world = "recursive-producer-variant-list";
+const recursive_producer_variant_list_member = "source.make-event";
+const recursive_producer_variant_list_revision = "p3-async-wit-v1";
+const recursive_producer_variant_list_schema_hash = "2bcd2da670fc41c47b46b0e80447601e808cea5d18924659675e1c02aed33da6";
+
 pub fn emit(
     allocator: std.mem.Allocator,
     plan: *const value_plan.ValuePlan,
@@ -254,6 +260,10 @@ const Builder = struct {
         const tag_end = @as(u64, facts.tag_offset) + 4;
         if (facts.tag_offset % @min(facts.alignment, 4) != 0 or tag_end > facts.byte_size or
             facts.payload_offset < tag_end or facts.payload_offset > facts.byte_size) return error.InvalidPayloadSlot;
+        const fixed_list_variant = is_recursive_producer_variant_list_descriptor(self.plan.descriptor);
+        if (fixed_list_variant and !matches_fixed_recursive_producer_variant_list_layout(measured, facts)) {
+            return error.UnsupportedPayloadLayout;
+        }
 
         var branches: std.ArrayList(VariantBranch) = .empty;
         defer branches.deinit(self.allocator);
@@ -274,8 +284,16 @@ const Builder = struct {
                 const child_offset = try std.math.add(u32, node.offset, payload.offset);
                 const child = try self.visit(measured.children[child_index], node.path, case_index, child_offset, null);
                 const child_node = self.plan.nodes[child.index];
+                const list_case = fixed_list_variant and case_index == 2 and case.tag == 2 and
+                    std.mem.eql(u8, case.name, "values");
+                const canonical_words_match = if (list_case)
+                    child_node.kind == .list and
+                        std.mem.eql(wit_layout.CoreWord, child_node.canonical_words, &.{ .i32, .i32 }) and
+                        payload.byte_size == 8 and payload.alignment == 4 and payload.core_type == .i32
+                else
+                    child_node.canonical_words.len == 1 and child_node.canonical_words[0] == payload.core_type;
                 if (child_node.byte_size != payload.byte_size or child_node.alignment != payload.alignment or
-                    child_node.canonical_words.len != 1 or child_node.canonical_words[0] != payload.core_type)
+                    !canonical_words_match)
                 {
                     return error.InvalidPayloadSlot;
                 }
@@ -424,6 +442,69 @@ const Builder = struct {
         , .{ span.stride, span.alignment, span.pointer, span.length });
     }
 };
+
+fn is_recursive_producer_variant_list_descriptor(descriptor: value_plan.DescriptorIdentity) bool {
+    return std.mem.eql(u8, descriptor.package, recursive_producer_variant_list_package) and
+        std.mem.eql(u8, descriptor.world, recursive_producer_variant_list_world) and
+        std.mem.eql(u8, descriptor.member, recursive_producer_variant_list_member) and
+        std.mem.eql(u8, descriptor.revision, recursive_producer_variant_list_revision) and
+        std.mem.eql(u8, descriptor.schema_hash, recursive_producer_variant_list_schema_hash);
+}
+
+fn matches_fixed_recursive_producer_variant_list_layout(
+    measured: MeasuredNode,
+    variant: wit_layout.VariantMeasurement,
+) bool {
+    if (measured.slot_indirect != null or variant.indirect != null or
+        variant.tag_offset != 0 or variant.payload_offset != 4 or
+        variant.byte_size != 12 or variant.alignment != 4 or
+        measured.children.len != 3 or variant.cases.len != 4) return false;
+
+    const ExpectedCase = struct {
+        name: []const u8,
+        tag: u32,
+        payload: ?wit_layout.PayloadMeasurement,
+    };
+    const expected_cases = [_]ExpectedCase{
+        .{ .name = "ticket", .tag = 0, .payload = .{ .offset = 4, .byte_size = 4, .alignment = 4, .core_type = .i32 } },
+        .{ .name = "idle", .tag = 1, .payload = null },
+        .{ .name = "values", .tag = 2, .payload = .{ .offset = 4, .byte_size = 8, .alignment = 4, .core_type = .i32 } },
+        .{ .name = "value", .tag = 3, .payload = .{ .offset = 4, .byte_size = 4, .alignment = 4, .core_type = .i32 } },
+    };
+    for (variant.cases, expected_cases) |actual, expected| {
+        if (!std.mem.eql(u8, actual.name, expected.name) or
+            actual.tag != expected.tag or
+            actual.payload_required != (expected.payload != null) or
+            !std.meta.eql(actual.payload, expected.payload)) return false;
+    }
+
+    if (!matches_fixed_recursive_producer_variant_scalar(measured.children[0]) or
+        !matches_fixed_recursive_producer_variant_scalar(measured.children[2])) return false;
+
+    const list_node = measured.children[1];
+    if (list_node.slot_indirect != null or list_node.children.len != 1) return false;
+    const list = switch (list_node.layout) {
+        .list => |facts| facts,
+        else => return false,
+    };
+    if (list.pointer_offset != 0 or list.length_offset != 4 or
+        list.element_byte_size != 4 or list.element_stride != 4 or list.element_alignment != 4 or
+        list.ticket_offset != 0 or list.capacity != 3 or
+        !std.mem.eql(u32, list.accepted_lengths, &.{ 0, 1, 3 }) or
+        list.allocation != .cabi_realloc or list.free != .cabi_realloc) return false;
+
+    return matches_fixed_recursive_producer_variant_scalar(list_node.children[0]);
+}
+
+fn matches_fixed_recursive_producer_variant_scalar(measured: MeasuredNode) bool {
+    if (measured.slot_indirect != null or measured.children.len != 0) return false;
+    const scalar = switch (measured.layout) {
+        .scalar => |facts| facts,
+        else => return false,
+    };
+    return scalar.offset == 0 and scalar.byte_size == 4 and
+        scalar.alignment == 4 and scalar.core_type == .i32;
+}
 
 fn check_node_storage(node: value_plan.LayoutNode, size: u32, alignment: u32) !void {
     if (node.byte_size != size or node.alignment != alignment or size == 0 or size % alignment != 0) return error.UnsupportedPayloadLayout;

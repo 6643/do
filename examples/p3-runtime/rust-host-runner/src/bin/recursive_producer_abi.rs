@@ -32,6 +32,9 @@ const TUPLE_LIST_SINK_INSTANCE: &str = "do:recursive-producer-tuple-list/sink@0.
 const VARIANT_TYPES_INSTANCE: &str = "do:recursive-producer-variant/types@0.1.0";
 const VARIANT_SOURCE_INSTANCE: &str = "do:recursive-producer-variant/source@0.1.0";
 const VARIANT_SINK_INSTANCE: &str = "do:recursive-producer-variant/sink@0.1.0";
+const VARIANT_LIST_TYPES_INSTANCE: &str = "do:recursive-producer-variant-list/types@0.1.0";
+const VARIANT_LIST_SOURCE_INSTANCE: &str = "do:recursive-producer-variant-list/source@0.1.0";
+const VARIANT_LIST_SINK_INSTANCE: &str = "do:recursive-producer-variant-list/sink@0.1.0";
 
 type PairList = Vec<(u32, u32, Vec<u32>)>;
 type ReceivedEntry = (PairList, u32);
@@ -103,10 +106,26 @@ enum ProducerEvent {
     Value(u32),
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(variant)]
+enum ProducerVariantListEvent {
+    #[component(name = "ticket")]
+    Ticket(Resource<Ticket>),
+    #[component(name = "idle")]
+    Idle,
+    #[component(name = "values")]
+    Values(Vec<u32>),
+    #[component(name = "value")]
+    Value(u32),
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
 enum ObservedVariant {
     Ticket(u32),
     Idle,
+    Values(Vec<u32>),
     Value(u32),
 }
 
@@ -296,6 +315,113 @@ impl VariantCase {
             }
             _ => 0,
         }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum VariantListCase {
+    Ticket,
+    Idle,
+    ValuesEmpty,
+    ValuesNonempty,
+    Value,
+    OverCapacity,
+    SinkErrorBefore,
+    Repeat,
+}
+
+impl VariantListCase {
+    fn parse(value: &str) -> Result<Self> {
+        match value {
+            "variant-list-ticket" => Ok(Self::Ticket),
+            "variant-list-idle" => Ok(Self::Idle),
+            "variant-list-values-empty" => Ok(Self::ValuesEmpty),
+            "variant-list-values-nonempty" => Ok(Self::ValuesNonempty),
+            "variant-list-value" => Ok(Self::Value),
+            "variant-list-over-capacity" => Ok(Self::OverCapacity),
+            "variant-list-sink-error-before" => Ok(Self::SinkErrorBefore),
+            "variant-list-repeat" => Ok(Self::Repeat),
+            other => bail!("unknown recursive producer variant-list case: {other}"),
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Ticket => "variant-list-ticket",
+            Self::Idle => "variant-list-idle",
+            Self::ValuesEmpty => "variant-list-values-empty",
+            Self::ValuesNonempty => "variant-list-values-nonempty",
+            Self::Value => "variant-list-value",
+            Self::OverCapacity => "variant-list-over-capacity",
+            Self::SinkErrorBefore => "variant-list-sink-error-before",
+            Self::Repeat => "variant-list-repeat",
+        }
+    }
+
+    fn input(self) -> u32 {
+        // The producer template reserves modes 3-7 for lifecycle probes.
+        match self {
+            Self::Ticket => 0,
+            Self::Idle
+            | Self::ValuesEmpty
+            | Self::ValuesNonempty
+            | Self::Value
+            | Self::OverCapacity
+            | Self::SinkErrorBefore
+            | Self::Repeat => 0,
+        }
+    }
+
+    fn expected_result(self) -> std::result::Result<(), ErrorCode> {
+        match self {
+            Self::OverCapacity => Err(ErrorCode::InvalidMode),
+            Self::SinkErrorBefore => Err(ErrorCode::Pipe),
+            _ => Ok(()),
+        }
+    }
+
+    fn expected_invocations(self) -> u32 {
+        if self == Self::Repeat { 4 } else { 1 }
+    }
+
+    fn expected_created(self) -> u32 {
+        u32::from(self == Self::Ticket)
+    }
+
+    fn expected_sink_calls(self) -> u32 {
+        if self == Self::OverCapacity {
+            0
+        } else {
+            self.expected_invocations()
+        }
+    }
+
+    fn expected_received(self) -> Vec<ObservedVariant> {
+        match self {
+            Self::Ticket => vec![ObservedVariant::Ticket(901)],
+            Self::Idle => vec![ObservedVariant::Idle],
+            Self::ValuesEmpty => vec![ObservedVariant::Values(Vec::new())],
+            Self::ValuesNonempty => vec![ObservedVariant::Values(vec![10, 20, 30])],
+            Self::Value => vec![ObservedVariant::Value(3735928559)],
+            Self::OverCapacity | Self::SinkErrorBefore => Vec::new(),
+            Self::Repeat => vec![ObservedVariant::Values(vec![7, 8, 9]); 4],
+        }
+    }
+
+    fn expected_allocations(self) -> u32 {
+        match self {
+            Self::ValuesNonempty | Self::OverCapacity | Self::SinkErrorBefore => 1,
+            Self::Repeat => self.expected_invocations(),
+            Self::Ticket | Self::Idle | Self::ValuesEmpty | Self::Value => 0,
+        }
+    }
+
+    fn expected_releases(self) -> u32 {
+        self.expected_allocations()
+    }
+
+    fn expected_host_drops(self) -> u32 {
+        self.expected_created()
     }
 }
 
@@ -1132,6 +1258,67 @@ impl Drop for VariantSink {
     }
 }
 
+struct VariantListSink {
+    stats: Arc<Mutex<Stats>>,
+    case: VariantListCase,
+}
+
+impl StreamConsumer<State> for VariantListSink {
+    type Item = ProducerVariantListEvent;
+
+    fn poll_consume(
+        self: Pin<&mut Self>,
+        _cx: &mut TaskContext<'_>,
+        mut store: StoreContextMut<'_, State>,
+        mut source: Source<'_, Self::Item>,
+        finish: bool,
+    ) -> Poll<wasmtime::Result<StreamResult>> {
+        self.stats
+            .lock()
+            .expect("recursive producer variant-list sink stats mutex poisoned")
+            .poll_calls += 1;
+        if finish {
+            return Poll::Ready(Ok(StreamResult::Cancelled));
+        }
+        if self.case == VariantListCase::SinkErrorBefore {
+            return Poll::Ready(Ok(StreamResult::Dropped));
+        }
+
+        let remaining = source.remaining(&mut store);
+        if remaining == 0 {
+            return Poll::Pending;
+        }
+
+        let mut events = Vec::with_capacity(remaining);
+        source.read(&mut store, &mut events).map_err(|error| {
+            wasmtime::Error::msg(format!(
+                "recursive producer variant-list sink lift failed: {error:#}"
+            ))
+        })?;
+        let mut received = Vec::with_capacity(events.len());
+        for event in events {
+            let observed = match event {
+                ProducerVariantListEvent::Ticket(ticket) => {
+                    let seed = store.data().table.get(&ticket)?.seed;
+                    store.data_mut().table.delete(ticket)?;
+                    ObservedVariant::Ticket(seed)
+                }
+                ProducerVariantListEvent::Idle => ObservedVariant::Idle,
+                ProducerVariantListEvent::Values(values) => ObservedVariant::Values(values),
+                ProducerVariantListEvent::Value(value) => ObservedVariant::Value(value),
+            };
+            received.push(observed);
+        }
+
+        self.stats
+            .lock()
+            .expect("recursive producer variant-list receive stats mutex poisoned")
+            .received_variants
+            .extend(received);
+        Poll::Ready(Ok(StreamResult::Completed))
+    }
+}
+
 type HostFutureOutput = wasmtime::Result<(std::result::Result<(), ErrorCode>,)>;
 
 struct ObservedHostFuture<F> {
@@ -1412,6 +1599,88 @@ fn install_variant_sink(
                 Ok::<(std::result::Result<(), ErrorCode>,), wasmtime::Error>((result,))
             };
             Box::pin(ObservedHostFuture::new(Box::pin(future), future_stats))
+        },
+    )?;
+    Ok(())
+}
+
+fn install_variant_list_source(
+    linker: &mut Linker<State>,
+    stats: Arc<Mutex<Stats>>,
+    case: VariantListCase,
+    host_drop_counter: Arc<AtomicUsize>,
+) -> wasmtime::Result<()> {
+    let mut source = linker.instance(VARIANT_LIST_SOURCE_INSTANCE)?;
+    source.func_wrap("make-event", move |mut store, (mode,): (u32,)| {
+        stats
+            .lock()
+            .expect("recursive producer variant-list source stats mutex poisoned")
+            .source_calls += 1;
+        if mode != case.input() {
+            return Err(wasmtime::Error::msg(format!(
+                "producer passed unexpected variant-list mode {mode} for case {}",
+                case.label()
+            )));
+        }
+
+        let event = match case {
+            VariantListCase::Ticket => {
+                let ticket = store.data_mut().table.push(Ticket {
+                    seed: 901,
+                    host_drop_counter: Some(Arc::clone(&host_drop_counter)),
+                })?;
+                stats
+                    .lock()
+                    .expect("recursive producer variant-list ticket mutex poisoned")
+                    .created += 1;
+                ProducerVariantListEvent::Ticket(ticket)
+            }
+            VariantListCase::Idle => ProducerVariantListEvent::Idle,
+            VariantListCase::ValuesEmpty => ProducerVariantListEvent::Values(Vec::new()),
+            VariantListCase::ValuesNonempty => ProducerVariantListEvent::Values(vec![10, 20, 30]),
+            VariantListCase::Value => ProducerVariantListEvent::Value(3735928559),
+            VariantListCase::OverCapacity => ProducerVariantListEvent::Values(vec![40, 50, 60, 70]),
+            VariantListCase::SinkErrorBefore => ProducerVariantListEvent::Values(vec![70, 80, 90]),
+            VariantListCase::Repeat => ProducerVariantListEvent::Values(vec![7, 8, 9]),
+        };
+        Ok((event,))
+    })?;
+    Ok(())
+}
+
+fn install_variant_list_sink(
+    linker: &mut Linker<State>,
+    stats: Arc<Mutex<Stats>>,
+    case: VariantListCase,
+) -> wasmtime::Result<()> {
+    let mut sink = linker.instance(VARIANT_LIST_SINK_INSTANCE)?;
+    let host_stats = Arc::clone(&stats);
+    sink.func_wrap_concurrent(
+        "consume-via-stream",
+        move |accessor, (reader,): (StreamReader<ProducerVariantListEvent>,)| {
+            host_stats
+                .lock()
+                .expect("recursive producer variant-list host sink stats mutex poisoned")
+                .sink_calls += 1;
+            let stream_stats = Arc::clone(&host_stats);
+            let future = async move {
+                accessor.with(|mut store| {
+                    reader.pipe(
+                        &mut store,
+                        VariantListSink {
+                            stats: stream_stats,
+                            case,
+                        },
+                    )
+                })?;
+                let result = if case == VariantListCase::SinkErrorBefore {
+                    Err(ErrorCode::Pipe)
+                } else {
+                    Ok(())
+                };
+                Ok::<(std::result::Result<(), ErrorCode>,), wasmtime::Error>((result,))
+            };
+            Box::pin(future)
         },
     )?;
     Ok(())
@@ -1849,6 +2118,134 @@ async fn run_variant(component_path: &Path, case: VariantCase) -> Result<()> {
 
     println!(
         "case={} received={received:?} result={:?} source-calls={source_calls} resource-created={resource_created} guest-wit-destructor-calls={guest_drops} sink-calls={sink_calls} pending-future-drops={pending_future_drops} host-rust-drops={host_rust_drops_after_store} table-empty=true",
+        case.label(),
+        result.0,
+    );
+    Ok(())
+}
+
+async fn run_variant_list(component_path: &Path, case: VariantListCase) -> Result<()> {
+    let engine = component_engine(None)?;
+    let component = map_wasmtime(Component::from_file(&engine, component_path))
+        .with_context(|| format!("load component {}", component_path.display()))?;
+    let stats = Arc::new(Mutex::new(Stats::default()));
+    let host_drop_counter = Arc::new(AtomicUsize::new(0));
+    let mut linker: Linker<State> = Linker::new(&engine);
+    map_wasmtime(install_types(
+        &mut linker,
+        VARIANT_LIST_TYPES_INSTANCE,
+        Arc::clone(&stats),
+    ))?;
+    map_wasmtime(install_variant_list_source(
+        &mut linker,
+        Arc::clone(&stats),
+        case,
+        Arc::clone(&host_drop_counter),
+    ))?;
+    map_wasmtime(install_variant_list_sink(
+        &mut linker,
+        Arc::clone(&stats),
+        case,
+    ))?;
+
+    let mut store = Store::new(
+        &engine,
+        State {
+            table: ResourceTable::new(),
+        },
+    );
+    let instance = map_wasmtime(linker.instantiate_async(&mut store, &component).await)?;
+    let produce = map_wasmtime(
+        instance
+            .get_typed_func::<(u32,), (std::result::Result<(), ErrorCode>,)>(&mut store, "produce"),
+    )?;
+    let allocation_count =
+        map_wasmtime(instance.get_typed_func::<(), (u32,)>(&mut store, "allocation-count"))?;
+    let release_count =
+        map_wasmtime(instance.get_typed_func::<(), (u32,)>(&mut store, "release-count"))?;
+
+    let expected_invocations = case.expected_invocations();
+    let mut results = Vec::with_capacity(expected_invocations as usize);
+    for _ in 0..expected_invocations {
+        results.push(call_produce(&mut store, &produce, case.input()).await?);
+        if !store.data().table.is_empty() {
+            bail!(
+                "variant-list ResourceTable remained non-empty after {}",
+                case.label()
+            );
+        }
+    }
+    let (allocations,) = map_wasmtime(allocation_count.call_async(&mut store, ()).await)?;
+    let (releases,) = map_wasmtime(release_count.call_async(&mut store, ()).await)?;
+
+    let result = *results
+        .last()
+        .context("recursive producer variant-list results are empty")?;
+    let expected_received = case.expected_received();
+    let expected_created = case.expected_created();
+    let expected_sink_calls = case.expected_sink_calls();
+    let expected_allocations = case.expected_allocations();
+    let expected_releases = case.expected_releases();
+    let expected_host_drops = case.expected_host_drops();
+    let snapshot = stats
+        .lock()
+        .expect("recursive producer variant-list final stats mutex poisoned");
+    let table_empty = store.data().table.is_empty();
+    let host_rust_drops_before_store = host_drop_counter.load(Ordering::Relaxed);
+    if results
+        .iter()
+        .any(|result| result.0 != case.expected_result())
+        || snapshot.source_calls != expected_invocations
+        || snapshot.created != expected_created
+        || snapshot.resource_drops != 0
+        || snapshot.received_variants != expected_received
+        || snapshot.sink_calls != expected_sink_calls
+        || allocations != expected_allocations
+        || releases != expected_releases
+        || host_rust_drops_before_store != expected_host_drops as usize
+        || !table_empty
+    {
+        bail!(
+            "recursive producer variant-list mismatch case={} result={:?} expected={:?} received={:?} expected-received={:?} source-calls={} expected-source-calls={} resource-created={} expected-resource-created={} guest-wit-destructor-calls={} sink-calls={} expected-sink-calls={} allocations={} expected-allocations={} releases={} expected-releases={} host-rust-drops={} expected-host-rust-drops={} table-empty={}",
+            case.label(),
+            result.0,
+            case.expected_result(),
+            snapshot.received_variants,
+            expected_received,
+            snapshot.source_calls,
+            expected_invocations,
+            snapshot.created,
+            expected_created,
+            snapshot.resource_drops,
+            snapshot.sink_calls,
+            expected_sink_calls,
+            allocations,
+            expected_allocations,
+            releases,
+            expected_releases,
+            host_rust_drops_before_store,
+            expected_host_drops,
+            table_empty,
+        );
+    }
+    let received = snapshot.received_variants.clone();
+    let source_calls = snapshot.source_calls;
+    let resource_created = snapshot.created;
+    let guest_drops = snapshot.resource_drops;
+    let sink_calls = snapshot.sink_calls;
+    drop(snapshot);
+    drop(store);
+
+    let host_rust_drops_after_store = host_drop_counter.load(Ordering::Relaxed);
+    if host_rust_drops_after_store != expected_host_drops as usize {
+        bail!(
+            "recursive producer variant-list Store disposal mismatch case={} host-rust-drops={host_rust_drops_after_store} expected={expected_host_drops}",
+            case.label(),
+        );
+    }
+
+    println!(
+        "case={} received={received:?} result={:?} source-calls={source_calls} resource-created={resource_created} guest-wit-destructor-calls={guest_drops} sink-calls={sink_calls} allocations={allocations} releases={releases} host-rust-drops={host_rust_drops_after_store} table-empty=true",
         case.label(),
         result.0,
     );
@@ -2589,6 +2986,20 @@ fn main() -> Result<()> {
             | "variant-early-drop-after-transfer"
             | "variant-repeat" => {
                 run_variant(Path::new(&component_path), VariantCase::parse(&case_name)?).await
+            }
+            "variant-list-ticket"
+            | "variant-list-idle"
+            | "variant-list-values-empty"
+            | "variant-list-values-nonempty"
+            | "variant-list-value"
+            | "variant-list-over-capacity"
+            | "variant-list-sink-error-before"
+            | "variant-list-repeat" => {
+                run_variant_list(
+                    Path::new(&component_path),
+                    VariantListCase::parse(&case_name)?,
+                )
+                .await
             }
             "tuple-list-empty" => {
                 run_tuple_list(Path::new(&component_path), TupleListCase::Empty).await

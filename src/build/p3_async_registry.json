@@ -4242,6 +4242,352 @@
                 "world": "probe",
                 "parameter": "values"
             }
+        },
+        {
+            "locator": "do:recursive-producer-variant-list@0.1.0",
+            "member": "consume-via-stream",
+            "effect": "recursive-record-stream-producer",
+            "params": [
+                "stream<event>"
+            ],
+            "result": "Result<nil,error-code>",
+            "resource": null,
+            "wit_sha256": "2bcd2da670fc41c47b46b0e80447601e808cea5d18924659675e1c02aed33da6",
+            "canonical": {
+                "core_params": [
+                    "i32",
+                    "i32"
+                ],
+                "core_results": [
+                    "i32"
+                ],
+                "completion_params": [
+                    "i32",
+                    "i32"
+                ],
+                "completion": "task-return",
+                "async_import_module": "do:recursive-producer-variant-list/sink@0.1.0",
+                "async_import_name": "[async-lower]consume-via-stream",
+                "record_layout": {
+                    "name": "entry",
+                    "byte_size": 12,
+                    "alignment": 4,
+                    "fields": [
+                        {
+                            "name": "data",
+                            "core_type": "i32",
+                            "offset": 0
+                        },
+                        {
+                            "name": "ticket",
+                            "core_type": "i32",
+                            "offset": 8
+                        }
+                    ],
+                    "source_fields": [
+                        {
+                            "name": "data",
+                            "source_type": "details",
+                            "storage": [
+                                "data"
+                            ]
+                        },
+                        {
+                            "name": "ticket",
+                            "source_type": "ticket",
+                            "storage": [
+                                "ticket"
+                            ],
+                            "ownership": "own",
+                            "resource": "ticket",
+                            "drop_import": "[resource-drop]ticket"
+                        }
+                    ]
+                },
+                "recursive_producer_measurement": {
+                    "details_byte_size": 8,
+                    "details_alignment": 4,
+                    "details_pairs_offset": 0,
+                    "details_pairs_byte_size": 8,
+                    "map": {
+                        "pointer_offset": 0,
+                        "length_offset": 4,
+                        "element_byte_size": 16,
+                        "element_stride": 16,
+                        "element_alignment": 4,
+                        "key": {
+                            "offset": 0,
+                            "byte_size": 4,
+                            "alignment": 4
+                        },
+                        "value": {
+                            "offset": 4,
+                            "byte_size": 12,
+                            "alignment": 4
+                        },
+                        "capacity": 3,
+                        "accepted_lengths": [
+                            0,
+                            1,
+                            3
+                        ],
+                        "allocation": "cabi_realloc",
+                        "free": "cabi_realloc"
+                    },
+                    "tuple": {
+                        "byte_size": 12,
+                        "alignment": 4,
+                        "fields": [
+                            {
+                                "offset": 0,
+                                "byte_size": 4,
+                                "alignment": 4
+                            },
+                            {
+                                "offset": 4,
+                                "byte_size": 8,
+                                "alignment": 4
+                            }
+                        ]
+                    },
+                    "list": {
+                        "pointer_offset": 0,
+                        "length_offset": 4,
+                        "element_byte_size": 4,
+                        "element_stride": 4,
+                        "element_alignment": 4,
+                        "ticket_offset": 0,
+                        "capacity": 3,
+                        "accepted_lengths": [
+                            0,
+                            1,
+                            3
+                        ],
+                        "allocation": "cabi_realloc",
+                        "free": "cabi_realloc"
+                    }
+                },
+                "recursive_payload": {
+                    "source_type": {
+                        "kind": "variant",
+                        "cases": [
+                            {
+                                "name": "ticket",
+                                "tag": 0,
+                                "payload": {
+                                    "kind": "resource",
+                                    "name": "ticket",
+                                    "mode": "own"
+                                }
+                            },
+                            {
+                                "name": "idle",
+                                "tag": 1,
+                                "payload": null
+                            },
+                            {
+                                "name": "values",
+                                "tag": 2,
+                                "payload": {
+                                    "kind": "list",
+                                    "element": {
+                                        "kind": "scalar",
+                                        "scalar": "u32"
+                                    }
+                                }
+                            },
+                            {
+                                "name": "value",
+                                "tag": 3,
+                                "payload": {
+                                    "kind": "scalar",
+                                    "scalar": "u32"
+                                }
+                            }
+                        ]
+                    },
+                    "measured": {
+                        "kind": "variant",
+                        "tag_offset": 0,
+                        "payload_offset": 4,
+                        "byte_size": 12,
+                        "alignment": 4,
+                        "cases": [
+                            {
+                                "name": "ticket",
+                                "tag": 0,
+                                "payload_required": true,
+                                "payload": {
+                                    "offset": 4,
+                                    "byte_size": 4,
+                                    "alignment": 4,
+                                    "core_type": "i32"
+                                },
+                                "node": {
+                                    "kind": "scalar",
+                                    "offset": 0,
+                                    "byte_size": 4,
+                                    "alignment": 4,
+                                    "core_type": "i32"
+                                }
+                            },
+                            {
+                                "name": "idle",
+                                "tag": 1,
+                                "payload_required": false,
+                                "payload": null,
+                                "node": null
+                            },
+                            {
+                                "name": "values",
+                                "tag": 2,
+                                "payload_required": true,
+                                "payload": {
+                                    "offset": 4,
+                                    "byte_size": 8,
+                                    "alignment": 4,
+                                    "core_type": "i32"
+                                },
+                                "node": {
+                                    "kind": "list",
+                                    "pointer_offset": 0,
+                                    "length_offset": 4,
+                                    "element_byte_size": 4,
+                                    "element_stride": 4,
+                                    "element_alignment": 4,
+                                    "ticket_offset": 0,
+                                    "capacity": 3,
+                                    "accepted_lengths": [
+                                        0,
+                                        1,
+                                        3
+                                    ],
+                                    "allocation": "cabi_realloc",
+                                    "free": "cabi_realloc",
+                                    "element": {
+                                        "kind": "scalar",
+                                        "offset": 0,
+                                        "byte_size": 4,
+                                        "alignment": 4,
+                                        "core_type": "i32"
+                                    }
+                                }
+                            },
+                            {
+                                "name": "value",
+                                "tag": 3,
+                                "payload_required": true,
+                                "payload": {
+                                    "offset": 4,
+                                    "byte_size": 4,
+                                    "alignment": 4,
+                                    "core_type": "i32"
+                                },
+                                "node": {
+                                    "kind": "scalar",
+                                    "offset": 0,
+                                    "byte_size": 4,
+                                    "alignment": 4,
+                                    "core_type": "i32"
+                                }
+                            }
+                        ]
+                    },
+                    "resource_actions": [
+                        {
+                            "path": [
+                                "ticket"
+                            ],
+                            "resource": "ticket",
+                            "drop_import": "[resource-drop]ticket"
+                        }
+                    ]
+                },
+                "producer": {
+                    "source_module": "do:recursive-producer-variant-list/source@0.1.0",
+                    "source_import_name": "make-event",
+                    "source_core_params": [
+                        "i32",
+                        "i32"
+                    ],
+                    "source_core_results": [],
+                    "resource_drop_import": "[resource-drop]ticket",
+                    "stream_capacity": 1,
+                    "terminal": "task-return",
+                    "runtime_mode_param": "u32"
+                },
+                "stream": {
+                    "element": "event",
+                    "new": {
+                        "import_name": "[stream-new-0]consume-via-stream",
+                        "core_params": [],
+                        "core_results": [
+                            "i64"
+                        ]
+                    },
+                    "cancel_read": {
+                        "import_name": "[stream-cancel-read-0]consume-via-stream",
+                        "core_params": [
+                            "i32"
+                        ],
+                        "core_results": [
+                            "i32"
+                        ]
+                    },
+                    "cancel_write": {
+                        "import_name": "[stream-cancel-write-0]consume-via-stream",
+                        "core_params": [
+                            "i32"
+                        ],
+                        "core_results": [
+                            "i32"
+                        ]
+                    },
+                    "drop_readable": {
+                        "import_name": "[stream-drop-readable-0]consume-via-stream",
+                        "core_params": [
+                            "i32"
+                        ],
+                        "core_results": []
+                    },
+                    "drop_writable": {
+                        "import_name": "[stream-drop-writable-0]consume-via-stream",
+                        "core_params": [
+                            "i32"
+                        ],
+                        "core_results": []
+                    },
+                    "read": {
+                        "import_name": "[async-lower][stream-read-0]consume-via-stream",
+                        "core_params": [
+                            "i32",
+                            "i32",
+                            "i32"
+                        ],
+                        "core_results": [
+                            "i32"
+                        ]
+                    },
+                    "write": {
+                        "import_name": "[async-lower][stream-write-0]consume-via-stream",
+                        "core_params": [
+                            "i32",
+                            "i32",
+                            "i32"
+                        ],
+                        "core_results": [
+                            "i32"
+                        ]
+                    }
+                }
+            },
+            "wit": {
+                "package": "do:recursive-producer-variant-list@0.1.0",
+                "interface": "sink",
+                "operation": "consume-via-stream",
+                "world": "recursive-producer-variant-list",
+                "parameter": "data"
+            }
         }
     ]
 }

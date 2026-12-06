@@ -18,6 +18,42 @@ const PayloadFixture = struct {
     }
 };
 
+const RecursiveVariantListFixture = struct {
+    registry: p3_async_manifest.Registry,
+    plan: recursive_producer.RecursiveProducerPlan,
+
+    fn deinit(self: *RecursiveVariantListFixture, allocator: std.mem.Allocator) void {
+        self.plan.deinit();
+        self.registry.deinit(allocator);
+    }
+};
+
+fn make_recursive_variant_list_fixture(allocator: std.mem.Allocator) !RecursiveVariantListFixture {
+    const source = @embedFile("test/check/801_recursive_producer_variant_list.do");
+    const tokens = try lexer.tokenize(allocator, source);
+    defer allocator.free(tokens);
+    var registry = try p3_async_manifest.Registry.load(allocator, @embedFile("p3_async_registry.json"));
+    errdefer registry.deinit(allocator);
+    const plan = try recursive_producer.analyze(allocator, tokens, registry);
+    return .{ .registry = registry, .plan = plan };
+}
+
+fn expect_payload_emit_error(
+    allocator: std.mem.Allocator,
+    plan: *const value_plan.ValuePlan,
+    measured: marshal_types.MeasuredNode,
+    resource_drop_aliases: []const []const u8,
+    expected: anyerror,
+) !void {
+    const emitted = producer_payload_wat.emit(allocator, plan, measured, resource_drop_aliases);
+    if (emitted) |wat| {
+        allocator.free(wat);
+        return error.TestExpectedError;
+    } else |err| {
+        try std.testing.expectEqual(expected, err);
+    }
+}
+
 fn make_fixture(allocator: std.mem.Allocator) !PayloadFixture {
     var id = wit_abi_types.AbiType.scalar(allocator, .u32);
     defer id.deinit();
@@ -879,7 +915,7 @@ test "recursive producer releases partial payload allocations before terminal fa
     try std.testing.expect(std.mem.indexOf(
         u8,
         production_wat,
-        "memory.grow\n        i32.const -1\n        i32.eq\n        if unreachable end",
+        "memory.grow\n        i32.const -1\n        i32.eq\n        if\n          call $host-result-allocation-rollback\n          unreachable\n        end",
     ) != null);
 
     const payload_wat = try producer_payload_wat.emit(
@@ -1163,6 +1199,218 @@ test "producer payload WAT validates and cleans only the active variant case" {
     defer allocator.free(module);
 
     try parse_and_run_module(allocator, module, "variant-payload");
+}
+
+test "toolchain recursive producer payload WAT validates and cleans the active variant list case" {
+    const allocator = std.testing.allocator;
+    var fixture = try make_recursive_variant_list_fixture(allocator);
+    defer fixture.deinit(allocator);
+
+    const wat = try producer_payload_wat.emit(
+        allocator,
+        &fixture.plan.value_plan,
+        fixture.plan.measured,
+        &.{"$payload-ticket-drop"},
+    );
+    defer allocator.free(wat);
+
+    try std.testing.expect(std.mem.indexOf(u8, wat, "(i32.const 2)) (then") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "call $payload-visit-2 (i32.add (local.get $base) (i32.const 4))") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "(local.set $length (i32.load offset=4 (local.get $base)))") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "(local.set $ptr (i32.load offset=0 (local.get $base)))") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "call $cabi-realloc") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "call $payload-ticket-drop") != null);
+
+    const module = try std.fmt.allocPrint(allocator,
+        \\(module
+        \\  (memory 1)
+        \\  (global $free-count (mut i32) (i32.const 0))
+        \\  (global $last-free (mut i32) (i32.const 0))
+        \\  (global $last-size (mut i32) (i32.const 0))
+        \\  (global $ticket-drop-count (mut i32) (i32.const 0))
+        \\  (global $last-ticket-drop (mut i32) (i32.const 0))
+        \\  (func $cabi-realloc (param $old i32) (param $size i32) (param $align i32) (param $new-size i32) (result i32)
+        \\    (if (local.get $old) (then
+        \\      (global.set $free-count (i32.add (global.get $free-count) (i32.const 1)))
+        \\      (global.set $last-free (local.get $old))
+        \\      (global.set $last-size (local.get $size))))
+        \\    (i32.const 0))
+        \\  (func $payload-ticket-drop (param $handle i32)
+        \\    (global.set $last-ticket-drop (local.get $handle))
+        \\    (global.set $ticket-drop-count (i32.add (global.get $ticket-drop-count) (i32.const 1))))
+        \\  {s}
+        \\  (func (export "_start")
+        \\    ;; Ticket cleanup runs only for tag 0.
+        \\    i32.const 100 i32.const 0 i32.store
+        \\    i32.const 104 i32.const 77 i32.store
+        \\    i32.const 108 i32.const 1 i32.store
+        \\    i32.const 100 call $validate-payload i32.const 1 i32.ne if unreachable end
+        \\    i32.const 100 i32.const 1 call $release-payload
+        \\    global.get $ticket-drop-count i32.const 1 i32.ne if unreachable end
+        \\    global.get $last-ticket-drop i32.const 77 i32.ne if unreachable end
+        \\    global.get $free-count i32.eqz if else unreachable end
+        \\    ;; Idle ignores payload words that resemble a list slot.
+        \\    i32.const 100 i32.const 1 i32.store
+        \\    i32.const 104 i32.const 200 i32.store
+        \\    i32.const 108 i32.const 1 i32.store
+        \\    i32.const 100 call $validate-payload i32.const 1 i32.ne if unreachable end
+        \\    i32.const 100 i32.const 1 call $release-payload
+        \\    global.get $ticket-drop-count i32.const 1 i32.ne if unreachable end
+        \\    global.get $free-count i32.eqz if else unreachable end
+        \\    ;; An empty active list validates without a free.
+        \\    i32.const 100 i32.const 2 i32.store
+        \\    i32.const 104 i32.const 0 i32.store
+        \\    i32.const 108 i32.const 0 i32.store
+        \\    i32.const 100 call $validate-payload i32.const 1 i32.ne if unreachable end
+        \\    i32.const 100 i32.const 1 call $release-payload
+        \\    global.get $free-count i32.eqz if else unreachable end
+        \\    ;; A non-empty active list validates and releases its backing span once.
+        \\    i32.const 100 i32.const 2 i32.store
+        \\    i32.const 104 i32.const 200 i32.store
+        \\    i32.const 108 i32.const 1 i32.store
+        \\    i32.const 200 i32.const 33 i32.store
+        \\    i32.const 100 call $validate-payload i32.const 1 i32.ne if unreachable end
+        \\    i32.const 100 i32.const 1 call $release-payload
+        \\    global.get $free-count i32.const 1 i32.ne if unreachable end
+        \\    global.get $last-free i32.const 200 i32.ne if unreachable end
+        \\    global.get $last-size i32.const 4 i32.ne if unreachable end
+        \\    i32.const 104 i32.load i32.eqz if else unreachable end
+        \\    i32.const 108 i32.load i32.eqz if else unreachable end
+        \\    global.get $ticket-drop-count i32.const 1 i32.ne if unreachable end
+        \\    ;; Invalid list pointers fail validation and are not passed to realloc.
+        \\    i32.const 100 i32.const 2 i32.store
+        \\    i32.const 104 i32.const 0 i32.store
+        \\    i32.const 108 i32.const 1 i32.store
+        \\    i32.const 100 call $validate-payload i32.eqz if else unreachable end
+        \\    i32.const 100 i32.const 1 call $release-payload
+        \\    global.get $free-count i32.const 1 i32.ne if unreachable end
+        \\    i32.const 104 i32.load i32.eqz if else unreachable end
+        \\    i32.const 108 i32.load i32.eqz if else unreachable end
+        \\    ;; Scalar value and unknown tags never release list or ticket payloads.
+        \\    i32.const 100 i32.const 3 i32.store
+        \\    i32.const 104 i32.const 201 i32.store
+        \\    i32.const 108 i32.const 1 i32.store
+        \\    i32.const 100 call $validate-payload i32.const 1 i32.ne if unreachable end
+        \\    i32.const 100 i32.const 1 call $release-payload
+        \\    i32.const 100 i32.const 99 i32.store
+        \\    i32.const 100 call $validate-payload i32.eqz if else unreachable end
+        \\    i32.const 100 i32.const 1 call $release-payload
+        \\    global.get $free-count i32.const 1 i32.ne if unreachable end
+        \\    global.get $ticket-drop-count i32.const 1 i32.ne if unreachable end)
+        \\)
+    , .{wat});
+    defer allocator.free(module);
+    try parse_and_run_module(allocator, module, "variant-list-payload");
+}
+
+test "toolchain recursive producer payload WAT rejects a wrong variant list word count" {
+    const allocator = std.testing.allocator;
+    var fixture = try make_recursive_variant_list_fixture(allocator);
+    defer fixture.deinit(allocator);
+
+    const list_index = for (fixture.plan.value_plan.nodes, 0..) |node, index| {
+        if (node.kind == .list) break index;
+    } else return error.TestUnexpectedResult;
+    const original_words = fixture.plan.value_plan.nodes[list_index].canonical_words;
+    var wrong_words = [_]wit_abi_layout.CoreWord{.i32};
+    fixture.plan.value_plan.nodes[list_index].canonical_words = &wrong_words;
+    const result = expect_payload_emit_error(
+        allocator,
+        &fixture.plan.value_plan,
+        fixture.plan.measured,
+        &.{"$payload-ticket-drop"},
+        error.InvalidPayloadSlot,
+    );
+    fixture.plan.value_plan.nodes[list_index].canonical_words = original_words;
+    try result;
+}
+
+test "toolchain recursive producer payload WAT rejects drifted variant list slot offsets" {
+    const allocator = std.testing.allocator;
+    var fixture = try make_recursive_variant_list_fixture(allocator);
+    defer fixture.deinit(allocator);
+
+    const changed_children = try allocator.dupe(marshal_types.MeasuredNode, fixture.plan.measured.children);
+    defer allocator.free(changed_children);
+    var list_node = changed_children[1];
+    var list = switch (list_node.layout) {
+        .list => |facts| facts,
+        else => return error.TestUnexpectedResult,
+    };
+    list.pointer_offset = 4;
+    list.length_offset = 0;
+    list_node.layout = .{ .list = list };
+    changed_children[1] = list_node;
+    var changed_measured = fixture.plan.measured;
+    changed_measured.children = changed_children;
+
+    var changed_plan = try value_plan.build(
+        allocator,
+        fixture.plan.value_plan.descriptor,
+        &fixture.plan.source_type,
+        .lower,
+        changed_measured,
+    );
+    defer changed_plan.deinit();
+    try expect_payload_emit_error(
+        allocator,
+        &changed_plan,
+        changed_measured,
+        &.{"$payload-ticket-drop"},
+        error.UnsupportedPayloadLayout,
+    );
+}
+
+test "toolchain recursive producer payload WAT keeps multiword tuple variant cases unsupported" {
+    const allocator = std.testing.allocator;
+    var first = wit_abi_types.AbiType.scalar(allocator, .u32);
+    defer first.deinit();
+    var second = wit_abi_types.AbiType.scalar(allocator, .u32);
+    defer second.deinit();
+    var pair = try wit_abi_types.AbiType.tuple(allocator, &.{ &first, &second });
+    defer pair.deinit();
+    var event = try wit_abi_types.AbiType.variant(allocator, &.{
+        .{ .tag = 0, .name = "pair", .payload = &pair },
+        .{ .tag = 1, .name = "idle", .payload = null },
+    });
+    defer event.deinit();
+
+    const first_measurement = marshal_types.MeasuredNode{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } };
+    const second_measurement = marshal_types.MeasuredNode{ .layout = .{ .scalar = .{ .offset = 4, .byte_size = 4, .alignment = 4, .core_type = .i32 } } };
+    const pair_measurement = marshal_types.MeasuredNode{
+        .layout = .{ .tuple = .{
+            .byte_size = 8,
+            .alignment = 4,
+            .fields = &.{
+                .{ .offset = 0, .byte_size = 4, .alignment = 4, .indirect = null },
+                .{ .offset = 4, .byte_size = 4, .alignment = 4, .indirect = null },
+            },
+        } },
+        .children = &.{ first_measurement, second_measurement },
+    };
+    const measured = marshal_types.MeasuredNode{
+        .layout = .{ .variant = .{
+            .tag_offset = 0,
+            .payload_offset = 4,
+            .byte_size = 12,
+            .alignment = 4,
+            .cases = &.{
+                .{ .name = "pair", .tag = 0, .payload_required = true, .payload = .{ .offset = 4, .byte_size = 8, .alignment = 4, .core_type = .i32 } },
+                .{ .name = "idle", .tag = 1, .payload_required = false, .payload = null },
+            },
+        } },
+        .children = &.{pair_measurement},
+    };
+    var plan = try value_plan.build(allocator, .{
+        .package = "demo:multiword-variant@1.0.0",
+        .world = "multiword-variant",
+        .member = "source.make-event",
+        .revision = "test-v1",
+        .schema_hash = "sha256:multiword-variant-v1",
+    }, &event, .lower, measured);
+    defer plan.deinit();
+
+    try expect_payload_emit_error(allocator, &plan, measured, &.{}, error.InvalidPayloadSlot);
 }
 
 fn parse_and_run_module(allocator: std.mem.Allocator, module: []const u8, name: []const u8) !void {

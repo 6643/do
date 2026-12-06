@@ -14,6 +14,8 @@ tuple_list_source="$repo_root/src/build/test/check/799_recursive_producer_tuple_
 tuple_list_wit_source="$repo_root/src/build/recursive_producer_tuple_list.wit"
 variant_source="$repo_root/src/build/test/check/800_recursive_producer_variant.do"
 variant_wit_source="$repo_root/examples/p3-runtime/wit/recursive-producer-variant.wit"
+variant_list_source="$repo_root/src/build/test/check/801_recursive_producer_variant_list.do"
+variant_list_wit_source="$repo_root/examples/p3-runtime/wit/recursive-producer-variant-list.wit"
 tmp_root=${TMPDIR:-"$repo_root/.tmp/do-tmp"}
 mkdir -p "$tmp_root"
 export TMPDIR="$tmp_root"
@@ -66,6 +68,13 @@ variant_unknown_wat="$tmp_dir/variant-unknown-tag.wat"
 variant_unknown_core_wasm="$tmp_dir/variant-unknown-tag.core.wasm"
 variant_unknown_embedded="$tmp_dir/variant-unknown-tag.embedded.wasm"
 variant_unknown_component="$tmp_dir/variant-unknown-tag.component.wasm"
+variant_list_generated_wat="$tmp_dir/variant-list-generated.wat"
+variant_list_generated_wit="$tmp_dir/variant-list-generated.wit"
+variant_list_test_wat="$tmp_dir/variant-list-test.wat"
+variant_list_test_wit="$tmp_dir/variant-list-test.wit"
+variant_list_core_wasm="$tmp_dir/variant-list.core.wasm"
+variant_list_embedded="$tmp_dir/variant-list.embedded.wasm"
+variant_list_component="$tmp_dir/variant-list.component.wasm"
 
 test -x "$do_bin"
 test -x "$toolchain_bin"
@@ -188,6 +197,56 @@ build_registered_component variant "$variant_source" "$variant_wit_source" \
   recursive-producer-variant "$variant_generated_wat" "$variant_generated_wit" \
   "$variant_core_wasm" "$variant_embedded" "$variant_component"
 
+test -f "$variant_list_source"
+test -f "$variant_list_wit_source"
+DO_LIB_ROOT="$repo_root/lib" "$do_bin" build "$variant_list_source" \
+  --p3-async-component --p3-wit-output "$variant_list_generated_wit" \
+  -o "$variant_list_generated_wat"
+cmp "$variant_list_wit_source" "$variant_list_generated_wit"
+python3 - "$variant_list_generated_wit" "$variant_list_generated_wat" \
+  "$variant_list_test_wit" "$variant_list_test_wat" <<'PY'
+import pathlib
+import re
+import sys
+
+generated_wit_path, generated_wat_path, test_wit_path, test_wat_path = map(
+    pathlib.Path, sys.argv[1:]
+)
+wit = generated_wit_path.read_text()
+world = re.compile(r"(world recursive-producer-variant-list\s*\{)([\s\S]*?)(\n\})")
+wit, replacements = world.subn(
+    r"\1\2\n  export allocation-count: func() -> u32;\n"
+    r"  export release-count: func() -> u32;\3",
+    wit,
+)
+if replacements != 1:
+    raise SystemExit(
+        f"expected one recursive-producer-variant-list world, found {replacements}"
+    )
+test_wit_path.write_text(wit)
+
+wat = generated_wat_path.read_text()
+for global_name in ("$list-allocation-count", "$list-release-count"):
+    if f"(global {global_name}" not in wat:
+        raise SystemExit(f"missing guest counter global {global_name}")
+wat = wat.rstrip()
+if not wat.endswith(")"):
+    raise SystemExit("generated variant-list Core WAT does not end with a module delimiter")
+counter_exports = (
+    '\n  (func (export "allocation-count") (result i32)\n'
+    '    global.get $list-allocation-count\n  )\n'
+    '  (func (export "release-count") (result i32)\n'
+    '    global.get $list-release-count\n  )\n'
+)
+test_wat_path.write_text(wat[:-1] + counter_exports + ")\n")
+PY
+"$toolchain_bin" parse-core "$variant_list_test_wat" -o "$variant_list_core_wasm"
+"$toolchain_bin" embed-component "$variant_list_test_wit" "$variant_list_core_wasm" \
+  recursive-producer-variant-list --features component-async-map -o "$variant_list_embedded"
+"$toolchain_bin" new-component "$variant_list_embedded" -o "$variant_list_component"
+"$toolchain_bin" validate-component "$variant_list_component" --features component-async-map
+printf '\nvalidated recursive producer component=variant-list world=recursive-producer-variant-list\n'
+
 python3 - "$variant_generated_wat" "$variant_unknown_wat" <<'PY'
 import pathlib
 import sys
@@ -294,6 +353,33 @@ run_variant_case() {
   rg -Fq 'table-empty=true' <<<"$output"
 }
 
+run_variant_list_case() {
+  local component_path="$1"
+  local case_name="$2"
+  local expected_received="$3"
+  local expected_result="$4"
+  local expected_source_calls="$5"
+  local expected_created="$6"
+  local expected_guest_drops="$7"
+  local expected_sink_calls="$8"
+  local expected_allocations="$9"
+  local expected_releases="${10}"
+  local expected_host_drops="${11}"
+  local output
+  output=$("$runner" "$component_path" "$case_name")
+  printf '%s\n' "$output"
+  rg -Fq "case=$case_name" <<<"$output"
+  rg -Fq "received=$expected_received" <<<"$output"
+  rg -Fq "result=$expected_result" <<<"$output"
+  rg -Fq "source-calls=$expected_source_calls" <<<"$output"
+  rg -Fq "resource-created=$expected_created" <<<"$output"
+  rg -Fq "guest-wit-destructor-calls=$expected_guest_drops" <<<"$output"
+  rg -Fq "sink-calls=$expected_sink_calls" <<<"$output"
+  rg -Fq "allocations=$expected_allocations releases=$expected_releases" <<<"$output"
+  rg -Fq "host-rust-drops=$expected_host_drops" <<<"$output"
+  rg -Fq 'table-empty=true' <<<"$output"
+}
+
 payload='[(1, 10, [100, 101]), (2, 20, [200])]'
 run_case ready "[($payload, 111)]" 'Ok(())' 1 1 1 3 3
 run_case empty-map '[([], 112)]' 'Ok(())' 1 1 1 0 0
@@ -322,6 +408,14 @@ run_variant_case "$variant_component" variant-cancel-after-transfer '[Ticket(901
 run_variant_case "$variant_component" variant-early-drop-before-transfer '[]' 'Err(Pipe)' 1 1 1 1 1 1
 run_variant_case "$variant_component" variant-early-drop-after-transfer '[Ticket(901)]' 'Err(Pipe)' 1 1 0 1 1 1
 run_variant_case "$variant_component" variant-repeat '[Ticket(901), Ticket(901), Ticket(901), Ticket(901)]' 'Ok(())' 4 4 0 4 0 4
+run_variant_list_case "$variant_list_component" variant-list-ticket '[Ticket(901)]' 'Ok(())' 1 1 0 1 0 0 1
+run_variant_list_case "$variant_list_component" variant-list-idle '[Idle]' 'Ok(())' 1 0 0 1 0 0 0
+run_variant_list_case "$variant_list_component" variant-list-values-empty '[Values([])]' 'Ok(())' 1 0 0 1 0 0 0
+run_variant_list_case "$variant_list_component" variant-list-values-nonempty '[Values([10, 20, 30])]' 'Ok(())' 1 0 0 1 1 1 0
+run_variant_list_case "$variant_list_component" variant-list-value '[Value(3735928559)]' 'Ok(())' 1 0 0 1 0 0 0
+run_variant_list_case "$variant_list_component" variant-list-over-capacity '[]' 'Err(InvalidMode)' 1 0 0 0 1 1 0
+run_variant_list_case "$variant_list_component" variant-list-sink-error-before '[]' 'Err(Pipe)' 1 0 0 1 1 1 0
+run_variant_list_case "$variant_list_component" variant-list-repeat '[Values([7, 8, 9]), Values([7, 8, 9]), Values([7, 8, 9]), Values([7, 8, 9])]' 'Ok(())' 4 0 0 4 4 4 0
 variant_unknown_output=$("$runner" "$variant_unknown_component" variant-unknown-tag)
 printf '%s\n' "$variant_unknown_output"
 rg -Fq 'case=variant-unknown-tag' <<<"$variant_unknown_output"
@@ -424,4 +518,4 @@ rg -Fq 'allocator-requests=3 allocator-releases=2 release-order=0x21' <<<"$host_
 rg -Fq 'allocator-growth-failure=true reused-seeded-block=true' <<<"$host_alloc_failure_output"
 rg -Fq 'valid-prior-spans-allocated=true valid-prior-spans-released=true table-empty=false host-rust-drops=1' <<<"$host_alloc_failure_output"
 
-printf 'recursive producer Rust/Wasmtime lifecycle gate passed cases=31 map=map<u32,tuple<u32,list<u32>>> scalar=true tuple-list=true variant=true component-allocator-failure=true host-lowering-failure=true host-result-allocation-failure=true rollback-order=0x21 resource-table-nonempty=true host-rust-drop-on-store-destruction=true\n'
+printf 'recursive producer Rust/Wasmtime lifecycle gate passed cases=39 map=map<u32,tuple<u32,list<u32>>> scalar=true tuple-list=true variant=true variant-list=true component-allocator-failure=true host-lowering-failure=true host-result-allocation-failure=true rollback-order=0x21 resource-table-nonempty=true host-rust-drop-on-store-destruction=true\n'
