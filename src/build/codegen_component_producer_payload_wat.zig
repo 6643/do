@@ -136,7 +136,9 @@ const Builder = struct {
                 };
             },
             .variant => |facts| blk: {
-                if (index != 0 or !option_u32_layout_matches(node, facts)) return error.UnsupportedPayloadLayout;
+                if (index != 0 or
+                    (!option_u32_layout_matches(node, facts) and
+                        !option_text_layout_matches(self.plan, node, measured, facts))) return error.UnsupportedPayloadLayout;
                 try check_node_storage(node, facts.byte_size, facts.alignment);
                 break :blk 1;
             },
@@ -235,7 +237,7 @@ const Builder = struct {
                     .variant => |variant| variant,
                     else => unreachable,
                 };
-                try self.emit_option(index, facts);
+                try self.emit_option(index, facts, children.items);
             } else {
                 try self.emit_record_children(index, body_name, children.items);
             }
@@ -263,23 +265,29 @@ const Builder = struct {
         , .{ function_name, index, alias });
     }
 
-    fn emit_option(self: *Builder, index: usize, facts: wit_layout.VariantMeasurement) !void {
+    fn emit_option(self: *Builder, index: usize, facts: wit_layout.VariantMeasurement, children: []const Child) !void {
         const none = facts.cases[0];
         const some = facts.cases[1];
         const payload = some.payload orelse return error.UnsupportedPayloadLayout;
         try self.out.print(
             \\  (func $payload-visit-{d} (param $base i32) (param $op i32) (result i32)
             \\    (local $tag i32)
-            \\    (if (local.get $op) (then (return (i32.const 1))))
+            \\{s}
             \\    (local.set $tag (i32.load8_u offset={d} (local.get $base)))
             \\    (if (i32.eq (local.get $tag) (i32.const {d})) (then (return (i32.const 1))))
             \\    (if (i32.eq (local.get $tag) (i32.const {d})) (then
-            \\      (drop (i32.load offset={d} (local.get $base)))
+        , .{ index, if (children.len == 0) "    (if (local.get $op) (then (return (i32.const 1))))" else "", facts.tag_offset, none.tag, some.tag });
+        if (children.len == 0) {
+            try self.out.print("      (drop (i32.load offset={d} (local.get $base)))\n", .{payload.offset});
+        } else {
+            try self.emit_children(children, "$base");
+        }
+        try self.out.writeAll(
             \\      (return (i32.const 1))))
             \\    unreachable
             \\  )
             \\
-        , .{ index, facts.tag_offset, none.tag, some.tag, payload.offset });
+        );
     }
 
     fn emit_children(self: *Builder, children: []const Child, base: []const u8) !void {
@@ -383,6 +391,51 @@ fn option_u32_layout_matches(node: value_plan.LayoutNode, facts: wit_layout.Vari
         std.mem.eql(u8, some.name, "some") and some.tag == 1 and some.payload_required and
         payload.offset == 4 and payload.byte_size == 4 and payload.alignment == 4 and payload.core_type == .i32 and
         std.mem.eql(wit_layout.CoreWord, node.canonical_words, &expected_words);
+}
+
+fn option_text_layout_matches(
+    plan: *const value_plan.ValuePlan,
+    node: value_plan.LayoutNode,
+    measured: MeasuredNode,
+    facts: wit_layout.VariantMeasurement,
+) bool {
+    if (node.kind != .option or node.offset != 0 or node.byte_size != 12 or node.alignment != 4 or
+        node.slot_indirect != null or node.indirect != null or facts.tag_offset != 0 or
+        facts.payload_offset != 4 or facts.byte_size != 12 or facts.alignment != 4 or
+        facts.indirect != null or facts.cases.len != 2 or measured.slot_indirect != null or
+        measured.children.len != 1 or plan.nodes.len != 2)
+    {
+        return false;
+    }
+
+    const none = facts.cases[0];
+    const some = facts.cases[1];
+    if (!std.mem.eql(u8, none.name, "none") or none.tag != 0 or none.payload_required or none.payload != null or
+        !std.mem.eql(u8, some.name, "some") or some.tag != 1 or !some.payload_required)
+    {
+        return false;
+    }
+    const payload = some.payload orelse return false;
+    const root_words = [_]wit_layout.CoreWord{ .i32, .i32, .i32 };
+    const child_words = [_]wit_layout.CoreWord{ .i32, .i32 };
+    const child = plan.nodes[1];
+    if (payload.offset != 4 or payload.byte_size != 8 or payload.alignment != 4 or payload.core_type != .i32 or
+        !std.mem.eql(wit_layout.CoreWord, node.canonical_words, &root_words) or
+        child.kind != .text or child.offset != 4 or child.byte_size != 8 or child.alignment != 4 or
+        child.slot_indirect != null or child.indirect != null or
+        !std.mem.eql(wit_layout.CoreWord, child.canonical_words, &child_words))
+    {
+        return false;
+    }
+
+    const text_node = measured.children[0];
+    if (text_node.slot_indirect != null or text_node.children.len != 0) return false;
+    const text = switch (text_node.layout) {
+        .text => |layout| layout,
+        else => return false,
+    };
+    return text.pointer_offset == 0 and text.length_offset == 4 and text.byte_size == 8 and
+        text.alignment == 4 and text.allocation == .cabi_realloc and text.free == .cabi_realloc;
 }
 
 fn valid_scalar(facts: wit_layout.ScalarMeasurement) bool {
