@@ -86,6 +86,11 @@ The sink must observe the exact ordered options. Each successful or failed case
 will assert source and sink call counts, stream/future lifecycle counts,
 allocation/release counts, and an empty `ResourceTable`.
 
+A separate test-generated Core WAT case returns `None`, then writes an
+out-of-bounds pointer and nonzero length under the tag-0 inactive payload slot.
+It must complete without a trap, deliver `[None]` to the sink, and report zero
+text allocations and releases.
+
 A malformed-tag Component must trap in the payload visitor before the sink. A
 malformed out-of-bounds text-span Component must fail validation before the
 sink. Its test producer records one allocation and zero releases, matching the

@@ -25,7 +25,7 @@
 
 - Root `text | nil` order and mapping. Reject reversed or unrelated unions before WAT.
 - Tag and payload measurements. Mutate root size, tag/payload offsets, case order/tags, payload facts, text pointer/length offsets, and allocation/free actions and require rejection.
-- `none` with stale bytes in the text payload slot. It must reach the sink as `None` without inspecting or freeing the slot.
+- `none` with stale bytes in the text payload slot. A test-generated Component writes an out-of-bounds pointer and nonzero length under tag `0`. It must reach the sink as `None` without a trap or text release.
 - Empty text. It must pass through as `Some("")` with zero-byte span handling and no invalid pointer trap.
 - Malformed physical text span. A test-generated span beyond memory must fail before the sink. Cleanup clears the invalid slot and skips `cabi_realloc`, so assert one allocation and zero releases for this failing invocation. The allocation remains in guest linear memory until instance teardown.
 
@@ -84,7 +84,7 @@
 - [x] Step 1: Add the option-text artifact build and a failing Rust runner route. Add `Option<String>` source/sink wiring and make the ready case call the producer three times in one Store, expecting `[Some("hello"), Some(""), None]` and reuse of the source result frame. Keep the existing option-u32 route unchanged.
 - [x] Step 2: Run the runtime gate and observe the missing option-text route or generated WAT rejection.
 - [x] Step 3: Add lifecycle assertions for source/sink counts, stream/future counts, text allocation/release counts, and empty `ResourceTable`. Cover `ready`, `pending`, `sink-error-before`, `sink-error-after`, `cancel-before-transfer`, `cancel-after-transfer`, `early-drop-before-transfer`, `early-drop-after-transfer`, `repeat`, and `invalid`. The ready sequence covers nonempty text, empty text, and none in that order.
-- [x] Step 4: Derive malformed-tag and malformed-span Core WAT variants from the generated option-text artifact. Require the invalid tag to trap before the sink. For the malformed physical span, require validation failure before the sink, `allocations=1`, `releases=0`, and an empty `ResourceTable`; the invalid allocation stays in guest memory until instance teardown because cleanup skips `cabi_realloc` for an untrusted extent.
+- [x] Step 4: Derive invalid-tag, malformed-span, and `none`-with-stale-span Core WAT variants from the generated option-text artifact. Require the invalid tag to trap before the sink. For the malformed physical span, require validation failure before the sink, `allocations=1`, `releases=0`, and an empty `ResourceTable`; the invalid allocation stays in guest memory until instance teardown because cleanup skips `cabi_realloc` for an untrusted extent. For tag `0` with an out-of-bounds pointer and nonzero length in the inactive slot, require successful delivery of `[None]` with `allocations=0` and `releases=0`.
 - [x] Step 5: Run the full Rust/Wasmtime gate and record its case count.
 - [x] Step 6: Commit `test: cover recursive option text lifecycle`.
 
