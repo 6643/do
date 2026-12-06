@@ -255,7 +255,32 @@ counter_exports = '''
     global.get $frame-free-head
   )
 '''
-test_wat.write_text(wat[:-1] + counter_exports + ")\n")
+wat = wat[:-1] + counter_exports + ")\n"
+source_call = re.compile(
+    r"    local\.get \$mode\n"
+    r"    local\.get \$frame\n"
+    r"    i32\.const (?P<result_area_offset>\d+)\n"
+    r"    i32\.add\n"
+    r"    call \$make-entry\n"
+    r"    call \$host-result-allocation-commit\n"
+)
+matches = list(source_call.finditer(wat))
+if len(matches) != 1:
+    raise SystemExit(f"expected one option source call, found {len(matches)}")
+
+# Keep the canonical u8 discriminant but make its adjacent padding nonzero.
+result_area_offset = int(matches[0].group("result_area_offset"))
+padding_offset = result_area_offset + 1
+padding_mutation = (
+    matches[0].group(0)
+    + f"    local.get $frame\n"
+    + f"    i32.const {padding_offset}\n"
+    + "    i32.add\n"
+    + "    i32.const 255\n"
+    + "    i32.store8\n"
+)
+wat = source_call.sub(padding_mutation, wat, count=1)
+test_wat.write_text(wat)
 PY
 
 "$toolchain_bin" parse-core "$option_test_wat" -o "$option_test_core_wasm"

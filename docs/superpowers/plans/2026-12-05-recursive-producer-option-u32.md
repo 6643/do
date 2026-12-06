@@ -17,6 +17,7 @@
 - The Do source and sink use the exact root type `u32 | nil`, mapped to WIT `option<u32>`.
 - The source call occurs once per producer invocation, and its value reaches the sink unchanged.
 - Pin the measured option layout to tag offset `0`, payload offset `4`, total size `8`, alignment `4`, `none` tag `0` without payload, and `some` tag `1` with a `u32` payload at offset `4`.
+- Read only the one-byte canonical tag. Padding between the tag and payload offsets does not participate in variant matching.
 - Use the measured source Core ABI. For its two canonical result words, use the existing source result-area call path with two `i32` parameters and no Core results.
 - Keep this slice at the root `option<u32>` with zero resource leaves and zero dynamic payload allocations.
 - Invalid runtime tags trap before the stream sink call. Inject the invalid tag only in test-generated Core WAT.
@@ -28,6 +29,7 @@
 - WIT case names, tags, payload presence, and offsets. Mutate each measured fact and require analyzer rejection in Task 2.
 - Inactive `none` payload bytes. Test `Some(41)` followed by `None` in one Component instance and require the second value to remain `None` in Task 4.
 - Invalid tag behavior. Inject tag `2` into test-only Core WAT and require a Wasmtime trap before any sink call in Task 4.
+- Canonical tag width and padding. Require an unsigned byte load (`i32.load8_u`), set the adjacent padding byte to `0xff` in test-only Core WAT, and require `Some(41)`/`None` delivery to remain unchanged.
 - Lifecycle cleanup with no resources or list spans. Exercise all ten existing lifecycle modes and assert an empty `ResourceTable` plus zero allocator requests and releases in Task 4.
 
 ## File Map
@@ -125,7 +127,7 @@ git commit -m "feat: admit recursive option u32 producer"
 - Consumes: Task 2 `ValuePlan` and measured option tree.
 - Produces: `emit` generates an option validator that accepts only tags `0` and `1`, reads the `u32` payload only for tag `1`, and traps on any other tag.
 
-- [x] **Step 1: Add the failing generated-WAT test.** Call `emit_component_wat_for_tokens` with the new fixture. Assert the generated source import uses two `i32` parameters with no Core results, the `none` branch does not load offset `4`, the `some` branch loads the measured `u32` at offset `4`, and an invalid tag reaches `unreachable` before `$stream-write`.
+- [x] **Step 1: Add the failing generated-WAT test.** Call `emit_component_wat_for_tokens` with the new fixture. Assert the generated source import uses two `i32` parameters with no Core results, reads the tag using an unsigned byte load, the `none` branch does not load offset `4`, the `some` branch loads the measured `u32` at offset `4`, and an invalid tag reaches `unreachable` before `$stream-write`.
 
 - [x] **Step 2: Run the focused test and verify it fails.**
 

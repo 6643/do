@@ -271,7 +271,7 @@ const Builder = struct {
             \\  (func $payload-visit-{d} (param $base i32) (param $op i32) (result i32)
             \\    (local $tag i32)
             \\    (if (local.get $op) (then (return (i32.const 1))))
-            \\    (local.set $tag (i32.load offset={d} (local.get $base)))
+            \\    (local.set $tag (i32.load8_u offset={d} (local.get $base)))
             \\    (if (i32.eq (local.get $tag) (i32.const {d})) (then (return (i32.const 1))))
             \\    (if (i32.eq (local.get $tag) (i32.const {d})) (then
             \\      (drop (i32.load offset={d} (local.get $base)))

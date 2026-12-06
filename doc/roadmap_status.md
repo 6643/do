@@ -3651,10 +3651,14 @@ Analyzer 接受该精确 descriptor, 并拒绝 WIT hash、合法但不符合 WIT
 
 新增独立 descriptor `do:recursive-producer-option-u32@0.1.0`, WIT SHA-256 为 `07df4ce4cc38e5f0e575336852df2e2d20095ff5278faf5a9fc4f1770918c883`. Compiler/runtime WIT snapshots 字节一致. 仅接受根类型 `u32 | nil`, 映射为 WIT `option<u32>`. measured layout 为 tag offset `0`, payload offset `4`, size `8`, alignment `4`; `none` 使用 tag `0` 且无 payload, `some` 使用 tag `1` 且在 offset `4` 携带 `u32`.
 
+Payload visitor 使用无符号 1-byte load (`i32.load8_u`) 读取 canonical discriminant. tag 与 payload 之间的 padding 不参与 variant matching.
+
 Source 为 `make-value(u32) -> option<u32>`, sink 接受 `stream<option<u32>>`. Source Core import 使用两个 `i32` 参数并无 Core 结果, 通过 measured result area 返回两个 canonical words. 单次 producer invocation 只调用 source 一次, 并将 option 值原样交给 sink. `Some(41)` 后接 `None` 的同一 Component/Store 测试观察到相同 frame 被复用, sink 仍收到 `[Some(41), None]`.
 
 Rust/Wasmtime gate 覆盖 `ready`, `pending`, `sink-error-before`, `sink-error-after`, `cancel-before-transfer`, `cancel-after-transfer`, `early-drop-before-transfer`, `early-drop-after-transfer`, `repeat` 和 `invalid`. 十种生命周期模式的 payload allocation/release 均为 `0/0`, resource create/drop 均为 `0/0`, ResourceTable 均为空. Test-only Core WAT 在 source result tag offset `0` 写入非法 tag `2`; Component 验证成功后, Wasmtime 在 `payload-visit-0` trap, source calls 为 `1`, sink calls 为 `0`, ResourceTable 为空.
 
+有效用例的 test-only Core WAT 在 source 返回后将 tag 后第一个 padding byte 写为 `0xff`. `Some(41)` 与后续 `None` 仍按原值到达 sink, 覆盖 one-byte tag validation 不受相邻 padding 影响.
+
 当前边界只包含上述 hash-pinned 根 `option<u32>` descriptor. Borrowed option payloads、nested/general variants、text/list/resource-bearing option payloads、general async 和 arbitrary producer expressions 仍 pending. 验证工具版本为 Zig `0.17.1`, `wasm-tools 1.263.0`, Rust `1.100.0`, Cargo `1.100.0`, Wasmtime Rust crate `50.0.0`.
 
-验证结果: `zig test src/build/p3_async_manifest.zig --test-filter 'recursive producer payload parser'` 通过 1/1; `zig test src/build/codegen_component_recursive_producer.zig --test-filter 'recursive producer'` 通过 25/25; `./examples/p3-runtime/test_rust_recursive_producer.sh` 通过 43 cases, 包括 10 个 option lifecycle mode 和非法 tag trap. `./src/build/test/run_tests.sh` 通过 14/14 build steps、69/69 tests 和 32 integration cases. Zig/Rust formatting、shell syntax、WIT snapshot cmp/hash 和 `git diff --check` 均通过.
+验证结果: `zig test src/build/p3_async_manifest.zig --test-filter 'recursive producer payload parser'` 通过 1/1; `zig test src/build/codegen_component_recursive_producer.zig --test-filter 'recursive producer'` 通过 25/25; `./examples/p3-runtime/test_rust_recursive_producer.sh` 通过 43 cases, 包括 10 个 option lifecycle mode、非零 padding 与非法 tag trap. `./src/build/test/run_tests.sh` 通过 14/14 build steps、48/48 tests 和 32 integration cases. Zig/Rust formatting、shell syntax、WIT snapshot cmp/hash 和 `git diff --check` 均通过.

@@ -98,6 +98,8 @@ cases and require additional conditional ownership accounting.
 - Extend recursive producer type matching for the exact Do `u32 | nil` shape.
   The measured option tree supplies the case order, tags, payload presence,
   payload offset, total size, alignment, and canonical core words.
+- Read the canonical discriminant as an unsigned byte. Padding between the tag
+  at offset `0` and payload at offset `4` must not affect tag selection.
 - Bind the source import's Core signature to the measured descriptor. For a
   multi-word result, use the recursive producer's existing result-area call
   path when the descriptor measurement selects it.
@@ -137,6 +139,9 @@ cases and require additional conditional ownership accounting.
   assert a trap before the sink call. If the existing harness cannot inject a
   raw tag without adding production behavior, the builder records the exact
   lower-level test seam in the implementation plan before coding.
+- Verify padding is ignored by writing `0xff` to the byte after the tag in
+  test-only valid Core WAT, then require `Some(41)` and `None` to reach the
+  sink unchanged.
 - Update `doc/roadmap_status.md` with the exact admitted descriptor, measured
   facts, tool versions, runtime cases, and remaining shape boundaries.
 

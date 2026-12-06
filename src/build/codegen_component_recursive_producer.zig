@@ -1479,7 +1479,8 @@ test "recursive producer option-u32 WAT validates tags before writing" {
     const visitor_tail = wat[visitor_start..];
     const visitor_end = std.mem.indexOf(u8, visitor_tail, "\n  (func ") orelse return error.TestUnexpectedResult;
     const visitor = visitor_tail[0..visitor_end];
-    const tag_load = std.mem.indexOf(u8, visitor, "local.set $tag (i32.load offset=0 (local.get $base))") orelse return error.TestUnexpectedResult;
+    const tag_load = std.mem.indexOf(u8, visitor, "local.set $tag (i32.load8_u offset=0 (local.get $base))") orelse return error.TestUnexpectedResult;
+    try std.testing.expect(std.mem.indexOf(u8, visitor, "i32.load offset=0 (local.get $base)") == null);
     const none_guard = std.mem.indexOf(u8, visitor, "i32.eq (local.get $tag) (i32.const 0)") orelse return error.TestUnexpectedResult;
     const some_guard = std.mem.indexOf(u8, visitor, "i32.eq (local.get $tag) (i32.const 1)") orelse return error.TestUnexpectedResult;
     const payload_load = std.mem.indexOf(u8, visitor, "i32.load offset=4 (local.get $base)") orelse return error.TestUnexpectedResult;
