@@ -92,7 +92,8 @@ only `ticket(own<ticket>) | idle | values(list<u32>) | value(u32)` with tags
 `0/1/2/3`. Its variant tag and payload offsets are `0/4`, with size `12` and
 alignment `4`. The `values` list stores pointer/length at offsets `0/4`, uses
 element stride and alignment `4`, and has capacity `3` with accepted lengths
-`0`, `1`, and `3`.
+`0`, `1`, and `3`. Before WAT emission, the analyzer pins case names, tags,
+payload kinds, scalar signedness, and the owned ticket type to the descriptor.
 
 Run `bash test_rust_recursive_producer.sh` for the 39-case Rust/Wasmtime gate.
 The list cases cover all four tags, empty and non-empty values, over-capacity

@@ -72,8 +72,10 @@ pub fn analyze(
     };
     const wit_source = select_wit(descriptor, shape) orelse return error.UnsupportedP3RecursiveProducer;
     const recursive_payload = descriptor.canonical.recursive_payload orelse return error.UnsupportedP3RecursiveProducer;
-    if (recursive_payload.source_type.kind() == .variant and
-        !matches_fixed_recursive_variant_layout(descriptor.locator, recursive_payload.measured)) return error.UnsupportedP3RecursiveProducer;
+    if (is_fixed_recursive_variant_descriptor(descriptor.locator) and
+        (!matches_fixed_recursive_variant_source_type(descriptor.locator, &recursive_payload.source_type) or
+            !matches_fixed_recursive_variant_layout(descriptor.locator, recursive_payload.measured)))
+        return error.UnsupportedP3RecursiveProducer;
     const source_result = source_signature_result(tokens, source.signature_open) orelse return error.UnsupportedP3RecursiveProducer;
     if (count_host_bindings(tokens) != 2 or
         !std.mem.eql(u8, source.locator, shape.producer.source_module) or
@@ -221,6 +223,57 @@ fn source_core_signature_matches(producer: p3_async_manifest.ProducerCanonical, 
     return words.len > 1 and producer.source_core_params.len == 2 and
         std.mem.eql(u8, producer.source_core_params[0], "i32") and std.mem.eql(u8, producer.source_core_params[1], "i32") and
         producer.source_core_results.len == 0;
+}
+
+fn is_fixed_recursive_variant_descriptor(locator: []const u8) bool {
+    return std.mem.eql(u8, locator, "do:recursive-producer-variant@0.1.0") or
+        std.mem.eql(u8, locator, "do:recursive-producer-variant-list@0.1.0");
+}
+
+fn matches_fixed_recursive_variant_source_type(
+    locator: []const u8,
+    source_type: *const wit_abi_types.AbiType,
+) bool {
+    if (source_type.kind() != .variant) return false;
+    const case_count = source_type.variant_case_count() orelse return false;
+
+    const ticket = fixed_recursive_variant_case(source_type, 0, "ticket", 0) orelse return false;
+    const ticket_type = ticket.payload orelse return false;
+    if (ticket_type.kind() != .resource or ticket_type.resource_mode() != .own or
+        !std.mem.eql(u8, ticket_type.resource_name() orelse return false, "ticket")) return false;
+
+    const idle = fixed_recursive_variant_case(source_type, 1, "idle", 1) orelse return false;
+    if (idle.payload != null) return false;
+
+    if (std.mem.eql(u8, locator, "do:recursive-producer-variant@0.1.0")) {
+        if (case_count != 3) return false;
+        const value = fixed_recursive_variant_case(source_type, 2, "value", 2) orelse return false;
+        const value_type = value.payload orelse return false;
+        return value_type.scalar_kind() == .u32;
+    }
+    if (std.mem.eql(u8, locator, "do:recursive-producer-variant-list@0.1.0")) {
+        if (case_count != 4) return false;
+        const values = fixed_recursive_variant_case(source_type, 2, "values", 2) orelse return false;
+        const list_type = values.payload orelse return false;
+        const element_type = list_type.list_element() orelse return false;
+        if (list_type.kind() != .list or element_type.scalar_kind() != .u32) return false;
+
+        const value = fixed_recursive_variant_case(source_type, 3, "value", 3) orelse return false;
+        const value_type = value.payload orelse return false;
+        return value_type.scalar_kind() == .u32;
+    }
+    return false;
+}
+
+fn fixed_recursive_variant_case(
+    source_type: *const wit_abi_types.AbiType,
+    index: usize,
+    name: []const u8,
+    tag: u32,
+) ?wit_abi_types.VariantCaseRef {
+    const case = source_type.variant_case_at(index) orelse return null;
+    if (case.tag != tag or !std.mem.eql(u8, case.name, name)) return null;
+    return case;
 }
 
 fn matches_fixed_recursive_variant_layout(locator: []const u8, measured: marshal_types.MeasuredNode) bool {
@@ -1070,6 +1123,112 @@ test "toolchain recursive producer admits the exact variant-list source" {
 
     const expected_list_words = [_]wit_abi_layout.CoreWord{ .i32, .i32 };
     try std.testing.expectEqualSlices(wit_abi_layout.CoreWord, &expected_list_words, plan.value_plan.nodes[2].canonical_words);
+}
+
+fn make_variant_source_type(
+    allocator: std.mem.Allocator,
+    include_list_case: bool,
+    scalar_kind: wit_abi_types.ScalarKind,
+) !wit_abi_types.AbiType {
+    var ticket = try wit_abi_types.AbiType.resource(allocator, "ticket", .own);
+    defer ticket.deinit();
+    var scalar = wit_abi_types.AbiType.scalar(allocator, scalar_kind);
+
+    if (include_list_case) {
+        var values = try wit_abi_types.AbiType.list(allocator, &scalar);
+        defer values.deinit();
+        const cases = [_]wit_abi_types.VariantSpec{
+            .{ .tag = 0, .name = "ticket", .payload = &ticket },
+            .{ .tag = 1, .name = "idle", .payload = null },
+            .{ .tag = 2, .name = "values", .payload = &values },
+            .{ .tag = 3, .name = "value", .payload = &scalar },
+        };
+        return wit_abi_types.AbiType.variant(allocator, &cases);
+    }
+
+    const cases = [_]wit_abi_types.VariantSpec{
+        .{ .tag = 0, .name = "ticket", .payload = &ticket },
+        .{ .tag = 1, .name = "idle", .payload = null },
+        .{ .tag = 2, .name = "value", .payload = &scalar },
+    };
+    return wit_abi_types.AbiType.variant(allocator, &cases);
+}
+
+fn expect_rejected_variant_source_type_drift(
+    source: []const u8,
+    registry: *p3_async_manifest.Registry,
+    descriptor_index: usize,
+    original: p3_async_manifest.Descriptor,
+    include_list_case: bool,
+) !void {
+    var signed_type = try make_variant_source_type(std.testing.allocator, include_list_case, .i32);
+    var changed = original;
+    var canonical = changed.canonical;
+    var payload = canonical.recursive_payload.?;
+    payload.source_type = signed_type;
+    canonical.recursive_payload = payload;
+    changed.canonical = canonical;
+    registry.descriptors[descriptor_index] = changed;
+    errdefer {
+        registry.descriptors[descriptor_index] = original;
+        signed_type.deinit();
+    }
+
+    try expect_rejected_producer_source(source, registry.*);
+
+    registry.descriptors[descriptor_index] = original;
+    signed_type.deinit();
+}
+
+test "toolchain recursive producer rejects high-level variant type drift from pinned WIT" {
+    const variant_list_source = @embedFile("test/check/801_recursive_producer_variant_list.do");
+    const signed_variant_list_source = try std.mem.replaceOwned(
+        u8,
+        std.testing.allocator,
+        variant_list_source,
+        "Ticket | nil | [u32] | u32",
+        "Ticket | nil | [i32] | i32",
+    );
+    defer std.testing.allocator.free(signed_variant_list_source);
+
+    const variant_source = @embedFile("test/check/800_recursive_producer_variant.do");
+    const signed_variant_source = try std.mem.replaceOwned(
+        u8,
+        std.testing.allocator,
+        variant_source,
+        "Ticket | nil | u32",
+        "Ticket | nil | i32",
+    );
+    defer std.testing.allocator.free(signed_variant_source);
+
+    var registry = try p3_async_manifest.Registry.load(std.testing.allocator, @embedFile("p3_async_registry.json"));
+    defer registry.deinit(std.testing.allocator);
+
+    const variant_list_index = for (registry.descriptors, 0..) |descriptor, index| {
+        if (std.mem.eql(u8, descriptor.locator, "do:recursive-producer-variant-list@0.1.0") and
+            std.mem.eql(u8, descriptor.member, "consume-via-stream")) break index;
+    } else return error.TestUnexpectedResult;
+    const original_variant_list = registry.descriptors[variant_list_index];
+    try expect_rejected_variant_source_type_drift(
+        signed_variant_list_source,
+        &registry,
+        variant_list_index,
+        original_variant_list,
+        true,
+    );
+
+    const variant_index = for (registry.descriptors, 0..) |descriptor, index| {
+        if (std.mem.eql(u8, descriptor.locator, "do:recursive-producer-variant@0.1.0") and
+            std.mem.eql(u8, descriptor.member, "consume-via-stream")) break index;
+    } else return error.TestUnexpectedResult;
+    const original_variant = registry.descriptors[variant_index];
+    try expect_rejected_variant_source_type_drift(
+        signed_variant_source,
+        &registry,
+        variant_index,
+        original_variant,
+        false,
+    );
 }
 
 test "toolchain recursive producer variant-list rejects measured ownership and source drift" {

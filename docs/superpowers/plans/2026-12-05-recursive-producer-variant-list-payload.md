@@ -45,7 +45,7 @@
 
 - [x] Add the WIT fixture for `event { ticket(own<ticket>), idle, values(list<u32>), value(u32) }` with `make-event(mode)` and `stream<event>`.
 - [x] Add the Do fixture and registry descriptor with the WIT SHA-256, source/sink signatures, tags, measured variant layout, list layout, accepted lengths, `cabi_realloc` allocation/free actions, and ticket drop action.
-- [x] Add analyzer tests for exact admission, case order, list layout drift, root layout drift, missing cleanup facts, and source-body drift.
+- [x] Add analyzer tests for exact admission, high-level variant type drift, case order, list layout drift, root layout drift, missing cleanup facts, and source-body drift.
 - [x] Run the analyzer tests and confirm the exact fixture fails because the current variant-layout guard accepts only the 8-byte layout.
 - [x] Extend descriptor-specific layout admission for the measured 12-byte variant and rerun the analyzer tests.
 
@@ -98,7 +98,8 @@
 
 - [x] Record the exact WIT hash, measured layout, capacity, and runtime cases. Keep generic producer/resource, borrowed async, and general async/resource status explicit.
 - [x] Run `./src/build/test/run_tests.sh`, `./examples/p3-runtime/test_rust_recursive_producer.sh`, scoped Zig/Rust formatting checks, `bash -n examples/p3-runtime/test_rust_recursive_producer.sh`, and `git diff --check`.
-- [ ] Review the full branch diff, commit the verified changes, and push the existing feature branch.
+- [x] Review the full branch diff, fix the Important finding, and record the deferred Minor and lifecycle ruling.
+- [ ] Commit and push the verified changes to the existing feature branch.
 
 ## Completion Contract
 

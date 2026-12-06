@@ -3635,6 +3635,8 @@ Host canonical-lowering 的 OOB 返回与 allocator-owned `memory.grow` failure 
 
 Recursive producer 新增 hash-pinned descriptor `do:recursive-producer-variant-list@0.1.0`, WIT SHA-256 为 `2bcd2da670fc41c47b46b0e80447601e808cea5d18924659675e1c02aed33da6`. 它只接受 `ticket(own<ticket>) | idle | values(list<u32>) | value(u32)`, tags 为 `0/1/2/3`. Measured variant tag/payload offset 为 `0/4`, size/alignment 为 `12/4`. `values` list 的 pointer/length offset 为 `0/4`, element stride/alignment 为 `4/4`, capacity 为 `3`, 只接受长度 `0/1/3`.
 
+Analyzer 同时固定 case 名称、tags、高层 payload 类型、scalar signedness 和 ticket ownership. Registry 与 Do source type 同步漂移时, 即使 canonical words 仍为 `i32`, 也会在生成 WAT 前拒绝.
+
 `./examples/p3-runtime/test_rust_recursive_producer.sh` 通过 39 个 Rust/Wasmtime cases, 包括新 descriptor 的四个 variant tags、empty/non-empty list、over-capacity、pre-transfer sink failure 和 repeat. Empty list allocation/release 为 `0/0`, non-empty 为 `1/1`, over-capacity 返回 `Err(InvalidMode)` 且 sink 未调用并按 `1/1` cleanup, sink failure 返回 `Err(Pipe)` 并按 `1/1` cleanup, 四次 repeat 按 `4/4` cleanup. 所有支持的终态路径报告 `table-empty=true`. 既有 scalar、tuple/list、recursive-record、variant、payload-span failure、host canonical-lowering OOB 和 allocator growth-failure cases 继续通过.
 
 本次 `./src/build/test/run_tests.sh` 通过 14/14 build steps、52/52 Zig tests 和 32 个 integration cases. 首次运行发现 integration harness 仍断言旧的 `cases=31`; 更新到 39 后整套回归通过. Zig/Rust formatting、shell syntax 和 `git diff --check` 均通过. 该 descriptor 仍是 private fixed-shape evidence, generic producer/resource、borrowed payload 和一般 async/resource lowering 仍待办.
