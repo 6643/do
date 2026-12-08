@@ -193,6 +193,15 @@ The contract records each resource leaf path, handle offset, drop import, and
 presence bit. A resource handle value of zero is a valid handle and cannot be
 used as an absence sentinel.
 
+A leaf that passes through a variant payload may carry an ordered
+`variant_guards` chain. Each guard identifies the variant node path, source case
+name, and case tag. A guard conditions whether the leaf is present and consumes
+no ownership bit. Contract validation checks each guard against the source type
+and measured case metadata. Cleanup dispatch visits only the active case
+payload. Production admission remains tied to the exact pinned descriptor,
+source shape, and measured case facts, with ABI and runtime evidence for each
+admitted shape.
+
 The transfer commit point is after the complete payload has been written and
 validated. Before the commit point, the guest frame owns every present leaf and
 must release them in reverse acquisition order on failure. At the commit point,
