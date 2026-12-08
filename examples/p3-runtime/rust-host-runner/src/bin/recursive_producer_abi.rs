@@ -33,6 +33,7 @@ const OPTION_LIST_SOURCE_INSTANCE: &str = "do:recursive-producer-option-list/sou
 const OPTION_LIST_SINK_INSTANCE: &str = "do:recursive-producer-option-list/sink@0.1.0";
 const OPTION_RESOURCE_TYPES_INSTANCE: &str = "do:recursive-producer-option-resource/types@0.1.0";
 const OPTION_RESOURCE_SOURCE_INSTANCE: &str = "do:recursive-producer-option-resource/source@0.1.0";
+const OPTION_RESOURCE_SINK_INSTANCE: &str = "do:recursive-producer-option-resource/sink@0.1.0";
 
 type PairList = Vec<(u32, u32, Vec<u32>)>;
 type ReceivedEntry = (PairList, u32);
@@ -303,6 +304,163 @@ impl OptionCase {
             Self::Repeat => vec![Some(41); self.expected_invocations() as usize],
             _ => vec![Some(41)],
         }
+    }
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum OptionResourceCase {
+    Ready,
+    Pending,
+    SinkErrorBefore,
+    SinkErrorAfter,
+    CancelBeforeTransfer,
+    CancelAfterTransfer,
+    EarlyDropBeforeTransfer,
+    EarlyDropAfterTransfer,
+    Repeat,
+    Invalid,
+    NoneStale,
+}
+
+impl OptionResourceCase {
+    fn parse(value: &str) -> Option<Self> {
+        match value {
+            "option-resource-ready" => Some(Self::Ready),
+            "option-resource-pending" => Some(Self::Pending),
+            "option-resource-sink-error-before" => Some(Self::SinkErrorBefore),
+            "option-resource-sink-error-after" => Some(Self::SinkErrorAfter),
+            "option-resource-cancel-before-transfer" => Some(Self::CancelBeforeTransfer),
+            "option-resource-cancel-after-transfer" => Some(Self::CancelAfterTransfer),
+            "option-resource-early-drop-before-transfer" => Some(Self::EarlyDropBeforeTransfer),
+            "option-resource-early-drop-after-transfer" => Some(Self::EarlyDropAfterTransfer),
+            "option-resource-repeat" => Some(Self::Repeat),
+            "option-resource-invalid" => Some(Self::Invalid),
+            _ => None,
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Ready => "option-resource-ready",
+            Self::Pending => "option-resource-pending",
+            Self::SinkErrorBefore => "option-resource-sink-error-before",
+            Self::SinkErrorAfter => "option-resource-sink-error-after",
+            Self::CancelBeforeTransfer => "option-resource-cancel-before-transfer",
+            Self::CancelAfterTransfer => "option-resource-cancel-after-transfer",
+            Self::EarlyDropBeforeTransfer => "option-resource-early-drop-before-transfer",
+            Self::EarlyDropAfterTransfer => "option-resource-early-drop-after-transfer",
+            Self::Repeat => "option-resource-repeat",
+            Self::Invalid => "option-resource-invalid",
+            Self::NoneStale => "option-resource-none-stale",
+        }
+    }
+
+    fn option_case(self) -> OptionCase {
+        match self {
+            Self::Ready | Self::NoneStale => OptionCase::Ready,
+            Self::Pending => OptionCase::Pending,
+            Self::SinkErrorBefore => OptionCase::SinkErrorBefore,
+            Self::SinkErrorAfter => OptionCase::SinkErrorAfter,
+            Self::CancelBeforeTransfer => OptionCase::CancelBeforeTransfer,
+            Self::CancelAfterTransfer => OptionCase::CancelAfterTransfer,
+            Self::EarlyDropBeforeTransfer => OptionCase::EarlyDropBeforeTransfer,
+            Self::EarlyDropAfterTransfer => OptionCase::EarlyDropAfterTransfer,
+            Self::Repeat => OptionCase::Repeat,
+            Self::Invalid => OptionCase::Invalid,
+        }
+    }
+
+    fn input(self) -> u32 {
+        self.option_case().input()
+    }
+
+    fn is_repeat(self) -> bool {
+        self == Self::Repeat
+    }
+
+    fn is_sink_error_before(self) -> bool {
+        self.option_case().is_sink_error_before()
+    }
+
+    fn is_sink_error_after(self) -> bool {
+        self.option_case().is_sink_error_after()
+    }
+
+    fn should_hold_call(self) -> bool {
+        self.option_case().should_hold_call()
+    }
+
+    fn expected_result(self) -> std::result::Result<(), ErrorCode> {
+        if self == Self::NoneStale {
+            Ok(())
+        } else {
+            self.option_case().expected_result()
+        }
+    }
+
+    fn expected_invocations(self) -> u32 {
+        if self == Self::NoneStale {
+            1
+        } else {
+            self.option_case().expected_invocations()
+        }
+    }
+
+    fn expected_sink_calls(self) -> u32 {
+        if self == Self::NoneStale {
+            1
+        } else {
+            self.option_case().expected_sink_calls()
+        }
+    }
+
+    fn expected_poll_calls(self) -> u32 {
+        if self == Self::NoneStale {
+            1
+        } else {
+            self.option_case().expected_poll_calls()
+        }
+    }
+
+    fn expected_future_completions(self) -> u32 {
+        if self == Self::NoneStale {
+            1
+        } else {
+            self.option_case().expected_future_completions()
+        }
+    }
+
+    fn expected_pending_future_drops(self) -> u32 {
+        self.option_case().expected_pending_future_drops()
+    }
+
+    fn expected_pending_polls(self) -> u32 {
+        self.option_case().expected_pending_polls()
+    }
+
+    fn expected_received(self) -> Vec<Option<u32>> {
+        if self == Self::NoneStale {
+            vec![None]
+        } else {
+            self.option_case().expected_received()
+        }
+    }
+
+    fn expected_created(self) -> u32 {
+        match self {
+            Self::Ready => 1,
+            Self::Invalid | Self::NoneStale => 0,
+            _ => self.option_case().expected_invocations(),
+        }
+    }
+
+    fn expected_guest_resource_drops(self) -> u32 {
+        let transferred = self
+            .expected_received()
+            .iter()
+            .filter(|value| value.is_some())
+            .count() as u32;
+        self.expected_created() - transferred
     }
 }
 
@@ -798,6 +956,8 @@ struct Stats {
     received_options: Vec<Option<u32>>,
     received_text_options: Vec<Option<String>>,
     received_list_options: Vec<Option<Vec<u32>>>,
+    received_resource_options: Vec<Option<u32>>,
+    host_resource_drop_probe: Option<Arc<AtomicUsize>>,
     sink_calls: u32,
     pending_polls: u32,
     poll_calls: u32,
@@ -1231,6 +1391,93 @@ impl Drop for OptionListSink {
     }
 }
 
+struct OptionResourceSink {
+    stats: Arc<Mutex<Stats>>,
+    pending_once: bool,
+    error_before: bool,
+    error_after: bool,
+}
+
+impl StreamConsumer<State> for OptionResourceSink {
+    type Item = Option<Resource<Ticket>>;
+
+    fn poll_consume(
+        mut self: Pin<&mut Self>,
+        cx: &mut TaskContext<'_>,
+        mut store: StoreContextMut<'_, State>,
+        mut source: Source<'_, Self::Item>,
+        finish: bool,
+    ) -> Poll<wasmtime::Result<StreamResult>> {
+        self.stats
+            .lock()
+            .expect("option-resource sink stats mutex poisoned")
+            .poll_calls += 1;
+        if finish {
+            self.stats
+                .lock()
+                .expect("option-resource sink finish mutex poisoned")
+                .cancel_calls += 1;
+            return Poll::Ready(Ok(StreamResult::Cancelled));
+        }
+        if self.error_before {
+            return Poll::Ready(Ok(StreamResult::Dropped));
+        }
+        if self.pending_once {
+            self.pending_once = false;
+            self.stats
+                .lock()
+                .expect("option-resource pending mutex poisoned")
+                .pending_polls += 1;
+            cx.waker().wake_by_ref();
+            return Poll::Pending;
+        }
+
+        let remaining = source.remaining(&mut store);
+        if remaining == 0 {
+            return Poll::Pending;
+        }
+
+        let mut values = Vec::with_capacity(remaining);
+        source.read(&mut store, &mut values).map_err(|error| {
+            wasmtime::Error::msg(format!("option-resource sink lift failed: {error:#}"))
+        })?;
+        let mut received = Vec::with_capacity(values.len());
+        for value in values {
+            let seed = match value {
+                Some(ticket) => {
+                    let ticket = Resource::<Ticket>::new_own(ticket.rep());
+                    let seed = store.data().table.get(&ticket)?.seed;
+                    store.data_mut().table.delete(ticket)?;
+                    Some(seed)
+                }
+                None => None,
+            };
+            received.push(seed);
+        }
+        self.stats
+            .lock()
+            .expect("option-resource received-values mutex poisoned")
+            .received_resource_options
+            .extend(received);
+
+        let outcome = if self.error_after {
+            StreamResult::Dropped
+        } else {
+            StreamResult::Completed
+        };
+        Poll::Ready(Ok(outcome))
+    }
+}
+
+impl Drop for OptionResourceSink {
+    fn drop(&mut self) {
+        self.stats
+            .lock()
+            .expect("option-resource stream-drop mutex poisoned")
+            .stream_drops += 1;
+    }
+}
+
 type HostFutureOutput = wasmtime::Result<(std::result::Result<(), ErrorCode>,)>;
 
 struct ObservedHostFuture<F> {
@@ -1310,7 +1557,7 @@ fn install_types(linker: &mut Linker<State>, stats: Arc<Mutex<Stats>>) -> wasmti
     Ok(())
 }
 
-fn install_option_resource_types(
+fn install_option_resource_abi_types(
     linker: &mut Linker<State>,
     stats: Arc<Mutex<OptionResourceAbiStats>>,
 ) -> wasmtime::Result<()> {
@@ -1333,7 +1580,7 @@ fn install_option_resource_types(
     Ok(())
 }
 
-fn install_option_resource_source(
+fn install_option_resource_abi_source(
     linker: &mut Linker<State>,
     stats: Arc<Mutex<OptionResourceAbiStats>>,
 ) -> wasmtime::Result<()> {
@@ -1361,6 +1608,83 @@ fn install_option_resource_source(
                 "option-resource ABI probe received unexpected seed {other}"
             ))),
         }
+    })?;
+    Ok(())
+}
+
+fn install_option_resource_types(
+    linker: &mut Linker<State>,
+    stats: Arc<Mutex<Stats>>,
+) -> wasmtime::Result<()> {
+    let mut types = linker.instance(OPTION_RESOURCE_TYPES_INSTANCE)?;
+    types.resource(
+        "ticket",
+        ResourceType::host::<Ticket>(),
+        move |mut store, rep| {
+            store
+                .data_mut()
+                .table
+                .delete(Resource::<Ticket>::new_own(rep))?;
+            stats
+                .lock()
+                .expect("option-resource guest drop mutex poisoned")
+                .resource_drops += 1;
+            Ok(())
+        },
+    )?;
+    Ok(())
+}
+
+fn install_option_resource_source(
+    linker: &mut Linker<State>,
+    stats: Arc<Mutex<Stats>>,
+    case: OptionResourceCase,
+) -> wasmtime::Result<()> {
+    let host_drop_probe = stats
+        .lock()
+        .expect("option-resource source stats mutex poisoned")
+        .host_resource_drop_probe
+        .clone()
+        .ok_or_else(|| wasmtime::Error::msg("option-resource host drop probe is missing"))?;
+    let mut source = linker.instance(OPTION_RESOURCE_SOURCE_INSTANCE)?;
+    source.func_wrap("make-ticket", move |mut store, (seed,): (u32,)| {
+        let source_call = {
+            let mut stats = stats
+                .lock()
+                .expect("option-resource source stats mutex poisoned");
+            stats.source_calls += 1;
+            stats.source_calls
+        };
+        if seed != case.input() || source_call > case.expected_invocations() {
+            return Err(wasmtime::Error::msg(format!(
+                "producer passed unexpected option-resource seed {seed} on source call {source_call} for case {}",
+                case.label()
+            )));
+        }
+
+        let value_seed = match case {
+            OptionResourceCase::Ready if source_call == 2 => None,
+            OptionResourceCase::NoneStale => None,
+            OptionResourceCase::Invalid => {
+                return Err(wasmtime::Error::msg(
+                    "invalid option-resource mode reached make-ticket",
+                ));
+            }
+            _ => Some(41),
+        };
+        let Some(value_seed) = value_seed else {
+            return Ok((None,));
+        };
+
+        let ticket = store.data_mut().table.push(Ticket {
+            seed: value_seed,
+            host_drop_probe: Some(Arc::clone(&host_drop_probe)),
+        })?;
+        stats
+            .lock()
+            .expect("option-resource source stats mutex poisoned")
+            .created += 1;
+        Ok((Some(ticket),))
     })?;
     Ok(())
 }
@@ -1789,6 +2113,63 @@ fn install_option_list_sink(
     Ok(())
 }
 
+fn install_option_resource_sink(
+    linker: &mut Linker<State>,
+    stats: Arc<Mutex<Stats>>,
+    case: OptionResourceCase,
+    host_gate_receivers: HostGateReceivers,
+) -> wasmtime::Result<()> {
+    let mut sink = linker.instance(OPTION_RESOURCE_SINK_INSTANCE)?;
+    let host_stats = Arc::clone(&stats);
+    sink.func_wrap_concurrent(
+        "consume-via-stream",
+        move |accessor, (reader,): (StreamReader<Option<Resource<Ticket>>>,)| {
+            let host_gate = if case.is_repeat() {
+                host_gate_receivers
+                    .lock()
+                    .expect("option-resource gate mutex poisoned")
+                    .pop_front()
+            } else {
+                None
+            };
+            host_stats
+                .lock()
+                .expect("option-resource host sink stats mutex poisoned")
+                .sink_calls += 1;
+            let stats = Arc::clone(&host_stats);
+            let future_stats = Arc::clone(&host_stats);
+            let future = async move {
+                accessor.with(|mut store| {
+                    reader.pipe(
+                        &mut store,
+                        OptionResourceSink {
+                            stats: Arc::clone(&stats),
+                            pending_once: case == OptionResourceCase::Pending,
+                            error_before: case.is_sink_error_before(),
+                            error_after: case.is_sink_error_after(),
+                        },
+                    )
+                })?;
+                if let Some(host_gate) = host_gate {
+                    host_gate.await.map_err(|_| {
+                        wasmtime::Error::msg("option-resource host gate was dropped")
+                    })?;
+                } else if case.should_hold_call() {
+                    futures::future::pending::<()>().await;
+                }
+                let result = if case.is_sink_error_before() || case.is_sink_error_after() {
+                    Err(ErrorCode::Pipe)
+                } else {
+                    Ok(())
+                };
+                Ok::<(std::result::Result<(), ErrorCode>,), wasmtime::Error>((result,))
+            };
+            Box::pin(ObservedHostFuture::new(Box::pin(future), future_stats))
+        },
+    )?;
+    Ok(())
+}
+
 fn install_source(
     linker: &mut Linker<State>,
     stats: Arc<Mutex<Stats>>,
@@ -1999,11 +2380,11 @@ async fn run_option_resource_abi_probe(component_path: &Path) -> Result<()> {
         .with_context(|| format!("load component {}", component_path.display()))?;
     let stats = Arc::new(Mutex::new(OptionResourceAbiStats::default()));
     let mut linker: Linker<State> = Linker::new(&engine);
-    map_wasmtime(install_option_resource_types(
+    map_wasmtime(install_option_resource_abi_types(
         &mut linker,
         Arc::clone(&stats),
     ))?;
-    map_wasmtime(install_option_resource_source(
+    map_wasmtime(install_option_resource_abi_source(
         &mut linker,
         Arc::clone(&stats),
     ))?;
@@ -2339,6 +2720,297 @@ async fn run_option(component_path: &Path, case: OptionCase) -> Result<()> {
         releases,
         table_empty,
         result.0,
+    );
+    Ok(())
+}
+
+async fn run_option_resource(component_path: &Path, case: OptionResourceCase) -> Result<()> {
+    let engine = component_engine(None)?;
+    let component = map_wasmtime(Component::from_file(&engine, component_path))
+        .with_context(|| format!("load component {}", component_path.display()))?;
+    let host_drop_probe = Arc::new(AtomicUsize::new(0));
+    let stats = Arc::new(Mutex::new(Stats {
+        host_resource_drop_probe: Some(Arc::clone(&host_drop_probe)),
+        ..Stats::default()
+    }));
+    let mut gate_senders = Vec::new();
+    let mut gate_receivers = VecDeque::new();
+    if case.is_repeat() {
+        for _ in 0..case.expected_invocations() {
+            let (sender, receiver) = oneshot::channel();
+            gate_senders.push(Some(sender));
+            gate_receivers.push_back(receiver);
+        }
+    }
+    let gate_senders = Arc::new(Mutex::new(gate_senders));
+    let gate_receivers = Arc::new(Mutex::new(gate_receivers));
+    let mut linker: Linker<State> = Linker::new(&engine);
+    map_wasmtime(install_option_resource_types(
+        &mut linker,
+        Arc::clone(&stats),
+    ))?;
+    map_wasmtime(install_option_resource_source(
+        &mut linker,
+        Arc::clone(&stats),
+        case,
+    ))?;
+    map_wasmtime(install_option_resource_sink(
+        &mut linker,
+        Arc::clone(&stats),
+        case,
+        gate_receivers,
+    ))?;
+    let mut store = Store::new(
+        &engine,
+        State {
+            table: ResourceTable::new(),
+        },
+    );
+    let instance = map_wasmtime(linker.instantiate_async(&mut store, &component).await)?;
+    let produce = map_wasmtime(
+        instance
+            .get_typed_func::<(u32,), (std::result::Result<(), ErrorCode>,)>(&mut store, "produce"),
+    )?;
+
+    let result = if case.is_repeat() {
+        let results =
+            call_overlapped_repeat(&mut store, &produce, case.input(), gate_senders).await?;
+        if results.iter().any(|result| result.0 != Ok(())) {
+            bail!("overlapped option-resource producer calls returned {results:?}");
+        }
+        *results
+            .last()
+            .expect("option-resource repeat invocation results are non-empty")
+    } else if case == OptionResourceCase::Ready {
+        let first = call_produce(&mut store, &produce, case.input()).await?;
+        let second = call_produce(&mut store, &produce, case.input()).await?;
+        if first.0 != Ok(()) || second.0 != Ok(()) {
+            bail!("option-resource ready calls returned {first:?} then {second:?}");
+        }
+        second
+    } else {
+        call_produce(&mut store, &produce, case.input()).await?
+    };
+
+    let snapshot = stats
+        .lock()
+        .expect("option-resource final stats mutex poisoned");
+    let expected_received = case.expected_received();
+    let expected_sink_calls = case.expected_sink_calls();
+    let expected_pending_future_drops = case.expected_pending_future_drops();
+    let host_resource_drops = host_drop_probe.load(Ordering::SeqCst) as u32;
+    let table_empty = store.data().table.is_empty();
+    if result.0 != case.expected_result()
+        || snapshot.source_calls != case.expected_invocations()
+        || snapshot.created != case.expected_created()
+        || snapshot.resource_drops != case.expected_guest_resource_drops()
+        || host_resource_drops != case.expected_created()
+        || snapshot.received_resource_options != expected_received
+        || snapshot.sink_calls != expected_sink_calls
+        || snapshot.poll_calls != case.expected_poll_calls()
+        || snapshot.stream_drops != expected_sink_calls
+        || snapshot.future_drops != expected_sink_calls
+        || snapshot.future_polls != expected_sink_calls
+        || snapshot.future_completions != case.expected_future_completions()
+        || snapshot.pending_future_drops != expected_pending_future_drops
+        || snapshot.pending_polls != case.expected_pending_polls()
+        || snapshot.cancel_calls != expected_pending_future_drops
+        || !table_empty
+    {
+        bail!(
+            "recursive producer option-resource mismatch case={} result={:?} expected={:?} received={:?} expected-received={:?} source-calls={} expected-source-calls={} resource-created={} expected-created={} guest-resource-drops={} expected-guest-resource-drops={} host-resource-drops={} expected-host-resource-drops={} sink-calls={} expected-sink-calls={} poll-calls={} expected-poll-calls={} stream-drops={} future-drops={} future-polls={} future-completions={} pending-future-drops={} pending-polls={} cancel-calls={} table-empty={}",
+            case.label(),
+            result.0,
+            case.expected_result(),
+            snapshot.received_resource_options,
+            expected_received,
+            snapshot.source_calls,
+            case.expected_invocations(),
+            snapshot.created,
+            case.expected_created(),
+            snapshot.resource_drops,
+            case.expected_guest_resource_drops(),
+            host_resource_drops,
+            case.expected_created(),
+            snapshot.sink_calls,
+            expected_sink_calls,
+            snapshot.poll_calls,
+            case.expected_poll_calls(),
+            snapshot.stream_drops,
+            snapshot.future_drops,
+            snapshot.future_polls,
+            snapshot.future_completions,
+            snapshot.pending_future_drops,
+            snapshot.pending_polls,
+            snapshot.cancel_calls,
+            table_empty,
+        );
+    }
+
+    println!(
+        "case={} received={:?} source-calls={} resource-created={} guest-resource-drops={} host-resource-drops={} sink-calls={} poll-calls={} stream-drops={} future-drops={} future-polls={} future-completions={} pending-future-drops={} pending-polls={} cancel-calls={} result={:?} table-empty=true",
+        case.label(),
+        snapshot.received_resource_options,
+        snapshot.source_calls,
+        snapshot.created,
+        snapshot.resource_drops,
+        host_resource_drops,
+        snapshot.sink_calls,
+        snapshot.poll_calls,
+        snapshot.stream_drops,
+        snapshot.future_drops,
+        snapshot.future_polls,
+        snapshot.future_completions,
+        snapshot.pending_future_drops,
+        snapshot.pending_polls,
+        snapshot.cancel_calls,
+        result.0,
+    );
+    Ok(())
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum OptionResourcePayloadFailure {
+    InvalidTag,
+    NoneStale,
+}
+
+impl OptionResourcePayloadFailure {
+    fn label(self) -> &'static str {
+        match self {
+            Self::InvalidTag => "option-resource-invalid-tag",
+            Self::NoneStale => "option-resource-none-stale",
+        }
+    }
+}
+
+async fn run_option_resource_payload_failure(
+    component_path: &Path,
+    failure: OptionResourcePayloadFailure,
+) -> Result<()> {
+    let engine = component_engine(None)?;
+    let component = map_wasmtime(Component::from_file(&engine, component_path))
+        .with_context(|| format!("load component {}", component_path.display()))?;
+    let host_drop_probe = Arc::new(AtomicUsize::new(0));
+    let stats = Arc::new(Mutex::new(Stats {
+        host_resource_drop_probe: Some(Arc::clone(&host_drop_probe)),
+        ..Stats::default()
+    }));
+    let case = OptionResourceCase::NoneStale;
+    let mut linker: Linker<State> = Linker::new(&engine);
+    map_wasmtime(install_option_resource_types(
+        &mut linker,
+        Arc::clone(&stats),
+    ))?;
+    map_wasmtime(install_option_resource_source(
+        &mut linker,
+        Arc::clone(&stats),
+        case,
+    ))?;
+    map_wasmtime(install_option_resource_sink(
+        &mut linker,
+        Arc::clone(&stats),
+        case,
+        Arc::new(Mutex::new(VecDeque::new())),
+    ))?;
+    let mut store = Store::new(
+        &engine,
+        State {
+            table: ResourceTable::new(),
+        },
+    );
+    let instance = map_wasmtime(linker.instantiate_async(&mut store, &component).await)?;
+    let produce = map_wasmtime(
+        instance
+            .get_typed_func::<(u32,), (std::result::Result<(), ErrorCode>,)>(&mut store, "produce"),
+    )?;
+    let produced = call_produce(&mut store, &produce, case.input()).await;
+    let (failure_output, expected_sink_calls, expected_poll_calls, expected_received) =
+        match failure {
+            OptionResourcePayloadFailure::InvalidTag => {
+                let host_error = match produced {
+                    Err(error) => format!("{error:#}"),
+                    Ok(result) => {
+                        bail!("expected invalid option-resource tag trap, got {result:?}")
+                    }
+                };
+                if !host_error.contains("wasm trap") || !host_error.contains("unreachable") {
+                    bail!(
+                        "expected Wasmtime unreachable trap for invalid option-resource tag, got {host_error}"
+                    );
+                }
+                (
+                    format!("failure=wasmtime-trap host-error={host_error}"),
+                    0,
+                    0,
+                    Vec::new(),
+                )
+            }
+            OptionResourcePayloadFailure::NoneStale => {
+                let result = produced?;
+                if result.0 != Ok(()) {
+                    bail!(
+                        "stale inactive option-resource handle returned {:?}",
+                        result.0
+                    );
+                }
+                (format!("result={:?}", result.0), 1, 1, vec![None])
+            }
+        };
+
+    let snapshot = stats
+        .lock()
+        .expect("option-resource malformed-payload stats mutex poisoned");
+    let host_resource_drops = host_drop_probe.load(Ordering::SeqCst) as u32;
+    let table_empty = store.data().table.is_empty();
+    if snapshot.source_calls != 1
+        || snapshot.created != 0
+        || snapshot.resource_drops != 0
+        || host_resource_drops != 0
+        || snapshot.received_resource_options != expected_received
+        || snapshot.sink_calls != expected_sink_calls
+        || snapshot.poll_calls != expected_poll_calls
+        || snapshot.stream_drops != expected_sink_calls
+        || snapshot.future_drops != expected_sink_calls
+        || snapshot.future_polls != expected_sink_calls
+        || snapshot.future_completions != expected_sink_calls
+        || snapshot.pending_future_drops != 0
+        || snapshot.pending_polls != 0
+        || snapshot.cancel_calls != 0
+        || !table_empty
+    {
+        bail!(
+            "option-resource malformed-payload mismatch case={} output={} source-calls={} resource-created={} guest-resource-drops={} host-resource-drops={} received={:?} expected-received={:?} sink-calls={} expected-sink-calls={} poll-calls={} expected-poll-calls={} stream-drops={} future-drops={} future-polls={} future-completions={} table-empty={}",
+            failure.label(),
+            failure_output,
+            snapshot.source_calls,
+            snapshot.created,
+            snapshot.resource_drops,
+            host_resource_drops,
+            snapshot.received_resource_options,
+            expected_received,
+            snapshot.sink_calls,
+            expected_sink_calls,
+            snapshot.poll_calls,
+            expected_poll_calls,
+            snapshot.stream_drops,
+            snapshot.future_drops,
+            snapshot.future_polls,
+            snapshot.future_completions,
+            table_empty,
+        );
+    }
+
+    println!(
+        "case={} {} source-calls={} resource-created={} guest-resource-drops={} host-resource-drops={} sink-calls={} received={:?} table-empty=true",
+        failure.label(),
+        failure_output,
+        snapshot.source_calls,
+        snapshot.created,
+        snapshot.resource_drops,
+        host_resource_drops,
+        snapshot.sink_calls,
+        snapshot.received_resource_options,
     );
     Ok(())
 }
@@ -3616,6 +4288,20 @@ fn main() -> Result<()> {
             "option-resource-abi" => {
                 run_option_resource_abi_probe(Path::new(&component_path)).await
             }
+            "option-resource-invalid-tag" => {
+                run_option_resource_payload_failure(
+                    Path::new(&component_path),
+                    OptionResourcePayloadFailure::InvalidTag,
+                )
+                .await
+            }
+            "option-resource-none-stale" => {
+                run_option_resource_payload_failure(
+                    Path::new(&component_path),
+                    OptionResourcePayloadFailure::NoneStale,
+                )
+                .await
+            }
             "option-list-invalid-tag" => {
                 run_option_list_payload_failure(
                     Path::new(&component_path),
@@ -3666,19 +4352,24 @@ fn main() -> Result<()> {
             "option-text-invalid-span" => {
                 run_option_text_invalid_span(Path::new(&component_path)).await
             }
-            _ => match OptionListCase::parse(&case_name) {
-                Some(option_list_case) => {
-                    run_option_list(Path::new(&component_path), option_list_case).await
+            _ => match OptionResourceCase::parse(&case_name) {
+                Some(option_resource_case) => {
+                    run_option_resource(Path::new(&component_path), option_resource_case).await
                 }
-                None => match OptionTextCase::parse(&case_name) {
-                    Some(option_text_case) => {
-                        run_option_text(Path::new(&component_path), option_text_case).await
+                None => match OptionListCase::parse(&case_name) {
+                    Some(option_list_case) => {
+                        run_option_list(Path::new(&component_path), option_list_case).await
                     }
-                    None => match OptionCase::parse(&case_name) {
-                        Some(option_case) => {
-                            run_option(Path::new(&component_path), option_case).await
+                    None => match OptionTextCase::parse(&case_name) {
+                        Some(option_text_case) => {
+                            run_option_text(Path::new(&component_path), option_text_case).await
                         }
-                        None => run(Path::new(&component_path), Case::parse(&case_name)?).await,
+                        None => match OptionCase::parse(&case_name) {
+                            Some(option_case) => {
+                                run_option(Path::new(&component_path), option_case).await
+                            }
+                            None => run(Path::new(&component_path), Case::parse(&case_name)?).await,
+                        },
                     },
                 },
             },

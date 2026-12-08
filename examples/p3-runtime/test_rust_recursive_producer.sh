@@ -24,6 +24,7 @@ option_text_wit_snapshot="$repo_root/examples/p3-runtime/wit/recursive-producer-
 option_list_source="$repo_root/src/build/test/check/803_recursive_producer_option_list.do"
 option_list_wit_source="$repo_root/src/build/recursive_producer_option_list.wit"
 option_list_wit_snapshot="$repo_root/examples/p3-runtime/wit/recursive-producer-option-list.wit"
+option_resource_source="$repo_root/src/build/test/check/804_recursive_producer_option_resource.do"
 tmp_root=${TMPDIR:-"$repo_root/.tmp/do-tmp"}
 mkdir -p "$tmp_root"
 export TMPDIR="$tmp_root"
@@ -148,6 +149,19 @@ option_resource_abi_probe_core_wasm="$tmp_dir/option-resource-abi-probe.core.was
 option_resource_abi_probe_embedded="$tmp_dir/option-resource-abi-probe.embedded.wasm"
 option_resource_abi_probe_component="$tmp_dir/option-resource-abi-probe.component.wasm"
 option_resource_abi_probe_component_wit="$tmp_dir/option-resource-abi-probe.component.wit"
+option_resource_generated_wat="$tmp_dir/option-resource-generated.wat"
+option_resource_generated_wit="$tmp_dir/option-resource-generated.wit"
+option_resource_core_wasm="$tmp_dir/option-resource.core.wasm"
+option_resource_embedded="$tmp_dir/option-resource.embedded.wasm"
+option_resource_component="$tmp_dir/option-resource.component.wasm"
+option_resource_invalid_tag_wat="$tmp_dir/option-resource-invalid-tag.wat"
+option_resource_invalid_tag_core_wasm="$tmp_dir/option-resource-invalid-tag.core.wasm"
+option_resource_invalid_tag_embedded="$tmp_dir/option-resource-invalid-tag.embedded.wasm"
+option_resource_invalid_tag_component="$tmp_dir/option-resource-invalid-tag.component.wasm"
+option_resource_none_stale_wat="$tmp_dir/option-resource-none-stale.wat"
+option_resource_none_stale_core_wasm="$tmp_dir/option-resource-none-stale.core.wasm"
+option_resource_none_stale_embedded="$tmp_dir/option-resource-none-stale.embedded.wasm"
+option_resource_none_stale_component="$tmp_dir/option-resource-none-stale.component.wasm"
 
 test -x "$do_bin"
 test -x "$toolchain_bin"
@@ -371,6 +385,7 @@ test -f "$option_list_source"
 test -f "$option_list_wit_source"
 test -f "$option_list_wit_snapshot"
 cmp "$option_list_wit_source" "$option_list_wit_snapshot"
+test -f "$option_resource_source"
 build_registered_component scalar "$scalar_source" "$scalar_wit_source" \
   recursive-producer-scalar "$scalar_generated_wat" "$scalar_generated_wit" \
   "$scalar_core_wasm" "$scalar_embedded" "$scalar_component"
@@ -389,6 +404,63 @@ build_registered_component option-text "$option_text_source" "$option_text_wit_s
 build_registered_component option-list "$option_list_source" "$option_list_wit_snapshot" \
   recursive-producer-option-list "$option_list_generated_wat" "$option_list_generated_wit" \
   "$option_list_core_wasm" "$option_list_embedded" "$option_list_component"
+build_registered_component option-resource "$option_resource_source" "$option_resource_wit_snapshot" \
+  recursive-producer-option-resource "$option_resource_generated_wat" "$option_resource_generated_wit" \
+  "$option_resource_core_wasm" "$option_resource_embedded" "$option_resource_component"
+
+python3 - "$option_resource_generated_wat" "$option_resource_invalid_tag_wat" "$option_resource_none_stale_wat" <<'PY'
+import pathlib
+import re
+import sys
+
+generated_path, invalid_tag_path, none_stale_path = map(pathlib.Path, sys.argv[1:])
+wat = generated_path.read_text()
+source_call = re.compile(
+    r"    local\.get \$mode\n"
+    r"    local\.get \$frame\n"
+    r"    i32\.const (?P<result_area_offset>\d+)\n"
+    r"    i32\.add\n"
+    r"    call \$make-entry\n"
+    r"    call \$host-result-allocation-commit\n"
+)
+matches = list(source_call.finditer(wat))
+if len(matches) != 1:
+    raise SystemExit(f"expected one option-resource source call, found {len(matches)}")
+
+match = matches[0]
+result_area_offset = int(match.group("result_area_offset"))
+source_call_text = match.group(0)
+invalid_tag_mutation = (
+    source_call_text
+    + f"    local.get $frame\n"
+    + f"    i32.const {result_area_offset}\n"
+    + "    i32.add\n"
+    + "    i32.const 2\n"
+    + "    i32.store8\n"
+)
+none_stale_mutation = (
+    source_call_text
+    + f"    local.get $frame\n"
+    + f"    i32.const {result_area_offset + 4}\n"
+    + "    i32.add\n"
+    + "    i32.const 2147483647\n"
+    + "    i32.store\n"
+)
+invalid_tag_path.write_text(wat[:match.start()] + invalid_tag_mutation + wat[match.end():])
+none_stale_path.write_text(wat[:match.start()] + none_stale_mutation + wat[match.end():])
+PY
+
+"$toolchain_bin" parse-core "$option_resource_invalid_tag_wat" -o "$option_resource_invalid_tag_core_wasm"
+"$toolchain_bin" embed-component "$option_resource_generated_wit" "$option_resource_invalid_tag_core_wasm" recursive-producer-option-resource \
+  --features component-async-map -o "$option_resource_invalid_tag_embedded"
+"$toolchain_bin" new-component "$option_resource_invalid_tag_embedded" -o "$option_resource_invalid_tag_component"
+"$toolchain_bin" validate-component "$option_resource_invalid_tag_component" --features component-async-map
+
+"$toolchain_bin" parse-core "$option_resource_none_stale_wat" -o "$option_resource_none_stale_core_wasm"
+"$toolchain_bin" embed-component "$option_resource_generated_wit" "$option_resource_none_stale_core_wasm" recursive-producer-option-resource \
+  --features component-async-map -o "$option_resource_none_stale_embedded"
+"$toolchain_bin" new-component "$option_resource_none_stale_embedded" -o "$option_resource_none_stale_component"
+"$toolchain_bin" validate-component "$option_resource_none_stale_component" --features component-async-map
 
 python3 - "$option_text_generated_wit" "$option_text_generated_wat" "$option_text_test_wit" "$option_text_test_wat" <<'PY'
 import pathlib
@@ -1016,6 +1088,27 @@ run_option_list_mode() {
   rg -Fq 'table-empty=true' <<<"$output"
 }
 
+run_option_resource_mode() {
+  local component="$1"
+  shift
+  local mode="$1"
+  local expected_received="$2"
+  local expected_result="$3"
+  local expected_source_calls="$4"
+  local expected_created="$5"
+  local expected_guest_drops="$6"
+  local expected_host_drops="$7"
+  local expected_sink_calls="$8"
+  local output
+  output=$("$runner" "$component" "option-resource-$mode")
+  printf '%s\n' "$output"
+  rg -Fq "case=option-resource-$mode received=$expected_received" <<<"$output"
+  rg -Fq "source-calls=$expected_source_calls resource-created=$expected_created guest-resource-drops=$expected_guest_drops host-resource-drops=$expected_host_drops sink-calls=$expected_sink_calls" \
+    <<<"$output"
+  rg -Fq "result=$expected_result" <<<"$output"
+  rg -Fq 'table-empty=true' <<<"$output"
+}
+
 run_option_text_mode ready '[Some("hello"), Some(""), None]' 'Ok(())' 3 3 1 1
 run_option_text_mode pending '[Some("hello")]' 'Ok(())' 1 1 1 1
 run_option_text_mode sink-error-before '[]' 'Err(Pipe)' 1 1 1 1
@@ -1230,6 +1323,29 @@ run_option_list_mode "$option_list_test_component" invalid '[]' 'Err(InvalidMode
 run_option_list_mode "$option_list_test_component" over-capacity '[]' 'Err(InvalidMode)' 1 0 1 1
 run_option_list_mode "$option_list_none_stale_component" none-stale '[None]' 'Ok(())' 1 1 0 0
 
+run_option_resource_mode "$option_resource_component" ready '[Some(41), None]' 'Ok(())' 2 1 0 1 2
+run_option_resource_mode "$option_resource_component" pending '[Some(41)]' 'Ok(())' 1 1 0 1 1
+run_option_resource_mode "$option_resource_component" sink-error-before '[]' 'Err(Pipe)' 1 1 1 1 1
+run_option_resource_mode "$option_resource_component" sink-error-after '[Some(41)]' 'Err(Pipe)' 1 1 0 1 1
+run_option_resource_mode "$option_resource_component" cancel-before-transfer '[]' 'Err(Pipe)' 1 1 1 1 1
+run_option_resource_mode "$option_resource_component" cancel-after-transfer '[Some(41)]' 'Err(Pipe)' 1 1 0 1 1
+run_option_resource_mode "$option_resource_component" early-drop-before-transfer '[]' 'Err(Pipe)' 1 1 1 1 1
+run_option_resource_mode "$option_resource_component" early-drop-after-transfer '[Some(41)]' 'Err(Pipe)' 1 1 0 1 1
+run_option_resource_mode "$option_resource_component" repeat '[Some(41), Some(41), Some(41), Some(41)]' 'Ok(())' 4 4 0 4 4
+run_option_resource_mode "$option_resource_component" invalid '[]' 'Err(InvalidMode)' 0 0 0 0 0
+
+option_resource_invalid_tag_output=$("$runner" "$option_resource_invalid_tag_component" option-resource-invalid-tag)
+printf '%s\n' "$option_resource_invalid_tag_output"
+rg -Fq 'case=option-resource-invalid-tag failure=wasmtime-trap' <<<"$option_resource_invalid_tag_output"
+rg -Fq 'source-calls=1 resource-created=0 guest-resource-drops=0 host-resource-drops=0 sink-calls=0 received=[] table-empty=true' \
+  <<<"$option_resource_invalid_tag_output"
+
+option_resource_none_stale_output=$("$runner" "$option_resource_none_stale_component" option-resource-none-stale)
+printf '%s\n' "$option_resource_none_stale_output"
+rg -Fq 'case=option-resource-none-stale result=Ok(())' <<<"$option_resource_none_stale_output"
+rg -Fq 'source-calls=1 resource-created=0 guest-resource-drops=0 host-resource-drops=0 sink-calls=1 received=[None] table-empty=true' \
+  <<<"$option_resource_none_stale_output"
+
 option_list_invalid_tag_output=$("$runner" "$option_list_invalid_tag_component" option-list-invalid-tag)
 printf '%s\n' "$option_list_invalid_tag_output"
 rg -Fq 'case=option-list-invalid-tag failure=wasmtime-trap' <<<"$option_list_invalid_tag_output"
@@ -1244,4 +1360,4 @@ rg -Fq 'source-calls=1 sink-calls=0' <<<"$option_list_invalid_span_output"
 rg -Fq 'allocations=1 releases=0' <<<"$option_list_invalid_span_output"
 rg -Fq 'table-empty=true' <<<"$option_list_invalid_span_output"
 
-printf 'recursive producer Rust/Wasmtime lifecycle gate passed cases=70 map=map<u32,tuple<u32,list<u32>>> scalar=true tuple-list=true list-entry-modes=10 option-modes=10 option-invalid-tag=true option-text-modes=10 option-text-invalid-tag=true option-text-invalid-span=true option-text-none-stale=true option-list-modes=10 option-list-invalid-tag=true option-list-invalid-span=true option-list-none-stale=true option-list-over-capacity=true list-entry-first-oob=true component-allocator-failure=true host-lowering-failure=true host-result-allocation-failure=true allocator-rollback-order=0x21 host-rust-drop=1 host-lowering-prior-frees=0 resource-table-nonempty=true\n'
+printf 'recursive producer Rust/Wasmtime lifecycle gate passed cases=82 map=map<u32,tuple<u32,list<u32>>> scalar=true tuple-list=true list-entry-modes=10 option-modes=10 option-invalid-tag=true option-text-modes=10 option-text-invalid-tag=true option-text-invalid-span=true option-text-none-stale=true option-list-modes=10 option-list-invalid-tag=true option-list-invalid-span=true option-list-none-stale=true option-list-over-capacity=true option-resource-modes=10 option-resource-invalid-tag=true option-resource-none-stale=true list-entry-first-oob=true component-allocator-failure=true host-lowering-failure=true host-result-allocation-failure=true allocator-rollback-order=0x21 host-rust-drop=1 host-lowering-prior-frees=0 resource-table-nonempty=true\n'
