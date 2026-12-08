@@ -23,12 +23,15 @@ const wit_fixtures = [_]WitFixture{
     .{ .world = "recursive-producer-option-u32", .source_member = "make-value", .element = "option<u32>", .source = @embedFile("recursive_producer_option_u32.wit") },
     .{ .world = "recursive-producer-option-text", .source_member = "make-value", .element = "option<string>", .source = @embedFile("recursive_producer_option_text.wit") },
     .{ .world = "recursive-producer-option-list", .source_member = "make-values", .element = "option<list<u32>>", .source = @embedFile("recursive_producer_option_list.wit") },
+    .{ .world = "recursive-producer-option-resource", .source_member = "make-ticket", .element = "option<own<ticket>>", .source = @embedFile("recursive_producer_option_resource.wit") },
     .{ .world = "recursive-producer-tuple-list", .source_member = "make-values", .element = "tuple<u64,list<u32>>", .source = @embedFile("recursive_producer_tuple_list.wit") },
     .{ .world = "recursive-producer-list-entry", .source_member = "make-entry", .element = "list-entry", .source = @embedFile("recursive_producer_list_entry.wit") },
 };
 const expected_descriptor_hash = "055f2a97788ddb59f12a4d6986748c2dc800aef054d200e02850f6f9e5d3c533";
 const option_u32_locator = "do:recursive-producer-option-u32@0.1.0";
 const option_list_locator = "do:recursive-producer-option-list@0.1.0";
+const option_resource_locator = "do:recursive-producer-option-resource@0.1.0";
+const expected_option_resource_descriptor_hash = "ed308770ee6cfd857b6f496d28a1ce200a25a158de38ec9724828f6b4210705b";
 
 pub const ProducerError = error{UnsupportedP3RecursiveProducer};
 
@@ -91,6 +94,8 @@ pub fn analyze(
         !option_text_measurement_matches(recursive_payload)) return error.UnsupportedP3RecursiveProducer;
     if (std.mem.eql(u8, descriptor.locator, option_list_locator) and
         !option_list_measurement_matches(recursive_payload)) return error.UnsupportedP3RecursiveProducer;
+    if (std.mem.eql(u8, descriptor.locator, option_resource_locator) and
+        !option_resource_measurement_matches(recursive_payload)) return error.UnsupportedP3RecursiveProducer;
     const source_result = source_signature_result(tokens, source.signature_open) orelse return error.UnsupportedP3RecursiveProducer;
     if (count_host_bindings(tokens) != 2 or
         !std.mem.eql(u8, source.locator, shape.producer.source_module) or
@@ -425,6 +430,44 @@ fn option_list_measurement_matches(payload: p3_async_manifest.RecursivePayloadCa
     return element.offset == 0 and element.byte_size == 4 and element.alignment == 4 and element.core_type == .i32;
 }
 
+fn option_resource_measurement_matches(payload: p3_async_manifest.RecursivePayloadCanonical) bool {
+    if (payload.source_type.kind() != .option or payload.resource_actions.len != 1) return false;
+    const ticket_type = payload.source_type.option_value() orelse return false;
+    if (ticket_type.kind() != .resource or
+        (ticket_type.resource_mode() orelse return false) != .own or
+        !std.mem.eql(u8, ticket_type.resource_name() orelse return false, "ticket")) return false;
+
+    const action = payload.resource_actions[0];
+    if (action.path.len != 1 or !std.mem.eql(u8, action.path[0], "some") or
+        !std.mem.eql(u8, action.resource, "ticket") or
+        !std.mem.eql(u8, action.drop_import, "[resource-drop]ticket")) return false;
+
+    const measured = payload.measured;
+    if (measured.slot_indirect != null or measured.children.len != 1) return false;
+    const variant = switch (measured.layout) {
+        .variant => |facts| facts,
+        else => return false,
+    };
+    if (variant.indirect != null or variant.tag_offset != 0 or variant.payload_offset != 4 or
+        variant.byte_size != 8 or variant.alignment != 4 or variant.cases.len != 2) return false;
+
+    const none = variant.cases[0];
+    const some = variant.cases[1];
+    if (!std.mem.eql(u8, none.name, "none") or none.tag != 0 or none.payload_required or none.payload != null or
+        !std.mem.eql(u8, some.name, "some") or some.tag != 1 or !some.payload_required) return false;
+    const some_payload = some.payload orelse return false;
+    if (some_payload.offset != 4 or some_payload.byte_size != 4 or some_payload.alignment != 4 or
+        some_payload.core_type != .i32) return false;
+
+    const some_node = measured.children[0];
+    if (some_node.slot_indirect != null or some_node.children.len != 0) return false;
+    const handle = switch (some_node.layout) {
+        .scalar => |facts| facts,
+        else => return false,
+    };
+    return handle.offset == 0 and handle.byte_size == 4 and handle.alignment == 4 and handle.core_type == .i32;
+}
+
 fn list_entry_measurement_matches(measured: marshal_types.MeasuredNode) bool {
     const record = switch (measured.layout) {
         .record => |facts| facts,
@@ -699,6 +742,10 @@ const TypeMatcher = struct {
                     .list => {
                         const element = payload.list_element() orelse return null;
                         if (element.kind() != .scalar or (element.scalar_kind() orelse return null) != .u32) return null;
+                    },
+                    .resource => {
+                        if (!std.mem.eql(u8, self.package, option_resource_locator) or
+                            (payload.resource_mode() orelse return null) != .own) return null;
                     },
                     else => return null,
                 }
@@ -2321,4 +2368,284 @@ test "recursive producer option-list WAT validates only the active list payload"
 
     const stream_write = std.mem.indexOf(u8, wat, "call $stream-write") orelse return error.TestUnexpectedResult;
     try std.testing.expect(root_start + invalid_tag_trap < stream_write);
+}
+
+test "recursive producer option-resource registry pins its WIT and measured layout" {
+    var registry = try p3_async_manifest.Registry.load(std.testing.allocator, @embedFile("p3_async_registry.json"));
+    defer registry.deinit(std.testing.allocator);
+    const descriptor = registry.find(option_resource_locator, "consume-via-stream") orelse return error.TestUnexpectedResult;
+    const producer = descriptor.canonical.producer orelse return error.TestUnexpectedResult;
+    const stream = descriptor.canonical.stream orelse return error.TestUnexpectedResult;
+
+    try std.testing.expectEqualStrings(option_resource_locator, descriptor.locator);
+    try std.testing.expectEqualStrings("consume-via-stream", descriptor.member);
+    try std.testing.expectEqualStrings(expected_option_resource_descriptor_hash, descriptor.wit_sha256 orelse return error.TestUnexpectedResult);
+    try std.testing.expectEqual(@as(usize, 1), descriptor.params.len);
+    try std.testing.expectEqualStrings("stream<option<own<ticket>>>", descriptor.params[0]);
+    try std.testing.expectEqualStrings("do:recursive-producer-option-resource/source@0.1.0", producer.source_module);
+    try std.testing.expectEqualStrings("make-ticket", producer.source_import_name);
+    try std.testing.expectEqual(@as(usize, 2), producer.source_core_params.len);
+    try std.testing.expectEqualStrings("i32", producer.source_core_params[0]);
+    try std.testing.expectEqualStrings("i32", producer.source_core_params[1]);
+    try std.testing.expectEqual(@as(usize, 0), producer.source_core_results.len);
+    try std.testing.expectEqualStrings("[resource-drop]ticket", producer.resource_drop_import);
+    try std.testing.expectEqual(@as(u32, 1), producer.stream_capacity);
+    try std.testing.expectEqualStrings("option<own<ticket>>", stream.element);
+
+    try std.testing.expectEqualStrings("do:recursive-producer-option-resource@0.1.0", descriptor.wit.package);
+    try std.testing.expectEqualStrings("sink", descriptor.wit.interface);
+    try std.testing.expectEqualStrings("consume-via-stream", descriptor.wit.operation);
+    try std.testing.expectEqualStrings("recursive-producer-option-resource", descriptor.wit.world);
+    try std.testing.expectEqualStrings("data", descriptor.wit.parameter);
+
+    const shape = switch (p3_async_manifest.lowering_shape(descriptor) orelse return error.TestUnexpectedResult) {
+        .recursive_record_stream_producer => |value| value,
+        else => return error.TestUnexpectedResult,
+    };
+    try std.testing.expectEqualStrings(@embedFile("recursive_producer_option_resource.wit"), select_wit(descriptor, shape) orelse return error.TestUnexpectedResult);
+
+    const payload = descriptor.canonical.recursive_payload orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqual(wit_abi_types.AbiTypeKind.option, payload.source_type.kind());
+    const ticket_type = payload.source_type.option_value() orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqual(wit_abi_types.AbiTypeKind.resource, ticket_type.kind());
+    try std.testing.expectEqualStrings("ticket", ticket_type.resource_name() orelse return error.TestUnexpectedResult);
+    try std.testing.expectEqual(wit_abi_types.ResourceMode.own, ticket_type.resource_mode().?);
+    try std.testing.expectEqual(@as(usize, 1), payload.resource_actions.len);
+    try std.testing.expectEqual(@as(usize, 1), payload.resource_actions[0].path.len);
+    try std.testing.expectEqualStrings("some", payload.resource_actions[0].path[0]);
+    try std.testing.expectEqualStrings("ticket", payload.resource_actions[0].resource);
+    try std.testing.expectEqualStrings("[resource-drop]ticket", payload.resource_actions[0].drop_import);
+
+    const variant = switch (payload.measured.layout) {
+        .variant => |facts| facts,
+        else => return error.TestUnexpectedResult,
+    };
+    try std.testing.expectEqual(@as(u32, 0), variant.tag_offset);
+    try std.testing.expectEqual(@as(u32, 4), variant.payload_offset);
+    try std.testing.expectEqual(@as(u32, 8), variant.byte_size);
+    try std.testing.expectEqual(@as(u32, 4), variant.alignment);
+    try std.testing.expect(variant.indirect == null);
+    try std.testing.expect(payload.measured.slot_indirect == null);
+    try std.testing.expectEqual(@as(usize, 2), variant.cases.len);
+    try std.testing.expectEqualStrings("none", variant.cases[0].name);
+    try std.testing.expectEqual(@as(u32, 0), variant.cases[0].tag);
+    try std.testing.expect(!variant.cases[0].payload_required);
+    try std.testing.expect(variant.cases[0].payload == null);
+    try std.testing.expectEqualStrings("some", variant.cases[1].name);
+    try std.testing.expectEqual(@as(u32, 1), variant.cases[1].tag);
+    try std.testing.expect(variant.cases[1].payload_required);
+    const some_payload = variant.cases[1].payload orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqual(@as(u32, 4), some_payload.offset);
+    try std.testing.expectEqual(@as(u32, 4), some_payload.byte_size);
+    try std.testing.expectEqual(@as(u32, 4), some_payload.alignment);
+    try std.testing.expectEqual(wit_abi_layout.CoreWord.i32, some_payload.core_type);
+    try std.testing.expectEqual(@as(usize, 1), payload.measured.children.len);
+    const scalar = switch (payload.measured.children[0].layout) {
+        .scalar => |facts| facts,
+        else => return error.TestUnexpectedResult,
+    };
+    try std.testing.expectEqual(@as(u32, 0), scalar.offset);
+    try std.testing.expectEqual(@as(u32, 4), scalar.byte_size);
+    try std.testing.expectEqual(@as(u32, 4), scalar.alignment);
+    try std.testing.expectEqual(wit_abi_layout.CoreWord.i32, scalar.core_type);
+}
+
+test "recursive producer option-resource source matcher accepts only the fixed type shape" {
+    const source = @embedFile("test/check/804_recursive_producer_option_resource.do");
+    const tokens = try lexer.tokenize(std.testing.allocator, source);
+    defer std.testing.allocator.free(tokens);
+    const source_binding = find_host_binding(tokens, .source) orelse return error.TestUnexpectedResult;
+    const source_result = source_signature_result(tokens, source_binding.signature_open) orelse return error.TestUnexpectedResult;
+    const sink_binding = find_host_binding(tokens, .sink) orelse return error.TestUnexpectedResult;
+
+    var ticket = try wit_abi_types.AbiType.resource(std.testing.allocator, "ticket", .own);
+    defer ticket.deinit();
+    var option = try wit_abi_types.AbiType.option(std.testing.allocator, &ticket);
+    defer option.deinit();
+    var used: std.ArrayList(usize) = .empty;
+    defer used.deinit(std.testing.allocator);
+    var matcher = TypeMatcher{
+        .tokens = tokens,
+        .allocator = std.testing.allocator,
+        .package = option_resource_locator,
+        .used = &used,
+    };
+
+    try std.testing.expectEqual(@as(?usize, source_result.len), try matcher.match(source_result, 0, &option));
+    try std.testing.expectEqual(@as(usize, 2), count_host_bindings(tokens));
+    try std.testing.expect(sink_signature_matches(tokens, sink_binding.signature_open, source_result));
+    try std.testing.expectEqual(@as(usize, 1), used.items.len);
+
+    const wrong_resource_source = try std.mem.replaceOwned(
+        u8,
+        std.testing.allocator,
+        source,
+        "/source/ticket",
+        "/source/other",
+    );
+    defer std.testing.allocator.free(wrong_resource_source);
+    const wrong_tokens = try lexer.tokenize(std.testing.allocator, wrong_resource_source);
+    defer std.testing.allocator.free(wrong_tokens);
+    const wrong_binding = find_host_binding(wrong_tokens, .source) orelse return error.TestUnexpectedResult;
+    const wrong_result = source_signature_result(wrong_tokens, wrong_binding.signature_open) orelse return error.TestUnexpectedResult;
+    var wrong_used: std.ArrayList(usize) = .empty;
+    defer wrong_used.deinit(std.testing.allocator);
+    matcher.tokens = wrong_tokens;
+    matcher.used = &wrong_used;
+    try std.testing.expect((try matcher.match(wrong_result, 0, &option)) == null);
+}
+
+const OptionResourceMeasurementDrift = enum {
+    case_name,
+    case_order,
+    tag,
+    payload_presence,
+    payload_offset,
+    payload_size,
+    payload_alignment,
+    payload_core_word,
+    tag_offset,
+    root_payload_offset,
+    byte_size,
+    alignment,
+    direct_indirect,
+    slot_indirect,
+    resource_action_path,
+    resource_action_name,
+    drop_import,
+    missing_resource_action,
+    extra_resource_action,
+};
+
+fn mutate_option_resource_measurement(
+    payload: *p3_async_manifest.RecursivePayloadCanonical,
+    case_storage: *[2]wit_abi_layout.VariantCaseMeasurement,
+    child_storage: *[1]marshal_types.MeasuredNode,
+    action_storage: *[2]p3_async_manifest.RecursivePayloadResourceAction,
+    drift: OptionResourceMeasurementDrift,
+) void {
+    var variant = switch (payload.measured.layout) {
+        .variant => |facts| facts,
+        else => unreachable,
+    };
+    case_storage.* = .{ variant.cases[0], variant.cases[1] };
+    child_storage[0] = payload.measured.children[0];
+    action_storage[0] = payload.resource_actions[0];
+    action_storage[1] = action_storage[0];
+
+    switch (drift) {
+        .case_name => case_storage[0].name = "empty",
+        .case_order => std.mem.swap(wit_abi_layout.VariantCaseMeasurement, &case_storage[0], &case_storage[1]),
+        .tag => case_storage[1].tag = 2,
+        .payload_presence => {
+            case_storage[1].payload_required = false;
+            case_storage[1].payload = null;
+        },
+        .payload_offset => {
+            var measured_payload = case_storage[1].payload.?;
+            measured_payload.offset = 0;
+            case_storage[1].payload = measured_payload;
+        },
+        .payload_size => {
+            var measured_payload = case_storage[1].payload.?;
+            measured_payload.byte_size = 8;
+            case_storage[1].payload = measured_payload;
+        },
+        .payload_alignment => {
+            var measured_payload = case_storage[1].payload.?;
+            measured_payload.alignment = 2;
+            case_storage[1].payload = measured_payload;
+        },
+        .payload_core_word => {
+            var measured_payload = case_storage[1].payload.?;
+            measured_payload.core_type = .i64;
+            case_storage[1].payload = measured_payload;
+        },
+        .tag_offset => variant.tag_offset = 4,
+        .root_payload_offset => variant.payload_offset = 8,
+        .byte_size => variant.byte_size = 12,
+        .alignment => variant.alignment = 8,
+        .direct_indirect => variant.indirect = .{
+            .core_words = &.{ .i32, .i32, .i32 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        },
+        .slot_indirect => payload.measured.slot_indirect = .{
+            .core_words = &.{ .i32, .i32, .i32 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        },
+        .resource_action_path => action_storage[0].path = &.{"none"},
+        .resource_action_name => action_storage[0].resource = "other",
+        .drop_import => action_storage[0].drop_import = "[resource-drop]other",
+        .missing_resource_action => payload.resource_actions = &.{},
+        .extra_resource_action => payload.resource_actions = action_storage,
+    }
+    variant.cases = case_storage;
+    payload.measured.layout = .{ .variant = variant };
+    payload.measured.children = child_storage;
+    if (drift != .missing_resource_action and drift != .extra_resource_action) {
+        payload.resource_actions = action_storage[0..1];
+    }
+}
+
+test "recursive producer option-resource rejects WIT, source and measurement drift" {
+    var registry = try p3_async_manifest.Registry.load(std.testing.allocator, @embedFile("p3_async_registry.json"));
+    defer registry.deinit(std.testing.allocator);
+    const descriptor = registry.find(option_resource_locator, "consume-via-stream") orelse return error.TestUnexpectedResult;
+    const original_payload = descriptor.canonical.recursive_payload orelse return error.TestUnexpectedResult;
+    const producer = descriptor.canonical.producer orelse return error.TestUnexpectedResult;
+    const expected_words = [_]wit_abi_layout.CoreWord{ .i32, .i32 };
+
+    try std.testing.expect(source_core_signature_matches(producer, &expected_words));
+    var wrong_signature = producer;
+    wrong_signature.source_core_params = &.{ "i32", "i64" };
+    try std.testing.expect(!source_core_signature_matches(wrong_signature, &expected_words));
+
+    const shape = switch (p3_async_manifest.lowering_shape(descriptor) orelse return error.TestUnexpectedResult) {
+        .recursive_record_stream_producer => |value| value,
+        else => return error.TestUnexpectedResult,
+    };
+    var wrong_hash = descriptor;
+    wrong_hash.wit_sha256 = "0000000000000000000000000000000000000000000000000000000000000000";
+    try std.testing.expect(select_wit(wrong_hash, shape) == null);
+
+    try std.testing.expect(option_resource_measurement_matches(original_payload));
+    const drifts = [_]OptionResourceMeasurementDrift{
+        .case_name,
+        .case_order,
+        .tag,
+        .payload_presence,
+        .payload_offset,
+        .payload_size,
+        .payload_alignment,
+        .payload_core_word,
+        .tag_offset,
+        .root_payload_offset,
+        .byte_size,
+        .alignment,
+        .direct_indirect,
+        .slot_indirect,
+        .resource_action_path,
+        .resource_action_name,
+        .drop_import,
+        .missing_resource_action,
+        .extra_resource_action,
+    };
+    for (drifts) |drift| {
+        var candidate = original_payload;
+        var case_storage: [2]wit_abi_layout.VariantCaseMeasurement = undefined;
+        var child_storage: [1]marshal_types.MeasuredNode = undefined;
+        var action_storage: [2]p3_async_manifest.RecursivePayloadResourceAction = undefined;
+        mutate_option_resource_measurement(&candidate, &case_storage, &child_storage, &action_storage, drift);
+        try std.testing.expect(!option_resource_measurement_matches(candidate));
+    }
+
+    var borrowed_ticket = try wit_abi_types.AbiType.resource(std.testing.allocator, "ticket", .borrow);
+    defer borrowed_ticket.deinit();
+    var borrowed_option = try wit_abi_types.AbiType.option(std.testing.allocator, &borrowed_ticket);
+    defer borrowed_option.deinit();
+    var borrowed_payload = original_payload;
+    borrowed_payload.source_type = borrowed_option;
+    try std.testing.expect(!option_resource_measurement_matches(borrowed_payload));
 }
