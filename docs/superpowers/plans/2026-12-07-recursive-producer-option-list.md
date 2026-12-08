@@ -82,17 +82,17 @@ Commit: `test: add recursive option-list descriptor`
 - Consumes: Task 1 的 `ValuePlan`, measured option/list tree 和 registered descriptor facts.
 - Produces: 检查 variant tag 的 payload WAT. 仅在 `some` 访问 list child, 并复用 measured list-span validation 与 cleanup.
 
-- [ ] **Step 1: 添加失败测试 `recursive producer option-list WAT validates only the active list payload`.** 断言使用 unsigned-byte tag load, tag `1` 在 root payload offset `4` dispatch 到 list child, measured capacity 与 physical-span guards 在 element read 前执行, cleanup 使用 `cabi_realloc`, tag `0` 不访问 list slot, invalid-tag `unreachable` 位于 `$stream-write` 前.
+- [x] **Step 1: 添加失败测试 `recursive producer option-list WAT validates only the active list payload`.** 断言使用 unsigned-byte tag load, tag `1` 在 root payload offset `4` dispatch 到 list child, measured capacity 与 physical-span guards 在 element read 前执行, cleanup 使用 `cabi_realloc`, tag `0` 不访问 list slot, invalid-tag `unreachable` 位于 `$stream-write` 前.
 
-- [ ] **Step 2: 运行 focused WAT test 并确认当前 variant allowlist 拒绝 list child.**
+- [x] **Step 2: 运行 focused WAT test 并确认当前 variant allowlist 拒绝 list child.**
 
 Run: `zig test src/build/codegen_component_recursive_producer.zig --test-filter 'recursive producer option-list WAT'`
 
 Expected: 新测试因 payload emitter 目前只接受 option-u32 与 option-text layout 而以 `UnsupportedPayloadLayout` 失败.
 
-- [ ] **Step 3: 添加 exact option-list measurement matcher, 并将 active child 交给现有 list visitor.** 要求使用 Task 1 固定的 measured root/list/element facts. Tag `0` 路径不读 pointer、length 或 element, 不调用 allocator. 其它 variant payload 仍拒绝.
+- [x] **Step 3: 添加 exact option-list measurement matcher, 并将 active child 交给现有 list visitor.** 要求使用 Task 1 固定的 measured root/list/element facts. Tag `0` 路径不读 pointer、length 或 element, 不调用 allocator. 其它 variant payload 仍拒绝.
 
-- [ ] **Step 4: 运行 option-list 与现有 option WAT tests.**
+- [x] **Step 4: 运行 option-list 与现有 option WAT tests.**
 
 Run: `zig test src/build/codegen_component_recursive_producer.zig --test-filter 'recursive producer option-list WAT'`
 
@@ -102,7 +102,7 @@ Run: `zig test src/build/codegen_component_recursive_producer.zig --test-filter 
 
 Expected: 三个 suite 全部通过, 保持各自既有的 tag、child-span、cleanup 和 fail-closed assertions.
 
-- [ ] **Step 5: 提交 option-list payload emitter 和 focused tests.**
+- [x] **Step 5: 提交 option-list payload emitter 和 focused tests.**
 
 Commit: `feat: lower recursive option-list payload`
 
