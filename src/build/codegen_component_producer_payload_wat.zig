@@ -138,7 +138,8 @@ const Builder = struct {
             .variant => |facts| blk: {
                 if (index != 0 or
                     (!option_u32_layout_matches(node, facts) and
-                        !option_text_layout_matches(self.plan, node, measured, facts))) return error.UnsupportedPayloadLayout;
+                        !option_text_layout_matches(self.plan, node, measured, facts) and
+                        !option_list_layout_matches(self.plan, node, measured, facts))) return error.UnsupportedPayloadLayout;
                 try check_node_storage(node, facts.byte_size, facts.alignment);
                 break :blk 1;
             },
@@ -436,6 +437,84 @@ fn option_text_layout_matches(
     };
     return text.pointer_offset == 0 and text.length_offset == 4 and text.byte_size == 8 and
         text.alignment == 4 and text.allocation == .cabi_realloc and text.free == .cabi_realloc;
+}
+
+fn option_list_layout_matches(
+    plan: *const value_plan.ValuePlan,
+    node: value_plan.LayoutNode,
+    measured: MeasuredNode,
+    facts: wit_layout.VariantMeasurement,
+) bool {
+    if (node.kind != .option or node.offset != 0 or node.byte_size != 12 or node.alignment != 4 or
+        node.slot_indirect != null or node.indirect != null or facts.tag_offset != 0 or
+        facts.payload_offset != 4 or facts.byte_size != 12 or facts.alignment != 4 or
+        facts.indirect != null or facts.cases.len != 2 or measured.slot_indirect != null or
+        measured.children.len != 1 or plan.nodes.len != 3 or plan.linear_assets.len != 1 or
+        plan.resources.len != 0 or plan.cleanup_ledger.entries.len != 1)
+    {
+        return false;
+    }
+
+    const none = facts.cases[0];
+    const some = facts.cases[1];
+    if (!std.mem.eql(u8, none.name, "none") or none.tag != 0 or none.payload_required or none.payload != null or
+        !std.mem.eql(u8, some.name, "some") or some.tag != 1 or !some.payload_required)
+    {
+        return false;
+    }
+    const payload = some.payload orelse return false;
+    const root_words = [_]wit_layout.CoreWord{ .i32, .i32, .i32 };
+    const list_words = [_]wit_layout.CoreWord{ .i32, .i32 };
+    const element_words = [_]wit_layout.CoreWord{.i32};
+    const list_plan = plan.nodes[1];
+    const element_plan = plan.nodes[2];
+    if (payload.offset != 4 or payload.byte_size != 8 or payload.alignment != 4 or payload.core_type != .i32 or
+        !std.mem.eql(wit_layout.CoreWord, node.canonical_words, &root_words) or
+        list_plan.kind != .list or list_plan.offset != 4 or list_plan.byte_size != 8 or list_plan.alignment != 4 or
+        list_plan.slot_indirect != null or list_plan.indirect != null or
+        !std.mem.eql(wit_layout.CoreWord, list_plan.canonical_words, &list_words) or
+        element_plan.kind != .scalar or element_plan.offset != 0 or element_plan.byte_size != 4 or element_plan.alignment != 4 or
+        element_plan.slot_indirect != null or element_plan.indirect != null or
+        !std.mem.eql(wit_layout.CoreWord, element_plan.canonical_words, &element_words))
+    {
+        return false;
+    }
+
+    const list_node = measured.children[0];
+    if (list_node.slot_indirect != null or list_node.children.len != 1) return false;
+    const list = switch (list_node.layout) {
+        .list => |layout| layout,
+        else => return false,
+    };
+    const expected_lengths = [_]u32{ 0, 1, 2, 3 };
+    if (list.pointer_offset != 0 or list.length_offset != 4 or list.element_byte_size != 4 or
+        list.element_stride != 4 or list.element_alignment != 4 or list.ticket_offset != 0 or
+        list.capacity != 3 or !std.mem.eql(u32, list.accepted_lengths, &expected_lengths) or
+        list.allocation != .cabi_realloc or list.free != .cabi_realloc)
+    {
+        return false;
+    }
+
+    const element_node = list_node.children[0];
+    if (element_node.slot_indirect != null or element_node.children.len != 0) return false;
+    const element = switch (element_node.layout) {
+        .scalar => |layout| layout,
+        else => return false,
+    };
+    const asset = plan.linear_assets[0];
+    const pointer_offset = asset.pointer_offset orelse return false;
+    const length_offset = asset.length_offset orelse return false;
+    const element_byte_size = asset.element_byte_size orelse return false;
+    const element_stride = asset.element_stride orelse return false;
+    const element_alignment = asset.element_alignment orelse return false;
+    const cleanup = plan.cleanup_ledger.entries[0];
+
+    return element.offset == 0 and element.byte_size == 4 and element.alignment == 4 and element.core_type == .i32 and
+        asset.kind == .list and asset.storage_domain == list_plan.storage_domain and
+        std.mem.eql(u32, asset.path, list_plan.path) and pointer_offset == 0 and length_offset == 4 and
+        element_byte_size == 4 and element_stride == 4 and element_alignment == 4 and
+        asset.allocation == .cabi_realloc and asset.free == .cabi_realloc and
+        cleanup.kind == .linear and cleanup.index == 0 and cleanup.node_index == 1;
 }
 
 fn valid_scalar(facts: wit_layout.ScalarMeasurement) bool {

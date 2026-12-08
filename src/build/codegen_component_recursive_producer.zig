@@ -2277,3 +2277,48 @@ test "recursive producer option-list rejects WIT, source and measurement drift" 
         try expect_rejected_option_measurement(source, registry, descriptor_index, original, measured);
     }
 }
+
+test "recursive producer option-list WAT validates only the active list payload" {
+    const tokens = try lexer.tokenize(std.testing.allocator, @embedFile("test/check/803_recursive_producer_option_list.do"));
+    defer std.testing.allocator.free(tokens);
+    const wat = try emit_component_wat_for_tokens(std.testing.allocator, tokens);
+    defer std.testing.allocator.free(wat);
+
+    const root_start = std.mem.indexOf(u8, wat, "(func $payload-visit-0") orelse return error.TestUnexpectedResult;
+    const root_tail = wat[root_start..];
+    const root_end = std.mem.indexOf(u8, root_tail, "\n  (func ") orelse return error.TestUnexpectedResult;
+    const root_visitor = root_tail[0..root_end];
+    const tag_load = std.mem.indexOf(u8, root_visitor, "local.set $tag (i32.load8_u offset=0 (local.get $base))") orelse return error.TestUnexpectedResult;
+    const none_guard = std.mem.indexOf(u8, root_visitor, "i32.eq (local.get $tag) (i32.const 0)") orelse return error.TestUnexpectedResult;
+    const some_guard = std.mem.indexOf(u8, root_visitor, "i32.eq (local.get $tag) (i32.const 1)") orelse return error.TestUnexpectedResult;
+    const child_call = std.mem.indexOf(u8, root_visitor, "call $payload-visit-1 (i32.add (local.get $base) (i32.const 4)) (local.get $op)") orelse return error.TestUnexpectedResult;
+    const invalid_tag_trap = std.mem.indexOf(u8, root_visitor, "unreachable") orelse return error.TestUnexpectedResult;
+
+    try std.testing.expect(tag_load < none_guard);
+    try std.testing.expect(none_guard < some_guard);
+    try std.testing.expect(std.mem.indexOf(u8, root_visitor[none_guard..some_guard], "$payload-visit-1") == null);
+    try std.testing.expect(some_guard < child_call);
+    try std.testing.expect(child_call < invalid_tag_trap);
+
+    const child_start = std.mem.indexOf(u8, wat, "(func $payload-visit-1") orelse return error.TestUnexpectedResult;
+    const child_tail = wat[child_start..];
+    const child_end = std.mem.indexOf(u8, child_tail, "\n  (func ") orelse return error.TestUnexpectedResult;
+    const child_visitor = child_tail[0..child_end];
+    const length_load = std.mem.indexOf(u8, child_visitor, "local.set $length (i32.load offset=4 (local.get $base))") orelse return error.TestUnexpectedResult;
+    const empty_guard = std.mem.indexOf(u8, child_visitor, "i32.eqz (local.get $length)") orelse return error.TestUnexpectedResult;
+    const capacity_guard = std.mem.indexOf(u8, child_visitor, "i32.gt_u (local.get $length) (i32.const 3)") orelse return error.TestUnexpectedResult;
+    const pointer_load = std.mem.indexOf(u8, child_visitor, "local.set $ptr (i32.load offset=0 (local.get $base))") orelse return error.TestUnexpectedResult;
+    const physical_span_guard = std.mem.indexOf(u8, child_visitor, "call $payload-span-valid (local.get $ptr) (local.get $length) (i32.const 4) (i32.const 4)") orelse return error.TestUnexpectedResult;
+    const cleanup_call = std.mem.indexOf(u8, child_visitor, "call $cabi-realloc (local.get $ptr)") orelse return error.TestUnexpectedResult;
+
+    try std.testing.expect(length_load < capacity_guard);
+    try std.testing.expect(length_load < empty_guard);
+    try std.testing.expect(empty_guard < pointer_load);
+    try std.testing.expect(capacity_guard < pointer_load);
+    try std.testing.expect(pointer_load < physical_span_guard);
+    try std.testing.expect(physical_span_guard < cleanup_call);
+    try std.testing.expect(std.mem.indexOf(u8, child_visitor, "local.set $element") == null);
+
+    const stream_write = std.mem.indexOf(u8, wat, "call $stream-write") orelse return error.TestUnexpectedResult;
+    try std.testing.expect(root_start + invalid_tag_trap < stream_write);
+}
