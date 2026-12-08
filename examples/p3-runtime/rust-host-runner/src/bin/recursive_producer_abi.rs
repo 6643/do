@@ -29,6 +29,8 @@ const OPTION_SOURCE_INSTANCE: &str = "do:recursive-producer-option-u32/source@0.
 const OPTION_SINK_INSTANCE: &str = "do:recursive-producer-option-u32/sink@0.1.0";
 const OPTION_TEXT_SOURCE_INSTANCE: &str = "do:recursive-producer-option-text/source@0.1.0";
 const OPTION_TEXT_SINK_INSTANCE: &str = "do:recursive-producer-option-text/sink@0.1.0";
+const OPTION_LIST_SOURCE_INSTANCE: &str = "do:recursive-producer-option-list/source@0.1.0";
+const OPTION_LIST_SINK_INSTANCE: &str = "do:recursive-producer-option-list/sink@0.1.0";
 
 type PairList = Vec<(u32, u32, Vec<u32>)>;
 type ReceivedEntry = (PairList, u32);
@@ -315,6 +317,151 @@ enum OptionTextCase {
     Repeat,
     Invalid,
     NoneStale,
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum OptionListCase {
+    Ready,
+    Pending,
+    SinkErrorBefore,
+    SinkErrorAfter,
+    CancelBeforeTransfer,
+    CancelAfterTransfer,
+    EarlyDropBeforeTransfer,
+    EarlyDropAfterTransfer,
+    Repeat,
+    Invalid,
+    OverCapacity,
+    NoneStale,
+}
+
+impl OptionListCase {
+    fn parse(value: &str) -> Option<Self> {
+        match value {
+            "option-list-ready" => Some(Self::Ready),
+            "option-list-pending" => Some(Self::Pending),
+            "option-list-sink-error-before" => Some(Self::SinkErrorBefore),
+            "option-list-sink-error-after" => Some(Self::SinkErrorAfter),
+            "option-list-cancel-before-transfer" => Some(Self::CancelBeforeTransfer),
+            "option-list-cancel-after-transfer" => Some(Self::CancelAfterTransfer),
+            "option-list-early-drop-before-transfer" => Some(Self::EarlyDropBeforeTransfer),
+            "option-list-early-drop-after-transfer" => Some(Self::EarlyDropAfterTransfer),
+            "option-list-repeat" => Some(Self::Repeat),
+            "option-list-invalid" => Some(Self::Invalid),
+            "option-list-over-capacity" => Some(Self::OverCapacity),
+            "option-list-none-stale" => Some(Self::NoneStale),
+            _ => None,
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Ready => "option-list-ready",
+            Self::Pending => "option-list-pending",
+            Self::SinkErrorBefore => "option-list-sink-error-before",
+            Self::SinkErrorAfter => "option-list-sink-error-after",
+            Self::CancelBeforeTransfer => "option-list-cancel-before-transfer",
+            Self::CancelAfterTransfer => "option-list-cancel-after-transfer",
+            Self::EarlyDropBeforeTransfer => "option-list-early-drop-before-transfer",
+            Self::EarlyDropAfterTransfer => "option-list-early-drop-after-transfer",
+            Self::Repeat => "option-list-repeat",
+            Self::Invalid => "option-list-invalid",
+            Self::OverCapacity => "option-list-over-capacity",
+            Self::NoneStale => "option-list-none-stale",
+        }
+    }
+
+    fn lifecycle_case(self) -> Case {
+        match self {
+            Self::Ready | Self::NoneStale => Case::Ready,
+            Self::Pending => Case::Pending,
+            Self::SinkErrorBefore => Case::SinkErrorBefore,
+            Self::SinkErrorAfter => Case::SinkErrorAfter,
+            Self::CancelBeforeTransfer => Case::CancelBeforeTransfer,
+            Self::CancelAfterTransfer => Case::CancelAfterTransfer,
+            Self::EarlyDropBeforeTransfer => Case::EarlyDropBeforeTransfer,
+            Self::EarlyDropAfterTransfer => Case::EarlyDropAfterTransfer,
+            Self::Repeat => Case::Repeat,
+            Self::Invalid => Case::Invalid,
+            Self::OverCapacity => Case::NestedListOverCapacity,
+        }
+    }
+
+    fn expected_invocations(self) -> u32 {
+        if self == Self::Ready {
+            4
+        } else {
+            self.lifecycle_case().expected_invocations()
+        }
+    }
+
+    fn expected_sink_calls(self) -> u32 {
+        if self == Self::Ready {
+            4
+        } else {
+            self.lifecycle_case().expected_sink_calls()
+        }
+    }
+
+    fn expected_poll_calls(self) -> u32 {
+        if self == Self::Ready {
+            4
+        } else {
+            self.lifecycle_case().expected_poll_calls()
+        }
+    }
+
+    fn expected_future_completions(self) -> u32 {
+        if self == Self::Ready {
+            4
+        } else {
+            self.lifecycle_case().expected_future_completions()
+        }
+    }
+
+    fn should_hold_call(self) -> bool {
+        self.lifecycle_case().should_hold_call()
+    }
+
+    fn is_sink_error_before(self) -> bool {
+        self.lifecycle_case().is_sink_error_before()
+    }
+
+    fn is_sink_error_after(self) -> bool {
+        self.lifecycle_case().is_sink_error_after()
+    }
+
+    fn expected_result(self) -> std::result::Result<(), ErrorCode> {
+        self.lifecycle_case().expected_result()
+    }
+
+    fn expected_received(self) -> Vec<Option<Vec<u32>>> {
+        match self {
+            Self::Ready => vec![
+                Some(Vec::new()),
+                Some(vec![10]),
+                Some(vec![10, 20, 30]),
+                None,
+            ],
+            Self::SinkErrorBefore
+            | Self::CancelBeforeTransfer
+            | Self::EarlyDropBeforeTransfer
+            | Self::Invalid
+            | Self::OverCapacity => Vec::new(),
+            Self::NoneStale => vec![None],
+            Self::Repeat => vec![Some(vec![10]); self.expected_invocations() as usize],
+            _ => vec![Some(vec![10])],
+        }
+    }
+
+    fn expected_allocations(self) -> u32 {
+        match self {
+            Self::Ready => 2,
+            Self::Invalid | Self::NoneStale => 0,
+            Self::OverCapacity => 1,
+            _ => self.expected_invocations(),
+        }
+    }
 }
 
 impl OptionTextCase {
@@ -648,6 +795,7 @@ struct Stats {
     received: Vec<ReceivedEntry>,
     received_options: Vec<Option<u32>>,
     received_text_options: Vec<Option<String>>,
+    received_list_options: Vec<Option<Vec<u32>>>,
     sink_calls: u32,
     pending_polls: u32,
     poll_calls: u32,
@@ -995,6 +1143,81 @@ impl Drop for OptionTextSink {
         self.stats
             .lock()
             .expect("recursive producer option-text stream-drop mutex poisoned")
+            .stream_drops += 1;
+    }
+}
+
+struct OptionListSink {
+    stats: Arc<Mutex<Stats>>,
+    pending_once: bool,
+    error_before: bool,
+    error_after: bool,
+}
+
+impl StreamConsumer<State> for OptionListSink {
+    type Item = Option<Vec<u32>>;
+
+    fn poll_consume(
+        mut self: Pin<&mut Self>,
+        cx: &mut TaskContext<'_>,
+        mut store: StoreContextMut<'_, State>,
+        mut source: Source<'_, Self::Item>,
+        finish: bool,
+    ) -> Poll<wasmtime::Result<StreamResult>> {
+        self.stats
+            .lock()
+            .expect("recursive producer option-list sink stats mutex poisoned")
+            .poll_calls += 1;
+        if finish {
+            self.stats
+                .lock()
+                .expect("recursive producer option-list finish mutex poisoned")
+                .cancel_calls += 1;
+            return Poll::Ready(Ok(StreamResult::Cancelled));
+        }
+        if self.error_before {
+            return Poll::Ready(Ok(StreamResult::Dropped));
+        }
+        if self.pending_once {
+            self.pending_once = false;
+            self.stats
+                .lock()
+                .expect("recursive producer option-list pending mutex poisoned")
+                .pending_polls += 1;
+            cx.waker().wake_by_ref();
+            return Poll::Pending;
+        }
+
+        let remaining = source.remaining(&mut store);
+        if remaining == 0 {
+            return Poll::Pending;
+        }
+
+        let mut values = Vec::with_capacity(remaining);
+        source.read(&mut store, &mut values).map_err(|error| {
+            wasmtime::Error::msg(format!(
+                "recursive producer option-list sink lift failed: {error:#}"
+            ))
+        })?;
+        self.stats
+            .lock()
+            .expect("recursive producer option-list received-values mutex poisoned")
+            .received_list_options
+            .extend(values);
+        let outcome = if self.error_after {
+            StreamResult::Dropped
+        } else {
+            StreamResult::Completed
+        };
+        Poll::Ready(Ok(outcome))
+    }
+}
+
+impl Drop for OptionListSink {
+    fn drop(&mut self) {
+        self.stats
+            .lock()
+            .expect("recursive producer option-list stream-drop mutex poisoned")
             .stream_drops += 1;
     }
 }
@@ -1386,6 +1609,110 @@ fn install_option_text_sink(
                 let result = if case == OptionTextCase::SinkErrorBefore
                     || case == OptionTextCase::SinkErrorAfter
                 {
+                    Err(ErrorCode::Pipe)
+                } else {
+                    Ok(())
+                };
+                Ok::<(std::result::Result<(), ErrorCode>,), wasmtime::Error>((result,))
+            };
+            Box::pin(ObservedHostFuture::new(Box::pin(future), future_stats))
+        },
+    )?;
+    Ok(())
+}
+
+fn install_option_list_source(
+    linker: &mut Linker<State>,
+    stats: Arc<Mutex<Stats>>,
+    case: OptionListCase,
+) -> wasmtime::Result<()> {
+    let mut source = linker.instance(OPTION_LIST_SOURCE_INSTANCE)?;
+    source.func_wrap("make-values", move |_store, (seed,): (u32,)| {
+        let source_call = {
+            let mut stats = stats
+                .lock()
+                .expect("recursive producer option-list source stats mutex poisoned");
+            stats.source_calls += 1;
+            stats.source_calls
+        };
+        if seed != case.lifecycle_case().input() {
+            return Err(wasmtime::Error::msg(format!(
+                "producer passed unexpected option-list seed {seed} for case {}",
+                case.label()
+            )));
+        }
+        if source_call > case.expected_invocations() {
+            return Err(wasmtime::Error::msg(format!(
+                "producer called option-list source unexpectedly {source_call} times for case {}",
+                case.label()
+            )));
+        }
+        let value: Option<Vec<u32>> = match case {
+            OptionListCase::Ready => match source_call {
+                1 => Some(Vec::new()),
+                2 => Some(vec![10]),
+                3 => Some(vec![10, 20, 30]),
+                4 => None,
+                _ => {
+                    return Err(wasmtime::Error::msg(format!(
+                        "producer called option-list ready source unexpectedly {source_call} times"
+                    )));
+                }
+            },
+            OptionListCase::NoneStale => None,
+            OptionListCase::OverCapacity => Some(vec![10, 20, 30, 40]),
+            _ => Some(vec![10]),
+        };
+        Ok((value,))
+    })?;
+    Ok(())
+}
+
+fn install_option_list_sink(
+    linker: &mut Linker<State>,
+    stats: Arc<Mutex<Stats>>,
+    case: OptionListCase,
+    host_gate_receivers: HostGateReceivers,
+) -> wasmtime::Result<()> {
+    let mut sink = linker.instance(OPTION_LIST_SINK_INSTANCE)?;
+    let host_stats = Arc::clone(&stats);
+    sink.func_wrap_concurrent(
+        "consume-via-stream",
+        move |accessor, (reader,): (StreamReader<Option<Vec<u32>>>,)| {
+            let host_gate = if case == OptionListCase::Repeat {
+                host_gate_receivers
+                    .lock()
+                    .expect("recursive producer option-list gate mutex poisoned")
+                    .pop_front()
+            } else {
+                None
+            };
+            host_stats
+                .lock()
+                .expect("recursive producer option-list host sink stats mutex poisoned")
+                .sink_calls += 1;
+            let stats = Arc::clone(&host_stats);
+            let future_stats = Arc::clone(&host_stats);
+            let future = async move {
+                accessor.with(|mut store| {
+                    reader.pipe(
+                        &mut store,
+                        OptionListSink {
+                            stats: Arc::clone(&stats),
+                            pending_once: case == OptionListCase::Pending,
+                            error_before: case.is_sink_error_before(),
+                            error_after: case.is_sink_error_after(),
+                        },
+                    )
+                })?;
+                if let Some(host_gate) = host_gate {
+                    host_gate.await.map_err(|_| {
+                        wasmtime::Error::msg("recursive producer option-list host gate was dropped")
+                    })?;
+                } else if case.should_hold_call() {
+                    futures::future::pending::<()>().await;
+                }
+                let result = if case.is_sink_error_before() || case.is_sink_error_after() {
                     Err(ErrorCode::Pipe)
                 } else {
                     Ok(())
@@ -2042,6 +2369,302 @@ async fn run_option_text(component_path: &Path, case: OptionTextCase) -> Result<
         releases,
         table_empty,
         result.0,
+    );
+    Ok(())
+}
+
+async fn run_option_list(component_path: &Path, case: OptionListCase) -> Result<()> {
+    let engine = component_engine(None)?;
+    let component = map_wasmtime(Component::from_file(&engine, component_path))
+        .with_context(|| format!("load component {}", component_path.display()))?;
+    let stats = Arc::new(Mutex::new(Stats::default()));
+    let mut gate_senders = Vec::new();
+    let mut gate_receivers = VecDeque::new();
+    if case == OptionListCase::Repeat {
+        for _ in 0..case.expected_invocations() {
+            let (sender, receiver) = oneshot::channel();
+            gate_senders.push(Some(sender));
+            gate_receivers.push_back(receiver);
+        }
+    }
+    let gate_senders = Arc::new(Mutex::new(gate_senders));
+    let gate_receivers = Arc::new(Mutex::new(gate_receivers));
+    let mut linker: Linker<State> = Linker::new(&engine);
+    map_wasmtime(install_option_list_source(
+        &mut linker,
+        Arc::clone(&stats),
+        case,
+    ))?;
+    map_wasmtime(install_option_list_sink(
+        &mut linker,
+        Arc::clone(&stats),
+        case,
+        gate_receivers,
+    ))?;
+    let mut store = Store::new(
+        &engine,
+        State {
+            table: ResourceTable::new(),
+        },
+    );
+    let instance = map_wasmtime(linker.instantiate_async(&mut store, &component).await)?;
+    let produce = map_wasmtime(
+        instance
+            .get_typed_func::<(u32,), (std::result::Result<(), ErrorCode>,)>(&mut store, "produce"),
+    )?;
+    let allocation_count =
+        map_wasmtime(instance.get_typed_func::<(), (u32,)>(&mut store, "allocation-count"))?;
+    let release_count =
+        map_wasmtime(instance.get_typed_func::<(), (u32,)>(&mut store, "release-count"))?;
+
+    let expected_result = case.expected_result();
+    let result = if case == OptionListCase::Repeat {
+        let results = call_overlapped_repeat(
+            &mut store,
+            &produce,
+            case.lifecycle_case().input(),
+            gate_senders,
+        )
+        .await?;
+        if results.iter().any(|result| result.0 != expected_result) {
+            bail!("overlapped option-list producer calls returned {results:?}");
+        }
+        *results
+            .last()
+            .expect("option-list repeat invocation results are non-empty")
+    } else if case == OptionListCase::Ready {
+        let mut result = None;
+        for _ in 0..case.expected_invocations() {
+            let invocation =
+                call_produce(&mut store, &produce, case.lifecycle_case().input()).await?;
+            if invocation.0 != expected_result {
+                bail!("option-list ready producer returned {:?}", invocation.0);
+            }
+            result = Some(invocation);
+        }
+        result.expect("option-list ready sequence has four producer calls")
+    } else {
+        call_produce(&mut store, &produce, case.lifecycle_case().input()).await?
+    };
+    let (allocations,) = map_wasmtime(allocation_count.call_async(&mut store, ()).await)?;
+    let (releases,) = map_wasmtime(release_count.call_async(&mut store, ()).await)?;
+    let snapshot = stats
+        .lock()
+        .expect("recursive producer option-list final stats mutex poisoned");
+    let expected_invocations = case.expected_invocations();
+    let expected_sink_calls = case.expected_sink_calls();
+    let expected_received = case.expected_received();
+    let expected_allocations = case.expected_allocations();
+    let expected_pending_future_drops = case.lifecycle_case().expected_pending_future_drops();
+    let table_empty = store.data().table.is_empty();
+    if result.0 != expected_result
+        || snapshot.source_calls != expected_invocations
+        || snapshot.created != 0
+        || snapshot.resource_drops != 0
+        || snapshot.received_list_options != expected_received
+        || snapshot.sink_calls != expected_sink_calls
+        || snapshot.poll_calls != case.expected_poll_calls()
+        || snapshot.stream_drops != expected_sink_calls
+        || snapshot.future_drops != expected_sink_calls
+        || snapshot.future_polls != expected_sink_calls
+        || snapshot.future_completions != case.expected_future_completions()
+        || snapshot.pending_future_drops != expected_pending_future_drops
+        || snapshot.pending_polls != case.lifecycle_case().expected_pending_polls()
+        || snapshot.cancel_calls != expected_pending_future_drops
+        || snapshot.list_read_releases != 0
+        || allocations != expected_allocations
+        || releases != expected_allocations
+        || !table_empty
+    {
+        bail!(
+            "recursive producer option-list mismatch case={} result={:?} expected-result={:?} received={:?} expected-received={:?} source-calls={} expected-source-calls={} resource-created={} resource-drops={} sink-calls={} expected-sink-calls={} poll-calls={} expected-poll-calls={} stream-drops={} future-drops={} future-polls={} future-completions={} expected-future-completions={} pending-future-drops={} pending-polls={} cancel-calls={} list-read-releases={} allocations={} releases={} expected-allocations={} table-empty={}",
+            case.label(),
+            result.0,
+            expected_result,
+            snapshot.received_list_options,
+            expected_received,
+            snapshot.source_calls,
+            expected_invocations,
+            snapshot.created,
+            snapshot.resource_drops,
+            snapshot.sink_calls,
+            expected_sink_calls,
+            snapshot.poll_calls,
+            case.expected_poll_calls(),
+            snapshot.stream_drops,
+            snapshot.future_drops,
+            snapshot.future_polls,
+            snapshot.future_completions,
+            case.expected_future_completions(),
+            snapshot.pending_future_drops,
+            snapshot.pending_polls,
+            snapshot.cancel_calls,
+            snapshot.list_read_releases,
+            allocations,
+            releases,
+            expected_allocations,
+            table_empty,
+        );
+    }
+
+    println!(
+        "case={} received={:?} source-calls={} sink-calls={} poll-calls={} stream-drops={} future-drops={} future-polls={} future-completions={} pending-future-drops={} pending-polls={} cancel-calls={} allocations={} releases={} table-empty={} result={:?}",
+        case.label(),
+        snapshot.received_list_options,
+        snapshot.source_calls,
+        snapshot.sink_calls,
+        snapshot.poll_calls,
+        snapshot.stream_drops,
+        snapshot.future_drops,
+        snapshot.future_polls,
+        snapshot.future_completions,
+        snapshot.pending_future_drops,
+        snapshot.pending_polls,
+        snapshot.cancel_calls,
+        allocations,
+        releases,
+        table_empty,
+        result.0,
+    );
+    Ok(())
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum OptionListPayloadFailure {
+    InvalidTag,
+    InvalidSpan,
+}
+
+impl OptionListPayloadFailure {
+    fn label(self) -> &'static str {
+        match self {
+            Self::InvalidTag => "option-list-invalid-tag",
+            Self::InvalidSpan => "option-list-invalid-span",
+        }
+    }
+}
+
+async fn run_option_list_payload_failure(
+    component_path: &Path,
+    failure: OptionListPayloadFailure,
+) -> Result<()> {
+    let engine = component_engine(None)?;
+    let component = map_wasmtime(Component::from_file(&engine, component_path))
+        .with_context(|| format!("load component {}", component_path.display()))?;
+    let stats = Arc::new(Mutex::new(Stats::default()));
+    let case = OptionListCase::Pending;
+    let mut linker: Linker<State> = Linker::new(&engine);
+    map_wasmtime(install_option_list_source(
+        &mut linker,
+        Arc::clone(&stats),
+        case,
+    ))?;
+    map_wasmtime(install_option_list_sink(
+        &mut linker,
+        Arc::clone(&stats),
+        case,
+        Arc::new(Mutex::new(VecDeque::new())),
+    ))?;
+    let mut store = Store::new(
+        &engine,
+        State {
+            table: ResourceTable::new(),
+        },
+    );
+    let instance = map_wasmtime(linker.instantiate_async(&mut store, &component).await)?;
+    let produce = map_wasmtime(
+        instance
+            .get_typed_func::<(u32,), (std::result::Result<(), ErrorCode>,)>(&mut store, "produce"),
+    )?;
+    let result = call_produce(&mut store, &produce, case.lifecycle_case().input()).await;
+    let failure_description = match failure {
+        OptionListPayloadFailure::InvalidTag => {
+            let host_error = match result {
+                Err(error) => format!("{error:#}"),
+                Ok(result) => bail!("expected invalid option-list tag trap, got {result:?}"),
+            };
+            if !host_error.contains("wasm trap") || !host_error.contains("unreachable") {
+                bail!(
+                    "expected Wasmtime unreachable trap for invalid option-list tag, got {host_error}"
+                );
+            }
+            "failure=wasmtime-trap".to_owned()
+        }
+        OptionListPayloadFailure::InvalidSpan => {
+            let result = result?;
+            if result.0 != Err(ErrorCode::InvalidMode) {
+                bail!(
+                    "expected invalid option-list payload span, got {:?}",
+                    result.0
+                );
+            }
+            "failure=payload-span-validation result=Err(InvalidMode)".to_owned()
+        }
+    };
+    let mut allocator_counts = None;
+    if failure == OptionListPayloadFailure::InvalidSpan {
+        let allocation_count =
+            map_wasmtime(instance.get_typed_func::<(), (u32,)>(&mut store, "allocation-count"))?;
+        let release_count =
+            map_wasmtime(instance.get_typed_func::<(), (u32,)>(&mut store, "release-count"))?;
+        let (allocations,) = map_wasmtime(allocation_count.call_async(&mut store, ()).await)?;
+        let (releases,) = map_wasmtime(release_count.call_async(&mut store, ()).await)?;
+        if allocations != 1 || releases != 0 {
+            bail!(
+                "option-list invalid-span allocator mismatch allocations={allocations} releases={releases}"
+            );
+        }
+        allocator_counts = Some((allocations, releases));
+    }
+
+    let snapshot = stats
+        .lock()
+        .expect("recursive producer option-list malformed-payload stats mutex poisoned");
+    let table_empty = store.data().table.is_empty();
+    if snapshot.source_calls != 1
+        || snapshot.created != 0
+        || snapshot.resource_drops != 0
+        || snapshot.sink_calls != 0
+        || snapshot.poll_calls != 0
+        || snapshot.stream_drops != 0
+        || snapshot.future_drops != 0
+        || snapshot.future_polls != 0
+        || snapshot.future_completions != 0
+        || !table_empty
+    {
+        bail!(
+            "recursive producer option-list malformed-payload mismatch case={} {} source-calls={} resource-created={} resource-drops={} sink-calls={} poll-calls={} stream-drops={} future-drops={} future-polls={} future-completions={} table-empty={}",
+            failure.label(),
+            failure_description,
+            snapshot.source_calls,
+            snapshot.created,
+            snapshot.resource_drops,
+            snapshot.sink_calls,
+            snapshot.poll_calls,
+            snapshot.stream_drops,
+            snapshot.future_drops,
+            snapshot.future_polls,
+            snapshot.future_completions,
+            table_empty,
+        );
+    }
+
+    let allocator_output = match allocator_counts {
+        Some((allocations, releases)) => {
+            format!(" allocations={allocations} releases={releases}")
+        }
+        None => String::new(),
+    };
+    println!(
+        "case={} {} source-calls={} sink-calls={} resource-created={} resource-drops={}{} table-empty={}",
+        failure.label(),
+        failure_description,
+        snapshot.source_calls,
+        snapshot.sink_calls,
+        snapshot.created,
+        snapshot.resource_drops,
+        allocator_output,
+        table_empty,
     );
     Ok(())
 }
@@ -2850,6 +3473,20 @@ fn main() -> Result<()> {
         .context("missing recursive producer case")?;
     futures::executor::block_on(async {
         match case_name.as_str() {
+            "option-list-invalid-tag" => {
+                run_option_list_payload_failure(
+                    Path::new(&component_path),
+                    OptionListPayloadFailure::InvalidTag,
+                )
+                .await
+            }
+            "option-list-invalid-span" => {
+                run_option_list_payload_failure(
+                    Path::new(&component_path),
+                    OptionListPayloadFailure::InvalidSpan,
+                )
+                .await
+            }
             "scalar-zero" => run_scalar(Path::new(&component_path), ScalarCase::Zero).await,
             "scalar-nonzero" => run_scalar(Path::new(&component_path), ScalarCase::Nonzero).await,
             "tuple-list-empty" => {
@@ -2886,13 +3523,20 @@ fn main() -> Result<()> {
             "option-text-invalid-span" => {
                 run_option_text_invalid_span(Path::new(&component_path)).await
             }
-            _ => match OptionTextCase::parse(&case_name) {
-                Some(option_text_case) => {
-                    run_option_text(Path::new(&component_path), option_text_case).await
+            _ => match OptionListCase::parse(&case_name) {
+                Some(option_list_case) => {
+                    run_option_list(Path::new(&component_path), option_list_case).await
                 }
-                None => match OptionCase::parse(&case_name) {
-                    Some(option_case) => run_option(Path::new(&component_path), option_case).await,
-                    None => run(Path::new(&component_path), Case::parse(&case_name)?).await,
+                None => match OptionTextCase::parse(&case_name) {
+                    Some(option_text_case) => {
+                        run_option_text(Path::new(&component_path), option_text_case).await
+                    }
+                    None => match OptionCase::parse(&case_name) {
+                        Some(option_case) => {
+                            run_option(Path::new(&component_path), option_case).await
+                        }
+                        None => run(Path::new(&component_path), Case::parse(&case_name)?).await,
+                    },
                 },
             },
         }

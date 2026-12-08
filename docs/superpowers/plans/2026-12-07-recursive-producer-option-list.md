@@ -116,21 +116,21 @@ Commit: `feat: lower recursive option-list payload`
 - Consumes: 生成的 option-list Component 和其精确 WIT world.
 - Produces: `OptionListCase`, `install_option_list_source(linker: &mut Linker<State>, stats: Arc<Mutex<Stats>>, case: OptionListCase) -> wasmtime::Result<()>`, `install_option_list_sink(linker: &mut Linker<State>, stats: Arc<Mutex<Stats>>, case: OptionListCase, host_gate_receivers: HostGateReceivers) -> wasmtime::Result<()>`, 以及 `run_option_list(component_path: &Path, case: OptionListCase) -> Result<()>`. Host source/sink 使用 `Option<Vec<u32>>`, 并报告 allocation/release counts、lifecycle counters 和 `ResourceTable` state.
 
-- [ ] **Step 1: 添加 option-list artifact generation 和 Rust host case skeleton.** 构建 fixture `803_recursive_producer_option_list.do`, 比较 compiler/runtime WIT snapshots, 验证生成的 Core Wasm 与 Component artifacts, 并在现有 option-text route 旁添加 `OptionListCase`, `install_option_list_source`, `install_option_list_sink` 和 `run_option_list`.
+- [x] **Step 1: 添加 option-list artifact generation 和 Rust host case skeleton.** 构建 fixture `803_recursive_producer_option_list.do`, 比较 compiler/runtime WIT snapshots, 验证生成的 Core Wasm 与 Component artifacts, 并在现有 option-text route 旁添加 `OptionListCase`, `install_option_list_source`, `install_option_list_sink` 和 `run_option_list`.
 
-- [ ] **Step 2: 为同一 Store 的 ready sequence 添加失败断言.** Source 依次返回 `Some([])`, `Some([10])`, `Some([10, 20, 30])`, `None`. 断言 sink 收到相同顺序和值, source calls 与 producer invocations 相等, `allocations=2`, `releases=2`, `ResourceTable` 为空.
+- [x] **Step 2: 为同一 Store 的 ready sequence 添加失败断言.** Source 依次返回 `Some([])`, `Some([10])`, `Some([10, 20, 30])`, `None`. 断言 sink 收到相同顺序和值, source calls 与 producer invocations 相等, `allocations=2`, `releases=2`, `ResourceTable` 为空.
 
-- [ ] **Step 3: 运行 focused recursive producer gate 并确认新 host route RED.**
+- [x] **Step 3: 运行 focused recursive producer gate 并确认新 host route RED.**
 
 Run: `./examples/p3-runtime/test_rust_recursive_producer.sh`
 
 Expected: 新 option-list invocation 前的既有 descriptor cases 通过, 随后新 case 在缺少或未完成的 route assertion 处失败.
 
-- [ ] **Step 4: 完成 ready、pending、sink-error-before/after、cancel-before/after-transfer、early-drop-before/after-transfer、repeat 和 invalid lifecycle assertions.** 每种模式都检查 source/sink counts、stream/future terminal counts、allocations/releases、返回结果和空 `ResourceTable`.
+- [x] **Step 4: 完成 ready、pending、sink-error-before/after、cancel-before/after-transfer、early-drop-before/after-transfer、repeat 和 invalid lifecycle assertions.** 每种模式都检查 source/sink counts、stream/future terminal counts、allocations/releases、返回结果和空 `ResourceTable`.
 
-- [ ] **Step 5: 添加并运行 test-generated invalid-tag、active out-of-bounds、over-capacity 和 inactive-none-stale-span Components.** Invalid tag 在 sink 前 trap, source call 一次, sink call 零次且 `ResourceTable` 为空. Physical OOB 在 sink 前返回 registered invalid-mode error, `allocations=1`, `releases=0`, `ResourceTable` 为空. Length `4` 且 backing span 物理有效时在 sink 前失败, `allocations=1`, `releases=1`, `ResourceTable` 为空. Tag `0` 且 inactive slot 为 OOB pointer 时 sink 收到 `[None]`, 无 trap, `allocations=0`, `releases=0`, `ResourceTable` 为空.
+- [x] **Step 5: 添加并运行 test-generated invalid-tag、active out-of-bounds、over-capacity 和 inactive-none-stale-span Components.** Invalid tag 在 sink 前 trap, source call 一次, sink call 零次且 `ResourceTable` 为空. Physical OOB 在 sink 前返回 registered invalid-mode error, `allocations=1`, `releases=0`, `ResourceTable` 为空. Length `4` 且 backing span 物理有效时在 sink 前失败, `allocations=1`, `releases=1`, `ResourceTable` 为空. Tag `0` 且 inactive slot 为 OOB pointer 时 sink 收到 `[None]`, 无 trap, `allocations=0`, `releases=0`, `ResourceTable` 为空.
 
-- [ ] **Step 6: 运行完整 focused Wasmtime gate 并提交 host lifecycle coverage.**
+- [x] **Step 6: 运行完整 focused Wasmtime gate 并提交 host lifecycle coverage.**
 
 Run: `./examples/p3-runtime/test_rust_recursive_producer.sh`
 
