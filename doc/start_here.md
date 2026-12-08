@@ -2,9 +2,17 @@
 
 这是当前主线的接手入口。状态以本文为准; 计划摘要见 `doc/master_plan.md`; 近期变更见 `CHANGELOG.md`。不保留向后兼容旧路径或历史流水账。
 
-当前基线日期: `2026-11-24`。
+当前基线日期: `2026-12-08`。
 
 当前内存模型是 GC-first: 普通 Do 对象由 Wasm GC 按可达性回收，词法块退出不释放普通对象；普通赋值保持逻辑独立值，允许共享不可变存储并对可变动态字段使用 COW；`@set` 按是否接收结果区分新值和语句式修改，函数参数只读；外部 resource 必须显式 close/drop，Future 必须显式 await/cancel。生产编译器和源码契约均以 Wasm GC 为准，详见 `doc/memory.md`。
+
+2026-12-08 已完成固定 descriptor `do:recursive-producer-option-list@0.1.0`, source 为
+`[u32] | nil`, sink item 为 `option<list<u32>>`, WIT SHA-256 为
+`657c9f5866047abd3bec77ff60237064c3b97877d6f157a7a16cede9fa7cea1a`. Rust/Wasmtime
+gate 已验证 active list span、inactive `none` slot、capacity failure、physical OOB
+和 10 种生命周期模式. 该 bounded slice 只准入容量 3 的 `u32` list, 不开放
+通用 variant 或 borrowed/resource payload. 下一个 exact producer shape 尚未选择,
+扩展前仍须单独定形状和设计. 详细 ABI 与运行证据见 `doc/roadmap_status.md`.
 
 最新闭环: G5c measured `list<tuple<u32, s64>>` lower/lift Component host gates
 与 inventory residual gate 同步、G6.2 pinned HTTP error payload closeout、HTTP payload cancellation

@@ -149,9 +149,9 @@ Commit: `test: cover recursive option-list lifecycle`
 - Consumes: 已验证的 descriptor, emitted WAT 和 Wasmtime evidence.
 - Produces: 精确记录 verified behavior、fail-closed boundaries、tool versions 和仍待选择的下一个 shape.
 
-- [ ] **Step 1: 只记录已观测的 ABI measurement 和 lifecycle results.** 在 `doc/roadmap_status.md` 记录 WIT hash、measured layout、source/sink shape、list capacity、cleanup behavior、runtime cases 和实测 tool versions. 更新 `doc/start_here.md`, 标记该 bounded descriptor 已完成, 并保留继续扩展前先选择 exact shape 的要求.
+- [x] **Step 1: 只记录已观测的 ABI measurement 和 lifecycle results.** 在 `doc/roadmap_status.md` 记录 WIT hash、measured layout、source/sink shape、list capacity、cleanup behavior、runtime cases 和实测 tool versions. 更新 `doc/start_here.md`, 标记该 bounded descriptor 已完成, 并保留继续扩展前先选择 exact shape 的要求.
 
-- [ ] **Step 2: 运行 focused formatting 与 snapshot checks.**
+- [x] **Step 2: 运行 focused formatting 与 snapshot checks.**
 
 Run: `zig fmt --check src/build/codegen_component_recursive_producer.zig src/build/codegen_component_producer_payload_wat.zig`
 
@@ -165,7 +165,7 @@ Run: `sha256sum src/build/recursive_producer_option_list.wit`
 
 Expected: Formatting 与 shell checks 通过, snapshots 一致, hash 为 `657c9f5866047abd3bec77ff60237064c3b97877d6f157a7a16cede9fa7cea1a`.
 
-- [ ] **Step 3: 运行 ReleaseSmall、focused 和完整仓库验证.**
+- [x] **Step 3: 运行 ReleaseSmall、focused 和完整仓库验证.**
 
 Run: `cd src && zig build --prefix .. -Doptimize=ReleaseSmall`
 
@@ -177,9 +177,9 @@ Run: `./src/build/test/run_tests.sh`
 
 Expected: ReleaseSmall build、focused analyzer tests、全部 recursive producer Wasmtime cases 和完整仓库 harness 通过.
 
-- [ ] **Step 4: 按设计审查完整 diff 并运行 `git diff --check`.** 确认 default GC route 与既有 descriptors 有覆盖, 没有新增 public ownership syntax, 所有 malformed payload cases 都由 test-generated Core WAT 注入.
+- [x] **Step 4: 按设计审查完整 diff 并运行 `git diff --check`.** 确认 default GC route 与既有 descriptors 有覆盖, 没有新增 public ownership syntax, 所有 malformed payload cases 都由 test-generated Core WAT 注入.
 
-- [ ] **Step 5: 提交 status record, 并按此前授权将已验证 commits 推送到 `origin/main`.**
+- [x] **Step 5: 提交 status record, 并按此前授权将已验证 commits 推送到 `origin/main`.**
 
 Commit: `docs: record recursive option-list producer evidence`
 

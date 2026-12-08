@@ -3678,3 +3678,53 @@ Rust/Wasmtime gate 的 ready case 在同一 Store 按序转发 `[Some("hello"), 
 验证工具版本为 Zig `0.17.1`, `wasm-tools 1.263.0`, Rust `1.100.0`, Cargo `1.100.0`, Wasmtime Rust crate `50.0.0`. Compiler/runtime WIT SHA-256 均为 `82e41074741efde86f1ac9b185e53e5ecd0c5a1729921efa34ca6f1a0faac728`.
 
 验证结果: `zig build --prefix .. -Doptimize=ReleaseSmall` 通过. `./src/build/test/run_tests.sh` 通过 Build Summary 14/14 steps 和 32 integration cases, 包括 recursive producer lifecycle gate. `./examples/p3-runtime/test_rust_recursive_producer.sh` 通过 56 cases. Zig formatting、Rust formatting、shell syntax、Python AST parsing、WIT snapshot cmp/hash 和 `git diff --check` 均通过.
+
+### 2026-12-08 Recursive producer option<list<u32>> implementation
+
+新增独立 descriptor `do:recursive-producer-option-list@0.1.0`, WIT SHA-256 为
+`657c9f5866047abd3bec77ff60237064c3b97877d6f157a7a16cede9fa7cea1a`. Compiler 与
+runtime WIT snapshots 字节一致. Source 为 `make-values(seed: u32) ->
+option<list<u32>>`, Do source shape 为 `[u32] | nil`, sink item 为
+`option<list<u32>>`. 每次 producer invocation 只调用 registered source 一次,
+并原样转发其结果到 capacity-one stream.
+
+WIT probe 确认 source Core signature 为两个 `i32` 参数且无 Core results. Root
+measured variant tag/payload offsets 为 `0/4`, size/alignment 为 `12/4`, canonical
+words 为 `[i32, i32, i32]`. Active list child 的 pointer/length offsets 为 `0/4`,
+byte size/alignment 为 `8/4`, element stride/alignment 为 `4/4`, capacity 为 `3`,
+accepted lengths 为 `0, 1, 2, 3`. List allocation/free 都使用 `cabi_realloc`;
+resource actions 与 resource leaves 为空. Component validation 与 Wasmtime host
+gate 按该 measured tree 完成 payload 往返和 cleanup.
+
+Payload visitor 先用 unsigned byte load 检查 tag, 只在 `some` 分支访问 list child.
+`some([])` 不读元素且不分配. 物理有效的非空 active list 在读取前校验 capacity、alignment、
+overflow 和物理 span, transfer 或 terminal cleanup 恰好释放一次. `none` 不读、
+验证或释放 inactive list slot. Test-generated invalid tag 在 sink 前 trap. Active
+physical OOB span 在 sink 前返回 `Err(InvalidMode)`, allocator 计数为 `1/0`,
+ResourceTable 为空. 物理有效但长度为 `4` 的超容量 span 在 sink 前返回
+`Err(InvalidMode)`, allocation/release 为 `1/1`. `none` 配越界 pointer 与非零
+inactive length 仍由 sink 收到 `None`, allocation/release 为 `0/0`.
+
+Rust/Wasmtime ready case 在同一 Store 原样转发
+`Some([]), Some([10]), Some([10, 20, 30]), None`, source/sink calls 均为 `4`,
+allocation/release 为 `2/2`. 另覆盖 `pending`, sink error before/after transfer,
+cancel before/after transfer, early drop before/after transfer, repeat 和 invalid
+共 10 种 lifecycle mode. 完整 recursive producer gate 通过 70 cases, 所有
+option-list terminal cases 的 ResourceTable 均为空. Test-generated Components
+通过 `wasm-tools 1.263.0` parse/embed/new/validate flow. 工具版本为 Zig `0.17.1`,
+`wasm-tools 1.263.0`, Rust `1.100.0`, Cargo `1.100.0`, Wasmtime Rust crate
+`50.0.0`.
+
+本阶段只支持该 hash-pinned 根 `option<list<u32>>` descriptor、capacity `3` 和无
+resource leaves. `option<resource>`, borrowed payloads, nested/general variants,
+其它 list element types、arbitrary producer expressions 与一般 async/resource
+lowering 仍未开放. 下一个 exact shape 尚未选择, 继续扩展前须另行确认具体形状并
+完成设计和 runtime cleanup gate.
+
+验证结果: `cd src && zig build --prefix .. -Doptimize=ReleaseSmall` 通过;
+`zig test src/build/codegen_component_recursive_producer.zig --test-filter
+'recursive producer option-list'` 通过 4/4; recursive producer Wasmtime gate 通过
+70 cases; `./src/build/test/run_tests.sh` 通过 14/14 build steps 和 32 integration
+cases. 第一次完整 harness 运行发现旧的 `cases=56` stdout assertion 未随新增用例
+同步, 更新为精确的 `cases=70` 后全套通过. Zig/Rust formatting、shell syntax、
+WIT snapshot cmp/hash 和 `git diff --check` 均通过.
