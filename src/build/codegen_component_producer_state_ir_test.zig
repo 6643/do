@@ -4,6 +4,10 @@ const producer_contract = @import("codegen_component_producer_contract.zig");
 const p3_async_manifest = @import("p3_async_manifest.zig");
 const lifecycle_state = @import("codegen_component_producer_lifecycle.zig");
 const state_ir = @import("codegen_component_producer_state_ir.zig");
+const marshal_types = @import("codegen_component_marshal_types.zig");
+const value_plan = @import("codegen_component_value_plan.zig");
+const wit_abi_layout = @import("wit_abi_layout.zig");
+const wit_abi_types = @import("wit_abi_types.zig");
 
 const path = [_][]const u8{"ticket"};
 const fields = [_]facts.FrameFact{
@@ -30,7 +34,7 @@ const record_fields = [_]p3_async_manifest.RecordField{.{ .name = "ticket", .cor
 const record_source_fields = [_]p3_async_manifest.RecordSourceField{.{
     .name = "ticket",
     .source_type = "ticket",
-    .storage = &.{},
+    .storage = &.{"ticket"},
     .ownership = .own,
     .resource = "ticket",
     .drop_import = "drop",
@@ -41,6 +45,59 @@ const record_frame_fields = [_]facts.FrameFact{
     .{ .name = "ticket", .offset = 8, .width = 4, .alignment = 4, .role = .resource_handle },
 };
 const record_bindings = [_]facts.CanonicalBinding{.{ .name = "ticket", .canonical_offset = 0, .payload_size = 4, .frame_offset = 8, .width = 4 }};
+const option_resource_cases = [_]wit_abi_layout.VariantCaseMeasurement{
+    .{ .name = "none", .tag = 0, .payload_required = false, .payload = null },
+    .{ .name = "some", .tag = 1, .payload_required = true, .payload = .{ .offset = 4, .byte_size = 4, .alignment = 4, .core_type = .i32 } },
+};
+const option_resource_children = [_]marshal_types.MeasuredNode{
+    .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+};
+const option_resource_measured = marshal_types.MeasuredNode{
+    .layout = .{ .variant = .{ .tag_offset = 0, .payload_offset = 4, .byte_size = 8, .alignment = 4, .cases = &option_resource_cases } },
+    .children = &option_resource_children,
+};
+const option_resource_path = [_][]const u8{"some"};
+const option_resource_guards = [_]producer_contract.VariantOwnershipGuard{
+    .{ .variant_path = &.{}, .case_name = "some", .tag = 1 },
+};
+const option_resource_leaves = [_]producer_contract.OwnershipLeaf{
+    .{ .path = &option_resource_path, .resource = "ticket", .handle_offset = 4, .drop_import = "drop", .bit = 0, .variant_guards = &option_resource_guards },
+};
+
+const OptionResourceFixture = struct {
+    source: wit_abi_types.AbiType,
+    plan: value_plan.ValuePlan,
+
+    fn init(allocator: std.mem.Allocator) !OptionResourceFixture {
+        var ticket = try wit_abi_types.AbiType.resource(allocator, "ticket", .own);
+        defer ticket.deinit();
+        var source = try wit_abi_types.AbiType.option(allocator, &ticket);
+        errdefer source.deinit();
+        var plan = try value_plan.build(allocator, .{
+            .package = "do:test-producer@0.1.0",
+            .world = "producer",
+            .member = "consume-via-stream",
+            .revision = "variant-ownership-guard-test",
+            .schema_hash = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        }, &source, .lower, option_resource_measured);
+        errdefer plan.deinit();
+        return .{ .source = source, .plan = plan };
+    }
+
+    fn with_contract(self: *const OptionResourceFixture, base: producer_contract.ProducerContract) producer_contract.ProducerContract {
+        var guarded = base;
+        guarded.payload = .{ .measured = {} };
+        guarded.measured_payload = .{ .source_type = &self.source, .value_plan = &self.plan };
+        guarded.ownership.leaves = &option_resource_leaves;
+        guarded.ownership.parents = &.{};
+        return guarded;
+    }
+
+    fn deinit(self: *OptionResourceFixture) void {
+        self.plan.deinit();
+        self.source.deinit();
+    }
+};
 
 fn contract() producer_contract.ProducerContract {
     return .{
@@ -137,6 +194,7 @@ test "producer canonical frame map rejects ownership fact without ownership-stat
 
 test "producer canonical frame map rejects record binding topology drift" {
     var value = record_input();
+    try producer_contract.validate_contract(value.contract);
     var changed = record_bindings;
     changed[0].name = "other";
     value.frame_facts.bindings = &changed;
@@ -397,4 +455,20 @@ test "producer lifecycle state IR rejects malformed canonical map" {
     changed[0].state_offset = 128;
     map.ownership = &changed;
     try std.testing.expectError(error.InvalidAsset, state_ir.build_lifecycle_ir(contract(), map));
+}
+
+test "producer lifecycle state IR rejects variant ownership guard" {
+    var fixture = try OptionResourceFixture.init(std.testing.allocator);
+    defer fixture.deinit();
+    const guarded = fixture.with_contract(contract());
+
+    try producer_contract.validate_contract(guarded);
+    const map = lifecycle_map();
+    try state_ir.validate_frame_map(map, guarded);
+
+    _ = state_ir.build_lifecycle_ir(guarded, map) catch |err| {
+        try std.testing.expectEqual(error.InvalidAsset, err);
+        return;
+    };
+    return error.TestUnexpectedResult;
 }

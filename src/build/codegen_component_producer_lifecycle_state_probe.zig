@@ -109,6 +109,9 @@ pub fn derive_model_for_test(program: LifecycleProgram) LifecycleError!Model {
 
 fn build_model(program: LifecycleProgram) LifecycleError!Model {
     producer_contract.validate_contract(program.contract) catch return error.InvalidContract;
+    for (program.contract.ownership.leaves) |leaf| {
+        if (leaf.variant_guards.len != 0) return error.InvalidContract;
+    }
     if (program.mapping.ownership.len == 0 or program.mapping.frames.len == 0) {
         return error.InvalidGroupCount;
     }

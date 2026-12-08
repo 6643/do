@@ -349,6 +349,7 @@ fn contract_equal(left: producer_contract.ProducerContract, right: producer_cont
 
 fn payload_equal(left: producer_contract.PayloadLayout, right: producer_contract.PayloadLayout) bool {
     return switch (left) {
+        .measured => false,
         .record => |a| switch (right) {
             .record => |b| record_layout_equal(a, b),
             else => false,

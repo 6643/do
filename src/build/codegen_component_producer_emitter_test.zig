@@ -7,6 +7,11 @@ const mapping_probe = @import("codegen_component_producer_mapping_probe.zig");
 const producer = @import("codegen_component_owned_record_stream_producer.zig");
 const p3_async_manifest = @import("p3_async_manifest.zig");
 const state_ir = @import("codegen_component_producer_state_ir.zig");
+const producer_contract = @import("codegen_component_producer_contract.zig");
+const marshal_types = @import("codegen_component_marshal_types.zig");
+const value_plan = @import("codegen_component_value_plan.zig");
+const wit_abi_layout = @import("wit_abi_layout.zig");
+const wit_abi_types = @import("wit_abi_types.zig");
 
 const direct_template: []const u8 = @embedFile("owned_record_stream_producer_template.wat");
 
@@ -43,6 +48,70 @@ const direct_fragments = [_]fragments.Fragment{
     .{ .name = "direct-lifecycle", .kind = .lifecycle, .span = .{ .start = lifecycle_start, .end = metadata_start }, .required_markers = &.{}, .order = 2 },
     .{ .name = "direct-metadata", .kind = .metadata, .span = .{ .start = metadata_start, .end = suffix_start }, .required_markers = &.{}, .order = 3 },
     .{ .name = "direct-suffix", .kind = .suffix, .span = .{ .start = suffix_start, .end = direct_template.len }, .required_markers = &.{}, .order = 4 },
+};
+
+const option_resource_cases = [_]wit_abi_layout.VariantCaseMeasurement{
+    .{ .name = "none", .tag = 0, .payload_required = false, .payload = null },
+    .{ .name = "some", .tag = 1, .payload_required = true, .payload = .{ .offset = 4, .byte_size = 4, .alignment = 4, .core_type = .i32 } },
+};
+const option_resource_children = [_]marshal_types.MeasuredNode{
+    .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+};
+const option_resource_measured = marshal_types.MeasuredNode{
+    .layout = .{ .variant = .{ .tag_offset = 0, .payload_offset = 4, .byte_size = 8, .alignment = 4, .cases = &option_resource_cases } },
+    .children = &option_resource_children,
+};
+const option_resource_path = [_][]const u8{"some"};
+const option_resource_guards = [_]producer_contract.VariantOwnershipGuard{
+    .{ .variant_path = &.{}, .case_name = "some", .tag = 1 },
+};
+
+const OptionResourceFixture = struct {
+    source: wit_abi_types.AbiType,
+    plan: value_plan.ValuePlan,
+    leaves: [1]producer_contract.OwnershipLeaf,
+
+    fn init(allocator: std.mem.Allocator) !OptionResourceFixture {
+        var ticket = try wit_abi_types.AbiType.resource(allocator, "ticket", .own);
+        defer ticket.deinit();
+        var source = try wit_abi_types.AbiType.option(allocator, &ticket);
+        errdefer source.deinit();
+        var plan = try value_plan.build(allocator, .{
+            .package = "do:test-producer@0.1.0",
+            .world = "producer",
+            .member = "consume-via-stream",
+            .revision = "variant-ownership-guard-test",
+            .schema_hash = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        }, &source, .lower, option_resource_measured);
+        errdefer plan.deinit();
+        return .{
+            .source = source,
+            .plan = plan,
+            .leaves = .{.{
+                .path = &option_resource_path,
+                .resource = "ticket",
+                .handle_offset = 4,
+                .drop_import = "drop",
+                .bit = 0,
+                .variant_guards = &option_resource_guards,
+            }},
+        };
+    }
+
+    fn with_contract(self: *OptionResourceFixture, base: producer_contract.ProducerContract) producer_contract.ProducerContract {
+        var guarded = base;
+        self.leaves[0].drop_import = base.sink.drop_import;
+        guarded.payload = .{ .measured = {} };
+        guarded.measured_payload = .{ .source_type = &self.source, .value_plan = &self.plan };
+        guarded.ownership.leaves = self.leaves[0..];
+        guarded.ownership.parents = &.{};
+        return guarded;
+    }
+
+    fn deinit(self: *OptionResourceFixture) void {
+        self.plan.deinit();
+        self.source.deinit();
+    }
 };
 
 const PlanContext = struct {
@@ -109,6 +178,30 @@ test "shared contract emitter accepts direct route facts" {
     const shared_wat = try emitter.emit_contract_wat(std.testing.allocator, input);
     defer std.testing.allocator.free(shared_wat);
     try std.testing.expectEqualSlices(u8, direct_template, shared_wat);
+}
+
+test "producer shared emitter rejects variant ownership guard" {
+    var context = try PlanContext.init();
+    defer context.deinit();
+    var fixture = try OptionResourceFixture.init(std.testing.allocator);
+    defer fixture.deinit();
+    var input = contract_input(context.plan);
+    input.contract = fixture.with_contract(input.contract);
+
+    try producer_contract.validate_contract(input.contract);
+    _ = try state_ir.build_frame_map(.{
+        .route_id = input.route_id,
+        .descriptor_id = input.descriptor_id,
+        .contract = input.contract,
+        .frame_facts = input.frame_facts,
+    });
+
+    const wat = emitter.emit_contract_wat(std.testing.allocator, input) catch |err| {
+        try std.testing.expectEqual(error.InvalidLifecycle, err);
+        return;
+    };
+    std.testing.allocator.free(wat);
+    return error.TestUnexpectedResult;
 }
 
 test "shared contract emitter rejects descriptor/hash mismatch" {

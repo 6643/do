@@ -353,6 +353,9 @@ fn validate_map_for_lifecycle(contract: producer_contract.ProducerContract, map:
         error.BatchAlias => return error.InvalidGroup,
         else => return error.InvalidAsset,
     };
+    for (contract.ownership.leaves) |leaf| {
+        if (leaf.variant_guards.len != 0) return error.InvalidAsset;
+    }
 }
 
 fn lifecycle_schema_count(contract: producer_contract.ProducerContract) LifecycleError!u32 {

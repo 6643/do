@@ -3,6 +3,10 @@ const p3_async_manifest = @import("p3_async_manifest.zig");
 const producer_contract = @import("codegen_component_producer_contract.zig");
 const mapping_probe = @import("codegen_component_producer_mapping_probe.zig");
 const probe = @import("codegen_component_producer_lifecycle_state_probe.zig");
+const marshal_types = @import("codegen_component_marshal_types.zig");
+const value_plan = @import("codegen_component_value_plan.zig");
+const wit_abi_layout = @import("wit_abi_layout.zig");
+const wit_abi_types = @import("wit_abi_types.zig");
 
 const RouteIdentity = struct {
     route_id: []const u8,
@@ -71,6 +75,69 @@ const lifecycle_facts = [_]mapping_probe.LifecycleFact{
     .{ .name = "producer", .required_text = &.{ "acquire", "release" }, .ordered_anchors = &.{ "acquire", "release" } },
 };
 const ticket_path = [_][]const u8{"ticket"};
+const option_resource_cases = [_]wit_abi_layout.VariantCaseMeasurement{
+    .{ .name = "none", .tag = 0, .payload_required = false, .payload = null },
+    .{ .name = "some", .tag = 1, .payload_required = true, .payload = .{ .offset = 4, .byte_size = 4, .alignment = 4, .core_type = .i32 } },
+};
+const option_resource_children = [_]marshal_types.MeasuredNode{
+    .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+};
+const option_resource_measured = marshal_types.MeasuredNode{
+    .layout = .{ .variant = .{ .tag_offset = 0, .payload_offset = 4, .byte_size = 8, .alignment = 4, .cases = &option_resource_cases } },
+    .children = &option_resource_children,
+};
+const option_resource_path = [_][]const u8{"some"};
+const option_resource_guards = [_]producer_contract.VariantOwnershipGuard{
+    .{ .variant_path = &.{}, .case_name = "some", .tag = 1 },
+};
+
+const OptionResourceFixture = struct {
+    source: wit_abi_types.AbiType,
+    plan: value_plan.ValuePlan,
+    leaves: [1]producer_contract.OwnershipLeaf,
+
+    fn init(allocator: std.mem.Allocator) !OptionResourceFixture {
+        var ticket = try wit_abi_types.AbiType.resource(allocator, "ticket", .own);
+        defer ticket.deinit();
+        var source = try wit_abi_types.AbiType.option(allocator, &ticket);
+        errdefer source.deinit();
+        var plan = try value_plan.build(allocator, .{
+            .package = "do:test-producer@0.1.0",
+            .world = "producer",
+            .member = "consume-via-stream",
+            .revision = "variant-ownership-guard-test",
+            .schema_hash = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        }, &source, .lower, option_resource_measured);
+        errdefer plan.deinit();
+        return .{
+            .source = source,
+            .plan = plan,
+            .leaves = .{.{
+                .path = &option_resource_path,
+                .resource = "ticket",
+                .handle_offset = 4,
+                .drop_import = "drop",
+                .bit = 0,
+                .variant_guards = &option_resource_guards,
+            }},
+        };
+    }
+
+    fn with_contract(self: *OptionResourceFixture, base: producer_contract.ProducerContract) producer_contract.ProducerContract {
+        var guarded = base;
+        self.leaves[0].drop_import = base.sink.drop_import;
+        guarded.payload = .{ .measured = {} };
+        guarded.measured_payload = .{ .source_type = &self.source, .value_plan = &self.plan };
+        guarded.ownership.leaves = self.leaves[0..];
+        guarded.ownership.parents = &.{};
+        return guarded;
+    }
+
+    fn deinit(self: *OptionResourceFixture) void {
+        self.plan.deinit();
+        self.source.deinit();
+    }
+};
 
 fn valid_mapping() mapping_probe.TemplateFact {
     return .{
@@ -117,6 +184,21 @@ test "producer lifecycle state probe accepts a valid program shell" {
     try std.testing.expectEqual(@as(u32, 1), report.group_count);
     try std.testing.expectEqual(@as(u32, 1), report.assets_per_group);
     try std.testing.expectEqual(@as(u32, 1), report.asset_count);
+}
+
+test "producer lifecycle state probe rejects variant ownership guard" {
+    var fixture = try OptionResourceFixture.init(std.testing.allocator);
+    defer fixture.deinit();
+    var program = valid_program();
+    program.contract = fixture.with_contract(valid_contract());
+
+    try producer_contract.validate_contract(program.contract);
+    _ = try mapping_probe.validate_facts(program.mapping);
+    _ = probe.derive_model_for_test(program) catch |err| {
+        try std.testing.expectEqual(error.InvalidContract, err);
+        return;
+    };
+    return error.TestUnexpectedResult;
 }
 
 test "producer lifecycle state probe rejects an empty route" {
