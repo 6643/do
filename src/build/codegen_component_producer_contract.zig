@@ -85,9 +85,16 @@ pub const OwnershipLeaf = struct {
     handle_offset: u32,
     drop_import: []const u8,
     bit: u8,
+    variant_guards: []const VariantOwnershipGuard = &.{},
     /// A non-null zero value is explicitly forbidden. The handle value zero
     /// is a valid Component resource-table handle, never an absence marker.
     absence_sentinel: ?u32 = null,
+};
+
+pub const VariantOwnershipGuard = struct {
+    variant_path: []const []const u8,
+    case_name: []const u8,
+    tag: u32,
 };
 
 pub const OwnershipParent = struct {
@@ -176,6 +183,10 @@ pub fn validate_contract(value: ProducerContract) ContractError!void {
 
     if (value.measured_payload) |payload| {
         try validate_measured_payload(payload, value.ownership);
+    } else {
+        for (value.ownership.leaves) |leaf| {
+            if (leaf.variant_guards.len != 0) return error.InvalidOwnershipPath;
+        }
     }
 
     if (!value.ownership.complete_write_required) return error.TransferBeforeCompleteWrite;
@@ -205,6 +216,7 @@ fn validate_measured_payload(payload: MeasuredPayload, ownership: OwnershipTrans
         if (resource.mode != .own or !std.mem.eql(u8, resource.name, leaf.resource) or leaf.drop_import.len == 0) {
             return error.InvalidOwnershipPath;
         }
+        try validate_variant_ownership_guards(payload.source_type, leaf);
     }
     for (ownership.parents) |parent| {
         const parent_type = type_at_path(payload.source_type, parent.path) orelse return error.InvalidOwnershipParent;
@@ -343,6 +355,47 @@ fn type_at_path(source: *const wit_abi_types.AbiType, path: []const []const u8) 
             for (0..count) |index| {
                 const case = source.variant_case_at(index) orelse continue;
                 if (std.mem.eql(u8, case.name, next)) break :blk type_at_path(case.payload orelse break :blk null, path[1..]);
+            }
+            break :blk null;
+        },
+        else => null,
+    };
+}
+
+fn validate_variant_ownership_guards(
+    source: *const wit_abi_types.AbiType,
+    leaf: OwnershipLeaf,
+) ContractError!void {
+    var guard_index: usize = 0;
+    for (leaf.path, 0..) |case_name, path_index| {
+        const variant_type = type_at_path(source, leaf.path[0..path_index]) orelse return error.InvalidOwnershipPath;
+        if (variant_type.kind() != .option and variant_type.kind() != .result and variant_type.kind() != .variant) continue;
+        if (type_at_path(variant_type, leaf.path[path_index .. path_index + 1]) == null) return error.InvalidOwnershipPath;
+        if (guard_index >= leaf.variant_guards.len) return error.InvalidOwnershipPath;
+
+        const tag = variant_case_tag(variant_type, case_name) orelse return error.InvalidOwnershipPath;
+        const guard = leaf.variant_guards[guard_index];
+        if (!same_path(guard.variant_path, leaf.path[0..path_index]) or
+            !std.mem.eql(u8, guard.case_name, case_name) or guard.tag != tag) return error.InvalidOwnershipPath;
+        guard_index += 1;
+    }
+    if (guard_index != leaf.variant_guards.len) return error.InvalidOwnershipPath;
+}
+
+fn variant_case_tag(source: *const wit_abi_types.AbiType, name: []const u8) ?u32 {
+    return switch (source.kind()) {
+        .option => if (std.mem.eql(u8, name, "some")) 1 else null,
+        .result => if (std.mem.eql(u8, name, "ok"))
+            0
+        else if (std.mem.eql(u8, name, "err"))
+            1
+        else
+            null,
+        .variant => blk: {
+            const count = source.variant_case_count() orelse break :blk null;
+            for (0..count) |index| {
+                const case = source.variant_case_at(index) orelse continue;
+                if (std.mem.eql(u8, case.name, name)) break :blk case.tag;
             }
             break :blk null;
         },

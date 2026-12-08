@@ -77,6 +77,69 @@ fn converted(
     return contract.producer_contract_from_shape(descriptor, shape);
 }
 
+const option_resource_variant_cases = [_]wit_abi_layout.VariantCaseMeasurement{
+    .{ .name = "none", .tag = 0, .payload_required = false, .payload = null },
+    .{
+        .name = "some",
+        .tag = 1,
+        .payload_required = true,
+        .payload = .{ .offset = 4, .byte_size = 4, .alignment = 4, .core_type = .i32 },
+    },
+};
+const option_resource_variant_children = [_]marshal_types.MeasuredNode{
+    .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } },
+};
+const option_resource_measured = marshal_types.MeasuredNode{
+    .layout = .{ .variant = .{
+        .tag_offset = 0,
+        .payload_offset = 4,
+        .byte_size = 8,
+        .alignment = 4,
+        .cases = &option_resource_variant_cases,
+    } },
+    .children = &option_resource_variant_children,
+};
+
+fn scalar_resource_node() marshal_types.MeasuredNode {
+    return .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } };
+}
+
+fn measured_variant(
+    cases: []const wit_abi_layout.VariantCaseMeasurement,
+    children: []const marshal_types.MeasuredNode,
+    byte_size: u32,
+) marshal_types.MeasuredNode {
+    return .{
+        .layout = .{ .variant = .{
+            .tag_offset = 0,
+            .payload_offset = 4,
+            .byte_size = byte_size,
+            .alignment = 4,
+            .cases = cases,
+        } },
+        .children = children,
+    };
+}
+
+fn validate_measured_ownership_contract(
+    source: *const wit_abi_types.AbiType,
+    measured: marshal_types.MeasuredNode,
+    leaves: []const contract.OwnershipLeaf,
+) anyerror!void {
+    var plan = try value_plan.build(std.testing.allocator, .{
+        .package = "do:test-producer@0.1.0",
+        .world = "producer",
+        .member = "consume-via-stream",
+        .revision = "variant-ownership-guard-test",
+        .schema_hash = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    }, source, .lower, measured);
+    defer plan.deinit();
+
+    var producer = base_contract(.measured, leaves, &.{});
+    producer.measured_payload = .{ .source_type = source, .value_plan = &plan };
+    try contract.validate_contract(producer);
+}
+
 test "producer contract accepts direct owned record" {
     const fields = [_]p3_async_manifest.RecordField{
         .{ .name = "ticket", .core_type = "i32", .offset = 0 },
@@ -320,6 +383,267 @@ test "producer contract ties measured owned resources to explicit source paths" 
     var invalid_producer = invalid;
     invalid_producer.measured_payload = producer.measured_payload;
     try std.testing.expectError(error.InvalidOwnershipPath, contract.validate_contract(invalid_producer));
+}
+
+test "variant ownership guard rejects a resource leaf without a source guard" {
+    var ticket = try wit_abi_types.AbiType.resource(std.testing.allocator, "ticket", .own);
+    defer ticket.deinit();
+    var source = try wit_abi_types.AbiType.option(std.testing.allocator, &ticket);
+    defer source.deinit();
+
+    const path = [_][]const u8{"some"};
+    const leaves = [_]contract.OwnershipLeaf{
+        .{ .path = &path, .resource = "ticket", .handle_offset = 4, .drop_import = "[resource-drop]ticket", .bit = 0 },
+    };
+    try std.testing.expectError(
+        error.InvalidOwnershipPath,
+        validate_measured_ownership_contract(&source, option_resource_measured, &leaves),
+    );
+}
+
+test "variant ownership guard requires a measured source contract" {
+    const path = [_][]const u8{"ticket"};
+    const guards = [_]contract.VariantOwnershipGuard{
+        .{ .variant_path = &.{}, .case_name = "some", .tag = 1 },
+    };
+    const leaves = [_]contract.OwnershipLeaf{
+        .{
+            .path = &path,
+            .resource = "ticket",
+            .handle_offset = 0,
+            .drop_import = "[resource-drop]ticket",
+            .bit = 0,
+            .variant_guards = &guards,
+        },
+    };
+    const value = base_contract(.{ .scalar = .{ .core_type = "i32", .byte_size = 4, .alignment = 4 } }, &leaves, &.{});
+    try std.testing.expectError(error.InvalidOwnershipPath, contract.validate_contract(value));
+}
+
+test "variant ownership guard validates the root option case" {
+    var ticket = try wit_abi_types.AbiType.resource(std.testing.allocator, "ticket", .own);
+    defer ticket.deinit();
+    var source = try wit_abi_types.AbiType.option(std.testing.allocator, &ticket);
+    defer source.deinit();
+
+    const path = [_][]const u8{"some"};
+    const guards = [_]contract.VariantOwnershipGuard{
+        .{ .variant_path = &.{}, .case_name = "some", .tag = 1 },
+    };
+    const leaves = [_]contract.OwnershipLeaf{
+        .{
+            .path = &path,
+            .resource = "ticket",
+            .handle_offset = 4,
+            .drop_import = "[resource-drop]ticket",
+            .bit = 0,
+            .variant_guards = &guards,
+        },
+    };
+    try validate_measured_ownership_contract(&source, option_resource_measured, &leaves);
+}
+
+test "variant ownership guard validates result ok and err cases" {
+    var ticket = try wit_abi_types.AbiType.resource(std.testing.allocator, "ticket", .own);
+    defer ticket.deinit();
+    var source = try wit_abi_types.AbiType.result(std.testing.allocator, &ticket, &ticket);
+    defer source.deinit();
+
+    const cases = [_]wit_abi_layout.VariantCaseMeasurement{
+        .{ .name = "ok", .tag = 0, .payload_required = true, .payload = .{ .offset = 4, .byte_size = 4, .alignment = 4, .core_type = .i32 } },
+        .{ .name = "err", .tag = 1, .payload_required = true, .payload = .{ .offset = 4, .byte_size = 4, .alignment = 4, .core_type = .i32 } },
+    };
+    const children = [_]marshal_types.MeasuredNode{ scalar_resource_node(), scalar_resource_node() };
+    const measured = measured_variant(&cases, &children, 8);
+    const ok_path = [_][]const u8{"ok"};
+    const err_path = [_][]const u8{"err"};
+    const ok_guards = [_]contract.VariantOwnershipGuard{
+        .{ .variant_path = &.{}, .case_name = "ok", .tag = 0 },
+    };
+    const err_guards = [_]contract.VariantOwnershipGuard{
+        .{ .variant_path = &.{}, .case_name = "err", .tag = 1 },
+    };
+    const leaves = [_]contract.OwnershipLeaf{
+        .{ .path = &ok_path, .resource = "ticket", .handle_offset = 4, .drop_import = "[resource-drop]ticket", .bit = 0, .variant_guards = &ok_guards },
+        .{ .path = &err_path, .resource = "ticket", .handle_offset = 4, .drop_import = "[resource-drop]ticket", .bit = 1, .variant_guards = &err_guards },
+    };
+    try validate_measured_ownership_contract(&source, measured, &leaves);
+}
+
+test "variant ownership guard validates nested root-to-leaf order" {
+    var ticket = try wit_abi_types.AbiType.resource(std.testing.allocator, "ticket", .own);
+    defer ticket.deinit();
+    var result = try wit_abi_types.AbiType.result(std.testing.allocator, &ticket, &ticket);
+    defer result.deinit();
+    var source = try wit_abi_types.AbiType.option(std.testing.allocator, &result);
+    defer source.deinit();
+
+    const result_cases = [_]wit_abi_layout.VariantCaseMeasurement{
+        .{ .name = "ok", .tag = 0, .payload_required = true, .payload = .{ .offset = 4, .byte_size = 4, .alignment = 4, .core_type = .i32 } },
+        .{ .name = "err", .tag = 1, .payload_required = true, .payload = .{ .offset = 4, .byte_size = 4, .alignment = 4, .core_type = .i32 } },
+    };
+    const result_children = [_]marshal_types.MeasuredNode{ scalar_resource_node(), scalar_resource_node() };
+    const result_measured = measured_variant(&result_cases, &result_children, 8);
+    const option_cases = [_]wit_abi_layout.VariantCaseMeasurement{
+        .{ .name = "none", .tag = 0, .payload_required = false, .payload = null },
+        .{ .name = "some", .tag = 1, .payload_required = true, .payload = .{ .offset = 4, .byte_size = 8, .alignment = 4, .core_type = .i32 } },
+    };
+    const option_children = [_]marshal_types.MeasuredNode{result_measured};
+    const measured = measured_variant(&option_cases, &option_children, 12);
+    const ok_path = [_][]const u8{ "some", "ok" };
+    const err_path = [_][]const u8{ "some", "err" };
+    const ok_guards = [_]contract.VariantOwnershipGuard{
+        .{ .variant_path = &.{}, .case_name = "some", .tag = 1 },
+        .{ .variant_path = &.{"some"}, .case_name = "ok", .tag = 0 },
+    };
+    const err_guards = [_]contract.VariantOwnershipGuard{
+        .{ .variant_path = &.{}, .case_name = "some", .tag = 1 },
+        .{ .variant_path = &.{"some"}, .case_name = "err", .tag = 1 },
+    };
+    const leaves = [_]contract.OwnershipLeaf{
+        .{ .path = &ok_path, .resource = "ticket", .handle_offset = 8, .drop_import = "[resource-drop]ticket", .bit = 0, .variant_guards = &ok_guards },
+        .{ .path = &err_path, .resource = "ticket", .handle_offset = 8, .drop_import = "[resource-drop]ticket", .bit = 1, .variant_guards = &err_guards },
+    };
+    try validate_measured_ownership_contract(&source, measured, &leaves);
+}
+
+test "variant ownership guard validates named cases around payloadless cases" {
+    var ticket = try wit_abi_types.AbiType.resource(std.testing.allocator, "ticket", .own);
+    defer ticket.deinit();
+    var source = try wit_abi_types.AbiType.variant(std.testing.allocator, &.{
+        .{ .tag = 0, .name = "empty", .payload = null },
+        .{ .tag = 2, .name = "first", .payload = &ticket },
+        .{ .tag = 4, .name = "spacer", .payload = null },
+        .{ .tag = 7, .name = "second", .payload = &ticket },
+    });
+    defer source.deinit();
+
+    const cases = [_]wit_abi_layout.VariantCaseMeasurement{
+        .{ .name = "empty", .tag = 0, .payload_required = false, .payload = null },
+        .{ .name = "first", .tag = 2, .payload_required = true, .payload = .{ .offset = 4, .byte_size = 4, .alignment = 4, .core_type = .i32 } },
+        .{ .name = "spacer", .tag = 4, .payload_required = false, .payload = null },
+        .{ .name = "second", .tag = 7, .payload_required = true, .payload = .{ .offset = 4, .byte_size = 4, .alignment = 4, .core_type = .i32 } },
+    };
+    const children = [_]marshal_types.MeasuredNode{ scalar_resource_node(), scalar_resource_node() };
+    const measured = measured_variant(&cases, &children, 8);
+    const first_path = [_][]const u8{"first"};
+    const second_path = [_][]const u8{"second"};
+    const first_guards = [_]contract.VariantOwnershipGuard{
+        .{ .variant_path = &.{}, .case_name = "first", .tag = 2 },
+    };
+    const second_guards = [_]contract.VariantOwnershipGuard{
+        .{ .variant_path = &.{}, .case_name = "second", .tag = 7 },
+    };
+    const leaves = [_]contract.OwnershipLeaf{
+        .{ .path = &first_path, .resource = "ticket", .handle_offset = 4, .drop_import = "[resource-drop]ticket", .bit = 0, .variant_guards = &first_guards },
+        .{ .path = &second_path, .resource = "ticket", .handle_offset = 4, .drop_import = "[resource-drop]ticket", .bit = 1, .variant_guards = &second_guards },
+    };
+    try validate_measured_ownership_contract(&source, measured, &leaves);
+}
+
+test "variant ownership guard rejects malformed chains and payloadless paths" {
+    var ticket = try wit_abi_types.AbiType.resource(std.testing.allocator, "ticket", .own);
+    defer ticket.deinit();
+    var option = try wit_abi_types.AbiType.option(std.testing.allocator, &ticket);
+    defer option.deinit();
+    const option_path = [_][]const u8{"some"};
+
+    const extra_guards = [_]contract.VariantOwnershipGuard{
+        .{ .variant_path = &.{}, .case_name = "some", .tag = 1 },
+        .{ .variant_path = &.{}, .case_name = "some", .tag = 1 },
+    };
+    const wrong_name_guards = [_]contract.VariantOwnershipGuard{
+        .{ .variant_path = &.{}, .case_name = "none", .tag = 0 },
+    };
+    const wrong_tag_guards = [_]contract.VariantOwnershipGuard{
+        .{ .variant_path = &.{}, .case_name = "some", .tag = 0 },
+    };
+    const invalid_guards = [_][]const contract.VariantOwnershipGuard{
+        &extra_guards,
+        &wrong_name_guards,
+        &wrong_tag_guards,
+    };
+    for (invalid_guards, 0..) |guards, bit| {
+        const leaves = [_]contract.OwnershipLeaf{
+            .{
+                .path = &option_path,
+                .resource = "ticket",
+                .handle_offset = 4,
+                .drop_import = "[resource-drop]ticket",
+                .bit = @intCast(bit),
+                .variant_guards = guards,
+            },
+        };
+        try std.testing.expectError(
+            error.InvalidOwnershipPath,
+            validate_measured_ownership_contract(&option, option_resource_measured, &leaves),
+        );
+    }
+
+    var no_payload = try wit_abi_types.AbiType.variant(std.testing.allocator, &.{
+        .{ .tag = 0, .name = "empty", .payload = null },
+        .{ .tag = 1, .name = "some", .payload = &ticket },
+    });
+    defer no_payload.deinit();
+    const cases = [_]wit_abi_layout.VariantCaseMeasurement{
+        .{ .name = "empty", .tag = 0, .payload_required = false, .payload = null },
+        .{ .name = "some", .tag = 1, .payload_required = true, .payload = .{ .offset = 4, .byte_size = 4, .alignment = 4, .core_type = .i32 } },
+    };
+    const children = [_]marshal_types.MeasuredNode{scalar_resource_node()};
+    const measured = measured_variant(&cases, &children, 8);
+    const empty_path = [_][]const u8{"empty"};
+    const empty_guard = [_]contract.VariantOwnershipGuard{
+        .{ .variant_path = &.{}, .case_name = "empty", .tag = 0 },
+    };
+    const no_payload_leaf = [_]contract.OwnershipLeaf{
+        .{ .path = &empty_path, .resource = "ticket", .handle_offset = 4, .drop_import = "[resource-drop]ticket", .bit = 0, .variant_guards = &empty_guard },
+    };
+    try std.testing.expectError(
+        error.InvalidOwnershipPath,
+        validate_measured_ownership_contract(&no_payload, measured, &no_payload_leaf),
+    );
+
+    var result = try wit_abi_types.AbiType.result(std.testing.allocator, &ticket, &ticket);
+    defer result.deinit();
+    var nested_source = try wit_abi_types.AbiType.option(std.testing.allocator, &result);
+    defer nested_source.deinit();
+    const result_cases = [_]wit_abi_layout.VariantCaseMeasurement{
+        .{ .name = "ok", .tag = 0, .payload_required = true, .payload = .{ .offset = 4, .byte_size = 4, .alignment = 4, .core_type = .i32 } },
+        .{ .name = "err", .tag = 1, .payload_required = true, .payload = .{ .offset = 4, .byte_size = 4, .alignment = 4, .core_type = .i32 } },
+    };
+    const result_children = [_]marshal_types.MeasuredNode{ scalar_resource_node(), scalar_resource_node() };
+    const result_measured = measured_variant(&result_cases, &result_children, 8);
+    const option_cases = [_]wit_abi_layout.VariantCaseMeasurement{
+        .{ .name = "none", .tag = 0, .payload_required = false, .payload = null },
+        .{ .name = "some", .tag = 1, .payload_required = true, .payload = .{ .offset = 4, .byte_size = 8, .alignment = 4, .core_type = .i32 } },
+    };
+    const option_children = [_]marshal_types.MeasuredNode{result_measured};
+    const nested_measured = measured_variant(&option_cases, &option_children, 12);
+    const nested_path = [_][]const u8{ "some", "ok" };
+    const nested_err_path = [_][]const u8{ "some", "err" };
+    const valid_err_guards = [_]contract.VariantOwnershipGuard{
+        .{ .variant_path = &.{}, .case_name = "some", .tag = 1 },
+        .{ .variant_path = &.{"some"}, .case_name = "err", .tag = 1 },
+    };
+    const reversed_guards = [_]contract.VariantOwnershipGuard{
+        .{ .variant_path = &.{"some"}, .case_name = "ok", .tag = 0 },
+        .{ .variant_path = &.{}, .case_name = "some", .tag = 1 },
+    };
+    const duplicate_guards = [_]contract.VariantOwnershipGuard{
+        .{ .variant_path = &.{}, .case_name = "some", .tag = 1 },
+        .{ .variant_path = &.{}, .case_name = "some", .tag = 1 },
+    };
+    const nested_candidates = [_][]const contract.VariantOwnershipGuard{ &reversed_guards, &duplicate_guards };
+    for (nested_candidates, 0..) |guards, bit| {
+        const leaves = [_]contract.OwnershipLeaf{
+            .{ .path = &nested_path, .resource = "ticket", .handle_offset = 8, .drop_import = "[resource-drop]ticket", .bit = @intCast(bit), .variant_guards = guards },
+            .{ .path = &nested_err_path, .resource = "ticket", .handle_offset = 8, .drop_import = "[resource-drop]ticket", .bit = 2, .variant_guards = &valid_err_guards },
+        };
+        try std.testing.expectError(
+            error.InvalidOwnershipPath,
+            validate_measured_ownership_contract(&nested_source, nested_measured, &leaves),
+        );
+    }
 }
 
 test "producer contract requires ownership parents to name measured aggregate paths" {

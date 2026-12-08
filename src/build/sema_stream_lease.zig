@@ -2,6 +2,8 @@ const std = @import("std");
 const lexer = @import("lexer.zig");
 const sema_tokens = @import("sema_tokens.zig");
 const producer_contract = @import("codegen_component_producer_contract.zig");
+const p3_async_manifest = @import("p3_async_manifest.zig");
+const value_plan = @import("codegen_component_value_plan.zig");
 
 const find_line_end_idx = sema_tokens.find_line_end_idx;
 const find_loop_block_open = sema_tokens.find_loop_block_open;
@@ -813,6 +815,85 @@ test "producer lease transfer requires a complete write commit" {
     try std.testing.expectEqual(ProducerLeaseState.transferred, env.states[0]);
     try env.apply(.{ .begin_in_flight = 0 });
     try std.testing.expectEqual(ProducerLeaseState.in_flight, env.states[0]);
+}
+
+test "variant guarded producer lease reserves one state slot" {
+    var registry = try p3_async_manifest.Registry.load(std.testing.allocator, @embedFile("p3_async_registry.json"));
+    defer registry.deinit(std.testing.allocator);
+    const descriptor = registry.find("do:recursive-producer-option-resource@0.1.0", "consume-via-stream") orelse
+        return error.TestUnexpectedResult;
+    const payload = descriptor.canonical.recursive_payload orelse return error.TestUnexpectedResult;
+    var plan = try value_plan.build(std.testing.allocator, .{
+        .package = descriptor.locator,
+        .world = descriptor.wit.world,
+        .member = "source.make-ticket",
+        .revision = "p3-async-wit-v1",
+        .schema_hash = descriptor.wit_sha256 orelse return error.TestUnexpectedResult,
+    }, &payload.source_type, .lower, payload.measured);
+    defer plan.deinit();
+
+    const path = [_][]const u8{"some"};
+    const guards = [_]producer_contract.VariantOwnershipGuard{
+        .{ .variant_path = &.{}, .case_name = "some", .tag = 1 },
+    };
+    const leaves = [_]producer_contract.OwnershipLeaf{
+        .{
+            .path = &path,
+            .resource = "ticket",
+            .handle_offset = 4,
+            .drop_import = "[resource-drop]ticket",
+            .bit = 0,
+            .variant_guards = &guards,
+        },
+    };
+    const value = producer_contract.ProducerContract{
+        .descriptor_id = descriptor.locator,
+        .descriptor_hash = descriptor.wit_sha256,
+        .source = .{
+            .module = "do:recursive-producer-option-resource/source@0.1.0",
+            .import_name = "make-ticket",
+            .core_params = &.{ "i32", "i32" },
+            .core_results = &.{},
+        },
+        .sink = .{
+            .module = "do:recursive-producer-option-resource/sink@0.1.0",
+            .member = "consume-via-stream",
+            .capacity = 1,
+            .read_import = "[async-lower][stream-read-0]consume-via-stream",
+            .write_import = "[async-lower][stream-write-0]consume-via-stream",
+            .drop_import = "[stream-drop-writable-0]consume-via-stream",
+        },
+        .payload = .measured,
+        .measured_payload = .{ .source_type = &payload.source_type, .value_plan = &plan },
+        .ownership = .{ .leaves = &leaves, .parents = &.{} },
+        .terminal = .{
+            .close_action = "task-return",
+            .abort_action = null,
+            .cancel_action = "[stream-cancel-write-0]consume-via-stream",
+            .cleanup_order = &.{ .resource, .list, .stream, .future, .subtask, .waitable, .frame },
+        },
+    };
+
+    var lease = try ProducerLeaseEnv.init(std.testing.allocator, value);
+    defer lease.deinit(std.testing.allocator);
+    try std.testing.expectEqual(@as(usize, 1), lease.states.len);
+    try std.testing.expectEqual(ProducerLeaseState.owned, lease.states[0]);
+
+    var invalid_guard = guards[0];
+    invalid_guard.tag = 2;
+    const invalid_guards = [_]producer_contract.VariantOwnershipGuard{invalid_guard};
+    var invalid_leaf = leaves[0];
+    invalid_leaf.variant_guards = &invalid_guards;
+    const invalid_leaves = [_]producer_contract.OwnershipLeaf{invalid_leaf};
+    var invalid = value;
+    invalid.ownership.leaves = &invalid_leaves;
+    if (ProducerLeaseEnv.init(std.testing.allocator, invalid)) |unexpected| {
+        var unexpected_lease = unexpected;
+        unexpected_lease.deinit(std.testing.allocator);
+        return error.TestExpectedError;
+    } else |err| {
+        try std.testing.expectEqual(error.InvalidState, err);
+    }
 }
 
 test "producer lease cancellation and finalization are exactly once" {
