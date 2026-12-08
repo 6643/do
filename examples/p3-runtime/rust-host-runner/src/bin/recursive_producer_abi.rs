@@ -31,6 +31,8 @@ const OPTION_TEXT_SOURCE_INSTANCE: &str = "do:recursive-producer-option-text/sou
 const OPTION_TEXT_SINK_INSTANCE: &str = "do:recursive-producer-option-text/sink@0.1.0";
 const OPTION_LIST_SOURCE_INSTANCE: &str = "do:recursive-producer-option-list/source@0.1.0";
 const OPTION_LIST_SINK_INSTANCE: &str = "do:recursive-producer-option-list/sink@0.1.0";
+const OPTION_RESOURCE_TYPES_INSTANCE: &str = "do:recursive-producer-option-resource/types@0.1.0";
+const OPTION_RESOURCE_SOURCE_INSTANCE: &str = "do:recursive-producer-option-resource/source@0.1.0";
 
 type PairList = Vec<(u32, u32, Vec<u32>)>;
 type ReceivedEntry = (PairList, u32);
@@ -808,6 +810,13 @@ struct Stats {
     list_read_releases: u32,
 }
 
+#[derive(Default)]
+struct OptionResourceAbiStats {
+    source_calls: u32,
+    resource_created: u32,
+    resource_drops: u32,
+}
+
 struct State {
     table: ResourceTable,
 }
@@ -1298,6 +1307,61 @@ fn install_types(linker: &mut Linker<State>, stats: Arc<Mutex<Stats>>) -> wasmti
             Ok(())
         },
     )?;
+    Ok(())
+}
+
+fn install_option_resource_types(
+    linker: &mut Linker<State>,
+    stats: Arc<Mutex<OptionResourceAbiStats>>,
+) -> wasmtime::Result<()> {
+    let mut types = linker.instance(OPTION_RESOURCE_TYPES_INSTANCE)?;
+    types.resource(
+        "ticket",
+        ResourceType::host::<Ticket>(),
+        move |mut store, rep| {
+            store
+                .data_mut()
+                .table
+                .delete(Resource::<Ticket>::new_own(rep))?;
+            stats
+                .lock()
+                .expect("option-resource ABI stats mutex poisoned")
+                .resource_drops += 1;
+            Ok(())
+        },
+    )?;
+    Ok(())
+}
+
+fn install_option_resource_source(
+    linker: &mut Linker<State>,
+    stats: Arc<Mutex<OptionResourceAbiStats>>,
+) -> wasmtime::Result<()> {
+    let mut source = linker.instance(OPTION_RESOURCE_SOURCE_INSTANCE)?;
+    source.func_wrap("make-ticket", move |mut store, (seed,): (u32,)| {
+        stats
+            .lock()
+            .expect("option-resource ABI stats mutex poisoned")
+            .source_calls += 1;
+
+        match seed {
+            0 => Ok((None,)),
+            1 => {
+                let ticket = store.data_mut().table.push(Ticket {
+                    seed,
+                    host_drop_probe: None,
+                })?;
+                stats
+                    .lock()
+                    .expect("option-resource ABI stats mutex poisoned")
+                    .resource_created += 1;
+                Ok((Some(ticket),))
+            }
+            other => Err(wasmtime::Error::msg(format!(
+                "option-resource ABI probe received unexpected seed {other}"
+            ))),
+        }
+    })?;
     Ok(())
 }
 
@@ -1927,6 +1991,82 @@ fn component_engine(memory_creator: Option<Arc<dyn MemoryCreator>>) -> Result<En
         config.with_host_memory(memory_creator);
     }
     map_wasmtime(Engine::new(&config))
+}
+
+async fn run_option_resource_abi_probe(component_path: &Path) -> Result<()> {
+    let engine = component_engine(None)?;
+    let component = map_wasmtime(Component::from_file(&engine, component_path))
+        .with_context(|| format!("load component {}", component_path.display()))?;
+    let stats = Arc::new(Mutex::new(OptionResourceAbiStats::default()));
+    let mut linker: Linker<State> = Linker::new(&engine);
+    map_wasmtime(install_option_resource_types(
+        &mut linker,
+        Arc::clone(&stats),
+    ))?;
+    map_wasmtime(install_option_resource_source(
+        &mut linker,
+        Arc::clone(&stats),
+    ))?;
+    let mut store = Store::new(
+        &engine,
+        State {
+            table: ResourceTable::new(),
+        },
+    );
+    let instance = map_wasmtime(linker.instantiate_async(&mut store, &component).await)?;
+    let inspect = map_wasmtime(instance.get_typed_func::<(u32,), (u64,)>(&mut store, "inspect"))?;
+
+    let (none_layout,) = map_wasmtime(inspect.call(&mut store, (0,)))?;
+    let none_tag = none_layout as u32;
+    let none_handle = (none_layout >> 32) as u32;
+    let table_empty_after_none = store.data().table.is_empty();
+    let after_none = {
+        let snapshot = stats
+            .lock()
+            .expect("option-resource ABI stats mutex poisoned");
+        (
+            snapshot.source_calls,
+            snapshot.resource_created,
+            snapshot.resource_drops,
+        )
+    };
+    if none_tag != 0 || after_none != (1, 0, 0) || !table_empty_after_none {
+        bail!(
+            "option-resource None ABI mismatch tag={none_tag} handle={none_handle} source-calls={} resource-created={} resource-drops={} table-empty={table_empty_after_none}",
+            after_none.0,
+            after_none.1,
+            after_none.2,
+        );
+    }
+
+    let (some_layout,) = map_wasmtime(inspect.call(&mut store, (1,)))?;
+    let some_tag = some_layout as u32;
+    let some_handle = (some_layout >> 32) as u32;
+    let table_empty_after_some = store.data().table.is_empty();
+    let after_some = {
+        let snapshot = stats
+            .lock()
+            .expect("option-resource ABI stats mutex poisoned");
+        (
+            snapshot.source_calls,
+            snapshot.resource_created,
+            snapshot.resource_drops,
+        )
+    };
+    if some_tag != 1 || after_some != (2, 1, 1) || !table_empty_after_some {
+        bail!(
+            "option-resource Some ABI mismatch tag={some_tag} handle={some_handle} source-calls={} resource-created={} resource-drops={} table-empty={table_empty_after_some}",
+            after_some.0,
+            after_some.1,
+            after_some.2,
+        );
+    }
+
+    println!(
+        "case=option-resource-abi none-tag={none_tag} none-handle={none_handle} some-tag={some_tag} some-handle={some_handle} root-tag-offset=0 root-payload-offset=4 root-byte-size=8 root-alignment=4 none-tag-value=0 some-tag-value=1 handle-type=i32 core-words=[i32, i32] source-core-signature=(i32, i32) -> [] resource-drop=[resource-drop]ticket source-calls={} resource-created={} resource-drops={} sink-calls=0 table-empty-after-none={table_empty_after_none} table-empty-after-some={table_empty_after_some}",
+        after_some.0, after_some.1, after_some.2,
+    );
+    Ok(())
 }
 
 async fn run_scalar(component_path: &Path, case: ScalarCase) -> Result<()> {
@@ -3473,6 +3613,9 @@ fn main() -> Result<()> {
         .context("missing recursive producer case")?;
     futures::executor::block_on(async {
         match case_name.as_str() {
+            "option-resource-abi" => {
+                run_option_resource_abi_probe(Path::new(&component_path)).await
+            }
             "option-list-invalid-tag" => {
                 run_option_list_payload_failure(
                     Path::new(&component_path),

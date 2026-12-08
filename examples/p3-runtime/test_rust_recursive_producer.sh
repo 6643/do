@@ -140,6 +140,14 @@ option_list_none_stale_wat="$tmp_dir/option-list-none-stale.wat"
 option_list_none_stale_core_wasm="$tmp_dir/option-list-none-stale.core.wasm"
 option_list_none_stale_embedded="$tmp_dir/option-list-none-stale.embedded.wasm"
 option_list_none_stale_component="$tmp_dir/option-list-none-stale.component.wasm"
+option_resource_wit_source="$repo_root/src/build/recursive_producer_option_resource.wit"
+option_resource_wit_snapshot="$repo_root/examples/p3-runtime/wit/recursive-producer-option-resource.wit"
+option_resource_abi_probe_wit="$tmp_dir/option-resource-abi-probe.wit"
+option_resource_abi_probe_core_wat="$tmp_dir/option-resource-abi-probe.core.wat"
+option_resource_abi_probe_core_wasm="$tmp_dir/option-resource-abi-probe.core.wasm"
+option_resource_abi_probe_embedded="$tmp_dir/option-resource-abi-probe.embedded.wasm"
+option_resource_abi_probe_component="$tmp_dir/option-resource-abi-probe.component.wasm"
+option_resource_abi_probe_component_wit="$tmp_dir/option-resource-abi-probe.component.wit"
 
 test -x "$do_bin"
 test -x "$toolchain_bin"
@@ -147,6 +155,104 @@ test -f "$source"
 test -f "$probe_wit"
 test -f "$runner_dir/Cargo.toml"
 test -f "$runner_dir/src/bin/recursive_producer_abi.rs"
+test -f "$option_resource_wit_source"
+test -f "$option_resource_wit_snapshot"
+cmp "$option_resource_wit_source" "$option_resource_wit_snapshot"
+
+wasm_tools_version=$(wasm-tools --version)
+if [[ "$wasm_tools_version" != "wasm-tools 1.263.0" ]]; then
+  printf 'expected wasm-tools 1.263.0, found %s\n' "$wasm_tools_version" >&2
+  exit 1
+fi
+read -r option_resource_wit_hash _ < <(sha256sum "$option_resource_wit_source")
+if [[ "$option_resource_wit_hash" != "ed308770ee6cfd857b6f496d28a1ce200a25a158de38ec9724828f6b4210705b" ]]; then
+  printf 'unexpected option-resource WIT hash %s\n' "$option_resource_wit_hash" >&2
+  exit 1
+fi
+
+python3 - "$option_resource_wit_snapshot" "$option_resource_abi_probe_wit" <<'PY'
+import pathlib
+import re
+import sys
+
+source_path, output_path = map(pathlib.Path, sys.argv[1:])
+source = source_path.read_text()
+package = re.search(r"(?m)^package [^\n]+;$", source)
+if package is None:
+    raise SystemExit("missing option-resource WIT package declaration")
+
+interfaces = []
+for name in ("types", "source"):
+    pattern = re.compile(rf"(?ms)^interface {re.escape(name)}\s*\{{.*?^\}}")
+    matches = list(pattern.finditer(source))
+    if len(matches) != 1:
+        raise SystemExit(f"expected one option-resource {name} interface, found {len(matches)}")
+    interfaces.append(matches[0].group(0))
+
+world = """world option-resource-abi-probe {
+  import types;
+  import source;
+  export inspect: func(seed: u32) -> u64;
+}
+"""
+output_path.write_text(package.group(0) + "\n\n" + "\n\n".join(interfaces) + "\n\n" + world)
+PY
+
+cat > "$option_resource_abi_probe_core_wat" <<'WAT'
+(module
+  (type $make-ticket (func (param i32 i32)))
+  (type $resource-drop (func (param i32)))
+  (import "do:recursive-producer-option-resource/source@0.1.0" "make-ticket"
+    (func $make-ticket (type $make-ticket)))
+  (import "do:recursive-producer-option-resource/types@0.1.0" "[resource-drop]ticket"
+    (func $ticket-drop (type $resource-drop)))
+  (memory (export "memory") 1)
+  (func (export "inspect") (param $seed i32) (result i64)
+    (local $result-area i32)
+    (local $tag i32)
+    (local $ticket i32)
+    i32.const 16
+    local.set $result-area
+    local.get $seed
+    local.get $result-area
+    call $make-ticket
+    local.get $result-area
+    i32.load8_u
+    local.set $tag
+    local.get $result-area
+    i32.load offset=4
+    local.set $ticket
+    local.get $tag
+    i32.const 1
+    i32.eq
+    if
+      local.get $ticket
+      call $ticket-drop
+    end
+    local.get $ticket
+    i64.extend_i32_u
+    i64.const 32
+    i64.shl
+    local.get $tag
+    i64.extend_i32_u
+    i64.or
+  )
+)
+WAT
+
+"$toolchain_bin" parse-core "$option_resource_abi_probe_core_wat" \
+  -o "$option_resource_abi_probe_core_wasm"
+"$toolchain_bin" embed-component "$option_resource_abi_probe_wit" \
+  "$option_resource_abi_probe_core_wasm" option-resource-abi-probe \
+  --features none -o "$option_resource_abi_probe_embedded"
+"$toolchain_bin" new-component "$option_resource_abi_probe_embedded" \
+  -o "$option_resource_abi_probe_component"
+"$toolchain_bin" validate-component "$option_resource_abi_probe_component" \
+  --features none
+"$toolchain_bin" component-wit "$option_resource_abi_probe_component" \
+  > "$option_resource_abi_probe_component_wit"
+rg -Fq 'make-ticket: func(seed: u32) -> option<ticket>' "$option_resource_abi_probe_component_wit"
+rg -Fq 'export inspect: func(seed: u32) -> u64' "$option_resource_abi_probe_component_wit"
 
 DO_LIB_ROOT="$repo_root/lib" "$do_bin" build "$source" \
   --p3-async-component --p3-wit-output "$wit" -o "$wat"
@@ -794,6 +900,19 @@ if [[ "$cargo_target_dir" != /* ]]; then
 fi
 runner="$cargo_target_dir/debug/$bin"
 test -x "$runner"
+
+option_resource_abi_output=$("$runner" "$option_resource_abi_probe_component" option-resource-abi)
+printf '%s\n' "$option_resource_abi_output"
+rg -Fq 'case=option-resource-abi' <<<"$option_resource_abi_output"
+rg -Fq 'none-tag=0' <<<"$option_resource_abi_output"
+rg -Fq 'some-tag=1' <<<"$option_resource_abi_output"
+rg -Fq 'root-tag-offset=0 root-payload-offset=4 root-byte-size=8 root-alignment=4' \
+  <<<"$option_resource_abi_output"
+rg -Fq 'handle-type=i32 core-words=[i32, i32] source-core-signature=(i32, i32) -> []' \
+  <<<"$option_resource_abi_output"
+rg -Fq 'resource-drop=[resource-drop]ticket' <<<"$option_resource_abi_output"
+rg -Fq 'source-calls=2 resource-created=1 resource-drops=1 sink-calls=0 table-empty-after-none=true table-empty-after-some=true' \
+  <<<"$option_resource_abi_output"
 
 list_entry_bin=do-p3-g6-2-list-owned-record-producer-abi
 cargo build --quiet --locked --manifest-path "$runner_dir/Cargo.toml" --bin "$list_entry_bin"

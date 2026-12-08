@@ -1,0 +1,25 @@
+package do:recursive-producer-option-resource@0.1.0;
+
+interface types {
+  enum error-code { io, pipe, invalid-mode }
+  resource ticket {}
+}
+
+interface source {
+  use types.{ticket};
+  make-ticket: func(seed: u32) -> option<own<ticket>>;
+}
+
+interface sink {
+  use types.{ticket, error-code};
+  consume-via-stream: async func(
+    data: stream<option<own<ticket>>>
+  ) -> result<_, error-code>;
+}
+
+world recursive-producer-option-resource {
+  use types.{error-code};
+  import source;
+  import sink;
+  export produce: async func(mode: u32) -> result<_, error-code>;
+}
