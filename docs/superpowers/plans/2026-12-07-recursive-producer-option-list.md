@@ -45,29 +45,29 @@
 - Consumes: 现有 recursive payload parser、measured-tree builder、`ValuePlan` 和 hash-pinned option/list descriptor patterns.
 - Produces: `make-values(seed: u32) -> option<list<u32>>` registry admission, sink `consume-via-stream`, 以及无 resource 的精确 payload contract.
 
-- [ ] **Step 1: 添加 WIT snapshots、Do fixture、registry measurement 和 analyzer tests.** 新增测试 `recursive producer option-list registry pins its WIT and measured layout`, `recursive producer option-list analysis admits only the measured source shape`, `recursive producer option-list rejects WIT, source and measurement drift`. 断言 package/world/member 名称、WIT hash、source/sink types、source Core params/results、stream capacity、root canonical words、variant cases、list offsets/stride/capacity/accepted lengths、`cabi_realloc` actions 和空 resource actions. Drift tests 覆盖 WIT hash、source type/order、source call count、variant tag/payload facts、list pointer/length offsets、stride/alignment、capacity 和 accepted lengths.
+- [x] **Step 1: 添加 WIT snapshots、Do fixture、registry measurement 和 analyzer tests.** 新增测试 `recursive producer option-list registry pins its WIT and measured layout`, `recursive producer option-list analysis admits only the measured source shape`, `recursive producer option-list rejects WIT, source and measurement drift`. 断言 package/world/member 名称、WIT hash、source/sink types、source Core params/results、stream capacity、root canonical words、variant cases、list offsets/stride/capacity/accepted lengths、`cabi_realloc` actions 和空 resource actions. Drift tests 覆盖 WIT hash、source type/order、source call count、variant tag/payload facts、list pointer/length offsets、stride/alignment、capacity 和 accepted lengths.
 
-- [ ] **Step 2: 在 analyzer admission 前验证 proposed measurement.**
+- [x] **Step 2: 在 analyzer admission 前验证 proposed measurement.**
 
 Run: `zig test src/build/codegen_component_recursive_producer.zig --test-filter 'recursive producer option-list registry pins'`
 
 Expected: Recursive manifest layout validator 接受与 option/list source type 结构一致的 proposed measurement, 测试固定预期 root 与 child values. 这不代表 runtime offsets 已确认. 若 validator 拒绝, 先调查并修订设计值. Task 3 的 pinned Component/Wasmtime gate 独立验证 runtime ABI.
 
-- [ ] **Step 3: 运行 focused analyzer suite 并确认 RED.**
+- [x] **Step 3: 运行 focused analyzer suite 并确认 RED.**
 
 Run: `zig test src/build/codegen_component_recursive_producer.zig --test-filter 'recursive producer option-list'`
 
 Expected: Registry measurement assertions 通过, analyzer 因尚无 exact option-list matcher 返回 `UnsupportedP3RecursiveProducer`.
 
-- [ ] **Step 4: 实现 exact descriptor admission.** 在 `codegen_component_recursive_producer.zig` 添加精确 option-list matcher. 要求 measured root option、list child、`u32` element、capacity `3`、accepted lengths `[0, 1, 2, 3]`、`cabi_realloc` allocation/free 和空 resource actions.
+- [x] **Step 4: 实现 exact descriptor admission.** 在 `codegen_component_recursive_producer.zig` 添加精确 option-list matcher. 要求 measured root option、list child、`u32` element、capacity `3`、accepted lengths `[0, 1, 2, 3]`、`cabi_realloc` allocation/free 和空 resource actions.
 
-- [ ] **Step 5: 重跑 focused analyzer suite 并确认 drift 仍被拒绝.**
+- [x] **Step 5: 重跑 focused analyzer suite 并确认 drift 仍被拒绝.**
 
 Run: `zig test src/build/codegen_component_recursive_producer.zig --test-filter 'recursive producer option-list'`
 
 Expected: Registry、admission 和 drift-rejection tests 全部通过.
 
-- [ ] **Step 6: 提交 descriptor 与 analyzer tests.**
+- [x] **Step 6: 提交 descriptor 与 analyzer tests.**
 
 Commit: `test: add recursive option-list descriptor`
 
