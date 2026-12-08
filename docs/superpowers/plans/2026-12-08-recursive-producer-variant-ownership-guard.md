@@ -310,7 +310,7 @@
 
 - [x] **Step 4: Review the complete diff against the design.** Confirm there is one admitted resource descriptor, all non-variant routes retain empty guards, all invalid-tag assertions use a resource-free `None` result, and no host canonical-lowering failure behavior changed.
 
-- [ ] **Step 5: Commit the shared model update and push the verified commits under the existing commit-and-push authorization.**
+- [x] **Step 5: Commit the shared model update and push the verified commits under the existing commit-and-push authorization.**
 
   Commit: `docs: record recursive variant ownership guards`
 
