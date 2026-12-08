@@ -193,7 +193,9 @@ fn build_ownership(
         if (resource.mode != .own) return error.UnsupportedP3RecursiveProducer;
         var current = source;
         const path = try allocator.alloc([]const u8, resource.path.len);
-        for (resource.path, path) |step, *name| {
+        var variant_guards: std.ArrayList(producer_contract.VariantOwnershipGuard) = .empty;
+        defer variant_guards.deinit(allocator);
+        for (resource.path, path, 0..) |step, *name, path_index| {
             switch (current.kind()) {
                 .record => {
                     const field = current.record_field_at(step) orelse return error.UnsupportedP3RecursiveProducer;
@@ -212,6 +214,17 @@ fn build_ownership(
                     name.* = if (step == 0) "key" else "value";
                     current = (if (step == 0) current.map_key() else current.map_value()) orelse return error.UnsupportedP3RecursiveProducer;
                 },
+                .option, .result, .variant => {
+                    const source_case = source_variant_case_at(current, step) orelse return error.UnsupportedP3RecursiveProducer;
+                    const payload = source_case.payload orelse return error.UnsupportedP3RecursiveProducer;
+                    name.* = source_case.name;
+                    try variant_guards.append(allocator, .{
+                        .variant_path = path[0..path_index],
+                        .case_name = source_case.name,
+                        .tag = source_case.tag,
+                    });
+                    current = payload;
+                },
                 else => return error.UnsupportedP3RecursiveProducer,
             }
         }
@@ -220,9 +233,44 @@ fn build_ownership(
             if (std.mem.eql(u8, resource.type_name, action.resource) and std.mem.eql(u8, drop, action.drop_import) and
                 string_path_eql(path, action.path)) break;
         } else return error.UnsupportedP3RecursiveProducer;
-        leaf.* = .{ .path = path, .resource = resource.type_name, .handle_offset = plan.nodes[resource.node_index].offset, .drop_import = drop, .bit = @intCast(index) };
+        leaf.* = .{
+            .path = path,
+            .resource = resource.type_name,
+            .handle_offset = plan.nodes[resource.node_index].offset,
+            .drop_import = drop,
+            .bit = @intCast(index),
+            .variant_guards = try variant_guards.toOwnedSlice(allocator),
+        };
     }
     return .{ .leaves = leaves, .parents = &.{} };
+}
+
+const SourceVariantCase = struct {
+    name: []const u8,
+    tag: u32,
+    payload: ?*const wit_abi_types.AbiType,
+};
+
+fn source_variant_case_at(source: *const wit_abi_types.AbiType, index: u32) ?SourceVariantCase {
+    return switch (source.kind()) {
+        .option => if (index == 0)
+            .{ .name = "none", .tag = 0, .payload = null }
+        else if (index == 1)
+            .{ .name = "some", .tag = 1, .payload = source.option_value() }
+        else
+            null,
+        .result => if (index == 0)
+            .{ .name = "ok", .tag = 0, .payload = source.result_ok() }
+        else if (index == 1)
+            .{ .name = "err", .tag = 1, .payload = source.result_err() }
+        else
+            null,
+        .variant => blk: {
+            const case = source.variant_case_at(@intCast(index)) orelse break :blk null;
+            break :blk .{ .name = case.name, .tag = case.tag, .payload = case.payload };
+        },
+        else => null,
+    };
 }
 
 fn string_path_eql(left: []const []const u8, right: []const []const u8) bool {
@@ -2648,4 +2696,134 @@ test "recursive producer option-resource rejects WIT, source and measurement dri
     var borrowed_payload = original_payload;
     borrowed_payload.source_type = borrowed_option;
     try std.testing.expect(!option_resource_measurement_matches(borrowed_payload));
+}
+
+test "recursive producer option-resource ownership guard maps source and measured paths" {
+    const tokens = try lexer.tokenize(std.testing.allocator, @embedFile("test/check/804_recursive_producer_option_resource.do"));
+    defer std.testing.allocator.free(tokens);
+    var registry = try p3_async_manifest.Registry.load(std.testing.allocator, @embedFile("p3_async_registry.json"));
+    defer registry.deinit(std.testing.allocator);
+    var plan = try analyze(std.testing.allocator, tokens, registry);
+    defer plan.deinit();
+
+    try std.testing.expectEqual(wit_abi_types.AbiTypeKind.option, plan.source_type.kind());
+    try std.testing.expectEqual(@as(usize, 1), plan.value_plan.resources.len);
+    try std.testing.expectEqualSlices(u32, &.{1}, plan.value_plan.resources[0].path);
+    try std.testing.expectEqual(@as(usize, 1), plan.ownership.leaves.len);
+
+    const leaf = plan.ownership.leaves[0];
+    try std.testing.expectEqual(@as(usize, 1), leaf.path.len);
+    try std.testing.expectEqualStrings("some", leaf.path[0]);
+    try std.testing.expectEqualStrings("ticket", leaf.resource);
+    try std.testing.expectEqual(@as(u32, 4), leaf.handle_offset);
+    try std.testing.expectEqualStrings("[resource-drop]ticket", leaf.drop_import);
+    try std.testing.expectEqual(@as(u8, 0), leaf.bit);
+    try std.testing.expectEqual(@as(usize, 1), leaf.variant_guards.len);
+    try std.testing.expectEqual(@as(usize, 0), leaf.variant_guards[0].variant_path.len);
+    try std.testing.expectEqualStrings("some", leaf.variant_guards[0].case_name);
+    try std.testing.expectEqual(@as(u32, 1), leaf.variant_guards[0].tag);
+}
+
+fn build_ownership_test_plan(
+    allocator: std.mem.Allocator,
+    source: *const wit_abi_types.AbiType,
+    measured: marshal_types.MeasuredNode,
+) !value_plan.ValuePlan {
+    return value_plan.build(allocator, .{
+        .package = "do:test-variant-producer@0.1.0",
+        .world = "producer",
+        .member = "source.make-value",
+        .revision = "variant-ownership-test",
+        .schema_hash = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    }, source, .lower, measured);
+}
+
+fn resource_handle_measurement() marshal_types.MeasuredNode {
+    return .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } };
+}
+
+fn variant_measurement_node(
+    cases: []const wit_abi_layout.VariantCaseMeasurement,
+    children: []const marshal_types.MeasuredNode,
+    byte_size: u32,
+    alignment: u32,
+    payload_offset: u32,
+) marshal_types.MeasuredNode {
+    return .{
+        .layout = .{ .variant = .{
+            .tag_offset = 0,
+            .payload_offset = payload_offset,
+            .byte_size = byte_size,
+            .alignment = alignment,
+            .cases = cases,
+        } },
+        .children = children,
+    };
+}
+
+test "recursive producer ownership derives result and named variant guards" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+    var ticket = try wit_abi_types.AbiType.resource(allocator, "ticket", .own);
+    defer ticket.deinit();
+
+    var result = try wit_abi_types.AbiType.result(allocator, &ticket, &ticket);
+    defer result.deinit();
+    const result_cases = [_]wit_abi_layout.VariantCaseMeasurement{
+        .{ .name = "ok", .tag = 0, .payload_required = true, .payload = .{ .offset = 4, .byte_size = 4, .alignment = 4, .core_type = .i32 } },
+        .{ .name = "err", .tag = 1, .payload_required = true, .payload = .{ .offset = 4, .byte_size = 4, .alignment = 4, .core_type = .i32 } },
+    };
+    const result_children = [_]marshal_types.MeasuredNode{ resource_handle_measurement(), resource_handle_measurement() };
+    const result_measured = variant_measurement_node(&result_cases, &result_children, 8, 4, 4);
+    var result_plan = try build_ownership_test_plan(allocator, &result, result_measured);
+    defer result_plan.deinit();
+    const result_ok_path = [_][]const u8{"ok"};
+    const result_err_path = [_][]const u8{"err"};
+    const result_actions = [_]p3_async_manifest.RecursivePayloadResourceAction{
+        .{ .path = &result_ok_path, .resource = "ticket", .drop_import = "[resource-drop]ticket" },
+        .{ .path = &result_err_path, .resource = "ticket", .drop_import = "[resource-drop]ticket" },
+    };
+    const result_ownership = try build_ownership(allocator, &result, &result_plan, &result_actions);
+
+    try std.testing.expectEqual(@as(usize, 2), result_ownership.leaves.len);
+    try std.testing.expectEqualStrings("ok", result_ownership.leaves[0].path[0]);
+    try std.testing.expectEqual(@as(u32, 0), result_ownership.leaves[0].variant_guards[0].tag);
+    try std.testing.expectEqualStrings("ok", result_ownership.leaves[0].variant_guards[0].case_name);
+    try std.testing.expectEqualStrings("err", result_ownership.leaves[1].path[0]);
+    try std.testing.expectEqual(@as(u32, 1), result_ownership.leaves[1].variant_guards[0].tag);
+    try std.testing.expectEqualStrings("err", result_ownership.leaves[1].variant_guards[0].case_name);
+
+    var named_variant = try wit_abi_types.AbiType.variant(allocator, &.{
+        .{ .tag = 0, .name = "empty", .payload = null },
+        .{ .tag = 2, .name = "first", .payload = &ticket },
+        .{ .tag = 4, .name = "spacer", .payload = null },
+        .{ .tag = 7, .name = "second", .payload = &ticket },
+    });
+    defer named_variant.deinit();
+    const named_cases = [_]wit_abi_layout.VariantCaseMeasurement{
+        .{ .name = "empty", .tag = 0, .payload_required = false, .payload = null },
+        .{ .name = "first", .tag = 2, .payload_required = true, .payload = .{ .offset = 4, .byte_size = 4, .alignment = 4, .core_type = .i32 } },
+        .{ .name = "spacer", .tag = 4, .payload_required = false, .payload = null },
+        .{ .name = "second", .tag = 7, .payload_required = true, .payload = .{ .offset = 4, .byte_size = 4, .alignment = 4, .core_type = .i32 } },
+    };
+    const named_children = [_]marshal_types.MeasuredNode{ resource_handle_measurement(), resource_handle_measurement() };
+    const named_measured = variant_measurement_node(&named_cases, &named_children, 8, 4, 4);
+    var named_plan = try build_ownership_test_plan(allocator, &named_variant, named_measured);
+    defer named_plan.deinit();
+    const first_path = [_][]const u8{"first"};
+    const second_path = [_][]const u8{"second"};
+    const named_actions = [_]p3_async_manifest.RecursivePayloadResourceAction{
+        .{ .path = &first_path, .resource = "ticket", .drop_import = "[resource-drop]ticket" },
+        .{ .path = &second_path, .resource = "ticket", .drop_import = "[resource-drop]ticket" },
+    };
+    const named_ownership = try build_ownership(allocator, &named_variant, &named_plan, &named_actions);
+
+    try std.testing.expectEqual(@as(usize, 2), named_ownership.leaves.len);
+    try std.testing.expectEqual(@as(u32, 1), named_plan.resources[0].path[0]);
+    try std.testing.expectEqual(@as(u32, 3), named_plan.resources[1].path[0]);
+    try std.testing.expectEqualStrings("first", named_ownership.leaves[0].path[0]);
+    try std.testing.expectEqual(@as(u32, 2), named_ownership.leaves[0].variant_guards[0].tag);
+    try std.testing.expectEqualStrings("second", named_ownership.leaves[1].path[0]);
+    try std.testing.expectEqual(@as(u32, 7), named_ownership.leaves[1].variant_guards[0].tag);
 }
