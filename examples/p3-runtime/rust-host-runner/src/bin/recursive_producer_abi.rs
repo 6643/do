@@ -12,6 +12,7 @@ use wasmtime::component::{
     StreamResult,
 };
 use wasmtime::{Config, Engine, MemoryCreator, Store, StoreContextMut};
+use wit_parser::{Resolve, SizeAlign, Type, TypeDefKind};
 
 #[path = "../test_memory.rs"]
 mod test_memory;
@@ -2374,7 +2375,52 @@ fn component_engine(memory_creator: Option<Arc<dyn MemoryCreator>>) -> Result<En
     map_wasmtime(Engine::new(&config))
 }
 
-async fn run_option_resource_abi_probe(component_path: &Path) -> Result<()> {
+fn measure_component_wit_result_layout(
+    component_wit: &str,
+    function_name: &str,
+) -> Result<(usize, usize)> {
+    let mut resolve = Resolve::default();
+    resolve.push_source("component.wit", component_wit)?;
+
+    let mut functions = resolve
+        .interfaces
+        .iter()
+        .filter_map(|(_, interface)| interface.functions.get(function_name));
+    let function = functions
+        .next()
+        .with_context(|| format!("component WIT has no {function_name} function"))?;
+    if functions.next().is_some() {
+        bail!("component WIT has multiple {function_name} functions");
+    }
+
+    let result = function
+        .result
+        .as_ref()
+        .with_context(|| format!("component WIT function {function_name} has no result"))?;
+    let Type::Id(result_type_id) = result else {
+        bail!("component WIT function {function_name} result is not a named option type");
+    };
+    if !matches!(&resolve.types[*result_type_id].kind, TypeDefKind::Option(_)) {
+        bail!("component WIT function {function_name} result is not an option type");
+    }
+
+    let mut size_align = SizeAlign::default();
+    size_align.fill(&resolve)?;
+    Ok((
+        size_align.size(result).size_wasm32(),
+        size_align.align(result).align_wasm32(),
+    ))
+}
+
+async fn run_option_resource_abi_probe(
+    component_path: &Path,
+    component_wit_path: &Path,
+) -> Result<()> {
+    let component_wit = std::fs::read_to_string(component_wit_path)
+        .with_context(|| format!("read component WIT {}", component_wit_path.display()))?;
+    let (root_byte_size, root_alignment) =
+        measure_component_wit_result_layout(&component_wit, "make-ticket")?;
+
     let engine = component_engine(None)?;
     let component = map_wasmtime(Component::from_file(&engine, component_path))
         .with_context(|| format!("load component {}", component_path.display()))?;
@@ -2444,7 +2490,7 @@ async fn run_option_resource_abi_probe(component_path: &Path) -> Result<()> {
     }
 
     println!(
-        "case=option-resource-abi none-tag={none_tag} none-handle={none_handle} some-tag={some_tag} some-handle={some_handle} root-tag-offset=0 root-payload-offset=4 root-byte-size=8 root-alignment=4 none-tag-value=0 some-tag-value=1 handle-type=i32 core-words=[i32, i32] source-core-signature=(i32, i32) -> [] resource-drop=[resource-drop]ticket source-calls={} resource-created={} resource-drops={} sink-calls=0 table-empty-after-none={table_empty_after_none} table-empty-after-some={table_empty_after_some}",
+        "case=option-resource-abi none-tag={none_tag} none-handle={none_handle} some-tag={some_tag} some-handle={some_handle} root-tag-offset=0 root-payload-offset=4 root-byte-size={root_byte_size} root-alignment={root_alignment} none-tag-value=0 some-tag-value=1 handle-type=i32 core-words=[i32, i32] source-core-signature=(i32, i32) -> [] resource-drop=[resource-drop]ticket source-calls={} resource-created={} resource-drops={} sink-calls=0 table-empty-after-none={table_empty_after_none} table-empty-after-some={table_empty_after_some}",
         after_some.0, after_some.1, after_some.2,
     );
     Ok(())
@@ -4274,19 +4320,36 @@ async fn run(component_path: &Path, case: Case) -> Result<()> {
 }
 
 fn main() -> Result<()> {
-    let component_path = std::env::args()
-        .nth(1)
-        .context("usage: recursive_producer_abi <component.wasm> <case>")?;
-    if std::env::args().nth(3).is_some() {
-        bail!("expected one component path and one case");
-    }
-    let case_name = std::env::args()
-        .nth(2)
+    let mut arguments = std::env::args().skip(1);
+    let component_path = arguments
+        .next()
+        .context("usage: recursive_producer_abi <component.wasm> <case> [component-wit]")?;
+    let case_name = arguments
+        .next()
         .context("missing recursive producer case")?;
+    let component_wit_path = if case_name == "option-resource-abi" {
+        Some(
+            arguments
+                .next()
+                .context("option-resource-abi requires a component WIT path")?,
+        )
+    } else {
+        None
+    };
+    if arguments.next().is_some() {
+        bail!("unexpected recursive producer argument");
+    }
     futures::executor::block_on(async {
         match case_name.as_str() {
             "option-resource-abi" => {
-                run_option_resource_abi_probe(Path::new(&component_path)).await
+                let component_wit_path = component_wit_path
+                    .as_deref()
+                    .context("option-resource-abi requires a component WIT path")?;
+                run_option_resource_abi_probe(
+                    Path::new(&component_path),
+                    Path::new(component_wit_path),
+                )
+                .await
             }
             "option-resource-invalid-tag" => {
                 run_option_resource_payload_failure(
@@ -4375,4 +4438,29 @@ fn main() -> Result<()> {
             },
         }
     })
+}
+
+#[cfg(test)]
+mod option_resource_abi_tests {
+    use super::measure_component_wit_result_layout;
+
+    const OPTION_RESOURCE_WIT: &str =
+        include_str!("../../../../../src/build/recursive_producer_option_resource.wit");
+
+    #[test]
+    fn component_wit_result_layout_is_measured_from_the_type() {
+        let option_resource_layout =
+            measure_component_wit_result_layout(OPTION_RESOURCE_WIT, "make-ticket").unwrap();
+        assert_eq!(option_resource_layout, (8, 4));
+
+        let widened_wit = OPTION_RESOURCE_WIT.replace(
+            "make-ticket: func(seed: u32) -> option<own<ticket>>;",
+            "make-ticket: func(seed: u32) -> option<u64>;",
+        );
+        assert_ne!(widened_wit, OPTION_RESOURCE_WIT);
+
+        let widened_layout =
+            measure_component_wit_result_layout(&widened_wit, "make-ticket").unwrap();
+        assert_eq!(widened_layout, (16, 8));
+    }
 }

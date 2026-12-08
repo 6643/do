@@ -973,7 +973,8 @@ fi
 runner="$cargo_target_dir/debug/$bin"
 test -x "$runner"
 
-option_resource_abi_output=$("$runner" "$option_resource_abi_probe_component" option-resource-abi)
+option_resource_abi_output=$("$runner" "$option_resource_abi_probe_component" option-resource-abi \
+  "$option_resource_abi_probe_component_wit")
 printf '%s\n' "$option_resource_abi_output"
 rg -Fq 'case=option-resource-abi' <<<"$option_resource_abi_output"
 rg -Fq 'none-tag=0' <<<"$option_resource_abi_output"

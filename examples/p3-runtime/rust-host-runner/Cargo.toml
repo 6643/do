@@ -8,6 +8,7 @@ publish = false
 anyhow = "1"
 futures = "0.3"
 wasmtime = { version = "50", default-features = false, features = ["cranelift", "runtime", "wat", "gc-drc", "component-model-async"] }
+wit-parser = "=0.261.0"
 
 [[bin]]
 name = "do-p3-resource-probe-host-runner"

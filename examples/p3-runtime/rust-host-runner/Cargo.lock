@@ -290,6 +290,7 @@ dependencies = [
  "anyhow",
  "futures",
  "wasmtime",
+ "wit-parser",
 ]
 
 [[package]]
