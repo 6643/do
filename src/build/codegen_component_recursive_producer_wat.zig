@@ -36,7 +36,7 @@ pub fn emit(
     const temp = scratch.allocator();
     const aliases = try temp.alloc([]const u8, plan.resources.len);
     var imports: std.Io.Writer.Allocating = .init(temp);
-    for (plan.resources, aliases) |resource, *alias| {
+    for (plan.resources, aliases, 0..) |resource, *alias, resource_index| {
         const leaf = measured_ownership(resource, measured, ownership) orelse return error.InvalidProducerContract;
         const expected_drop = try std.fmt.allocPrint(temp, "[resource-drop]{s}", .{resource.type_name});
         if (resource.mode != .own or !std.mem.eql(u8, expected_drop, leaf.drop_import) or
@@ -44,6 +44,22 @@ pub fn emit(
             return error.InvalidProducerContract;
         for (resource.type_name) |c|
             if (!std.ascii.isAlphanumeric(c) and c != '-') return error.InvalidProducerContract;
+
+        var existing_alias: ?[]const u8 = null;
+        for (plan.resources[0..resource_index], aliases[0..resource_index]) |previous_resource, previous_alias| {
+            if (!std.mem.eql(u8, resource.type_name, previous_resource.type_name)) continue;
+            const previous_leaf = measured_ownership(previous_resource, measured, ownership) orelse
+                return error.InvalidProducerContract;
+            if (!std.mem.eql(u8, leaf.resource, previous_leaf.resource) or
+                !std.mem.eql(u8, leaf.drop_import, previous_leaf.drop_import)) continue;
+            existing_alias = previous_alias;
+            break;
+        }
+        if (existing_alias) |previous_alias| {
+            alias.* = previous_alias;
+            continue;
+        }
+
         alias.* = try std.fmt.allocPrint(temp, "${s}-drop", .{resource.type_name});
         try imports.writer.print("  (import \"{s}/types@{s}\" \"{s}\" (func {s} (type $resource-drop)))\n", .{ package[0..version], package[version + 1 ..], leaf.drop_import, alias.* });
     }

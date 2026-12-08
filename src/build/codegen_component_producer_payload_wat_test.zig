@@ -1092,6 +1092,12 @@ fn parse_and_run_module(allocator: std.mem.Allocator, module: []const u8, name: 
     });
     defer allocator.free(executed.stdout);
     defer allocator.free(executed.stderr);
+    switch (executed.term) {
+        .exited => |code| if (code != 0) {
+            std.debug.print("wasmtime failed for {s}: {s}\n", .{ name, executed.stderr });
+        },
+        else => std.debug.print("wasmtime terminated for {s}: {s}\n", .{ name, executed.stderr }),
+    }
     try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, executed.term);
 }
 
@@ -1138,4 +1144,365 @@ fn parse_and_run_partial_failure_module(allocator: std.mem.Allocator, module: []
         else => true,
     });
     try std.testing.expect(std.mem.indexOf(u8, trap.stderr, "unreachable") != null);
+}
+
+fn parse_and_expect_trap_module(
+    allocator: std.mem.Allocator,
+    module: []const u8,
+    name: []const u8,
+    entrypoint: []const u8,
+) !void {
+    var temp_dir = std.testing.tmpDir(.{});
+    defer temp_dir.cleanup();
+    const root = try temp_dir.dir.realPathFileAlloc(std.testing.io, ".", allocator);
+    defer allocator.free(root.ptr[0 .. root.len + 1]);
+    const wat_name = try std.fmt.allocPrint(allocator, "{s}.wat", .{name});
+    defer allocator.free(wat_name);
+    const wasm_name = try std.fmt.allocPrint(allocator, "{s}.wasm", .{name});
+    defer allocator.free(wasm_name);
+    const wat_path = try std.fs.path.join(allocator, &.{ root, wat_name });
+    defer allocator.free(wat_path);
+    const wasm_path = try std.fs.path.join(allocator, &.{ root, wasm_name });
+    defer allocator.free(wasm_path);
+    try temp_dir.dir.writeFile(std.testing.io, .{ .sub_path = wat_name, .data = module });
+
+    const parsed = try std.process.run(allocator, std.testing.io, .{
+        .argv = &.{ "wasm-tools", "parse", wat_path, "-o", wasm_path },
+        .stderr_limit = .limited(4096),
+    });
+    defer allocator.free(parsed.stdout);
+    defer allocator.free(parsed.stderr);
+    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, parsed.term);
+
+    const trapped = try std.process.run(allocator, std.testing.io, .{
+        .argv = &.{ "wasmtime", "run", "--invoke", entrypoint, wasm_path },
+        .stderr_limit = .limited(4096),
+    });
+    defer allocator.free(trapped.stdout);
+    defer allocator.free(trapped.stderr);
+    try std.testing.expect(switch (trapped.term) {
+        .exited => |code| code != 0,
+        else => true,
+    });
+    try std.testing.expect(std.mem.indexOf(u8, trapped.stderr, "unreachable") != null);
+}
+
+fn emit_tag_only_variant(allocator: std.mem.Allocator, tag: u32) ![]u8 {
+    var source = try wit_abi_types.AbiType.variant(allocator, &.{.{ .tag = tag, .name = "only", .payload = null }});
+    defer source.deinit();
+    const cases = [_]wit_abi_layout.VariantCaseMeasurement{
+        .{ .name = "only", .tag = tag, .payload_required = false, .payload = null },
+    };
+    const measured = marshal_types.MeasuredNode{ .layout = .{ .variant = .{
+        .tag_offset = 0,
+        .payload_offset = 4,
+        .byte_size = 4,
+        .alignment = 4,
+        .cases = &cases,
+    } } };
+    var plan = try value_plan.build(allocator, .{
+        .package = "do:test-variant-tag-width@0.1.0",
+        .world = "producer",
+        .member = "source.make-value",
+        .revision = "variant-tag-width-test",
+        .schema_hash = "sha256:variant-tag-width-test",
+    }, &source, .lower, measured);
+    defer plan.deinit();
+    return producer_payload_wat.emit(allocator, &plan, measured, &.{});
+}
+
+test "producer payload WAT dispatches only active nested variant payloads" {
+    const allocator = std.testing.allocator;
+    var ticket = try wit_abi_types.AbiType.resource(allocator, "ticket", .own);
+    defer ticket.deinit();
+    var scalar = wit_abi_types.AbiType.scalar(allocator, .u32);
+    defer scalar.deinit();
+    var nested = try wit_abi_types.AbiType.variant(allocator, &.{
+        .{ .tag = 0, .name = "inner-empty", .payload = null },
+        .{ .tag = 2, .name = "first-ticket", .payload = &ticket },
+        .{ .tag = 4, .name = "inner-spacer", .payload = null },
+        .{ .tag = 7, .name = "second-ticket", .payload = &ticket },
+    });
+    defer nested.deinit();
+    var source = try wit_abi_types.AbiType.variant(allocator, &.{
+        .{ .tag = 0, .name = "empty", .payload = null },
+        .{ .tag = 1, .name = "nested", .payload = &nested },
+        .{ .tag = 9, .name = "plain", .payload = &scalar },
+    });
+    defer source.deinit();
+
+    const nested_cases = [_]wit_abi_layout.VariantCaseMeasurement{
+        .{ .name = "inner-empty", .tag = 0, .payload_required = false, .payload = null },
+        .{ .name = "first-ticket", .tag = 2, .payload_required = true, .payload = .{ .offset = 4, .byte_size = 4, .alignment = 4, .core_type = .i32 } },
+        .{ .name = "inner-spacer", .tag = 4, .payload_required = false, .payload = null },
+        .{ .name = "second-ticket", .tag = 7, .payload_required = true, .payload = .{ .offset = 4, .byte_size = 4, .alignment = 4, .core_type = .i32 } },
+    };
+    const handle = marshal_types.MeasuredNode{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } };
+    const nested_measurement = marshal_types.MeasuredNode{
+        .layout = .{ .variant = .{
+            .tag_offset = 0,
+            .payload_offset = 4,
+            .byte_size = 8,
+            .alignment = 4,
+            .cases = &nested_cases,
+        } },
+        .children = &.{ handle, handle },
+    };
+    const source_cases = [_]wit_abi_layout.VariantCaseMeasurement{
+        .{ .name = "empty", .tag = 0, .payload_required = false, .payload = null },
+        .{ .name = "nested", .tag = 1, .payload_required = true, .payload = .{ .offset = 4, .byte_size = 8, .alignment = 4, .core_type = .i32 } },
+        .{ .name = "plain", .tag = 9, .payload_required = true, .payload = .{ .offset = 4, .byte_size = 4, .alignment = 4, .core_type = .i32 } },
+    };
+    const scalar_measurement = marshal_types.MeasuredNode{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } };
+    const measured = marshal_types.MeasuredNode{
+        .layout = .{ .variant = .{
+            .tag_offset = 0,
+            .payload_offset = 4,
+            .byte_size = 12,
+            .alignment = 4,
+            .cases = &source_cases,
+        } },
+        .children = &.{ nested_measurement, scalar_measurement },
+    };
+    var plan = try value_plan.build(allocator, .{
+        .package = "do:test-variant-producer@0.1.0",
+        .world = "producer",
+        .member = "source.make-value",
+        .revision = "variant-payload-test",
+        .schema_hash = "sha256:variant-payload-test",
+    }, &source, .lower, measured);
+    defer plan.deinit();
+
+    const aliases = [_][]const u8{ "$ticket-drop", "$ticket-drop" };
+    const wat = try producer_payload_wat.emit(allocator, &plan, measured, &aliases);
+    defer allocator.free(wat);
+    try std.testing.expectEqual(@as(usize, 2), std.mem.count(u8, wat, "call $ticket-drop"));
+    try std.testing.expectEqual(@as(usize, 2), std.mem.count(u8, wat, "i32.load8_u offset=0"));
+    try std.testing.expect(std.mem.indexOf(u8, wat, "call $payload-visit-4") == null);
+
+    const duplicate_tag_cases = [_]wit_abi_layout.VariantCaseMeasurement{
+        nested_cases[0],
+        nested_cases[1],
+        nested_cases[2],
+        .{ .name = "second-ticket", .tag = 2, .payload_required = true, .payload = .{ .offset = 4, .byte_size = 4, .alignment = 4, .core_type = .i32 } },
+    };
+    var duplicate_tag_nested = nested_measurement;
+    var duplicate_tag_layout = duplicate_tag_nested.layout.variant;
+    duplicate_tag_layout.cases = &duplicate_tag_cases;
+    duplicate_tag_nested.layout = .{ .variant = duplicate_tag_layout };
+    const duplicate_tag_children = [_]marshal_types.MeasuredNode{ duplicate_tag_nested, scalar_measurement };
+    var duplicate_tag_measurement = measured;
+    duplicate_tag_measurement.children = &duplicate_tag_children;
+    try std.testing.expectError(
+        error.UnsupportedPayloadLayout,
+        producer_payload_wat.emit(allocator, &plan, duplicate_tag_measurement, &aliases),
+    );
+
+    const missing_required_payload_cases = [_]wit_abi_layout.VariantCaseMeasurement{
+        nested_cases[0],
+        .{ .name = "first-ticket", .tag = 2, .payload_required = true, .payload = null },
+        nested_cases[2],
+        nested_cases[3],
+    };
+    var missing_required_payload_nested = nested_measurement;
+    var missing_required_payload_layout = missing_required_payload_nested.layout.variant;
+    missing_required_payload_layout.cases = &missing_required_payload_cases;
+    missing_required_payload_nested.layout = .{ .variant = missing_required_payload_layout };
+    const missing_payload_children = [_]marshal_types.MeasuredNode{ missing_required_payload_nested, scalar_measurement };
+    var missing_payload_measurement = measured;
+    missing_payload_measurement.children = &missing_payload_children;
+    try std.testing.expectError(
+        error.UnsupportedPayloadLayout,
+        producer_payload_wat.emit(allocator, &plan, missing_payload_measurement, &aliases),
+    );
+
+    const mismatched_payload_core_cases = [_]wit_abi_layout.VariantCaseMeasurement{
+        source_cases[0],
+        source_cases[1],
+        .{ .name = "plain", .tag = 9, .payload_required = true, .payload = .{ .offset = 4, .byte_size = 4, .alignment = 4, .core_type = .f32 } },
+    };
+    var mismatched_payload_core_measurement = measured;
+    var mismatched_payload_core_layout = mismatched_payload_core_measurement.layout.variant;
+    mismatched_payload_core_layout.cases = &mismatched_payload_core_cases;
+    mismatched_payload_core_measurement.layout = .{ .variant = mismatched_payload_core_layout };
+    try std.testing.expectError(
+        error.UnsupportedPayloadLayout,
+        producer_payload_wat.emit(allocator, &plan, mismatched_payload_core_measurement, &aliases),
+    );
+
+    const indirect = wit_abi_layout.IndirectMeasurement{ .core_words = &.{.i32}, .allocation = .cabi_realloc, .free = .cabi_realloc };
+    var indirect_root = measured;
+    var indirect_root_layout = indirect_root.layout.variant;
+    indirect_root_layout.indirect = indirect;
+    indirect_root.layout = .{ .variant = indirect_root_layout };
+    try std.testing.expectError(
+        error.UnsupportedPayloadLayout,
+        producer_payload_wat.emit(allocator, &plan, indirect_root, &aliases),
+    );
+
+    var indirect_nested = nested_measurement;
+    var indirect_nested_layout = indirect_nested.layout.variant;
+    indirect_nested_layout.indirect = indirect;
+    indirect_nested.layout = .{ .variant = indirect_nested_layout };
+    const indirect_children = [_]marshal_types.MeasuredNode{ indirect_nested, scalar_measurement };
+    var indirect_payload = measured;
+    indirect_payload.children = &indirect_children;
+    try std.testing.expectError(
+        error.UnsupportedPayloadLayout,
+        producer_payload_wat.emit(allocator, &plan, indirect_payload, &aliases),
+    );
+
+    const module = try std.fmt.allocPrint(allocator,
+        \\(module
+        \\  (memory 1)
+        \\  (global $drop-count (mut i32) (i32.const 0))
+        \\  (global $drop-handle (mut i32) (i32.const 0))
+        \\  (func $cabi-realloc (param i32 i32 i32 i32) (result i32) i32.const 0)
+        \\  (func $ticket-drop (param $handle i32)
+        \\    local.get $handle global.set $drop-handle
+        \\    global.get $drop-count i32.const 1 i32.add global.set $drop-count)
+        \\  {s}
+        \\  (func (export "_start")
+        \\    ;; Drop only the active first nested resource arm.
+        \\    i32.const 100 i32.const 1 i32.store8
+        \\    i32.const 104 i32.const 2 i32.store8
+        \\    i32.const 108 i32.const 111 i32.store
+        \\    i32.const 100 call $validate-payload i32.const 1 i32.ne if unreachable end
+        \\    i32.const 100 i32.const 2 call $release-payload
+        \\    global.get $drop-count i32.const 1 i32.ne if unreachable end
+        \\    global.get $drop-handle i32.const 111 i32.ne if unreachable end
+        \\    i32.const 108 i32.load i32.eqz if else unreachable end
+        \\    ;; The second resource case shares the same payload span.
+        \\    i32.const 100 i32.const 1 i32.store8
+        \\    i32.const 104 i32.const 7 i32.store8
+        \\    i32.const 108 i32.const 222 i32.store
+        \\    i32.const 100 i32.const 2 call $release-payload
+        \\    global.get $drop-count i32.const 2 i32.ne if unreachable end
+        \\    global.get $drop-handle i32.const 222 i32.ne if unreachable end
+        \\    i32.const 108 i32.load i32.eqz if else unreachable end
+        \\    ;; Transferred resources are never dropped by the guest.
+        \\    i32.const 100 i32.const 1 i32.store8
+        \\    i32.const 104 i32.const 2 i32.store8
+        \\    i32.const 108 i32.const 333 i32.store
+        \\    i32.const 100 i32.const 0 call $release-payload
+        \\    global.get $drop-count i32.const 2 i32.ne if unreachable end
+        \\    i32.const 108 i32.load i32.const 333 i32.ne if unreachable end
+        \\    ;; Payloadless inner and outer cases leave stale handle bytes untouched.
+        \\    i32.const 100 i32.const 1 i32.store8
+        \\    i32.const 104 i32.const 4 i32.store8
+        \\    i32.const 108 i32.const -1 i32.store
+        \\    i32.const 100 i32.const 2 call $release-payload
+        \\    global.get $drop-count i32.const 2 i32.ne if unreachable end
+        \\    i32.const 100 i32.const 0 i32.store8
+        \\    i32.const 104 i32.const -1 i32.store
+        \\    i32.const 100 i32.const 2 call $release-payload
+        \\    global.get $drop-count i32.const 2 i32.ne if unreachable end
+        \\    ;; A payload arm without a cleanup action does not read a handle.
+        \\    i32.const 100 i32.const 9 i32.store8
+        \\    i32.const 104 i32.const -1 i32.store
+        \\    i32.const 100 i32.const 2 call $release-payload
+        \\    global.get $drop-count i32.const 2 i32.ne if unreachable end)
+        \\  (func (export "invalid-root-tag")
+        \\    i32.const 100 i32.const 2 i32.store8
+        \\    i32.const 100 call $validate-payload drop)
+        \\  (func (export "invalid-nested-tag")
+        \\    i32.const 100 i32.const 1 i32.store8
+        \\    i32.const 104 i32.const 5 i32.store8
+        \\    i32.const 100 call $validate-payload drop)
+        \\)
+    , .{wat});
+    defer allocator.free(module);
+    try parse_and_run_module(allocator, module, "nested-variant-payload");
+    try parse_and_expect_trap_module(allocator, module, "invalid-root-variant-tag", "invalid-root-tag");
+    try parse_and_expect_trap_module(allocator, module, "invalid-nested-variant-tag", "invalid-nested-tag");
+}
+
+test "producer payload WAT chooses variant tag load width from maximum tag" {
+    const allocator = std.testing.allocator;
+    const narrow = try emit_tag_only_variant(allocator, 0xff);
+    defer allocator.free(narrow);
+    const medium = try emit_tag_only_variant(allocator, 0x100);
+    defer allocator.free(medium);
+    const wide = try emit_tag_only_variant(allocator, 0x10000);
+    defer allocator.free(wide);
+
+    try std.testing.expect(std.mem.indexOf(u8, narrow, "i32.load8_u offset=0") != null);
+    try std.testing.expect(std.mem.indexOf(u8, medium, "i32.load16_u offset=0") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wide, "i32.load offset=0") != null);
+}
+
+test "producer payload WAT permits variant payload overlap and rejects record overlap" {
+    const allocator = std.testing.allocator;
+    var ticket = try wit_abi_types.AbiType.resource(allocator, "ticket", .own);
+    defer ticket.deinit();
+
+    var variant = try wit_abi_types.AbiType.variant(allocator, &.{
+        .{ .tag = 1, .name = "first", .payload = &ticket },
+        .{ .tag = 7, .name = "second", .payload = &ticket },
+    });
+    defer variant.deinit();
+    const overlapping_variant_cases = [_]wit_abi_layout.VariantCaseMeasurement{
+        .{ .name = "first", .tag = 1, .payload_required = true, .payload = .{ .offset = 4, .byte_size = 4, .alignment = 4, .core_type = .i32 } },
+        .{ .name = "second", .tag = 7, .payload_required = true, .payload = .{ .offset = 4, .byte_size = 4, .alignment = 4, .core_type = .i32 } },
+    };
+    const handle = marshal_types.MeasuredNode{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } };
+    const variant_measurement = marshal_types.MeasuredNode{
+        .layout = .{ .variant = .{
+            .tag_offset = 0,
+            .payload_offset = 4,
+            .byte_size = 8,
+            .alignment = 4,
+            .cases = &overlapping_variant_cases,
+        } },
+        .children = &.{ handle, handle },
+    };
+    var variant_plan = try value_plan.build(allocator, .{
+        .package = "do:test-variant-overlap@0.1.0",
+        .world = "producer",
+        .member = "source.make-value",
+        .revision = "variant-overlap-test",
+        .schema_hash = "sha256:variant-overlap-test",
+    }, &variant, .lower, variant_measurement);
+    defer variant_plan.deinit();
+    const variant_aliases = [_][]const u8{ "$ticket-drop", "$ticket-drop" };
+    const variant_wat = try producer_payload_wat.emit(allocator, &variant_plan, variant_measurement, &variant_aliases);
+    defer allocator.free(variant_wat);
+
+    var first = try wit_abi_types.AbiType.resource(allocator, "ticket", .own);
+    defer first.deinit();
+    var second = try wit_abi_types.AbiType.resource(allocator, "ticket", .own);
+    defer second.deinit();
+    var record = try wit_abi_types.AbiType.record(allocator, &.{
+        .{ .name = "first", .value = &first },
+        .{ .name = "second", .value = &second },
+    });
+    defer record.deinit();
+    const record_fields = [_]wit_abi_layout.FieldMeasurement{
+        .{ .name = "first", .offset = 0, .byte_size = 4, .alignment = 4, .indirect = null },
+        .{ .name = "second", .offset = 4, .byte_size = 4, .alignment = 4, .indirect = null },
+    };
+    const record_measurement = marshal_types.MeasuredNode{
+        .layout = .{ .record = .{ .byte_size = 8, .alignment = 4, .fields = &record_fields } },
+        .children = &.{ handle, handle },
+    };
+    var record_plan = try value_plan.build(allocator, .{
+        .package = "do:test-record-overlap@0.1.0",
+        .world = "producer",
+        .member = "source.make-value",
+        .revision = "record-overlap-test",
+        .schema_hash = "sha256:record-overlap-test",
+    }, &record, .lower, record_measurement);
+    defer record_plan.deinit();
+
+    var overlapping_fields = record_fields;
+    overlapping_fields[1].offset = 0;
+    var overlapping_measurement = record_measurement;
+    var overlapping_record = overlapping_measurement.layout.record;
+    overlapping_record.fields = &overlapping_fields;
+    overlapping_measurement.layout = .{ .record = overlapping_record };
+    record_plan.nodes[2].offset = 0;
+    try std.testing.expectError(
+        error.InvalidPayloadSlot,
+        producer_payload_wat.emit(allocator, &record_plan, overlapping_measurement, &variant_aliases),
+    );
 }

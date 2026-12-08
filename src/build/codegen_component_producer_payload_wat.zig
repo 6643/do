@@ -62,6 +62,11 @@ const Child = struct {
     active: bool,
 };
 
+const VariantCaseChild = struct {
+    source_case_index: usize,
+    payload: wit_layout.PayloadMeasurement,
+};
+
 const Slot = struct {
     offset: u32,
     size: u32,
@@ -136,30 +141,48 @@ const Builder = struct {
                 };
             },
             .variant => |facts| blk: {
-                if (index != 0 or
-                    (!option_u32_layout_matches(node, facts) and
-                        !option_text_layout_matches(self.plan, node, measured, facts) and
-                        !option_list_layout_matches(self.plan, node, measured, facts))) return error.UnsupportedPayloadLayout;
+                if (node.kind != .option and node.kind != .result and node.kind != .variant) return error.MeasuredKindMismatch;
+                if (facts.indirect != null or
+                    ((node.kind == .option or node.kind == .result) and facts.cases.len != 2)) return error.UnsupportedPayloadLayout;
+                const payload_count = try variant_payload_count(facts);
                 try check_node_storage(node, facts.byte_size, facts.alignment);
-                break :blk 1;
+                break :blk payload_count;
             },
         };
         const implicit_byte = measured.layout == .byte_list and measured.children.len == 0;
         if (!implicit_byte and measured.children.len != count) return error.MeasuredChildCountMismatch;
 
+        var variant_children: []?Child = &.{};
+        if (measured.layout == .variant) {
+            variant_children = try self.allocator.alloc(?Child, measured.layout.variant.cases.len);
+            @memset(variant_children, null);
+        }
+        defer if (variant_children.len != 0) self.allocator.free(variant_children);
+
         var children: std.ArrayList(Child) = .empty;
         defer children.deinit(self.allocator);
         for (0..count) |i| {
-            const slot = try child_slot(measured.layout, i);
+            var child_ordinal = i;
+            const slot = if (measured.layout == .variant) blk: {
+                const variant_child = variant_payload_case_at(measured.layout.variant.cases, i) orelse
+                    return error.MeasuredChildCountMismatch;
+                child_ordinal = variant_child.source_case_index;
+                break :blk Slot{
+                    .offset = variant_child.payload.offset,
+                    .size = variant_child.payload.byte_size,
+                    .alignment = variant_child.payload.alignment,
+                };
+            } else try child_slot(measured.layout, i);
             const sequence = node.kind == .list or node.kind == .map;
             const child_offset = if (sequence) slot.offset else try std.math.add(u32, node.offset, slot.offset);
-            const child_ordinal = switch (measured.layout) {
-                .variant => 1,
-                else => i,
-            };
             const child_measure = if (implicit_byte) MeasuredNode{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 1, .alignment = 1, .core_type = .i32 } } } else measured.children[i];
             var child = try self.visit(child_measure, node.path, child_ordinal, child_offset, slot.indirect);
             const child_node = self.plan.nodes[child.index];
+            if (measured.layout == .variant and child_measure.layout == .scalar) {
+                const payload = measured.layout.variant.cases[child_ordinal].payload orelse
+                    return error.MeasuredChildCountMismatch;
+                if (payload.core_type != child_measure.layout.scalar.core_type) return error.UnsupportedPayloadLayout;
+            }
             const container_size: u32, const container_alignment: u32 = switch (measured.layout) {
                 .list => |facts| .{ facts.element_byte_size, facts.element_alignment },
                 .byte_list => |facts| .{ facts.element_byte_size, facts.element_alignment },
@@ -171,14 +194,17 @@ const Builder = struct {
                 slot.offset % slot.alignment != 0 or
                 @as(u64, slot.offset) + slot.size > container_size) return error.InvalidPayloadSlot;
             if (slot.indirect != null and (slot.size < 4 or slot.offset % 4 != 0)) return error.InvalidPayloadSlot;
-            for (0..i) |previous_index| {
-                const previous = try child_slot(measured.layout, previous_index);
-                const overlaps = @as(u64, slot.offset) < @as(u64, previous.offset) + previous.size and
-                    @as(u64, previous.offset) < @as(u64, slot.offset) + slot.size;
-                if (overlaps) return error.InvalidPayloadSlot;
+            if (measured.layout != .variant) {
+                for (0..i) |previous_index| {
+                    const previous = try child_slot(measured.layout, previous_index);
+                    const overlaps = @as(u64, slot.offset) < @as(u64, previous.offset) + previous.size and
+                        @as(u64, previous.offset) < @as(u64, slot.offset) + slot.size;
+                    if (overlaps) return error.InvalidPayloadSlot;
+                }
             }
             if (measured.layout == .map and i == 0 and child_node.kind != .text and child_node.kind != .scalar) return error.UnsupportedPayloadLayout;
             child.offset = slot.offset;
+            if (measured.layout == .variant) variant_children[child_ordinal] = child;
             if (child.active) try children.append(self.allocator, child);
         }
 
@@ -217,7 +243,8 @@ const Builder = struct {
                 !std.mem.eql(wit_layout.CoreWord, node.canonical_words, indirect.core_words)) return error.InvalidPayloadAsset;
         }
 
-        const body_active = measured_linear_span != null or resource_alias != null or children.items.len != 0 or node.kind == .option;
+        const is_variant = node.kind == .option or node.kind == .result or node.kind == .variant;
+        const body_active = measured_linear_span != null or resource_alias != null or children.items.len != 0 or is_variant;
         const needs_body = indirect_asset != null or body_active;
         if (!body_active) {
             switch (node.kind) {
@@ -233,12 +260,8 @@ const Builder = struct {
                 try self.emit_span(index, body_name, span, children.items);
             } else if (resource_alias) |alias| {
                 try self.emit_resource(index, body_name, alias);
-            } else if (node.kind == .option) {
-                const facts = switch (measured.layout) {
-                    .variant => |variant| variant,
-                    else => unreachable,
-                };
-                try self.emit_option(index, facts, children.items);
+            } else if (measured.layout == .variant) {
+                try self.emit_variant(index, measured.layout.variant, variant_children);
             } else {
                 try self.emit_record_children(index, body_name, children.items);
             }
@@ -266,25 +289,40 @@ const Builder = struct {
         , .{ function_name, index, alias });
     }
 
-    fn emit_option(self: *Builder, index: usize, facts: wit_layout.VariantMeasurement, children: []const Child) !void {
-        const none = facts.cases[0];
-        const some = facts.cases[1];
-        const payload = some.payload orelse return error.UnsupportedPayloadLayout;
+    fn emit_variant(
+        self: *Builder,
+        index: usize,
+        facts: wit_layout.VariantMeasurement,
+        case_children: []const ?Child,
+    ) !void {
+        if (case_children.len != facts.cases.len) return error.MeasuredChildCountMismatch;
+        var max_tag: u32 = 0;
+        for (facts.cases) |case| max_tag = @max(max_tag, case.tag);
         try self.out.print(
             \\  (func $payload-visit-{d} (param $base i32) (param $op i32) (result i32)
             \\    (local $tag i32)
-            \\{s}
-            \\    (local.set $tag (i32.load8_u offset={d} (local.get $base)))
-            \\    (if (i32.eq (local.get $tag) (i32.const {d})) (then (return (i32.const 1))))
-            \\    (if (i32.eq (local.get $tag) (i32.const {d})) (then
-        , .{ index, if (children.len == 0) "    (if (local.get $op) (then (return (i32.const 1))))" else "", facts.tag_offset, none.tag, some.tag });
-        if (children.len == 0) {
-            try self.out.print("      (drop (i32.load offset={d} (local.get $base)))\n", .{payload.offset});
-        } else {
-            try self.emit_children(children, "$base");
+            \\    (local.set $tag ({s} offset={d} (local.get $base)))
+        , .{ index, variant_tag_load_instruction(max_tag), facts.tag_offset });
+        for (facts.cases, case_children) |case, maybe_child| {
+            try self.out.print("    (if (i32.eq (local.get $tag) (i32.const {d})) (then\n", .{case.tag});
+            if (case.payload) |payload| {
+                const child = maybe_child orelse return error.MeasuredChildCountMismatch;
+                if (child.active) {
+                    const active_child = [_]Child{child};
+                    try self.emit_children(&active_child, "$base");
+                } else if (self.plan.nodes[child.index].kind == .scalar) {
+                    const load = try variant_scalar_load_instruction(payload.core_type, payload.byte_size);
+                    try self.out.print(
+                        "      (if (i32.eqz (local.get $op)) (then (drop ({s} offset={d} (local.get $base)))))\n",
+                        .{ load, payload.offset },
+                    );
+                }
+            } else if (maybe_child != null) {
+                return error.MeasuredChildCountMismatch;
+            }
+            try self.out.writeAll("      (return (i32.const 1))))\n");
         }
         try self.out.writeAll(
-            \\      (return (i32.const 1))))
             \\    unreachable
             \\  )
             \\
@@ -373,6 +411,61 @@ const Builder = struct {
         , .{ span.stride, span.alignment, span.pointer, span.length });
     }
 };
+
+fn variant_payload_count(facts: wit_layout.VariantMeasurement) !usize {
+    if (facts.cases.len == 0 or !std.math.isPowerOfTwo(facts.alignment) or
+        facts.byte_size == 0 or facts.byte_size % facts.alignment != 0 or facts.payload_offset > facts.byte_size or
+        facts.tag_offset % @min(facts.alignment, 4) != 0 or
+        @as(u64, facts.tag_offset) + 4 > facts.byte_size) return error.UnsupportedPayloadLayout;
+
+    const tag_end = @as(u64, facts.tag_offset) + 4;
+    var payload_count: usize = 0;
+    for (facts.cases, 0..) |case, case_index| {
+        if (case.name.len == 0 or case.payload_required != (case.payload != null)) return error.UnsupportedPayloadLayout;
+        for (facts.cases[0..case_index]) |previous| {
+            if (previous.tag == case.tag or std.mem.eql(u8, previous.name, case.name)) return error.UnsupportedPayloadLayout;
+        }
+        if (case.payload) |payload| {
+            if (payload.byte_size == 0 or !std.math.isPowerOfTwo(payload.alignment) or
+                payload.offset % payload.alignment != 0 or payload.offset < facts.payload_offset or
+                @as(u64, payload.offset) + payload.byte_size > facts.byte_size) return error.UnsupportedPayloadLayout;
+            const payload_end = @as(u64, payload.offset) + payload.byte_size;
+            if (@as(u64, payload.offset) < tag_end and @as(u64, facts.tag_offset) < payload_end) return error.UnsupportedPayloadLayout;
+            payload_count += 1;
+        }
+    }
+    return payload_count;
+}
+
+fn variant_payload_case_at(cases: []const wit_layout.VariantCaseMeasurement, payload_ordinal: usize) ?VariantCaseChild {
+    var current_payload_ordinal: usize = 0;
+    for (cases, 0..) |case, source_case_index| {
+        const payload = case.payload orelse continue;
+        if (current_payload_ordinal == payload_ordinal) return .{ .source_case_index = source_case_index, .payload = payload };
+        current_payload_ordinal += 1;
+    }
+    return null;
+}
+
+fn variant_tag_load_instruction(max_tag: u32) []const u8 {
+    if (max_tag <= 0xff) return "i32.load8_u";
+    if (max_tag <= 0xffff) return "i32.load16_u";
+    return "i32.load";
+}
+
+fn variant_scalar_load_instruction(core_type: wit_layout.CoreWord, byte_size: u32) ![]const u8 {
+    return switch (core_type) {
+        .i32 => switch (byte_size) {
+            1 => "i32.load8_u",
+            2 => "i32.load16_u",
+            4 => "i32.load",
+            else => error.UnsupportedPayloadLayout,
+        },
+        .i64 => if (byte_size == 8) "i64.load" else error.UnsupportedPayloadLayout,
+        .f32 => if (byte_size == 4) "f32.load" else error.UnsupportedPayloadLayout,
+        .f64 => if (byte_size == 8) "f64.load" else error.UnsupportedPayloadLayout,
+    };
+}
 
 fn check_node_storage(node: value_plan.LayoutNode, size: u32, alignment: u32) !void {
     if (node.byte_size != size or node.alignment != alignment or size == 0 or size % alignment != 0) return error.UnsupportedPayloadLayout;

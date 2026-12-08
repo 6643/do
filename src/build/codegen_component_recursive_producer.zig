@@ -2827,3 +2827,62 @@ test "recursive producer ownership derives result and named variant guards" {
     try std.testing.expectEqualStrings("second", named_ownership.leaves[1].path[0]);
     try std.testing.expectEqual(@as(u32, 7), named_ownership.leaves[1].variant_guards[0].tag);
 }
+
+test "recursive producer variant payload deduplicates resource imports before sink writes" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+
+    var ticket = try wit_abi_types.AbiType.resource(allocator, "ticket", .own);
+    defer ticket.deinit();
+    var source = try wit_abi_types.AbiType.variant(allocator, &.{
+        .{ .tag = 0, .name = "empty", .payload = null },
+        .{ .tag = 2, .name = "first", .payload = &ticket },
+        .{ .tag = 4, .name = "spacer", .payload = null },
+        .{ .tag = 7, .name = "second", .payload = &ticket },
+    });
+    defer source.deinit();
+
+    const cases = [_]wit_abi_layout.VariantCaseMeasurement{
+        .{ .name = "empty", .tag = 0, .payload_required = false, .payload = null },
+        .{ .name = "first", .tag = 2, .payload_required = true, .payload = .{ .offset = 4, .byte_size = 4, .alignment = 4, .core_type = .i32 } },
+        .{ .name = "spacer", .tag = 4, .payload_required = false, .payload = null },
+        .{ .name = "second", .tag = 7, .payload_required = true, .payload = .{ .offset = 4, .byte_size = 4, .alignment = 4, .core_type = .i32 } },
+    };
+    const handle = resource_handle_measurement();
+    const children = [_]marshal_types.MeasuredNode{ handle, handle };
+    const measured = variant_measurement_node(&cases, &children, 8, 4, 4);
+    var plan = try build_ownership_test_plan(allocator, &source, measured);
+    defer plan.deinit();
+
+    const first_path = [_][]const u8{"first"};
+    const second_path = [_][]const u8{"second"};
+    const resource_actions = [_]p3_async_manifest.RecursivePayloadResourceAction{
+        .{ .path = &first_path, .resource = "ticket", .drop_import = "[resource-drop]ticket" },
+        .{ .path = &second_path, .resource = "ticket", .drop_import = "[resource-drop]ticket" },
+    };
+    const ownership = try build_ownership(allocator, &source, &plan, &resource_actions);
+
+    try std.testing.expectEqual(@as(usize, 2), plan.resources.len);
+    try std.testing.expectEqual(@as(usize, 2), ownership.leaves.len);
+    try std.testing.expectEqual(@as(u8, 0), ownership.leaves[0].bit);
+    try std.testing.expectEqual(@as(u8, 1), ownership.leaves[1].bit);
+
+    const wat = try recursive_producer_wat.emit(
+        allocator,
+        plan.descriptor.package,
+        "make-value",
+        0,
+        &plan,
+        measured,
+        ownership,
+    );
+    defer allocator.free(wat);
+
+    const drop_import = "(import \"do:test-variant-producer/types@0.1.0\" \"[resource-drop]ticket\"";
+    try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, wat, drop_import));
+    try std.testing.expectEqual(@as(usize, 2), std.mem.count(u8, wat, "call $ticket-drop"));
+    const validate_position = std.mem.indexOf(u8, wat, "call $validate-payload") orelse return error.TestUnexpectedResult;
+    const sink_write_position = std.mem.indexOf(u8, wat, "call $stream-write") orelse return error.TestUnexpectedResult;
+    try std.testing.expect(validate_position < sink_write_position);
+}
