@@ -1,0 +1,23 @@
+package do:recursive-producer-option-list@0.1.0;
+
+interface types {
+  enum error-code { io, pipe, invalid-mode }
+}
+
+interface source {
+  make-values: func(seed: u32) -> option<list<u32>>;
+}
+
+interface sink {
+  use types.{error-code};
+  consume-via-stream: async func(
+    data: stream<option<list<u32>>>
+  ) -> result<_, error-code>;
+}
+
+world recursive-producer-option-list {
+  use types.{error-code};
+  import source;
+  import sink;
+  export produce: async func(mode: u32) -> result<_, error-code>;
+}

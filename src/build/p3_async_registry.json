@@ -2995,6 +2995,182 @@
             }
         },
         {
+            "locator": "do:recursive-producer-option-list@0.1.0",
+            "member": "consume-via-stream",
+            "effect": "recursive-record-stream-producer",
+            "params": [
+                "stream<option<list<u32>>>"
+            ],
+            "result": "Result<nil,error-code>",
+            "resource": null,
+            "wit_sha256": "657c9f5866047abd3bec77ff60237064c3b97877d6f157a7a16cede9fa7cea1a",
+            "canonical": {
+                "core_params": [
+                    "i32",
+                    "i32"
+                ],
+                "core_results": [
+                    "i32"
+                ],
+                "completion_params": [
+                    "i32",
+                    "i32"
+                ],
+                "completion": "task-return",
+                "async_import_module": "do:recursive-producer-option-list/sink@0.1.0",
+                "async_import_name": "[async-lower]consume-via-stream",
+                "recursive_payload": {
+                    "source_type": {
+                        "kind": "option",
+                        "value": {
+                            "kind": "list",
+                            "element": {
+                                "kind": "scalar",
+                                "scalar": "u32"
+                            }
+                        }
+                    },
+                    "measured": {
+                        "kind": "variant",
+                        "tag_offset": 0,
+                        "payload_offset": 4,
+                        "byte_size": 12,
+                        "alignment": 4,
+                        "cases": [
+                            {
+                                "name": "none",
+                                "tag": 0,
+                                "payload_required": false,
+                                "payload": null,
+                                "node": null
+                            },
+                            {
+                                "name": "some",
+                                "tag": 1,
+                                "payload_required": true,
+                                "payload": {
+                                    "offset": 4,
+                                    "byte_size": 8,
+                                    "alignment": 4,
+                                    "core_type": "i32"
+                                },
+                                "node": {
+                                    "kind": "list",
+                                    "pointer_offset": 0,
+                                    "length_offset": 4,
+                                    "element_byte_size": 4,
+                                    "element_stride": 4,
+                                    "element_alignment": 4,
+                                    "ticket_offset": 0,
+                                    "capacity": 3,
+                                    "accepted_lengths": [
+                                        0,
+                                        1,
+                                        2,
+                                        3
+                                    ],
+                                    "allocation": "cabi_realloc",
+                                    "free": "cabi_realloc",
+                                    "element": {
+                                        "kind": "scalar",
+                                        "offset": 0,
+                                        "byte_size": 4,
+                                        "alignment": 4,
+                                        "core_type": "i32"
+                                    }
+                                }
+                            }
+                        ]
+                    },
+                    "resource_actions": []
+                },
+                "producer": {
+                    "source_module": "do:recursive-producer-option-list/source@0.1.0",
+                    "source_import_name": "make-values",
+                    "source_core_params": [
+                        "i32",
+                        "i32"
+                    ],
+                    "source_core_results": [],
+                    "resource_drop_import": "",
+                    "stream_capacity": 1,
+                    "terminal": "task-return",
+                    "runtime_mode_param": "u32"
+                },
+                "stream": {
+                    "element": "option<list<u32>>",
+                    "new": {
+                        "import_name": "[stream-new-0]consume-via-stream",
+                        "core_params": [],
+                        "core_results": [
+                            "i64"
+                        ]
+                    },
+                    "cancel_read": {
+                        "import_name": "[stream-cancel-read-0]consume-via-stream",
+                        "core_params": [
+                            "i32"
+                        ],
+                        "core_results": [
+                            "i32"
+                        ]
+                    },
+                    "cancel_write": {
+                        "import_name": "[stream-cancel-write-0]consume-via-stream",
+                        "core_params": [
+                            "i32"
+                        ],
+                        "core_results": [
+                            "i32"
+                        ]
+                    },
+                    "drop_readable": {
+                        "import_name": "[stream-drop-readable-0]consume-via-stream",
+                        "core_params": [
+                            "i32"
+                        ],
+                        "core_results": []
+                    },
+                    "drop_writable": {
+                        "import_name": "[stream-drop-writable-0]consume-via-stream",
+                        "core_params": [
+                            "i32"
+                        ],
+                        "core_results": []
+                    },
+                    "read": {
+                        "import_name": "[async-lower][stream-read-0]consume-via-stream",
+                        "core_params": [
+                            "i32",
+                            "i32",
+                            "i32"
+                        ],
+                        "core_results": [
+                            "i32"
+                        ]
+                    },
+                    "write": {
+                        "import_name": "[async-lower][stream-write-0]consume-via-stream",
+                        "core_params": [
+                            "i32",
+                            "i32",
+                            "i32"
+                        ],
+                        "core_results": [
+                            "i32"
+                        ]
+                    }
+                }
+            },
+            "wit": {
+                "package": "do:recursive-producer-option-list@0.1.0",
+                "interface": "sink",
+                "operation": "consume-via-stream",
+                "world": "recursive-producer-option-list",
+                "parameter": "data"
+            }
+        },
+        {
             "locator": "do:recursive-producer-tuple-list@0.1.0",
             "member": "consume-via-stream",
             "effect": "recursive-record-stream-producer",

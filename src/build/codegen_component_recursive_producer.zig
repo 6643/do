@@ -22,11 +22,13 @@ const wit_fixtures = [_]WitFixture{
     .{ .world = "recursive-producer-scalar", .source_member = "make-value", .element = "u32", .source = @embedFile("recursive_producer_scalar.wit") },
     .{ .world = "recursive-producer-option-u32", .source_member = "make-value", .element = "option<u32>", .source = @embedFile("recursive_producer_option_u32.wit") },
     .{ .world = "recursive-producer-option-text", .source_member = "make-value", .element = "option<string>", .source = @embedFile("recursive_producer_option_text.wit") },
+    .{ .world = "recursive-producer-option-list", .source_member = "make-values", .element = "option<list<u32>>", .source = @embedFile("recursive_producer_option_list.wit") },
     .{ .world = "recursive-producer-tuple-list", .source_member = "make-values", .element = "tuple<u64,list<u32>>", .source = @embedFile("recursive_producer_tuple_list.wit") },
     .{ .world = "recursive-producer-list-entry", .source_member = "make-entry", .element = "list-entry", .source = @embedFile("recursive_producer_list_entry.wit") },
 };
 const expected_descriptor_hash = "055f2a97788ddb59f12a4d6986748c2dc800aef054d200e02850f6f9e5d3c533";
 const option_u32_locator = "do:recursive-producer-option-u32@0.1.0";
+const option_list_locator = "do:recursive-producer-option-list@0.1.0";
 
 pub const ProducerError = error{UnsupportedP3RecursiveProducer};
 
@@ -87,6 +89,8 @@ pub fn analyze(
         !option_u32_measurement_matches(recursive_payload)) return error.UnsupportedP3RecursiveProducer;
     if (std.mem.eql(u8, descriptor.locator, option_text_locator) and
         !option_text_measurement_matches(recursive_payload)) return error.UnsupportedP3RecursiveProducer;
+    if (std.mem.eql(u8, descriptor.locator, option_list_locator) and
+        !option_list_measurement_matches(recursive_payload)) return error.UnsupportedP3RecursiveProducer;
     const source_result = source_signature_result(tokens, source.signature_open) orelse return error.UnsupportedP3RecursiveProducer;
     if (count_host_bindings(tokens) != 2 or
         !std.mem.eql(u8, source.locator, shape.producer.source_module) or
@@ -364,6 +368,63 @@ fn option_text_measurement_matches(payload: p3_async_manifest.RecursivePayloadCa
         text.alignment == 4 and text.allocation == .cabi_realloc and text.free == .cabi_realloc;
 }
 
+fn option_list_measurement_matches(payload: p3_async_manifest.RecursivePayloadCanonical) bool {
+    if (payload.resource_actions.len != 0 or payload.source_type.kind() != .option) return false;
+    const list_type = payload.source_type.option_value() orelse return false;
+    if (list_type.kind() != .list) return false;
+    const element_type = list_type.list_element() orelse return false;
+    if (element_type.kind() != .scalar or (element_type.scalar_kind() orelse return false) != .u32) return false;
+
+    const measured = payload.measured;
+    if (measured.slot_indirect != null or measured.children.len != 1) return false;
+    const variant = switch (measured.layout) {
+        .variant => |facts| facts,
+        else => return false,
+    };
+    if (variant.indirect != null or variant.tag_offset != 0 or variant.payload_offset != 4 or
+        variant.byte_size != 12 or variant.alignment != 4 or variant.cases.len != 2)
+    {
+        return false;
+    }
+
+    const none = variant.cases[0];
+    const some = variant.cases[1];
+    if (!std.mem.eql(u8, none.name, "none") or none.tag != 0 or none.payload_required or none.payload != null or
+        !std.mem.eql(u8, some.name, "some") or some.tag != 1 or !some.payload_required)
+    {
+        return false;
+    }
+    const some_payload = some.payload orelse return false;
+    if (some_payload.offset != 4 or some_payload.byte_size != 8 or some_payload.alignment != 4 or
+        some_payload.core_type != .i32)
+    {
+        return false;
+    }
+
+    const list_node = measured.children[0];
+    if (list_node.slot_indirect != null or list_node.children.len != 1) return false;
+    const list = switch (list_node.layout) {
+        .list => |facts| facts,
+        else => return false,
+    };
+    const expected_lengths = [_]u32{ 0, 1, 2, 3 };
+    if (list.pointer_offset != 0 or list.length_offset != 4 or list.element_byte_size != 4 or
+        list.element_stride != 4 or list.element_alignment != 4 or list.ticket_offset != 0 or
+        list.capacity != 3 or !std.mem.eql(u32, list.accepted_lengths, &expected_lengths) or
+        list.allocation != .cabi_realloc or list.free != .cabi_realloc)
+    {
+        return false;
+    }
+
+    const element_node = list_node.children[0];
+    if (element_node.slot_indirect != null or element_node.children.len != 0) return false;
+    const element = switch (element_node.layout) {
+        .scalar => |facts| facts,
+        else => return false,
+    };
+    return element.offset == 0 and element.byte_size == 4 and element.alignment == 4 and element.core_type == .i32;
+}
+
 fn list_entry_measurement_matches(measured: marshal_types.MeasuredNode) bool {
     const record = switch (measured.layout) {
         .record => |facts| facts,
@@ -635,6 +696,10 @@ const TypeMatcher = struct {
                 switch (payload.kind()) {
                     .scalar => if ((payload.scalar_kind() orelse return null) != .u32) return null,
                     .text => {},
+                    .list => {
+                        const element = payload.list_element() orelse return null;
+                        if (element.kind() != .scalar or (element.scalar_kind() orelse return null) != .u32) return null;
+                    },
                     else => return null,
                 }
                 next = (try self.match(tokens, start, payload)) orelse return null;
@@ -1845,4 +1910,370 @@ test "recursive producer option-text WAT validates only the active text payload 
 
     const stream_write = std.mem.indexOf(u8, wat, "call $stream-write") orelse return error.TestUnexpectedResult;
     try std.testing.expect(root_start + invalid_tag_trap < stream_write);
+}
+
+const expected_option_list_descriptor_hash = "657c9f5866047abd3bec77ff60237064c3b97877d6f157a7a16cede9fa7cea1a";
+
+fn option_list_descriptor_index(registry: p3_async_manifest.Registry) ?usize {
+    for (registry.descriptors, 0..) |descriptor, index| {
+        if (std.mem.eql(u8, descriptor.locator, option_list_locator) and
+            std.mem.eql(u8, descriptor.member, "consume-via-stream")) return index;
+    }
+    return null;
+}
+
+test "recursive producer option-list registry pins its WIT and measured layout" {
+    var registry = try p3_async_manifest.Registry.load(std.testing.allocator, @embedFile("p3_async_registry.json"));
+    defer registry.deinit(std.testing.allocator);
+    const descriptor_index = option_list_descriptor_index(registry) orelse return error.UnsupportedP3RecursiveProducer;
+    const descriptor = registry.descriptors[descriptor_index];
+    const producer = descriptor.canonical.producer orelse return error.TestUnexpectedResult;
+    const stream = descriptor.canonical.stream orelse return error.TestUnexpectedResult;
+
+    try std.testing.expectEqualStrings(expected_option_list_descriptor_hash, descriptor.wit_sha256 orelse return error.TestUnexpectedResult);
+    try std.testing.expectEqual(@as(usize, 1), descriptor.params.len);
+    try std.testing.expectEqualStrings("stream<option<list<u32>>>", descriptor.params[0]);
+    try std.testing.expectEqualStrings("do:recursive-producer-option-list/source@0.1.0", producer.source_module);
+    try std.testing.expectEqualStrings("make-values", producer.source_import_name);
+    try std.testing.expectEqual(@as(usize, 2), producer.source_core_params.len);
+    try std.testing.expectEqualStrings("i32", producer.source_core_params[0]);
+    try std.testing.expectEqualStrings("i32", producer.source_core_params[1]);
+    try std.testing.expectEqual(@as(usize, 0), producer.source_core_results.len);
+    try std.testing.expectEqual(@as(u32, 1), producer.stream_capacity);
+    try std.testing.expectEqualStrings("option<list<u32>>", stream.element);
+
+    const payload = descriptor.canonical.recursive_payload orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqual(wit_abi_types.AbiTypeKind.option, payload.source_type.kind());
+    const list_type = payload.source_type.option_value() orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqual(wit_abi_types.AbiTypeKind.list, list_type.kind());
+    const element_type = list_type.list_element() orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqual(wit_abi_types.AbiTypeKind.scalar, element_type.kind());
+    try std.testing.expectEqual(wit_abi_types.ScalarKind.u32, element_type.scalar_kind().?);
+    try std.testing.expectEqual(@as(usize, 0), payload.resource_actions.len);
+
+    const variant = switch (payload.measured.layout) {
+        .variant => |facts| facts,
+        else => return error.TestUnexpectedResult,
+    };
+    try std.testing.expectEqual(@as(u32, 0), variant.tag_offset);
+    try std.testing.expectEqual(@as(u32, 4), variant.payload_offset);
+    try std.testing.expectEqual(@as(u32, 12), variant.byte_size);
+    try std.testing.expectEqual(@as(u32, 4), variant.alignment);
+    try std.testing.expect(variant.indirect == null);
+    try std.testing.expect(payload.measured.slot_indirect == null);
+    try std.testing.expectEqual(@as(usize, 2), variant.cases.len);
+    try std.testing.expectEqualStrings("none", variant.cases[0].name);
+    try std.testing.expectEqual(@as(u32, 0), variant.cases[0].tag);
+    try std.testing.expect(!variant.cases[0].payload_required);
+    try std.testing.expect(variant.cases[0].payload == null);
+    try std.testing.expectEqualStrings("some", variant.cases[1].name);
+    try std.testing.expectEqual(@as(u32, 1), variant.cases[1].tag);
+    try std.testing.expect(variant.cases[1].payload_required);
+
+    const some_payload = variant.cases[1].payload orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqual(@as(u32, 4), some_payload.offset);
+    try std.testing.expectEqual(@as(u32, 8), some_payload.byte_size);
+    try std.testing.expectEqual(@as(u32, 4), some_payload.alignment);
+    try std.testing.expectEqual(wit_abi_layout.CoreWord.i32, some_payload.core_type);
+    try std.testing.expectEqual(@as(usize, 1), payload.measured.children.len);
+
+    const list_node = payload.measured.children[0];
+    try std.testing.expect(list_node.slot_indirect == null);
+    try std.testing.expectEqual(@as(usize, 1), list_node.children.len);
+    const list = switch (list_node.layout) {
+        .list => |facts| facts,
+        else => return error.TestUnexpectedResult,
+    };
+    const expected_lengths = [_]u32{ 0, 1, 2, 3 };
+    try std.testing.expectEqual(@as(u32, 0), list.pointer_offset);
+    try std.testing.expectEqual(@as(u32, 4), list.length_offset);
+    try std.testing.expectEqual(@as(u32, 4), list.element_byte_size);
+    try std.testing.expectEqual(@as(u32, 4), list.element_stride);
+    try std.testing.expectEqual(@as(u32, 4), list.element_alignment);
+    try std.testing.expectEqual(@as(u32, 0), list.ticket_offset);
+    try std.testing.expectEqual(@as(u32, 3), list.capacity);
+    try std.testing.expectEqualSlices(u32, &expected_lengths, list.accepted_lengths);
+    try std.testing.expectEqual(wit_abi_layout.AllocationAction.cabi_realloc, list.allocation);
+    try std.testing.expectEqual(wit_abi_layout.FreeAction.cabi_realloc, list.free);
+
+    const element = switch (list_node.children[0].layout) {
+        .scalar => |facts| facts,
+        else => return error.TestUnexpectedResult,
+    };
+    try std.testing.expectEqual(@as(u32, 0), element.offset);
+    try std.testing.expectEqual(@as(u32, 4), element.byte_size);
+    try std.testing.expectEqual(@as(u32, 4), element.alignment);
+    try std.testing.expectEqual(wit_abi_layout.CoreWord.i32, element.core_type);
+}
+
+test "recursive producer option-list analysis admits only the measured source shape" {
+    const tokens = try lexer.tokenize(std.testing.allocator, @embedFile("test/check/803_recursive_producer_option_list.do"));
+    defer std.testing.allocator.free(tokens);
+    var registry = try p3_async_manifest.Registry.load(std.testing.allocator, @embedFile("p3_async_registry.json"));
+    defer registry.deinit(std.testing.allocator);
+    var plan = try analyze(std.testing.allocator, tokens, registry);
+    defer plan.deinit();
+
+    try std.testing.expectEqual(wit_abi_types.AbiTypeKind.option, plan.source_type.kind());
+    const list_type = plan.source_type.option_value() orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqual(wit_abi_types.AbiTypeKind.list, list_type.kind());
+    const element_type = list_type.list_element() orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqual(wit_abi_types.AbiTypeKind.scalar, element_type.kind());
+    try std.testing.expectEqual(wit_abi_types.ScalarKind.u32, element_type.scalar_kind().?);
+    try std.testing.expectEqual(@as(?u32, null), plan.argument);
+    const expected_words = [_]wit_abi_layout.CoreWord{ .i32, .i32, .i32 };
+    try std.testing.expectEqualSlices(wit_abi_layout.CoreWord, &expected_words, plan.value_plan.canonical_words);
+    try std.testing.expectEqual(@as(usize, 1), plan.value_plan.linear_assets.len);
+    try std.testing.expectEqual(@as(usize, 0), plan.value_plan.resources.len);
+    const list_asset = plan.value_plan.linear_assets[0];
+    try std.testing.expectEqual(value_plan.LinearAssetKind.list, list_asset.kind);
+    try std.testing.expectEqual(@as(?u32, 0), list_asset.pointer_offset);
+    try std.testing.expectEqual(@as(?u32, 4), list_asset.length_offset);
+    try std.testing.expectEqual(@as(?u32, 4), list_asset.element_byte_size);
+    try std.testing.expectEqual(@as(?u32, 4), list_asset.element_stride);
+    try std.testing.expectEqual(@as(?u32, 4), list_asset.element_alignment);
+    try std.testing.expectEqual(wit_abi_layout.AllocationAction.cabi_realloc, list_asset.allocation);
+    try std.testing.expectEqual(wit_abi_layout.FreeAction.cabi_realloc, list_asset.free);
+    try std.testing.expectEqualStrings(expected_option_list_descriptor_hash, plan.descriptor.wit_sha256 orelse return error.TestUnexpectedResult);
+}
+
+const OptionListMeasurementDrift = enum {
+    case_name,
+    case_order,
+    tag,
+    payload_presence,
+    payload_offset,
+    payload_size,
+    payload_alignment,
+    payload_core_word,
+    tag_offset,
+    root_payload_offset,
+    byte_size,
+    alignment,
+    direct_indirect,
+    slot_indirect,
+    list_pointer_offset,
+    list_length_offset,
+    list_element_size,
+    list_element_stride,
+    list_element_alignment,
+    list_ticket_offset,
+    list_capacity,
+    list_accepted_lengths,
+    list_allocation,
+    list_free,
+    element_offset,
+    element_size,
+    element_alignment,
+    element_core_type,
+};
+
+fn mutate_option_list_measurement(
+    measured: *marshal_types.MeasuredNode,
+    case_storage: *[2]wit_abi_layout.VariantCaseMeasurement,
+    list_storage: *[1]marshal_types.MeasuredNode,
+    element_storage: *[1]marshal_types.MeasuredNode,
+    drift: OptionListMeasurementDrift,
+) void {
+    var variant = switch (measured.layout) {
+        .variant => |facts| facts,
+        else => unreachable,
+    };
+    case_storage.* = .{ variant.cases[0], variant.cases[1] };
+    list_storage[0] = measured.children[0];
+    element_storage[0] = list_storage[0].children[0];
+
+    switch (drift) {
+        .case_name => case_storage[0].name = "empty",
+        .case_order => std.mem.swap(wit_abi_layout.VariantCaseMeasurement, &case_storage[0], &case_storage[1]),
+        .tag => case_storage[1].tag = 2,
+        .payload_presence => case_storage[1].payload_required = false,
+        .payload_offset => {
+            var payload = case_storage[1].payload.?;
+            payload.offset = 0;
+            case_storage[1].payload = payload;
+        },
+        .payload_size => {
+            var payload = case_storage[1].payload.?;
+            payload.byte_size = 4;
+            case_storage[1].payload = payload;
+        },
+        .payload_alignment => {
+            var payload = case_storage[1].payload.?;
+            payload.alignment = 2;
+            case_storage[1].payload = payload;
+        },
+        .payload_core_word => {
+            var payload = case_storage[1].payload.?;
+            payload.core_type = .i64;
+            case_storage[1].payload = payload;
+        },
+        .tag_offset => variant.tag_offset = 4,
+        .root_payload_offset => variant.payload_offset = 8,
+        .byte_size => variant.byte_size = 8,
+        .alignment => variant.alignment = 8,
+        .direct_indirect => variant.indirect = .{
+            .core_words = &.{ .i32, .i32, .i32 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        },
+        .slot_indirect => measured.slot_indirect = .{
+            .core_words = &.{ .i32, .i32, .i32 },
+            .allocation = .cabi_realloc,
+            .free = .cabi_realloc,
+        },
+        .list_pointer_offset,
+        .list_length_offset,
+        .list_element_size,
+        .list_element_stride,
+        .list_element_alignment,
+        .list_ticket_offset,
+        .list_capacity,
+        .list_accepted_lengths,
+        .list_allocation,
+        .list_free,
+        => {
+            var list = switch (list_storage[0].layout) {
+                .list => |facts| facts,
+                else => unreachable,
+            };
+            switch (drift) {
+                .list_pointer_offset => list.pointer_offset = 4,
+                .list_length_offset => list.length_offset = 0,
+                .list_element_size => list.element_byte_size = 8,
+                .list_element_stride => list.element_stride = 8,
+                .list_element_alignment => list.element_alignment = 8,
+                .list_ticket_offset => list.ticket_offset = 4,
+                .list_capacity => list.capacity = 4,
+                .list_accepted_lengths => list.accepted_lengths = &.{ 0, 1, 2 },
+                .list_allocation => list.allocation = .none,
+                .list_free => list.free = .none,
+                else => unreachable,
+            }
+            list_storage[0].layout = .{ .list = list };
+        },
+        .element_offset, .element_size, .element_alignment, .element_core_type => {
+            var element = switch (element_storage[0].layout) {
+                .scalar => |facts| facts,
+                else => unreachable,
+            };
+            switch (drift) {
+                .element_offset => element.offset = 4,
+                .element_size => element.byte_size = 8,
+                .element_alignment => element.alignment = 8,
+                .element_core_type => element.core_type = .i64,
+                else => unreachable,
+            }
+            element_storage[0].layout = .{ .scalar = element };
+            list_storage[0].children = element_storage;
+        },
+    }
+
+    variant.cases = case_storage;
+    measured.layout = .{ .variant = variant };
+    measured.children = list_storage;
+}
+
+test "recursive producer option-list rejects WIT, source and measurement drift" {
+    const source = @embedFile("test/check/803_recursive_producer_option_list.do");
+    var registry = try p3_async_manifest.Registry.load(std.testing.allocator, @embedFile("p3_async_registry.json"));
+    defer registry.deinit(std.testing.allocator);
+    const descriptor_index = option_list_descriptor_index(registry) orelse return error.UnsupportedP3RecursiveProducer;
+    const original = registry.descriptors[descriptor_index];
+
+    const tokens = try lexer.tokenize(std.testing.allocator, source);
+    defer std.testing.allocator.free(tokens);
+    var accepted = try analyze(std.testing.allocator, tokens, registry);
+    accepted.deinit();
+
+    {
+        var wrong_hash = original;
+        wrong_hash.wit_sha256 = "0000000000000000000000000000000000000000000000000000000000000000";
+        registry.descriptors[descriptor_index] = wrong_hash;
+        defer registry.descriptors[descriptor_index] = original;
+        try expect_rejected_producer_source(source, registry);
+    }
+
+    const source_mutations = [_]struct { from: []const u8, to: []const u8 }{
+        .{ .from = "-> [u32] | nil", .to = "-> nil | [u32]" },
+        .{ .from = "-> [u32] | nil", .to = "-> [u32]" },
+        .{ .from = "-> [u32] | nil", .to = "-> [u64] | nil" },
+    };
+    for (source_mutations) |mutation| {
+        const wrong_source = try std.mem.replaceOwned(u8, std.testing.allocator, source, mutation.from, mutation.to);
+        defer std.testing.allocator.free(wrong_source);
+        try expect_rejected_producer_source(wrong_source, registry);
+    }
+
+    const repeated_source_call = try std.mem.replaceOwned(
+        u8,
+        std.testing.allocator,
+        source,
+        "value [u32] | nil = make_values(mode)",
+        "value [u32] | nil = make_values(mode)\n    second [u32] | nil = make_values(mode)",
+    );
+    defer std.testing.allocator.free(repeated_source_call);
+    try expect_rejected_producer_source(repeated_source_call, registry);
+
+    {
+        var wrong_abi = original;
+        var canonical = wrong_abi.canonical;
+        var producer = canonical.producer.?;
+        producer.source_core_params = &.{"i32"};
+        canonical.producer = producer;
+        wrong_abi.canonical = canonical;
+        registry.descriptors[descriptor_index] = wrong_abi;
+        defer registry.descriptors[descriptor_index] = original;
+        try expect_rejected_producer_source(source, registry);
+    }
+
+    const wrong_sink = try std.mem.replaceOwned(
+        u8,
+        std.testing.allocator,
+        source,
+        "StreamWriter<[u32] | nil>",
+        "StreamWriter<[u32]>",
+    );
+    defer std.testing.allocator.free(wrong_sink);
+    try expect_rejected_producer_source(wrong_sink, registry);
+
+    const payload = original.canonical.recursive_payload orelse return error.TestUnexpectedResult;
+    const drifts = [_]OptionListMeasurementDrift{
+        .case_name,
+        .case_order,
+        .tag,
+        .payload_presence,
+        .payload_offset,
+        .payload_size,
+        .payload_alignment,
+        .payload_core_word,
+        .tag_offset,
+        .root_payload_offset,
+        .byte_size,
+        .alignment,
+        .direct_indirect,
+        .slot_indirect,
+        .list_pointer_offset,
+        .list_length_offset,
+        .list_element_size,
+        .list_element_stride,
+        .list_element_alignment,
+        .list_ticket_offset,
+        .list_capacity,
+        .list_accepted_lengths,
+        .list_allocation,
+        .list_free,
+        .element_offset,
+        .element_size,
+        .element_alignment,
+        .element_core_type,
+    };
+    for (drifts) |drift| {
+        var measured = payload.measured;
+        var case_storage: [2]wit_abi_layout.VariantCaseMeasurement = undefined;
+        var list_storage: [1]marshal_types.MeasuredNode = undefined;
+        var element_storage: [1]marshal_types.MeasuredNode = undefined;
+        mutate_option_list_measurement(&measured, &case_storage, &list_storage, &element_storage, drift);
+        try expect_rejected_option_measurement(source, registry, descriptor_index, original, measured);
+    }
 }
