@@ -275,7 +275,7 @@ fn list_source_matches(field: p3_async_manifest.RecordSourceField, name: []const
         std.mem.eql(u8, field.source_type, "list<u32>") and
         field.storage.len == 1 and std.mem.eql(u8, field.storage[0], name) and
         field.ownership == .none and field.resource == null and
-        field.drop_import == null and field.nested_fields.len == 0;
+        field.drop_import == null and field.nested_path == null;
 }
 
 fn owned_source_matches(field: p3_async_manifest.RecordSourceField) bool {
@@ -285,7 +285,7 @@ fn owned_source_matches(field: p3_async_manifest.RecordSourceField) bool {
         field.ownership == .own and field.resource != null and
         std.mem.eql(u8, field.resource.?, "ticket") and field.drop_import != null and
         std.mem.eql(u8, field.drop_import.?, "[resource-drop]ticket") and
-        field.nested_fields.len == 0;
+        field.nested_path == null;
 }
 
 fn allocation_matches(

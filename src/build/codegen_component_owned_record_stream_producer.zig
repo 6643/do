@@ -298,7 +298,26 @@ fn source_field_equal(left: p3_async_manifest.RecordSourceField, right: p3_async
     return std.mem.eql(u8, left.name, right.name) and std.mem.eql(u8, left.source_type, right.source_type) and
         same_string_list(left.storage, right.storage) and left.ownership == right.ownership and
         same_optional(left.resource, right.resource) and same_optional(left.drop_import, right.drop_import) and
-        left.nested_fields.len == right.nested_fields.len;
+        same_nested_path(left.nested_path, right.nested_path);
+}
+
+fn same_nested_path(
+    left: ?p3_async_manifest.RecordNestedOwnedPath,
+    right: ?p3_async_manifest.RecordNestedOwnedPath,
+) bool {
+    if (left == null or right == null) return left == null and right == null;
+    const left_path = left.?;
+    const right_path = right.?;
+    if (left_path.segments.len != right_path.segments.len) return false;
+    for (left_path.segments, right_path.segments) |left_segment, right_segment| {
+        if (!std.mem.eql(u8, left_segment.name, right_segment.name) or
+            !std.mem.eql(u8, left_segment.source_type, right_segment.source_type)) return false;
+    }
+    return std.mem.eql(u8, left_path.leaf.name, right_path.leaf.name) and
+        std.mem.eql(u8, left_path.leaf.source_type, right_path.leaf.source_type) and
+        std.mem.eql(u8, left_path.leaf.storage_name, right_path.leaf.storage_name) and
+        std.mem.eql(u8, left_path.leaf.resource, right_path.leaf.resource) and
+        std.mem.eql(u8, left_path.leaf.drop_import, right_path.leaf.drop_import);
 }
 
 fn producer_equal(left: p3_async_manifest.ProducerCanonical, right: p3_async_manifest.ProducerCanonical) bool {

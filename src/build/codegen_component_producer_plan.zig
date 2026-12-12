@@ -1490,6 +1490,24 @@ test "generic producer analyzer accepts host aliases and rejects producer-entry 
     try std.testing.expectEqualStrings("triple_source_alias", triple_alias_plan.source_binding.?.local_name);
     try std.testing.expectEqualStrings("triple_sink_alias", triple_alias_plan.sink_binding.local_name);
 
+    const nested_source = try read_source("examples/p3-runtime/g6-2-owned-record-nested-producer.do");
+    defer std.testing.allocator.free(nested_source);
+    const nested_aliases = try replace_all(std.testing.allocator, nested_source, &.{
+        .{ .old = "make_ticket = @host_func", .new = "nested_source_alias = @host_func" },
+        .{ .old = "consume = @host_async_func", .new = "nested_sink_alias = @host_async_func" },
+    });
+    defer std.testing.allocator.free(nested_aliases);
+    const nested_alias_tokens = try lexer.tokenize(std.testing.allocator, nested_aliases);
+    defer std.testing.allocator.free(nested_alias_tokens);
+    var nested_alias_plan = try ProducerPlan.analyze(std.testing.allocator, nested_alias_tokens, registry);
+    defer nested_alias_plan.deinit();
+    try std.testing.expectEqualStrings("nested_source_alias", nested_alias_plan.source_binding.?.local_name);
+    try std.testing.expectEqualStrings("nested_sink_alias", nested_alias_plan.sink_binding.local_name);
+    try std.testing.expectEqualStrings(
+        "do:g6-2-owned-record-nested-producer@0.1.0",
+        nested_alias_plan.descriptor_id,
+    );
+
     const reordered = try std.mem.replaceOwned(u8, std.testing.allocator, triple_source, "mode u32, left_seed u32, middle_seed u32, right_seed u32", "mode u32, right_seed u32, middle_seed u32, left_seed u32");
     defer std.testing.allocator.free(reordered);
     const triple_tokens = try lexer.tokenize(std.testing.allocator, reordered);

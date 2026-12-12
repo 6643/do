@@ -527,12 +527,13 @@ fn nested_layout_is_exact(layout: p3_async_manifest.RecordLayout) bool {
     if (!std.mem.eql(u8, field.name, "ticket") or !std.mem.eql(u8, field.core_type, "i32") or field.offset != 0 or
         !std.mem.eql(u8, outer.name, "inner") or !std.mem.eql(u8, outer.source_type, "inner") or
         outer.storage.len != 0 or outer.ownership != .none or outer.resource != null or outer.drop_import != null or
-        outer.nested_fields.len != 1) return false;
-    const leaf = outer.nested_fields[0];
+        outer.nested_path == null) return false;
+    const nested_path = outer.nested_path.?;
+    if (nested_path.segments.len != 0) return false;
+    const leaf = nested_path.leaf;
     return std.mem.eql(u8, leaf.name, "ticket") and std.mem.eql(u8, leaf.source_type, "ticket") and
-        leaf.storage.len == 1 and std.mem.eql(u8, leaf.storage[0], "ticket") and leaf.ownership == .own and
-        leaf.resource != null and std.mem.eql(u8, leaf.resource.?, "ticket") and leaf.drop_import != null and
-        std.mem.eql(u8, leaf.drop_import.?, "[resource-drop]ticket") and leaf.nested_fields.len == 0;
+        std.mem.eql(u8, leaf.storage_name, "ticket") and std.mem.eql(u8, leaf.resource, "ticket") and
+        std.mem.eql(u8, leaf.drop_import, "[resource-drop]ticket");
 }
 
 fn valid_named_stream_operation(operation: p3_async_manifest.StreamOperation, name: []const u8, params: []const []const u8, results: []const []const u8) bool {

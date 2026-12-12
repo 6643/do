@@ -7,8 +7,6 @@ fixtures=(
   "$repo_root/src/build/test/compile_err/725_g6_2_nested_unregistered_descriptor.do"
   "$repo_root/src/build/test/compile_err/726_g6_2_nested_wrong_stream_element.do"
   "$repo_root/src/build/test/compile_err/727_g6_2_nested_wrong_sink_marker.do"
-  "$repo_root/src/build/test/compile_err/728_g6_2_nested_renamed_source.do"
-  "$repo_root/src/build/test/compile_err/729_g6_2_nested_renamed_sink.do"
   "$repo_root/src/build/test/compile_err/730_g6_2_nested_direct_leaf.do"
   "$repo_root/src/build/test/compile_err/731_g6_2_nested_borrowed_leaf.do"
   "$repo_root/src/build/test/compile_err/732_g6_2_nested_non_resource_leaf.do"

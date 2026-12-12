@@ -496,7 +496,7 @@ fn source_field_is(field: p3_async_manifest.RecordSourceField, name: []const u8)
     return std.mem.eql(u8, field.name, name) and std.mem.eql(u8, field.source_type, "ticket") and
         field.storage.len == 1 and std.mem.eql(u8, field.storage[0], name) and field.ownership == .own and
         field.resource != null and std.mem.eql(u8, field.resource.?, "ticket") and field.drop_import != null and
-        std.mem.eql(u8, field.drop_import.?, "[resource-drop]ticket") and field.nested_fields.len == 0;
+        std.mem.eql(u8, field.drop_import.?, "[resource-drop]ticket") and field.nested_path == null;
 }
 
 fn scalar_source_field_is(field: p3_async_manifest.RecordSourceField) bool {
@@ -504,7 +504,7 @@ fn scalar_source_field_is(field: p3_async_manifest.RecordSourceField) bool {
         std.mem.eql(u8, field.source_type, "u32") and
         field.storage.len == 1 and std.mem.eql(u8, field.storage[0], "code") and
         field.ownership == .none and field.resource == null and
-        field.drop_import == null and field.nested_fields.len == 0;
+        field.drop_import == null and field.nested_path == null;
 }
 
 fn string_body(lexeme: []const u8) ?[]const u8 {

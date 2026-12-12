@@ -4992,6 +4992,185 @@
             }
         },
         {
+            "locator": "do:record-resource-stream-nested-deep@0.1.0",
+            "member": "read-via-stream",
+            "effect": "record-stream-reader",
+            "params": [],
+            "result": "tuple<stream<resource-entry>,future<result<_,error-code>>>",
+            "resource": null,
+            "wit_sha256": "139cfbe923f2374408fa74d4f2fb2f192c3689245aef183406671b006871b390",
+            "canonical": {
+                "core_params": ["i32"],
+                "core_results": [],
+                "completion_params": [],
+                "completion": "result-area",
+                "async_import_module": "do:record-resource-stream-nested-deep/source@0.1.0",
+                "async_import_name": "read-via-stream",
+                "record_layout": {
+                    "name": "resource-entry",
+                    "byte_size": 4,
+                    "fields": [{"name": "ticket", "core_type": "i32", "offset": 0}],
+                    "source_fields": [
+                        {"name": "inner", "source_type": "inner-entry", "storage": [], "nested_fields": [
+                            {"name": "level1", "source_type": "level1-entry", "storage": [], "nested_fields": [
+                                {"name": "level2", "source_type": "level2-entry", "storage": [], "nested_fields": [
+                                    {"name": "level3", "source_type": "level3-entry", "storage": [], "nested_fields": [
+                                        {"name": "level4", "source_type": "level4-entry", "storage": [], "nested_fields": [
+                                            {"name": "level5", "source_type": "level5-entry", "storage": [], "nested_fields": [
+                                                {"name": "level6", "source_type": "level6-entry", "storage": [], "nested_fields": [
+                                                    {"name": "level7", "source_type": "level7-entry", "storage": [], "nested_fields": [
+                                                        {"name": "level8", "source_type": "level8-entry", "storage": [], "nested_fields": [
+                                                            {"name": "level9", "source_type": "level9-entry", "storage": [], "nested_fields": [
+                                                                {"name": "level10", "source_type": "level10-entry", "storage": [], "nested_fields": [
+                                                                    {"name": "level11", "source_type": "level11-entry", "storage": [], "nested_fields": [
+                                                                        {"name": "level12", "source_type": "level12-entry", "storage": [], "nested_fields": [
+                                                                            {"name": "level13", "source_type": "level13-entry", "storage": [], "nested_fields": [
+                                                                                {"name": "level14", "source_type": "level14-entry", "storage": [], "nested_fields": [
+                                                                                    {"name": "level15", "source_type": "level15-entry", "storage": [], "nested_fields": [
+                                                                                        {"name": "level16", "source_type": "level16-entry", "storage": [], "nested_fields": [
+                                                                                            {"name": "level17", "source_type": "level17-entry", "storage": [], "nested_fields": [
+                                                                                                {"name": "level18", "source_type": "level18-entry", "storage": [], "nested_fields": [
+                                                                                                    {"name": "level19", "source_type": "level19-entry", "storage": [], "nested_fields": [
+                                                                                                        {"name": "level20", "source_type": "level20-entry", "storage": [], "nested_fields": [
+                                                                                                            {"name": "level21", "source_type": "level21-entry", "storage": [], "nested_fields": [
+                                                                                                                {"name": "level22", "source_type": "level22-entry", "storage": [], "nested_fields": [
+                                                                                                                    {"name": "level23", "source_type": "level23-entry", "storage": [], "nested_fields": [
+                                                                                                                        {"name": "level24", "source_type": "level24-entry", "storage": [], "nested_fields": [
+                                                                                                                            {"name": "level25", "source_type": "level25-entry", "storage": [], "nested_fields": [
+                                                                                                                                {"name": "level26", "source_type": "level26-entry", "storage": [], "nested_fields": [
+                                                                                                                                    {"name": "level27", "source_type": "level27-entry", "storage": [], "nested_fields": [
+                                                                                                                                        {"name": "level28", "source_type": "level28-entry", "storage": [], "nested_fields": [
+                                                                                                                                            {"name": "level29", "source_type": "level29-entry", "storage": [], "nested_fields": [
+                                                                                                                                                {"name": "level30", "source_type": "level30-entry", "storage": [], "nested_fields": [
+                                                                                                                                                    {"name": "level31", "source_type": "level31-entry", "storage": [], "nested_fields": [
+                                                                                                                                                        {"name": "level32", "source_type": "level32-entry", "storage": [], "nested_fields": [
+                                                                                                                                                            {"name": "level33", "source_type": "level33-entry", "storage": [], "nested_fields": [
+                                                                                                                                                                {"name": "level34", "source_type": "level34-entry", "storage": [], "nested_fields": [
+                                                                                                                                                                    {"name": "level35", "source_type": "level35-entry", "storage": [], "nested_fields": [
+                                                                                                                                                                        {"name": "level36", "source_type": "level36-entry", "storage": [], "nested_fields": [
+                                                                                                                                                                            {"name": "level37", "source_type": "level37-entry", "storage": [], "nested_fields": [
+                                                                                                                                                                                {"name": "level38", "source_type": "level38-entry", "storage": [], "nested_fields": [
+                                                                                                                                                                                    {"name": "level39", "source_type": "level39-entry", "storage": [], "nested_fields": [
+                                                                                                                                                                                        {"name": "level40", "source_type": "level40-entry", "storage": [], "nested_fields": [
+                                                                                                                                                                                            {"name": "level41", "source_type": "level41-entry", "storage": [], "nested_fields": [
+                                                                                                                                                                                                {"name": "level42", "source_type": "level42-entry", "storage": [], "nested_fields": [
+                                                                                                                                                                                                    {"name": "level43", "source_type": "level43-entry", "storage": [], "nested_fields": [
+                                                                                                                                                                                                        {"name": "level44", "source_type": "level44-entry", "storage": [], "nested_fields": [
+                                                                                                                                                                                                            {"name": "level45", "source_type": "level45-entry", "storage": [], "nested_fields": [
+                                                                                                                                                                                                                {"name": "level46", "source_type": "level46-entry", "storage": [], "nested_fields": [
+                                                                                                                                                                                                                    {"name": "level47", "source_type": "level47-entry", "storage": [], "nested_fields": [
+                                                                                                                                                                                                                        {"name": "level48", "source_type": "level48-entry", "storage": [], "nested_fields": [
+                                                                                                                                                                                                                            {"name": "level49", "source_type": "level49-entry", "storage": [], "nested_fields": [
+                                                                                                                                                                                                                                {"name": "level50", "source_type": "level50-entry", "storage": [], "nested_fields": [
+                                                                                                                                                                                                                                    {"name": "level51", "source_type": "level51-entry", "storage": [], "nested_fields": [
+                                                                                                                                                                                                                                        {"name": "level52", "source_type": "level52-entry", "storage": [], "nested_fields": [
+                                                                                                                                                                                                                                            {"name": "level53", "source_type": "level53-entry", "storage": [], "nested_fields": [
+                                                                                                                                                                                                                                                {"name": "level54", "source_type": "level54-entry", "storage": [], "nested_fields": [
+                                                                                                                                                                                                                                                    {"name": "level55", "source_type": "level55-entry", "storage": [], "nested_fields": [
+                                                                                                                                                                                                                                                        {"name": "level56", "source_type": "level56-entry", "storage": [], "nested_fields": [
+                                                                                                                                                                                                                                                            {"name": "level57", "source_type": "level57-entry", "storage": [], "nested_fields": [
+                                                                                                                                                                                                                                                                {"name": "level58", "source_type": "level58-entry", "storage": [], "nested_fields": [
+                                                                                                                                                                                                                                                                    {"name": "level59", "source_type": "level59-entry", "storage": [], "nested_fields": [
+                                                                                                                                                                                                                                                                        {"name": "level60", "source_type": "level60-entry", "storage": [], "nested_fields": [
+                                                                                                                                                                                                                                                                            {"name": "level61", "source_type": "level61-entry", "storage": [], "nested_fields": [
+                                                                                                                                                                                                                                                                                {"name": "level62", "source_type": "level62-entry", "storage": [], "nested_fields": [
+                                                                                                                                                                                                                                                                                    {"name": "level63", "source_type": "level63-entry", "storage": [], "nested_fields": [
+                                                                                                                                                                                                                                                                                        {"name": "ticket", "source_type": "ticket", "storage": ["ticket"], "ownership": "own", "resource": "ticket", "drop_import": "[resource-drop]ticket"}
+                                                                                                                                                                                                                                                                                    ]}
+                                                                                                                                                                                                                                                                                ]}
+                                                                                                                                                                                                                                                                            ]}
+                                                                                                                                                                                                                                                                        ]}
+                                                                                                                                                                                                                                                                    ]}
+                                                                                                                                                                                                                                                                ]}
+                                                                                                                                                                                                                                                            ]}
+                                                                                                                                                                                                                                                        ]}
+                                                                                                                                                                                                                                                    ]}
+                                                                                                                                                                                                                                                ]}
+                                                                                                                                                                                                                                            ]}
+                                                                                                                                                                                                                                        ]}
+                                                                                                                                                                                                                                    ]}
+                                                                                                                                                                                                                                ]}
+                                                                                                                                                                                                                            ]}
+                                                                                                                                                                                                                        ]}
+                                                                                                                                                                                                                    ]}
+                                                                                                                                                                                                                ]}
+                                                                                                                                                                                                            ]}
+                                                                                                                                                                                                        ]}
+                                                                                                                                                                                                    ]}
+                                                                                                                                                                                                ]}
+                                                                                                                                                                                            ]}
+                                                                                                                                                                                        ]}
+                                                                                                                                                                                    ]}
+                                                                                                                                                                                ]}
+                                                                                                                                                                            ]}
+                                                                                                                                                                        ]}
+                                                                                                                                                                    ]}
+                                                                                                                                                                ]}
+                                                                                                                                                            ]}
+                                                                                                                                                        ]}
+                                                                                                                                                    ]}
+                                                                                                                                                ]}
+                                                                                                                                            ]}
+                                                                                                                                        ]}
+                                                                                                                                    ]}
+                                                                                                                                ]}
+                                                                                                                            ]}
+                                                                                                                        ]}
+                                                                                                                    ]}
+                                                                                                                ]}
+                                                                                                            ]}
+                                                                                                        ]}
+                                                                                                    ]}
+                                                                                                ]}
+                                                                                            ]}
+                                                                                        ]}
+                                                                                    ]}
+                                                                                ]}
+                                                                            ]}
+                                                                        ]}
+                                                                    ]}
+                                                                ]}
+                                                            ]}
+                                                        ]}
+                                                    ]}
+                                                ]}
+                                            ]}
+                                        ]}
+                                    ]}
+                                ]}
+                            ]}
+                        ]}
+                    ]
+                },
+                "stream": {
+                    "element": "resource-entry",
+                    "new": {"import_name": "[stream-new-0]read-via-stream","core_params": [],"core_results": ["i64"]},
+                    "cancel_read": {"import_name": "[stream-cancel-read-0]read-via-stream","core_params": ["i32"],"core_results": ["i32"]},
+                    "cancel_write": {"import_name": "[stream-cancel-write-0]read-via-stream","core_params": ["i32"],"core_results": ["i32"]},
+                    "drop_readable": {"import_name": "[stream-drop-readable-0]read-via-stream","core_params": ["i32"],"core_results": []},
+                    "drop_writable": {"import_name": "[stream-drop-writable-0]read-via-stream","core_params": ["i32"],"core_results": []},
+                    "read": {"import_name": "[async-lower][stream-read-0]read-via-stream","core_params": ["i32","i32","i32"],"core_results": ["i32"]},
+                    "write": {"import_name": "[async-lower][stream-write-0]read-via-stream","core_params": ["i32","i32","i32"],"core_results": ["i32"]}
+                },
+                "future": {
+                    "new": {"import_name": "[future-new-1]read-via-stream","core_params": [],"core_results": ["i64"]},
+                    "cancel_read": {"import_name": "[future-cancel-read-1]read-via-stream","core_params": ["i32"],"core_results": ["i32"]},
+                    "cancel_write": {"import_name": "[future-cancel-write-1]read-via-stream","core_params": ["i32"],"core_results": ["i32"]},
+                    "drop_readable": {"import_name": "[future-drop-readable-1]read-via-stream","core_params": ["i32"],"core_results": []},
+                    "drop_writable": {"import_name": "[future-drop-writable-1]read-via-stream","core_params": ["i32"],"core_results": []},
+                    "read": {"import_name": "[async-lower][future-read-1]read-via-stream","core_params": ["i32","i32"],"core_results": ["i32"]},
+                    "write": {"import_name": "[async-lower][future-write-1]read-via-stream","core_params": ["i32","i32"],"core_results": ["i32"]}
+                }
+            },
+            "wit": {
+                "package": "do:record-resource-stream-nested-deep@0.1.0",
+                "interface": "source",
+                "operation": "read-via-stream",
+                "world": "record-resource-stream-nested-deep",
+                "parameter": ""
+            }
+        },
+        {
             "locator": "do:record-resource-stream-multiple-nested@0.1.0",
             "member": "read-via-stream",
             "effect": "record-stream-reader",

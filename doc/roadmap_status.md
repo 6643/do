@@ -16,7 +16,36 @@ gate 覆盖 pending、ready、sink error、cancel-after-transfer，`count=0/1/3`
 `value=90` 与资源 exactly-once cleanup。
 
 该能力只扩展此 bounded forwarding route。Arbitrary producer call、一般
-async/resource lowering、borrowed payload 与第七层 nested resource fields 仍受限。
+async/resource lowering 和 borrowed payload 仍受限。单链 nested owned-resource
+record-stream path 已单独扩展为任意有限深度，分支和多 owned-leaf 路径仍关闭。
+
+## 2026-12-12 G6.2 arbitrary-depth nested owned-resource record reader
+
+Generic record-stream reader 的 nested ownership metadata 已扁平化为有序
+path segments 加一个 owned leaf。Parser、layout/storage validation、WIT
+declaration、Core decode、resource import、release 和 metadata cleanup 按路径
+迭代处理。每条路径必须是单链并以一个 `own<ticket>` leaf 结束，可保留多条
+独立 top-level paths。Descriptor、WIT hash 和现有 record-stream ABI 仍固定。
+
+Private descriptor `do:record-resource-stream-nested-deep@0.1.0` pins WIT
+SHA-256 `139cfbe923f2374408fa74d4f2fb2f192c3689245aef183406671b006871b390`.
+它有 64 个 wrapper records，其中扁平路径包含 63 个中间 segments，并在
+canonical layout 中保留一个 `i32` handle slot。Parser 正例覆盖 1、6、7、64、
+1024 层。`wasm-tools 1.263.0` 的 WIT/Core/Component gate 接受 64 层。
+Rust/Wasmtime `50.0.0` pending、ready、completion-error gate 均观察到
+`[111,222]`、两次 resource create/drop、一次 stream drop、一次 future drop
+和 `table-empty=true`。更高层数的外部工具链边界尚未测量。
+
+验证 gates:
+
+- `bash examples/p3-runtime/test_do_record_resource_stream_nested_deep_probe_lowering.sh`
+- `bash examples/p3-runtime/test_rust_record_resource_stream_nested_deep_probe.sh`
+- `zig test src/build/p3_async_manifest.zig`
+- `zig test src/build/codegen_component_record_stream.zig`
+
+Branched paths、单路径多个 owned leaves、borrowed/list/variant resource
+fields 和未登记 descriptors 仍在 WAT 前 fail-closed。既有 fixed nested
+producer route 继续只接受它原有的一层形状。
 
 ## 2026-12-12 G6.2 generic producer recursive lowering
 
@@ -2628,7 +2657,11 @@ bash examples/p3-runtime/test_rust_record_resource_stream_nested_five_level_prob
 
 bash examples/p3-runtime/test_do_record_resource_stream_nested_six_level_probe_lowering.sh
 bash examples/p3-runtime/test_rust_record_resource_stream_nested_six_level_probe.sh
-  → six-level nested own<ticket> path, recursive WIT/decode/release, two resource drops across pending/ready/error, table-empty=true
+  → six-level nested own<ticket> path, descriptor-driven WIT/decode/release, two resource drops across pending/ready/error, table-empty=true
+
+bash examples/p3-runtime/test_do_record_resource_stream_nested_deep_probe_lowering.sh
+bash examples/p3-runtime/test_rust_record_resource_stream_nested_deep_probe.sh
+  → 64-wrapper single-chain path, 63 flat segments, one handle slot/drop import, pending/ready/error lifecycle, table-empty=true
 
 bash examples/p3-runtime/test_do_record_resource_stream_multiple_nested_probe_lowering.sh
 bash examples/p3-runtime/test_rust_record_resource_stream_multiple_nested_probe.sh
@@ -2723,14 +2756,14 @@ Bun regression refresh (2026-08-06)
 
 | 类 | 项 |
 | --- | --- |
-| blocked | G6.2 general producer-lease/borrowed-resource/list extensions; path-sensitive `StreamWriter<T>` lease semantic foundation is done (branch/loop joins, defer, transfer, write, finalization, exit diagnostics 405-410); 06.2→G6.2 (multi-owned consumer, multiple nested paths, one-/two-/three-/four-/five-/six-level nested resource consumer, descriptor-bounded single-read list-owned resource stream, bounded scalar producer, fixed/parameterized `u64` countdown producer, parameterized helper including seven forwarding hops and typed-parameter reorder, helper-mediated lease, branch-selected close/abort terminal, descriptor-bounded StreamMirror, private resource Result cancellation, pinned HTTP payload cancellation pending/immediate-`Ok`/immediate-`DnsTimeout` plus bounded immediate `DNS-error` optional-string (`Some`/`None`) lowering/runtime cleanup, and fixed three-owned-field `ResourceTriple` compiler admission done; private D2 `descriptor.get-type`/`descriptor.sync`/`descriptor.get-flags`/`descriptor.stat`/`descriptor.sync-data`/`descriptor.metadata-hash`/`descriptor.metadata-hash-at`/`descriptor.stat-at`/`descriptor.open-at`/`descriptor.set-size` slices are closed; empty payload strings, other payload-bearing immediate errors, eighth forwarding hop, seventh nested level, and general resource/list/filesystem shapes remain pending) |
+| blocked | G6.2 general producer-lease/borrowed-resource/list extensions, with the path-sensitive `StreamWriter<T>` lease semantic foundation done (branch/loop joins, defer, transfer, write, finalization, exit diagnostics 405-410). 06.2→G6.2 (multi-owned consumer, multiple nested paths, arbitrary-finite-depth single-chain nested resource reader, descriptor-bounded single-read list-owned resource stream, bounded scalar producer, fixed/parameterized `u64` countdown producer, parameterized helper including seven forwarding hops and typed-parameter reorder, helper-mediated lease, branch-selected close/abort terminal, descriptor-bounded StreamMirror, private resource Result cancellation, pinned HTTP payload cancellation pending/immediate-`Ok`/immediate-`DnsTimeout` plus bounded immediate `DNS-error` optional-string (`Some`/`None`) lowering/runtime cleanup, and fixed three-owned-field `ResourceTriple` compiler admission done). Private D2 `descriptor.get-type`/`descriptor.sync`/`descriptor.get-flags`/`descriptor.stat`/`descriptor.sync-data`/`descriptor.metadata-hash`/`descriptor.metadata-hash-at`/`descriptor.stat-at`/`descriptor.open-at`/`descriptor.set-size` slices are closed. Empty payload strings, other payload-bearing immediate errors, eighth forwarding hop, branched or multi-owned-leaf nested paths, and general resource/list/filesystem shapes remain pending. |
 | pending | P2 左侧反推泛型 (默认不放开); skip 16/96/118 |
 | deferred | GC runtime migration (replace the current ARC transition implementation), ownership IR、真 host I/O、JSON 扩展、LSP/fmt、wasm emitter 等 (见该文件 §3) |
 
 ## 下一步
 
 1. 发布候选维护 (回归 / 文档漂移 / 独立小修)。
-2. 推进 G6.2 后续 gates；generic consumer、多个顶层 nested paths、一-/两层/三层/四层/五层/六层 nested resource、descriptor-bounded single-read list-owned resource stream、bounded scalar producer、固定/参数化 `u64` countdown producer、参数化 helper（含七跳 forwarding 与 typed-parameter reorder）、受限 helper-mediated lease、branch-selected terminal、固定 read-directory、StreamMirror、private resource Result cancellation、HTTP payload cancellation、pinned negative gates、ownership invariant 复核与固定三字段 `ResourceTriple` compiler admission 均已闭环；一般 producer lease、通用 list、borrowed/variant、第八跳 forwarding、第七层或更一般 nested resource fields 与更广泛 async method 仍需独立设计/批准和验证，不绕过剩余边界扩 codegen。
+2. 推进 G6.2 后续 gates；generic consumer、多个顶层 nested paths、任意有限深度单链 nested resource reader、descriptor-bounded single-read list-owned resource stream、bounded scalar producer、固定/参数化 `u64` countdown producer、参数化 helper（含七跳 forwarding 与 typed-parameter reorder）、受限 helper-mediated lease、branch-selected terminal、固定 read-directory、StreamMirror、private resource Result cancellation、HTTP payload cancellation、pinned negative gates、ownership invariant 复核与固定三字段 `ResourceTriple` compiler admission 均已闭环；一般 producer lease、通用 list、borrowed/variant、第八跳 forwarding、分支或单路径多 owned-leaf nested shapes 与更广泛 async method 仍需独立设计/批准和验证，不绕过剩余边界扩 codegen。
 3. 可选授权项见 `doc/pending_blocked.md` 与 README「下一阶段计划」。
 
 ### 2026-08-20 G5c A gate: fixed WASI random `list<u8>` GC lift

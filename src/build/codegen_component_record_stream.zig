@@ -141,13 +141,13 @@ fn emit_record_stream_wit(allocator: std.mem.Allocator, plan: RecordStreamSource
             \\  use types.{{error-code}};
             \\{[resources]s}{[nested]s}  record {[record]s} {{
             \\
-            , .{
-                .package = plan.descriptor.wit.package,
-                .interface = interface_name,
-                .resources = resource_declarations,
-                .nested = nested_declarations,
-                .record = record_name,
-            });
+        , .{
+            .package = plan.descriptor.wit.package,
+            .interface = interface_name,
+            .resources = resource_declarations,
+            .nested = nested_declarations,
+            .record = record_name,
+        });
         try append_wit_record_fields(allocator, &wit, layout);
         try generated_text.append_fmt_block(allocator, &wit, 0,
             \\  }}
@@ -165,13 +165,13 @@ fn emit_record_stream_wit(allocator: std.mem.Allocator, plan: RecordStreamSource
             \\  export probe;
             \\}}
             \\
-            , .{
-                .operation = wit_name_borrowed(plan.descriptor.wit.operation),
-                .record = record_name,
-                .export_name = export_name,
-                .world = world_name,
-                .interface = interface_name,
-            });
+        , .{
+            .operation = wit_name_borrowed(plan.descriptor.wit.operation),
+            .record = record_name,
+            .export_name = export_name,
+            .world = world_name,
+            .interface = interface_name,
+        });
         return wit.toOwnedSlice(allocator);
     }
     try generated_text.append_fmt_block(allocator, &wit, 0,
@@ -180,10 +180,10 @@ fn emit_record_stream_wit(allocator: std.mem.Allocator, plan: RecordStreamSource
         \\interface types {{
         \\  record {[record]s} {{
         \\
-        , .{
-            .package = plan.descriptor.wit.package,
-            .record = record_name,
-        });
+    , .{
+        .package = plan.descriptor.wit.package,
+        .record = record_name,
+    });
     for (layout.source_fields) |field| {
         const field_name = try wit_name(allocator, field.name);
         defer allocator.free(field_name);
@@ -213,13 +213,13 @@ fn emit_record_stream_wit(allocator: std.mem.Allocator, plan: RecordStreamSource
         \\  export probe;
         \\}}
         \\
-        , .{
-            .interface = interface_name,
-            .record = record_name,
-            .operation = wit_name_borrowed(plan.descriptor.wit.operation),
-            .export_name = export_name,
-            .world = world_name,
-        });
+    , .{
+        .interface = interface_name,
+        .record = record_name,
+        .operation = wit_name_borrowed(plan.descriptor.wit.operation),
+        .export_name = export_name,
+        .world = world_name,
+    });
     return wit.toOwnedSlice(allocator);
 }
 
@@ -258,10 +258,7 @@ fn record_owned_size(layout: p3_async_manifest.RecordLayout) !u32 {
 }
 
 fn owned_field_size(layout: p3_async_manifest.RecordLayout, field: p3_async_manifest.RecordSourceField) !u32 {
-    if (field.nested_fields.len != 0) {
-        if (field.nested_fields.len != 1) return error.UnsupportedP3RecordStreamComponent;
-        return nested_owned_size(layout, field.nested_fields[0]);
-    }
+    if (field.nested_path != null) return 4;
     if (field.ownership == .own) return 4;
     if (std.mem.eql(u8, field.source_type, "string")) return 8;
     if (field.storage.len != 1) return error.UnsupportedP3RecordStreamComponent;
@@ -269,23 +266,12 @@ fn owned_field_size(layout: p3_async_manifest.RecordLayout, field: p3_async_mani
     return if (std.mem.eql(u8, core_type, "i64") or std.mem.eql(u8, core_type, "f64")) 8 else 4;
 }
 
-fn nested_owned_size(layout: p3_async_manifest.RecordLayout, field: p3_async_manifest.RecordNestedField) !u32 {
-    if (field.nested_fields.len != 0) {
-        if (field.nested_fields.len != 1) return error.UnsupportedP3RecordStreamComponent;
-        return nested_owned_size(layout, field.nested_fields[0]);
-    }
-    if (field.ownership != .own or field.storage.len != 1 or field.resource == null) return error.UnsupportedP3RecordStreamComponent;
-    return 4;
-}
-
 fn build_record_field_markers(allocator: std.mem.Allocator, layout: p3_async_manifest.RecordLayout) ![]u8 {
     var out = std.ArrayList(u8).empty;
     errdefer out.deinit(allocator);
     for (layout.source_fields) |field| {
-        if (field.nested_fields.len != 0) {
-            for (field.nested_fields) |nested| {
-                try append_nested_field_markers(allocator, &out, layout, nested);
-            }
+        if (field.nested_path) |path| {
+            try append_nested_field_markers(allocator, &out, layout, path.leaf);
             continue;
         }
         if (field.ownership == .own) {
@@ -301,11 +287,11 @@ fn build_record_field_markers(allocator: std.mem.Allocator, layout: p3_async_man
                 \\;; [record-field-{[field]s}-ptr-offset] {[ptr]d}
                 \\;; [record-field-{[field]s}-len-offset] {[len]d}
                 \\
-                , .{
-                    .field = field.name,
-                    .ptr = ptr_offset,
-                    .len = len_offset,
-                });
+            , .{
+                .field = field.name,
+                .ptr = ptr_offset,
+                .len = len_offset,
+            });
         }
     }
     return out.toOwnedSlice(allocator);
@@ -315,23 +301,18 @@ fn append_nested_field_markers(
     allocator: std.mem.Allocator,
     out: *std.ArrayList(u8),
     layout: p3_async_manifest.RecordLayout,
-    field: p3_async_manifest.RecordNestedField,
+    field: p3_async_manifest.RecordNestedOwnedLeaf,
 ) !void {
-    if (field.nested_fields.len != 0) {
-        if (field.nested_fields.len != 1) return error.UnsupportedP3RecordStreamComponent;
-        return append_nested_field_markers(allocator, out, layout, field.nested_fields[0]);
-    }
-    if (field.ownership != .own or field.storage.len != 1 or field.resource == null) return error.UnsupportedP3RecordStreamComponent;
-    const offset = storage_offset(layout, field.storage[0]) orelse return error.UnsupportedP3RecordStreamComponent;
+    const offset = storage_offset(layout, field.storage_name) orelse return error.UnsupportedP3RecordStreamComponent;
     try generated_text.append_fmt_block(allocator, out, 4,
         \\;; [record-resource-field-{[resource]s}]
         \\;; [record-field-{[field]s}-offset] {[offset]d}
         \\
-        , .{
-            .resource = field.resource.?,
-            .field = field.name,
-            .offset = offset,
-        });
+    , .{
+        .resource = field.resource,
+        .field = field.name,
+        .offset = offset,
+    });
 }
 
 fn build_record_decode_body(allocator: std.mem.Allocator, layout: p3_async_manifest.RecordLayout, record_area_offset: u32, owned_area_offset: u32, record_active_offset: u32) ![]u8 {
@@ -339,10 +320,8 @@ fn build_record_decode_body(allocator: std.mem.Allocator, layout: p3_async_manif
     errdefer out.deinit(allocator);
     var owned_cursor: u32 = 0;
     for (layout.source_fields) |field| {
-        if (field.nested_fields.len != 0) {
-            for (field.nested_fields) |nested| {
-                try append_nested_decode_body(allocator, &out, layout, nested, record_area_offset, owned_area_offset, record_active_offset, &owned_cursor);
-            }
+        if (field.nested_path) |path| {
+            try append_nested_decode_body(allocator, &out, layout, path.leaf, record_area_offset, owned_area_offset, record_active_offset, &owned_cursor);
             continue;
         }
         if (field.ownership == .own) {
@@ -366,13 +345,13 @@ fn build_record_decode_body(allocator: std.mem.Allocator, layout: p3_async_manif
                 \\i32.const 1
                 \\i32.store
                 \\
-                , .{
-                    .field = field.name,
-                    .owned_offset = owned_area_offset + owned_cursor,
-                    .record_area = record_area_offset,
-                    .field_offset = offset,
-                    .active_offset = record_active_offset,
-                });
+            , .{
+                .field = field.name,
+                .owned_offset = owned_area_offset + owned_cursor,
+                .record_area = record_area_offset,
+                .field_offset = offset,
+                .active_offset = record_active_offset,
+            });
             owned_cursor += try owned_field_size(layout, field);
         } else if (std.mem.eql(u8, field.source_type, "string")) {
             if (field.storage.len != 2) return error.UnsupportedP3RecordStreamComponent;
@@ -398,13 +377,13 @@ fn build_record_decode_body(allocator: std.mem.Allocator, layout: p3_async_manif
                 \\call $copy-text
                 \\i32.store
                 \\
-                , .{
-                    .field = field.name,
-                    .owned_offset = owned_area_offset + owned_cursor,
-                    .record_area = record_area_offset,
-                    .ptr_offset = ptr_offset,
-                    .len_offset = len_offset,
-                });
+            , .{
+                .field = field.name,
+                .owned_offset = owned_area_offset + owned_cursor,
+                .record_area = record_area_offset,
+                .ptr_offset = ptr_offset,
+                .len_offset = len_offset,
+            });
             owned_cursor += try owned_field_size(layout, field);
         } else {
             if (field.storage.len != 1) return error.UnsupportedP3RecordStreamComponent;
@@ -426,14 +405,14 @@ fn build_record_decode_body(allocator: std.mem.Allocator, layout: p3_async_manif
                 \\{[load]s}
                 \\{[store]s}
                 \\
-                , .{
-                    .field = field.name,
-                    .owned_offset = owned_area_offset + owned_cursor,
-                    .record_area = record_area_offset,
-                    .field_offset = offset,
-                    .load = load,
-                    .store = store,
-                });
+            , .{
+                .field = field.name,
+                .owned_offset = owned_area_offset + owned_cursor,
+                .record_area = record_area_offset,
+                .field_offset = offset,
+                .load = load,
+                .store = store,
+            });
             owned_cursor += try owned_field_size(layout, field);
         }
     }
@@ -444,18 +423,13 @@ fn append_nested_decode_body(
     allocator: std.mem.Allocator,
     out: *std.ArrayList(u8),
     layout: p3_async_manifest.RecordLayout,
-    field: p3_async_manifest.RecordNestedField,
+    field: p3_async_manifest.RecordNestedOwnedLeaf,
     record_area_offset: u32,
     owned_area_offset: u32,
     record_active_offset: u32,
     owned_cursor: *u32,
 ) !void {
-    if (field.nested_fields.len != 0) {
-        if (field.nested_fields.len != 1) return error.UnsupportedP3RecordStreamComponent;
-        return append_nested_decode_body(allocator, out, layout, field.nested_fields[0], record_area_offset, owned_area_offset, record_active_offset, owned_cursor);
-    }
-    if (field.ownership != .own or field.storage.len != 1 or field.resource == null) return error.UnsupportedP3RecordStreamComponent;
-    const offset = storage_offset(layout, field.storage[0]) orelse return error.UnsupportedP3RecordStreamComponent;
+    const offset = storage_offset(layout, field.storage_name) orelse return error.UnsupportedP3RecordStreamComponent;
     try generated_text.append_fmt_block(allocator, out, 4,
         \\;; nested owned resource field {[field]s}
         \\;; [record-resource-field-{[resource]s}]
@@ -475,28 +449,20 @@ fn append_nested_decode_body(
         \\i32.const 1
         \\i32.store
         \\
-        , .{
-            .field = field.name,
-            .resource = field.resource.?,
-            .owned_offset = owned_area_offset + owned_cursor.*,
-            .record_area = record_area_offset,
-            .field_offset = offset,
-            .active_offset = record_active_offset,
-        });
+    , .{
+        .field = field.name,
+        .resource = field.resource,
+        .owned_offset = owned_area_offset + owned_cursor.*,
+        .record_area = record_area_offset,
+        .field_offset = offset,
+        .active_offset = record_active_offset,
+    });
     owned_cursor.* += 4;
 }
 
 fn has_owned_resource_field(layout: p3_async_manifest.RecordLayout) bool {
     for (layout.source_fields) |field| {
-        if (field.ownership == .own) return true;
-        if (has_nested_owned_resource(field.nested_fields)) return true;
-    }
-    return false;
-}
-
-fn has_nested_owned_resource(fields: []const p3_async_manifest.RecordNestedField) bool {
-    for (fields) |field| {
-        if (field.ownership == .own or has_nested_owned_resource(field.nested_fields)) return true;
+        if (field.ownership == .own or field.nested_path != null) return true;
     }
     return false;
 }
@@ -509,8 +475,8 @@ fn build_wit_resource_declarations(allocator: std.mem.Allocator, layout: p3_asyn
     for (layout.source_fields) |field| {
         if (field.ownership == .own) {
             try append_wit_resource_declaration(allocator, &out, &seen, field.resource orelse return error.UnsupportedP3RecordStreamComponent);
-        } else {
-            try append_nested_wit_resources(allocator, &out, &seen, field.nested_fields);
+        } else if (field.nested_path) |path| {
+            try append_wit_resource_declaration(allocator, &out, &seen, path.leaf.resource);
         }
     }
     try out.appendSlice(allocator, "\n");
@@ -532,85 +498,63 @@ fn append_wit_resource_declaration(
     try append_fmt(allocator, out, "  resource {[name]s} {{}}\n", .{ .name = resource_name });
 }
 
-fn append_nested_wit_resources(
-    allocator: std.mem.Allocator,
-    out: *std.ArrayList(u8),
-    seen: *std.ArrayList([]const u8),
-    fields: []const p3_async_manifest.RecordNestedField,
-) !void {
-    for (fields) |field| {
-        if (field.nested_fields.len != 0) {
-            if (field.nested_fields.len != 1) return error.UnsupportedP3RecordStreamComponent;
-            try append_nested_wit_resources(allocator, out, seen, field.nested_fields);
-        } else if (field.ownership == .own) {
-            try append_wit_resource_declaration(allocator, out, seen, field.resource orelse return error.UnsupportedP3RecordStreamComponent);
-        } else {
-            return error.UnsupportedP3RecordStreamComponent;
-        }
-    }
-}
-
 fn nested_resource_name(field: p3_async_manifest.RecordSourceField) ?[]const u8 {
-    if (field.nested_fields.len != 1) return null;
-    return nested_resource_name_from_fields(field.nested_fields);
-}
-
-fn nested_resource_name_from_fields(fields: []const p3_async_manifest.RecordNestedField) ?[]const u8 {
-    if (fields.len != 1) return null;
-    const field = fields[0];
-    if (field.nested_fields.len != 0) return nested_resource_name_from_fields(field.nested_fields);
-    return if (field.ownership == .own) field.resource else null;
+    return if (field.nested_path) |path| path.leaf.resource else null;
 }
 
 fn build_nested_wit_record_declarations(allocator: std.mem.Allocator, layout: p3_async_manifest.RecordLayout) ![]u8 {
     var out = std.ArrayList(u8).empty;
     errdefer out.deinit(allocator);
     for (layout.source_fields) |field| {
-        if (field.nested_fields.len == 0) continue;
-        try append_nested_wit_record_declaration(allocator, &out, field.source_type, field.nested_fields);
+        if (field.nested_path) |path| {
+            try append_nested_wit_record_declarations(allocator, &out, field.source_type, path);
+        }
     }
     return out.toOwnedSlice(allocator);
 }
 
-fn append_nested_wit_record_declaration(
+fn append_nested_wit_record_declarations(
     allocator: std.mem.Allocator,
     out: *std.ArrayList(u8),
-    record_source_type: []const u8,
-    fields: []const p3_async_manifest.RecordNestedField,
+    root_source_type: []const u8,
+    path: p3_async_manifest.RecordNestedOwnedPath,
 ) !void {
-    for (fields) |field| {
-        if (field.nested_fields.len != 0) {
-            if (field.nested_fields.len != 1) return error.UnsupportedP3RecordStreamComponent;
-            try append_nested_wit_record_declaration(allocator, out, field.source_type, field.nested_fields);
-        }
-    }
-    const record_name = try wit_name(allocator, record_source_type);
-    defer allocator.free(record_name);
-    try append_fmt(allocator, out, "  record {[name]s} {{\n", .{ .name = record_name });
-    for (fields) |field| {
-        const field_name = try wit_name(allocator, field.name);
-        defer allocator.free(field_name);
-        if (field.nested_fields.len != 0) {
-            if (field.nested_fields.len != 1) return error.UnsupportedP3RecordStreamComponent;
-            const nested_name = try wit_name(allocator, field.source_type);
-            defer allocator.free(nested_name);
-            try append_fmt(allocator, out, "    {[field]s}: {[nested]s},\n", .{ .field = field_name, .nested = nested_name });
-        } else if (field.ownership == .own) {
-            const resource_name = try wit_name(allocator, field.resource orelse return error.UnsupportedP3RecordStreamComponent);
+    var record_index = path.segments.len;
+    while (true) {
+        const record_source_type = if (record_index == 0)
+            root_source_type
+        else
+            path.segments[record_index - 1].source_type;
+        const record_name = try wit_name(allocator, record_source_type);
+        defer allocator.free(record_name);
+        try append_fmt(allocator, out, "  record {[name]s} {{\n", .{ .name = record_name });
+
+        if (record_index == path.segments.len) {
+            const field_name = try wit_name(allocator, path.leaf.name);
+            defer allocator.free(field_name);
+            const resource_name = try wit_name(allocator, path.leaf.resource);
             defer allocator.free(resource_name);
             try append_fmt(allocator, out, "    {[field]s}: own<{[resource]s}>,\n", .{ .field = field_name, .resource = resource_name });
         } else {
-            return error.UnsupportedP3RecordStreamComponent;
+            const segment = path.segments[record_index];
+            const field_name = try wit_name(allocator, segment.name);
+            defer allocator.free(field_name);
+            const nested_name = try wit_name(allocator, segment.source_type);
+            defer allocator.free(nested_name);
+            try append_fmt(allocator, out, "    {[field]s}: {[nested]s},\n", .{ .field = field_name, .nested = nested_name });
         }
+        try out.appendSlice(allocator, "  }\n");
+
+        if (record_index == 0) break;
+        record_index -= 1;
     }
-    try out.appendSlice(allocator, "  }\n");
 }
 
 fn append_wit_record_fields(allocator: std.mem.Allocator, out: *std.ArrayList(u8), layout: p3_async_manifest.RecordLayout) !void {
     for (layout.source_fields) |field| {
         const field_name = try wit_name(allocator, field.name);
         defer allocator.free(field_name);
-        if (field.nested_fields.len != 0) {
+        if (field.nested_path != null) {
             const nested_name = try wit_name(allocator, field.source_type);
             defer allocator.free(nested_name);
             try append_fmt(allocator, out, "    {[field]s}: {[nested]s},\n", .{ .field = field_name, .nested = nested_name });
@@ -632,8 +576,8 @@ fn build_resource_drop_imports(allocator: std.mem.Allocator, layout: p3_async_ma
     for (layout.source_fields) |field| {
         if (field.ownership == .own) {
             try append_resource_drop_import(allocator, &out, &seen, module, field.resource orelse return error.UnsupportedP3RecordStreamComponent, field.drop_import orelse return error.UnsupportedP3RecordStreamComponent);
-        } else {
-            try append_nested_resource_drop_imports(allocator, &out, &seen, module, field.nested_fields);
+        } else if (field.nested_path) |path| {
+            try append_resource_drop_import(allocator, &out, &seen, module, path.leaf.resource, path.leaf.drop_import);
         }
     }
     return out.toOwnedSlice(allocator);
@@ -661,25 +605,6 @@ fn append_resource_drop_import(
     try append_fmt(allocator, out, "    (import \"{[module]s}\" \"{[drop_import]s}\" (func $resource-drop-{[resource]s} (type $resource-drop)))\n", .{ .module = module, .drop_import = drop_import, .resource = resource_name });
 }
 
-fn append_nested_resource_drop_imports(
-    allocator: std.mem.Allocator,
-    out: *std.ArrayList(u8),
-    seen: *std.ArrayList(ResourceDropKey),
-    module: []const u8,
-    fields: []const p3_async_manifest.RecordNestedField,
-) !void {
-    for (fields) |field| {
-        if (field.nested_fields.len != 0) {
-            if (field.nested_fields.len != 1) return error.UnsupportedP3RecordStreamComponent;
-            try append_nested_resource_drop_imports(allocator, out, seen, module, field.nested_fields);
-        } else if (field.ownership == .own) {
-            try append_resource_drop_import(allocator, out, seen, module, field.resource orelse return error.UnsupportedP3RecordStreamComponent, field.drop_import orelse return error.UnsupportedP3RecordStreamComponent);
-        } else {
-            return error.UnsupportedP3RecordStreamComponent;
-        }
-    }
-}
-
 fn build_record_resource_release_body(allocator: std.mem.Allocator, layout: p3_async_manifest.RecordLayout, owned_area_offset: u32, record_active_offset: u32) ![]u8 {
     var out = std.ArrayList(u8).empty;
     errdefer out.deinit(allocator);
@@ -694,13 +619,11 @@ fn build_record_resource_release_body(allocator: std.mem.Allocator, layout: p3_a
         \\if
         \\else
         \\
-        , .{ .active_offset = record_active_offset });
+    , .{ .active_offset = record_active_offset });
     var owned_cursor: u32 = 0;
     for (layout.source_fields) |field| {
-        if (field.nested_fields.len != 0) {
-            for (field.nested_fields) |nested| {
-                try append_nested_resource_release(allocator, &out, nested, owned_area_offset, &owned_cursor);
-            }
+        if (field.nested_path) |path| {
+            try append_nested_resource_release(allocator, &out, path.leaf, owned_area_offset, &owned_cursor);
             continue;
         }
         if (field.ownership == .own) {
@@ -720,23 +643,18 @@ fn build_record_resource_release_body(allocator: std.mem.Allocator, layout: p3_a
         \\  i32.store
         \\end
         \\
-        , .{ .active_offset = record_active_offset });
+    , .{ .active_offset = record_active_offset });
     return out.toOwnedSlice(allocator);
 }
 
 fn append_nested_resource_release(
     allocator: std.mem.Allocator,
     out: *std.ArrayList(u8),
-    field: p3_async_manifest.RecordNestedField,
+    field: p3_async_manifest.RecordNestedOwnedLeaf,
     owned_area_offset: u32,
     owned_cursor: *u32,
 ) !void {
-    if (field.nested_fields.len != 0) {
-        if (field.nested_fields.len != 1) return error.UnsupportedP3RecordStreamComponent;
-        return append_nested_resource_release(allocator, out, field.nested_fields[0], owned_area_offset, owned_cursor);
-    }
-    if (field.ownership != .own or field.storage.len != 1 or field.resource == null) return error.UnsupportedP3RecordStreamComponent;
-    try append_resource_release(allocator, out, field.resource.?, owned_area_offset + owned_cursor.*);
+    try append_resource_release(allocator, out, field.resource, owned_area_offset + owned_cursor.*);
     owned_cursor.* += 4;
 }
 
@@ -770,7 +688,7 @@ fn append_resource_release(
         \\  i32.store
         \\end
         \\
-        , .{ .resource = resource_name, .offset = offset });
+    , .{ .resource = resource_name, .offset = offset });
 }
 
 fn storage_offset(layout: p3_async_manifest.RecordLayout, name: []const u8) ?u32 {
@@ -2377,6 +2295,88 @@ test "generic record stream emitter emits multiple nested owned resource paths" 
     try std.testing.expect(std.mem.indexOf(u8, wit, "record right-entry") != null);
     try std.testing.expect(std.mem.indexOf(u8, wit, "left: left-entry") != null);
     try std.testing.expect(std.mem.indexOf(u8, wit, "right: right-entry") != null);
+}
+
+test "generic record stream flat emitter handles a 64-wrapper owned resource path" {
+    const allocator = std.testing.allocator;
+    const segments = try allocator.alloc(p3_async_manifest.RecordNestedPathSegment, 63);
+    var initialized_segments: usize = 0;
+    defer {
+        for (segments[0..initialized_segments]) |segment| {
+            allocator.free(segment.name);
+            allocator.free(segment.source_type);
+        }
+        allocator.free(segments);
+    }
+    for (segments, 0..) |*segment, index| {
+        const level = index + 1;
+        const name = try std.fmt.allocPrint(allocator, "level-{d}", .{level});
+        const source_type = std.fmt.allocPrint(allocator, "level-{d}-entry", .{level}) catch |err| {
+            allocator.free(name);
+            return err;
+        };
+        segment.* = .{
+            .name = name,
+            .source_type = source_type,
+        };
+        initialized_segments += 1;
+    }
+
+    const source_fields = [_]p3_async_manifest.RecordSourceField{.{
+        .name = "inner",
+        .source_type = "inner-entry",
+        .storage = &.{},
+        .nested_path = .{
+            .segments = segments,
+            .leaf = .{
+                .name = "ticket",
+                .source_type = "ticket",
+                .storage_name = "ticket",
+                .resource = "ticket",
+                .drop_import = "[resource-drop]ticket",
+            },
+        },
+    }};
+    const fields = [_]p3_async_manifest.RecordField{.{ .name = "ticket", .core_type = "i32", .offset = 0 }};
+    const layout = p3_async_manifest.RecordLayout{
+        .name = "resource-entry",
+        .byte_size = 4,
+        .alignment = 4,
+        .fields = &fields,
+        .source_fields = &source_fields,
+    };
+
+    try std.testing.expectEqual(@as(u32, 4), try record_owned_size(layout));
+
+    const markers = try build_record_field_markers(allocator, layout);
+    defer allocator.free(markers);
+    try std.testing.expectEqual(@as(usize, 1), count_substring(markers, "[record-resource-field-ticket]"));
+
+    const decode = try build_record_decode_body(allocator, layout, 64, 80, 16);
+    defer allocator.free(decode);
+    try std.testing.expectEqual(@as(usize, 1), count_substring(decode, ";; nested owned resource field ticket"));
+
+    const resource_imports = try build_resource_drop_imports(allocator, layout, "source");
+    defer allocator.free(resource_imports);
+    try std.testing.expectEqual(@as(usize, 1), count_substring(resource_imports, "(import "));
+
+    const release = try build_record_resource_release_body(allocator, layout, 80, 16);
+    defer allocator.free(release);
+    try std.testing.expectEqual(@as(usize, 1), count_substring(release, "[record-resource-release-ticket]"));
+
+    const resources = try build_wit_resource_declarations(allocator, layout);
+    defer allocator.free(resources);
+    try std.testing.expectEqual(@as(usize, 1), count_substring(resources, "resource ticket {}"));
+
+    const declarations = try build_nested_wit_record_declarations(allocator, layout);
+    defer allocator.free(declarations);
+    try std.testing.expectEqual(@as(usize, 64), count_substring(declarations, "  record "));
+    const deepest_index = std.mem.indexOf(u8, declarations, "  record level-63-entry {") orelse return error.TestUnexpectedResult;
+    const first_index = std.mem.indexOf(u8, declarations, "  record level-1-entry {") orelse return error.TestUnexpectedResult;
+    const root_index = std.mem.indexOf(u8, declarations, "  record inner-entry {") orelse return error.TestUnexpectedResult;
+    try std.testing.expect(deepest_index < first_index);
+    try std.testing.expect(first_index < root_index);
+    try std.testing.expect(std.mem.indexOf(u8, declarations[deepest_index..], "ticket: own<ticket>") != null);
 }
 
 fn count_substring(haystack: []const u8, needle: []const u8) usize {

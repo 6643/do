@@ -31,6 +31,8 @@ const SOURCE_NESTED_FIVE_INSTANCE: &str =
 const PROBE_NESTED_FIVE_INSTANCE: &str = "do:record-resource-stream-nested-five-level/probe@0.1.0";
 const SOURCE_NESTED_SIX_INSTANCE: &str = "do:record-resource-stream-nested-six-level/source@0.1.0";
 const PROBE_NESTED_SIX_INSTANCE: &str = "do:record-resource-stream-nested-six-level/probe@0.1.0";
+const SOURCE_NESTED_DEEP_INSTANCE: &str = "do:record-resource-stream-nested-deep/source@0.1.0";
+const PROBE_NESTED_DEEP_INSTANCE: &str = "do:record-resource-stream-nested-deep/probe@0.1.0";
 const SOURCE_MULTIPLE_NESTED_INSTANCE: &str =
     "do:record-resource-stream-multiple-nested/source@0.1.0";
 const PROBE_MULTIPLE_NESTED_INSTANCE: &str =
@@ -273,6 +275,526 @@ struct InnerEntryNestedSix {
 #[component(record)]
 struct ResourceEntryNestedSix {
     inner: InnerEntryNestedSix,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level63EntryNestedDeep {
+    ticket: Resource<Ticket>,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level62EntryNestedDeep {
+    level63: Level63EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level61EntryNestedDeep {
+    level62: Level62EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level60EntryNestedDeep {
+    level61: Level61EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level59EntryNestedDeep {
+    level60: Level60EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level58EntryNestedDeep {
+    level59: Level59EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level57EntryNestedDeep {
+    level58: Level58EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level56EntryNestedDeep {
+    level57: Level57EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level55EntryNestedDeep {
+    level56: Level56EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level54EntryNestedDeep {
+    level55: Level55EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level53EntryNestedDeep {
+    level54: Level54EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level52EntryNestedDeep {
+    level53: Level53EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level51EntryNestedDeep {
+    level52: Level52EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level50EntryNestedDeep {
+    level51: Level51EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level49EntryNestedDeep {
+    level50: Level50EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level48EntryNestedDeep {
+    level49: Level49EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level47EntryNestedDeep {
+    level48: Level48EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level46EntryNestedDeep {
+    level47: Level47EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level45EntryNestedDeep {
+    level46: Level46EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level44EntryNestedDeep {
+    level45: Level45EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level43EntryNestedDeep {
+    level44: Level44EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level42EntryNestedDeep {
+    level43: Level43EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level41EntryNestedDeep {
+    level42: Level42EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level40EntryNestedDeep {
+    level41: Level41EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level39EntryNestedDeep {
+    level40: Level40EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level38EntryNestedDeep {
+    level39: Level39EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level37EntryNestedDeep {
+    level38: Level38EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level36EntryNestedDeep {
+    level37: Level37EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level35EntryNestedDeep {
+    level36: Level36EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level34EntryNestedDeep {
+    level35: Level35EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level33EntryNestedDeep {
+    level34: Level34EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level32EntryNestedDeep {
+    level33: Level33EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level31EntryNestedDeep {
+    level32: Level32EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level30EntryNestedDeep {
+    level31: Level31EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level29EntryNestedDeep {
+    level30: Level30EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level28EntryNestedDeep {
+    level29: Level29EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level27EntryNestedDeep {
+    level28: Level28EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level26EntryNestedDeep {
+    level27: Level27EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level25EntryNestedDeep {
+    level26: Level26EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level24EntryNestedDeep {
+    level25: Level25EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level23EntryNestedDeep {
+    level24: Level24EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level22EntryNestedDeep {
+    level23: Level23EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level21EntryNestedDeep {
+    level22: Level22EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level20EntryNestedDeep {
+    level21: Level21EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level19EntryNestedDeep {
+    level20: Level20EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level18EntryNestedDeep {
+    level19: Level19EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level17EntryNestedDeep {
+    level18: Level18EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level16EntryNestedDeep {
+    level17: Level17EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level15EntryNestedDeep {
+    level16: Level16EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level14EntryNestedDeep {
+    level15: Level15EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level13EntryNestedDeep {
+    level14: Level14EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level12EntryNestedDeep {
+    level13: Level13EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level11EntryNestedDeep {
+    level12: Level12EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level10EntryNestedDeep {
+    level11: Level11EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level9EntryNestedDeep {
+    level10: Level10EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level8EntryNestedDeep {
+    level9: Level9EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level7EntryNestedDeep {
+    level8: Level8EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level6EntryNestedDeep {
+    level7: Level7EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level5EntryNestedDeep {
+    level6: Level6EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level4EntryNestedDeep {
+    level5: Level5EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level3EntryNestedDeep {
+    level4: Level4EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level2EntryNestedDeep {
+    level3: Level3EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct Level1EntryNestedDeep {
+    level2: Level2EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct InnerEntryNestedDeep {
+    level1: Level1EntryNestedDeep,
+}
+
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+struct ResourceEntryNestedDeep {
+    inner: InnerEntryNestedDeep,
 }
 
 #[derive(
@@ -894,6 +1416,131 @@ impl Drop for ProbeStreamNestedSix {
     }
 }
 
+struct ProbeStreamNestedDeep {
+    stats: Arc<Mutex<Stats>>,
+    entries: VecDeque<u32>,
+}
+
+impl StreamProducer<State> for ProbeStreamNestedDeep {
+    type Item = ResourceEntryNestedDeep;
+    type Buffer = VecBuffer<ResourceEntryNestedDeep>;
+
+    fn poll_produce<'a>(
+        self: Pin<&mut Self>,
+        _cx: &mut TaskContext<'_>,
+        mut store: StoreContextMut<'a, State>,
+        mut destination: Destination<'a, Self::Item, Self::Buffer>,
+        finish: bool,
+    ) -> Poll<wasmtime::Result<StreamResult>> {
+        if finish {
+            return Poll::Ready(Ok(StreamResult::Cancelled));
+        }
+        let stream = self.get_mut();
+        stream
+            .stats
+            .lock()
+            .expect("64-wrapper nested record resource stats mutex poisoned")
+            .stream_read_calls += 1;
+        let Some(value) = stream.entries.pop_front() else {
+            stream
+                .stats
+                .lock()
+                .expect("64-wrapper nested record resource stats mutex poisoned")
+                .eof = true;
+            destination.set_buffer(Vec::new().into());
+            return Poll::Ready(Ok(StreamResult::Dropped));
+        };
+        let ticket = match store.data_mut().table.push(Ticket { _value: value }) {
+            Ok(resource) => resource,
+            Err(error) => return Poll::Ready(Err(error.into())),
+        };
+        {
+            let mut stats = stream
+                .stats
+                .lock()
+                .expect("64-wrapper nested record resource stats mutex poisoned");
+            stats.entries.push(value);
+            stats.resource_created += 1;
+        }
+        let level63 = Level63EntryNestedDeep { ticket };
+        let level62 = Level62EntryNestedDeep { level63 };
+        let level61 = Level61EntryNestedDeep { level62 };
+        let level60 = Level60EntryNestedDeep { level61 };
+        let level59 = Level59EntryNestedDeep { level60 };
+        let level58 = Level58EntryNestedDeep { level59 };
+        let level57 = Level57EntryNestedDeep { level58 };
+        let level56 = Level56EntryNestedDeep { level57 };
+        let level55 = Level55EntryNestedDeep { level56 };
+        let level54 = Level54EntryNestedDeep { level55 };
+        let level53 = Level53EntryNestedDeep { level54 };
+        let level52 = Level52EntryNestedDeep { level53 };
+        let level51 = Level51EntryNestedDeep { level52 };
+        let level50 = Level50EntryNestedDeep { level51 };
+        let level49 = Level49EntryNestedDeep { level50 };
+        let level48 = Level48EntryNestedDeep { level49 };
+        let level47 = Level47EntryNestedDeep { level48 };
+        let level46 = Level46EntryNestedDeep { level47 };
+        let level45 = Level45EntryNestedDeep { level46 };
+        let level44 = Level44EntryNestedDeep { level45 };
+        let level43 = Level43EntryNestedDeep { level44 };
+        let level42 = Level42EntryNestedDeep { level43 };
+        let level41 = Level41EntryNestedDeep { level42 };
+        let level40 = Level40EntryNestedDeep { level41 };
+        let level39 = Level39EntryNestedDeep { level40 };
+        let level38 = Level38EntryNestedDeep { level39 };
+        let level37 = Level37EntryNestedDeep { level38 };
+        let level36 = Level36EntryNestedDeep { level37 };
+        let level35 = Level35EntryNestedDeep { level36 };
+        let level34 = Level34EntryNestedDeep { level35 };
+        let level33 = Level33EntryNestedDeep { level34 };
+        let level32 = Level32EntryNestedDeep { level33 };
+        let level31 = Level31EntryNestedDeep { level32 };
+        let level30 = Level30EntryNestedDeep { level31 };
+        let level29 = Level29EntryNestedDeep { level30 };
+        let level28 = Level28EntryNestedDeep { level29 };
+        let level27 = Level27EntryNestedDeep { level28 };
+        let level26 = Level26EntryNestedDeep { level27 };
+        let level25 = Level25EntryNestedDeep { level26 };
+        let level24 = Level24EntryNestedDeep { level25 };
+        let level23 = Level23EntryNestedDeep { level24 };
+        let level22 = Level22EntryNestedDeep { level23 };
+        let level21 = Level21EntryNestedDeep { level22 };
+        let level20 = Level20EntryNestedDeep { level21 };
+        let level19 = Level19EntryNestedDeep { level20 };
+        let level18 = Level18EntryNestedDeep { level19 };
+        let level17 = Level17EntryNestedDeep { level18 };
+        let level16 = Level16EntryNestedDeep { level17 };
+        let level15 = Level15EntryNestedDeep { level16 };
+        let level14 = Level14EntryNestedDeep { level15 };
+        let level13 = Level13EntryNestedDeep { level14 };
+        let level12 = Level12EntryNestedDeep { level13 };
+        let level11 = Level11EntryNestedDeep { level12 };
+        let level10 = Level10EntryNestedDeep { level11 };
+        let level9 = Level9EntryNestedDeep { level10 };
+        let level8 = Level8EntryNestedDeep { level9 };
+        let level7 = Level7EntryNestedDeep { level8 };
+        let level6 = Level6EntryNestedDeep { level7 };
+        let level5 = Level5EntryNestedDeep { level6 };
+        let level4 = Level4EntryNestedDeep { level5 };
+        let level3 = Level3EntryNestedDeep { level4 };
+        let level2 = Level2EntryNestedDeep { level3 };
+        let level1 = Level1EntryNestedDeep { level2: level2 };
+        let inner = InnerEntryNestedDeep { level1 };
+        let entry = ResourceEntryNestedDeep { inner };
+        destination.set_buffer(vec![entry].into());
+        Poll::Ready(Ok(StreamResult::Completed))
+    }
+}
+
+impl Drop for ProbeStreamNestedDeep {
+    fn drop(&mut self) {
+        self.stats
+            .lock()
+            .expect("64-wrapper nested record resource stats mutex poisoned")
+            .stream_drops += 1;
+    }
+}
+
 struct ProbeStreamMultipleNested {
     stats: Arc<Mutex<Stats>>,
     entries: VecDeque<(u32, u32, u32)>,
@@ -1338,6 +1985,49 @@ fn install_source_nested_six(
         let reader = StreamReader::new(
             &mut store,
             ProbeStreamNestedSix {
+                stats: Arc::clone(&stats),
+                entries: VecDeque::from([111, 222]),
+            },
+        )?;
+        let completion = FutureReader::new(
+            &mut store,
+            ProbeCompletion {
+                stats,
+                mode,
+                polled: false,
+            },
+        )?;
+        Ok(((reader, completion),))
+    })?;
+    Ok(())
+}
+
+fn install_source_nested_deep(
+    linker: &mut Linker<State>,
+    stats: Arc<Mutex<Stats>>,
+    mode: CompletionMode,
+) -> wasmtime::Result<()> {
+    let mut source = linker.instance(SOURCE_NESTED_DEEP_INSTANCE)?;
+    source.resource(
+        "ticket",
+        ResourceType::host::<Ticket>(),
+        |mut store, rep| {
+            let state = store.data_mut();
+            state
+                .stats
+                .lock()
+                .expect("64-wrapper nested record resource drop stats mutex poisoned")
+                .resource_drops += 1;
+            let resource = Resource::<Ticket>::new_own(rep);
+            let _ = state.table.delete(resource)?;
+            Ok(())
+        },
+    )?;
+    source.func_wrap("read-via-stream", move |mut store, ()| {
+        let stats = Arc::clone(&stats);
+        let reader = StreamReader::new(
+            &mut store,
+            ProbeStreamNestedDeep {
                 stats: Arc::clone(&stats),
                 entries: VecDeque::from([111, 222]),
             },
@@ -2213,6 +2903,112 @@ async fn run_nested_six(component_path: &Path, mode: CompletionMode) -> Result<(
     Ok(())
 }
 
+async fn run_nested_deep(component_path: &Path, mode: CompletionMode) -> Result<()> {
+    let mut config = Config::new();
+    config.wasm_component_model(true);
+    config.wasm_component_model_async(true);
+    config.wasm_component_model_more_async_builtins(true);
+    config.concurrency_support(true);
+    let engine = map_wasmtime(Engine::new(&config))?;
+    let component =
+        map_wasmtime(Component::from_file(&engine, component_path)).with_context(|| {
+            format!(
+                "load 64-wrapper nested-resource component {}",
+                component_path.display()
+            )
+        })?;
+    let stats = Arc::new(Mutex::new(Stats::default()));
+    let mut linker = Linker::new(&engine);
+    map_wasmtime(install_source_nested_deep(
+        &mut linker,
+        Arc::clone(&stats),
+        mode,
+    ))?;
+    let mut store = Store::new(
+        &engine,
+        State {
+            table: ResourceTable::new(),
+            stats: Arc::clone(&stats),
+        },
+    );
+    let instance = map_wasmtime(linker.instantiate_async(&mut store, &component).await)?;
+    let probe = instance
+        .get_export_index(&mut store, None, PROBE_NESTED_DEEP_INSTANCE)
+        .context("missing 64-wrapper nested-resource record stream probe export")?;
+    let run = instance
+        .get_export_index(&mut store, Some(&probe), "run")
+        .context("missing 64-wrapper nested-resource record stream probe.run export")?;
+    let run = map_wasmtime(
+        instance.get_typed_func::<(), (std::result::Result<(), ErrorCode>,)>(&mut store, &run),
+    )?;
+    let call = map_wasmtime(
+        store
+            .run_concurrent(async |accessor| run.call_concurrent(&accessor, ()).await)
+            .await,
+    )?;
+    let result = map_wasmtime(call)?;
+    let expected_result = if mode == CompletionMode::Error {
+        Err(ErrorCode::Io)
+    } else {
+        Ok(())
+    };
+    if result.0 != expected_result {
+        bail!(
+            "unexpected 64-wrapper nested-resource result: {:?}",
+            result.0
+        );
+    }
+    let snapshot = stats
+        .lock()
+        .expect("64-wrapper nested record resource stats mutex poisoned");
+    let expected_polls = if mode == CompletionMode::Pending {
+        2
+    } else {
+        1
+    };
+    if snapshot.entries != [111, 222]
+        || snapshot.stream_read_calls != 3
+        || !snapshot.eof
+        || snapshot.completion_polls != expected_polls
+        || snapshot.pending_wakes != u32::from(mode == CompletionMode::Pending)
+        || snapshot.stream_drops != 1
+        || snapshot.future_drops != 1
+        || snapshot.resource_created != 2
+        || snapshot.resource_drops != 2
+        || !store.data().table.is_empty()
+    {
+        bail!(
+            "unexpected 64-wrapper nested-resource stats: entries={:?} reads={} eof={} completion-polls={} pending-wakes={} stream-drops={} future-drops={} resource-created={} resource-drops={} table-empty={}",
+            snapshot.entries,
+            snapshot.stream_read_calls,
+            snapshot.eof,
+            snapshot.completion_polls,
+            snapshot.pending_wakes,
+            snapshot.stream_drops,
+            snapshot.future_drops,
+            snapshot.resource_created,
+            snapshot.resource_drops,
+            store.data().table.is_empty(),
+        );
+    }
+    println!(
+        "Rust generic 64-wrapper nested-resource record-stream {} passed entries=[111,222] eof=true stream-reads=3 completion-polls={} pending-wakes={} resource-created=2 resource-drops=2 stream-drops=1 future-drops=1 table-empty=true result={}",
+        match mode {
+            CompletionMode::Pending => "pending",
+            CompletionMode::Ready => "ready",
+            CompletionMode::Error => "error",
+        },
+        snapshot.completion_polls,
+        snapshot.pending_wakes,
+        if mode == CompletionMode::Error {
+            "Err(io)"
+        } else {
+            "Ok"
+        },
+    );
+    Ok(())
+}
+
 async fn run_multiple_nested(component_path: &Path, mode: CompletionMode) -> Result<()> {
     let mut config = Config::new();
     config.wasm_component_model(true);
@@ -2342,6 +3138,8 @@ fn main() -> Result<()> {
         futures::executor::block_on(run_nested_five(Path::new(&component_path), mode))
     } else if std::env::var("DO_RECORD_RESOURCE_STREAM_VARIANT").as_deref() == Ok("nested-six") {
         futures::executor::block_on(run_nested_six(Path::new(&component_path), mode))
+    } else if std::env::var("DO_RECORD_RESOURCE_STREAM_VARIANT").as_deref() == Ok("nested-deep") {
+        futures::executor::block_on(run_nested_deep(Path::new(&component_path), mode))
     } else if std::env::var("DO_RECORD_RESOURCE_STREAM_VARIANT").as_deref() == Ok("multiple-nested")
     {
         futures::executor::block_on(run_multiple_nested(Path::new(&component_path), mode))

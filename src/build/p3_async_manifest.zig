@@ -5,8 +5,6 @@ const wit_abi_layout = @import("wit_abi_layout.zig");
 const wit_abi_types = @import("wit_abi_types.zig");
 const marshal_types = @import("codegen_component_marshal_types.zig");
 
-const max_nested_container_depth: u8 = 6;
-
 pub const Descriptor = struct {
     locator: []const u8,
     member: []const u8,
@@ -460,14 +458,22 @@ pub const RecordOwnership = enum {
     borrow,
 };
 
-pub const RecordNestedField = struct {
+pub const RecordNestedPathSegment = struct {
     name: []const u8,
     source_type: []const u8,
-    storage: []const []const u8,
-    ownership: RecordOwnership = .none,
-    resource: ?[]const u8 = null,
-    drop_import: ?[]const u8 = null,
-    nested_fields: []const RecordNestedField = &.{},
+};
+
+pub const RecordNestedOwnedLeaf = struct {
+    name: []const u8,
+    source_type: []const u8,
+    storage_name: []const u8,
+    resource: []const u8,
+    drop_import: []const u8,
+};
+
+pub const RecordNestedOwnedPath = struct {
+    segments: []const RecordNestedPathSegment,
+    leaf: RecordNestedOwnedLeaf,
 };
 
 pub const RecordSourceField = struct {
@@ -477,7 +483,7 @@ pub const RecordSourceField = struct {
     ownership: RecordOwnership = .none,
     resource: ?[]const u8 = null,
     drop_import: ?[]const u8 = null,
-    nested_fields: []const RecordNestedField = &.{},
+    nested_path: ?RecordNestedOwnedPath = null,
 };
 
 pub const RecordLayout = struct {
@@ -1134,7 +1140,7 @@ fn valid_resource_result_record_layout(layout: RecordLayout) bool {
         values.ownership == .none and
         values.resource == null and
         values.drop_import == null and
-        values.nested_fields.len == 0 and
+        values.nested_path == null and
         std.mem.eql(u8, response.name, "response") and
         std.mem.eql(u8, response.source_type, "response") and
         response.storage.len == 1 and
@@ -1144,7 +1150,7 @@ fn valid_resource_result_record_layout(layout: RecordLayout) bool {
         std.mem.eql(u8, response.resource.?, "response") and
         response.drop_import != null and
         std.mem.eql(u8, response.drop_import.?, "[resource-drop]response") and
-        response.nested_fields.len == 0;
+        response.nested_path == null;
 }
 
 fn valid_async_host_scalar_argument_descriptor(descriptor: Descriptor) bool {
@@ -1616,7 +1622,7 @@ fn valid_filesystem_metadata_hash_record_layout(layout: RecordLayout) bool {
             actual.storage.len != expected.storage.len or
             !std.mem.eql(u8, actual.storage[0], expected.storage[0]) or
             actual.ownership != .none or actual.resource != null or
-            actual.drop_import != null or actual.nested_fields.len != 0) return false;
+            actual.drop_import != null or actual.nested_path != null) return false;
     }
     return true;
 }
@@ -1695,7 +1701,7 @@ fn valid_filesystem_stat_record_layout(layout: RecordLayout) bool {
             !std.mem.eql(u8, source.source_type, expected_sources[index].source_type) or
             source.storage.len != 1 or
             !std.mem.eql(u8, source.storage[0], expected_sources[index].storage[0]) or
-            source.ownership != .none or source.resource != null or source.drop_import != null or source.nested_fields.len != 0) return false;
+            source.ownership != .none or source.resource != null or source.drop_import != null or source.nested_path != null) return false;
     }
     return true;
 }
@@ -5467,7 +5473,7 @@ fn valid_list_owned_record_layout(layout: RecordLayout) bool {
         values.ownership == .none and
         values.resource == null and
         values.drop_import == null and
-        values.nested_fields.len == 0 and
+        values.nested_path == null and
         std.mem.eql(u8, ticket.name, "ticket") and
         std.mem.eql(u8, ticket.source_type, "ticket") and
         ticket.storage.len == 1 and
@@ -5477,7 +5483,7 @@ fn valid_list_owned_record_layout(layout: RecordLayout) bool {
         std.mem.eql(u8, ticket.resource.?, "ticket") and
         ticket.drop_import != null and
         std.mem.eql(u8, ticket.drop_import.?, "[resource-drop]ticket") and
-        ticket.nested_fields.len == 0;
+        ticket.nested_path == null;
 }
 
 fn valid_two_list_owned_record_layout(layout: RecordLayout) bool {
@@ -5506,7 +5512,7 @@ fn valid_two_list_source_field(field: RecordSourceField, name: []const u8) bool 
         field.ownership == .none and
         field.resource == null and
         field.drop_import == null and
-        field.nested_fields.len == 0;
+        field.nested_path == null;
 }
 
 fn record_field_matches(field: RecordField, name: []const u8, core_type: []const u8, offset: u32) bool {
@@ -5534,7 +5540,7 @@ fn valid_single_ticket_record_layout(layout: RecordLayout) bool {
         std.mem.eql(u8, source.resource.?, "ticket") and
         source.drop_import != null and
         std.mem.eql(u8, source.drop_import.?, "[resource-drop]ticket") and
-        source.nested_fields.len == 0;
+        source.nested_path == null;
 }
 
 fn valid_mixed_record_layout(layout: RecordLayout) bool {
@@ -5561,7 +5567,7 @@ fn valid_mixed_record_layout(layout: RecordLayout) bool {
         code_source.ownership == .none and
         code_source.resource == null and
         code_source.drop_import == null and
-        code_source.nested_fields.len == 0 and
+        code_source.nested_path == null and
         valid_owned_ticket_source_field(ticket_source, "ticket");
 }
 
@@ -5604,15 +5610,15 @@ fn valid_owned_nested_ticket_record_layout(layout: RecordLayout) bool {
     if (!std.mem.eql(u8, field.name, "ticket") or !std.mem.eql(u8, field.core_type, "i32") or field.offset != 0 or
         !std.mem.eql(u8, outer.name, "inner") or !std.mem.eql(u8, outer.source_type, "inner") or
         outer.storage.len != 0 or outer.ownership != .none or outer.resource != null or outer.drop_import != null or
-        outer.nested_fields.len != 1) return false;
-    const leaf = outer.nested_fields[0];
+        outer.nested_path == null) return false;
+    const path = outer.nested_path.?;
+    if (path.segments.len != 0) return false;
+    const leaf = path.leaf;
     return std.mem.eql(u8, leaf.name, "ticket") and
         std.mem.eql(u8, leaf.source_type, "ticket") and
-        leaf.storage.len == 1 and std.mem.eql(u8, leaf.storage[0], "ticket") and
-        leaf.ownership == .own and leaf.resource != null and
-        std.mem.eql(u8, leaf.resource.?, "ticket") and leaf.drop_import != null and
-        std.mem.eql(u8, leaf.drop_import.?, "[resource-drop]ticket") and
-        leaf.nested_fields.len == 0;
+        std.mem.eql(u8, leaf.storage_name, "ticket") and
+        std.mem.eql(u8, leaf.resource, "ticket") and
+        std.mem.eql(u8, leaf.drop_import, "[resource-drop]ticket");
 }
 
 fn valid_owned_ticket_source_field(field: RecordSourceField, name: []const u8) bool {
@@ -5625,7 +5631,7 @@ fn valid_owned_ticket_source_field(field: RecordSourceField, name: []const u8) b
         std.mem.eql(u8, field.resource.?, "ticket") and
         field.drop_import != null and
         std.mem.eql(u8, field.drop_import.?, "[resource-drop]ticket") and
-        field.nested_fields.len == 0;
+        field.nested_path == null;
 }
 
 fn valid_record_stream_result(result: []const u8, element: []const u8) bool {
@@ -5640,13 +5646,13 @@ fn valid_record_stream_layout(layout: RecordLayout, element: []const u8) bool {
     if (layout.fields.len == 0 or layout.source_fields.len == 0 or !std.mem.eql(u8, layout.name, element)) return false;
     var nested_count: usize = 0;
     for (layout.source_fields) |field| {
-        if (field.nested_fields.len != 0) nested_count += 1;
+        if (field.nested_path != null) nested_count += 1;
     }
     if (nested_count != 0 and nested_count != layout.source_fields.len) return false;
     for (layout.source_fields) |field| {
-        if (field.nested_fields.len != 0) {
+        if (field.nested_path) |nested_path| {
             if (field.ownership != .none or field.resource != null or field.drop_import != null or field.storage.len != 0 or
-                field.nested_fields.len != 1 or !valid_nested_resource_field(layout, field.nested_fields[0])) return false;
+                !valid_nested_resource_path(layout, nested_path)) return false;
             continue;
         }
         if (field.ownership == .none) {
@@ -5665,17 +5671,17 @@ fn valid_record_stream_layout(layout: RecordLayout, element: []const u8) bool {
     return true;
 }
 
-fn valid_nested_resource_field(layout: RecordLayout, field: RecordNestedField) bool {
-    if (field.nested_fields.len != 0) {
-        return field.ownership == .none and field.resource == null and field.drop_import == null and
-            field.storage.len == 0 and field.nested_fields.len == 1 and valid_nested_resource_field(layout, field.nested_fields[0]);
+fn valid_nested_resource_path(layout: RecordLayout, path: RecordNestedOwnedPath) bool {
+    for (path.segments) |segment| {
+        if (segment.name.len == 0 or segment.source_type.len == 0) return false;
     }
-    if (field.ownership != .own or field.resource == null or field.drop_import == null or
-        field.storage.len != 1 or !std.mem.eql(u8, field.source_type, field.resource.?) or
-        !record_drop_import_matches(field.drop_import.?, field.resource.?)) return false;
-    const storage = layout.field_offset(field.storage[0]) orelse return false;
+    const leaf = path.leaf;
+    if (leaf.name.len == 0 or leaf.resource.len == 0 or leaf.drop_import.len == 0 or
+        !std.mem.eql(u8, leaf.source_type, leaf.resource) or
+        !record_drop_import_matches(leaf.drop_import, leaf.resource)) return false;
+    const storage = layout.field_offset(leaf.storage_name) orelse return false;
     const core_type = for (layout.fields) |layout_field| {
-        if (std.mem.eql(u8, layout_field.name, field.storage[0])) break layout_field.core_type;
+        if (std.mem.eql(u8, layout_field.name, leaf.storage_name)) break layout_field.core_type;
     } else return false;
     return std.mem.eql(u8, core_type, "i32") and storage % 4 == 0;
 }
@@ -6053,7 +6059,7 @@ fn parse_record_layout(allocator: std.mem.Allocator, value: std.json.Value) !Rec
             free_string_list(allocator, field.storage);
             if (field.resource) |resource| allocator.free(resource);
             if (field.drop_import) |drop_import| allocator.free(drop_import);
-            free_nested_fields(allocator, field.nested_fields);
+            if (field.nested_path) |path| free_nested_owned_path(allocator, path);
         }
         source_fields.deinit(allocator);
     }
@@ -6071,18 +6077,20 @@ fn parse_record_layout(allocator: std.mem.Allocator, value: std.json.Value) !Rec
         errdefer if (resource) |resource_value| allocator.free(resource_value);
         const drop_import = try duplicate_optional_text(allocator, source_object.get("drop_import"));
         errdefer if (drop_import) |drop_value| allocator.free(drop_value);
-        const nested_fields = try parse_nested_fields(allocator, source_object.get("nested_fields"), 0);
-        errdefer free_nested_fields(allocator, nested_fields);
-        const is_nested = nested_fields.len != 0;
+        const nested_path = if (source_object.get("nested_fields")) |nested_value|
+            try parse_nested_owned_path(allocator, nested_value, fields.items)
+        else
+            null;
+        errdefer if (nested_path) |path| free_nested_owned_path(allocator, path);
+        const is_nested = nested_path != null;
         const is_resource = ownership != .none or resource != null or drop_import != null;
         if (source_name.len == 0 or
-            (is_nested and (is_resource or storage.len != 0 or nested_fields.len != 1)) or
+            (is_nested and (is_resource or storage.len != 0)) or
             (is_resource and (ownership != .own or resource == null or drop_import == null or storage.len != 1 or
                 !std.mem.eql(u8, source_type, resource.?) or !record_drop_import_matches(drop_import.?, resource.?))) or
             (!is_nested and !is_resource and (!is_record_source_type(source_type) or
                 ((std.mem.eql(u8, source_type, "string") and storage.len != 2) or
                     (!std.mem.eql(u8, source_type, "string") and storage.len != 1))))) return error.InvalidP3AsyncManifest;
-        if (is_nested and !valid_nested_resource_fields_for_parse(fields.items, nested_fields)) return error.InvalidP3AsyncManifest;
         for (source_fields.items) |previous| {
             if (std.mem.eql(u8, previous.name, source_name)) return error.InvalidP3AsyncManifest;
         }
@@ -6095,8 +6103,11 @@ fn parse_record_layout(allocator: std.mem.Allocator, value: std.json.Value) !Rec
                 if (source_field_uses_storage(previous, storage_name)) return error.InvalidP3AsyncManifest;
             }
         }
-        if (is_nested) {
-            if (nested_fields_conflict_with_sources(source_fields.items, nested_fields)) return error.InvalidP3AsyncManifest;
+        if (nested_path) |path| {
+            const leaf_storage = path.leaf.storage_name;
+            for (source_fields.items) |previous| {
+                if (source_field_uses_storage(previous, leaf_storage)) return error.InvalidP3AsyncManifest;
+            }
         }
         try source_fields.append(allocator, .{
             .name = source_name,
@@ -6105,14 +6116,14 @@ fn parse_record_layout(allocator: std.mem.Allocator, value: std.json.Value) !Rec
             .ownership = ownership,
             .resource = resource,
             .drop_import = drop_import,
-            .nested_fields = nested_fields,
+            .nested_path = nested_path,
         });
         errdefer _ = source_fields.pop();
     }
 
     var nested_count: usize = 0;
     for (source_fields.items) |field| {
-        if (field.nested_fields.len != 0) nested_count += 1;
+        if (field.nested_path != null) nested_count += 1;
     }
     if (nested_count != 0 and nested_count != source_fields.items.len) return error.InvalidP3AsyncManifest;
 
@@ -6524,6 +6535,19 @@ fn free_error_variant_field(allocator: std.mem.Allocator, field: ErrorVariantFie
     free_string_list(allocator, field.core_words);
 }
 
+fn free_nested_owned_path(allocator: std.mem.Allocator, path: RecordNestedOwnedPath) void {
+    for (path.segments) |segment| {
+        allocator.free(segment.name);
+        allocator.free(segment.source_type);
+    }
+    if (path.segments.len != 0) allocator.free(path.segments);
+    allocator.free(path.leaf.name);
+    allocator.free(path.leaf.source_type);
+    allocator.free(path.leaf.storage_name);
+    allocator.free(path.leaf.resource);
+    allocator.free(path.leaf.drop_import);
+}
+
 fn free_record_layout(allocator: std.mem.Allocator, layout: RecordLayout) void {
     allocator.free(layout.name);
     for (layout.fields) |field| {
@@ -6537,119 +6561,86 @@ fn free_record_layout(allocator: std.mem.Allocator, layout: RecordLayout) void {
         free_string_list(allocator, field.storage);
         if (field.resource) |resource| allocator.free(resource);
         if (field.drop_import) |drop_import| allocator.free(drop_import);
-        free_nested_fields(allocator, field.nested_fields);
+        if (field.nested_path) |path| free_nested_owned_path(allocator, path);
     }
     allocator.free(layout.source_fields);
 }
 
-fn parse_nested_fields(allocator: std.mem.Allocator, value: ?std.json.Value, depth: u8) ![]const RecordNestedField {
-    const array = if (value) |actual| array_value(actual) orelse return error.InvalidP3AsyncManifest else return &.{};
-    if (array.items.len == 0) return error.InvalidP3AsyncManifest;
-    if (depth >= max_nested_container_depth) return error.InvalidP3AsyncManifest;
-    var fields = try std.ArrayList(RecordNestedField).initCapacity(allocator, array.items.len);
+fn parse_nested_owned_path(
+    allocator: std.mem.Allocator,
+    value: std.json.Value,
+    layout_fields: []const RecordField,
+) !RecordNestedOwnedPath {
+    var segments = std.ArrayList(RecordNestedPathSegment).empty;
     errdefer {
-        for (fields.items) |field| {
-            allocator.free(field.name);
-            allocator.free(field.source_type);
-            free_string_list(allocator, field.storage);
-            if (field.resource) |resource| allocator.free(resource);
-            if (field.drop_import) |drop_import| allocator.free(drop_import);
-            free_nested_fields(allocator, field.nested_fields);
+        for (segments.items) |segment| {
+            allocator.free(segment.name);
+            allocator.free(segment.source_type);
         }
-        fields.deinit(allocator);
+        segments.deinit(allocator);
     }
-    for (array.items) |field_value| {
-        const object = object_value(field_value) orelse return error.InvalidP3AsyncManifest;
-        const name = try duplicate_required(allocator, object.get("name"));
-        errdefer allocator.free(name);
-        const source_type = try duplicate_required(allocator, object.get("source_type"));
-        errdefer allocator.free(source_type);
-        const storage = try duplicate_params(allocator, array_value(object.get("storage")) orelse return error.InvalidP3AsyncManifest);
-        errdefer free_string_list(allocator, storage);
-        const ownership = try parse_record_ownership(object.get("ownership"));
-        const resource = try duplicate_optional_text(allocator, object.get("resource"));
-        errdefer if (resource) |value_to_free| allocator.free(value_to_free);
-        const drop_import = try duplicate_optional_text(allocator, object.get("drop_import"));
-        errdefer if (drop_import) |value_to_free| allocator.free(value_to_free);
-        const nested_fields = try parse_nested_fields(allocator, object.get("nested_fields"), depth + 1);
-        errdefer free_nested_fields(allocator, nested_fields);
-        const is_container = nested_fields.len != 0;
-        if (name.len == 0 or
-            (is_container and (ownership != .none or resource != null or drop_import != null or storage.len != 0 or nested_fields.len != 1)) or
-            (!is_container and (ownership != .own or resource == null or drop_import == null or storage.len != 1 or
-                !std.mem.eql(u8, source_type, resource.?) or !record_drop_import_matches(drop_import.?, resource.?)))) return error.InvalidP3AsyncManifest;
-        for (fields.items) |previous| {
-            if (std.mem.eql(u8, previous.name, name)) return error.InvalidP3AsyncManifest;
-            for (previous.storage) |previous_storage| {
-                for (storage) |storage_name| {
-                    if (std.mem.eql(u8, previous_storage, storage_name)) return error.InvalidP3AsyncManifest;
-                }
-            }
-        }
-        try fields.append(allocator, .{ .name = name, .source_type = source_type, .storage = storage, .ownership = ownership, .resource = resource, .drop_import = drop_import, .nested_fields = nested_fields });
-        errdefer _ = fields.pop();
-    }
-    return fields.toOwnedSlice(allocator);
-}
 
-fn valid_nested_resource_fields_for_parse(fields: []const RecordField, nested_fields: []const RecordNestedField) bool {
-    if (nested_fields.len != 1) return false;
-    const nested = nested_fields[0];
-    if (nested.nested_fields.len != 0) {
-        return nested.ownership == .none and nested.resource == null and nested.drop_import == null and
-            nested.storage.len == 0 and valid_nested_resource_fields_for_parse(fields, nested.nested_fields);
+    var current = value;
+    while (true) {
+        const children = array_value(current) orelse return error.InvalidP3AsyncManifest;
+        if (children.items.len != 1) return error.InvalidP3AsyncManifest;
+        const child = object_value(children.items[0]) orelse return error.InvalidP3AsyncManifest;
+        const name = try duplicate_required(allocator, child.get("name"));
+        errdefer allocator.free(name);
+        const source_type = try duplicate_required(allocator, child.get("source_type"));
+        errdefer allocator.free(source_type);
+        const storage = try duplicate_params(allocator, array_value(child.get("storage")) orelse return error.InvalidP3AsyncManifest);
+        errdefer free_string_list(allocator, storage);
+        const ownership = try parse_record_ownership(child.get("ownership"));
+        const resource = try duplicate_optional_text(allocator, child.get("resource"));
+        errdefer if (resource) |item| allocator.free(item);
+        const drop_import = try duplicate_optional_text(allocator, child.get("drop_import"));
+        errdefer if (drop_import) |item| allocator.free(item);
+
+        if (child.get("nested_fields")) |nested_value| {
+            const nested_children = array_value(nested_value) orelse return error.InvalidP3AsyncManifest;
+            if (name.len == 0 or source_type.len == 0 or nested_children.items.len != 1 or ownership != .none or resource != null or drop_import != null or storage.len != 0) {
+                return error.InvalidP3AsyncManifest;
+            }
+            try segments.append(allocator, .{ .name = name, .source_type = source_type });
+            free_string_list(allocator, storage);
+            current = nested_value;
+            continue;
+        }
+
+        if (name.len == 0 or ownership != .own or resource == null or drop_import == null or storage.len != 1 or
+            !std.mem.eql(u8, source_type, resource.?) or !record_drop_import_matches(drop_import.?, resource.?))
+        {
+            return error.InvalidP3AsyncManifest;
+        }
+        const storage_field = for (layout_fields) |field| {
+            if (std.mem.eql(u8, field.name, storage[0])) break field;
+        } else return error.InvalidP3AsyncManifest;
+        if (!std.mem.eql(u8, storage_field.core_type, "i32") or storage_field.offset % 4 != 0) {
+            return error.InvalidP3AsyncManifest;
+        }
+
+        const storage_name = try allocator.dupe(u8, storage[0]);
+        errdefer allocator.free(storage_name);
+        const owned_segments = try segments.toOwnedSlice(allocator);
+        free_string_list(allocator, storage);
+        const leaf = RecordNestedOwnedLeaf{
+            .name = name,
+            .source_type = source_type,
+            .storage_name = storage_name,
+            .resource = resource.?,
+            .drop_import = drop_import.?,
+        };
+        return .{ .segments = owned_segments, .leaf = leaf };
     }
-    if (nested.storage.len != 1) return false;
-    const storage = for (fields) |field| {
-        if (std.mem.eql(u8, field.name, nested.storage[0])) break field;
-    } else return false;
-    return nested.ownership == .own and nested.resource != null and nested.drop_import != null and
-        std.mem.eql(u8, nested.source_type, nested.resource.?) and record_drop_import_matches(nested.drop_import.?, nested.resource.?) and
-        std.mem.eql(u8, storage.core_type, "i32") and storage.offset % 4 == 0;
 }
 
 fn source_field_uses_storage(field: RecordSourceField, storage_name: []const u8) bool {
     for (field.storage) |storage| {
         if (std.mem.eql(u8, storage, storage_name)) return true;
     }
-    return nested_fields_use_storage(field.nested_fields, storage_name);
-}
-
-fn nested_fields_use_storage(fields: []const RecordNestedField, storage_name: []const u8) bool {
-    for (fields) |field| {
-        for (field.storage) |storage| {
-            if (std.mem.eql(u8, storage, storage_name)) return true;
-        }
-        if (nested_fields_use_storage(field.nested_fields, storage_name)) return true;
-    }
+    if (field.nested_path) |path| return std.mem.eql(u8, path.leaf.storage_name, storage_name);
     return false;
-}
-
-fn nested_fields_conflict_with_sources(
-    source_fields: []const RecordSourceField,
-    nested_fields: []const RecordNestedField,
-) bool {
-    for (nested_fields) |field| {
-        for (field.storage) |storage_name| {
-            for (source_fields) |previous| {
-                if (source_field_uses_storage(previous, storage_name)) return true;
-            }
-        }
-        if (nested_fields_conflict_with_sources(source_fields, field.nested_fields)) return true;
-    }
-    return false;
-}
-
-fn free_nested_fields(allocator: std.mem.Allocator, fields: []const RecordNestedField) void {
-    for (fields) |field| {
-        allocator.free(field.name);
-        allocator.free(field.source_type);
-        free_string_list(allocator, field.storage);
-        if (field.resource) |resource| allocator.free(resource);
-        if (field.drop_import) |drop_import| allocator.free(drop_import);
-        free_nested_fields(allocator, field.nested_fields);
-    }
-    if (fields.len != 0) allocator.free(fields);
 }
 
 fn free_string_list(allocator: std.mem.Allocator, items: []const []const u8) void {
@@ -8352,89 +8343,35 @@ test "generic record resource metadata rejects unsafe ownership shapes" {
     }
 }
 
-test "generic record resource metadata parses one nested owned resource field" {
-    const json = "{\"name\":\"resource-entry\",\"byte_size\":4,\"fields\":[{\"name\":\"ticket\",\"core_type\":\"i32\",\"offset\":0}],\"source_fields\":[{\"name\":\"inner\",\"source_type\":\"inner-entry\",\"storage\":[],\"nested_fields\":[{\"name\":\"ticket\",\"source_type\":\"ticket\",\"storage\":[\"ticket\"],\"ownership\":\"own\",\"resource\":\"ticket\",\"drop_import\":\"[resource-drop]ticket\"}]}]}";
-    var parsed = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, json, .{});
-    defer parsed.deinit();
-    const layout = try parse_record_layout(std.testing.allocator, parsed.value);
-    defer free_record_layout(std.testing.allocator, layout);
-    try std.testing.expectEqual(@as(usize, 1), layout.source_fields.len);
-    try std.testing.expectEqualStrings("inner-entry", layout.source_fields[0].source_type);
-    try std.testing.expectEqual(@as(usize, 1), layout.source_fields[0].nested_fields.len);
-    try std.testing.expectEqual(RecordOwnership.own, layout.source_fields[0].nested_fields[0].ownership);
-    try std.testing.expectEqualStrings("ticket", layout.source_fields[0].nested_fields[0].resource.?);
-}
-
-test "generic record resource metadata parses two nested owned resource levels" {
-    const json = "{\"name\":\"resource-entry\",\"byte_size\":4,\"fields\":[{\"name\":\"ticket\",\"core_type\":\"i32\",\"offset\":0}],\"source_fields\":[{\"name\":\"inner\",\"source_type\":\"inner-entry\",\"storage\":[],\"nested_fields\":[{\"name\":\"deep\",\"source_type\":\"deep-entry\",\"storage\":[],\"nested_fields\":[{\"name\":\"ticket\",\"source_type\":\"ticket\",\"storage\":[\"ticket\"],\"ownership\":\"own\",\"resource\":\"ticket\",\"drop_import\":\"[resource-drop]ticket\"}]}]}]}";
-    var parsed = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, json, .{});
-    defer parsed.deinit();
-    const layout = try parse_record_layout(std.testing.allocator, parsed.value);
-    defer free_record_layout(std.testing.allocator, layout);
-    try std.testing.expectEqual(@as(usize, 1), layout.source_fields.len);
-    try std.testing.expectEqual(@as(usize, 1), layout.source_fields[0].nested_fields.len);
-    try std.testing.expectEqual(@as(usize, 1), layout.source_fields[0].nested_fields[0].nested_fields.len);
-    try std.testing.expectEqualStrings("ticket", layout.source_fields[0].nested_fields[0].nested_fields[0].resource.?);
-}
-
-test "generic record resource metadata parses three nested owned resource levels" {
-    const json = "{\"name\":\"resource-entry\",\"byte_size\":4,\"fields\":[{\"name\":\"ticket\",\"core_type\":\"i32\",\"offset\":0}],\"source_fields\":[{\"name\":\"inner\",\"source_type\":\"inner-entry\",\"storage\":[],\"nested_fields\":[{\"name\":\"deep\",\"source_type\":\"deep-entry\",\"storage\":[],\"nested_fields\":[{\"name\":\"deeper\",\"source_type\":\"deeper-entry\",\"storage\":[],\"nested_fields\":[{\"name\":\"ticket\",\"source_type\":\"ticket\",\"storage\":[\"ticket\"],\"ownership\":\"own\",\"resource\":\"ticket\",\"drop_import\":\"[resource-drop]ticket\"}]}]}]}]}";
-    var parsed = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, json, .{});
-    defer parsed.deinit();
-    const layout = try parse_record_layout(std.testing.allocator, parsed.value);
-    defer free_record_layout(std.testing.allocator, layout);
-    try std.testing.expectEqual(@as(usize, 1), layout.source_fields.len);
-    const inner = layout.source_fields[0];
-    try std.testing.expectEqual(@as(usize, 1), inner.nested_fields.len);
-    const deep = inner.nested_fields[0];
-    try std.testing.expectEqual(@as(usize, 1), deep.nested_fields.len);
-    const deeper = deep.nested_fields[0];
-    try std.testing.expectEqual(@as(usize, 1), deeper.nested_fields.len);
-    try std.testing.expectEqualStrings("ticket", deeper.nested_fields[0].resource.?);
-}
-
-test "generic record resource metadata parses four nested owned resource levels" {
-    const json = "{\"name\":\"resource-entry\",\"byte_size\":4,\"fields\":[{\"name\":\"ticket\",\"core_type\":\"i32\",\"offset\":0}],\"source_fields\":[{\"name\":\"inner\",\"source_type\":\"inner-entry\",\"storage\":[],\"nested_fields\":[{\"name\":\"deep\",\"source_type\":\"deep-entry\",\"storage\":[],\"nested_fields\":[{\"name\":\"deeper\",\"source_type\":\"deeper-entry\",\"storage\":[],\"nested_fields\":[{\"name\":\"deepest\",\"source_type\":\"deepest-entry\",\"storage\":[],\"nested_fields\":[{\"name\":\"ticket\",\"source_type\":\"ticket\",\"storage\":[\"ticket\"],\"ownership\":\"own\",\"resource\":\"ticket\",\"drop_import\":\"[resource-drop]ticket\"}]}]}]}]}]}";
-    var parsed = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, json, .{});
-    defer parsed.deinit();
-    const layout = try parse_record_layout(std.testing.allocator, parsed.value);
-    defer free_record_layout(std.testing.allocator, layout);
-    try std.testing.expectEqual(@as(usize, 1), layout.source_fields.len);
-    const inner = layout.source_fields[0];
-    const deep = inner.nested_fields[0];
-    const deeper = deep.nested_fields[0];
-    const deepest = deeper.nested_fields[0];
-    try std.testing.expectEqual(@as(usize, 1), deepest.nested_fields.len);
-    try std.testing.expectEqualStrings("ticket", deepest.nested_fields[0].resource.?);
-}
-
-test "generic record resource metadata parses five nested owned resource levels" {
-    const json = "{\"name\":\"resource-entry\",\"byte_size\":4,\"fields\":[{\"name\":\"ticket\",\"core_type\":\"i32\",\"offset\":0}],\"source_fields\":[{\"name\":\"inner\",\"source_type\":\"inner-entry\",\"storage\":[],\"nested_fields\":[{\"name\":\"deep\",\"source_type\":\"deep-entry\",\"storage\":[],\"nested_fields\":[{\"name\":\"deeper\",\"source_type\":\"deeper-entry\",\"storage\":[],\"nested_fields\":[{\"name\":\"deepest\",\"source_type\":\"deepest-entry\",\"storage\":[],\"nested_fields\":[{\"name\":\"ultra\",\"source_type\":\"ultra-entry\",\"storage\":[],\"nested_fields\":[{\"name\":\"ticket\",\"source_type\":\"ticket\",\"storage\":[\"ticket\"],\"ownership\":\"own\",\"resource\":\"ticket\",\"drop_import\":\"[resource-drop]ticket\"}]}]}]}]}]}]}";
-    var parsed = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, json, .{});
-    defer parsed.deinit();
-    const layout = try parse_record_layout(std.testing.allocator, parsed.value);
-    defer free_record_layout(std.testing.allocator, layout);
-    const inner = layout.source_fields[0];
-    const deep = inner.nested_fields[0];
-    const deeper = deep.nested_fields[0];
-    const deepest = deeper.nested_fields[0];
-    const ultra = deepest.nested_fields[0];
-    try std.testing.expectEqualStrings("ultra-entry", ultra.source_type);
-    try std.testing.expectEqual(RecordOwnership.own, ultra.nested_fields[0].ownership);
-    try std.testing.expectEqualStrings("ticket", ultra.nested_fields[0].resource.?);
-}
-
-test "generic record resource metadata parses multiple nested owned resource paths" {
-    const json = "{\"name\":\"resource-entry\",\"byte_size\":8,\"fields\":[{\"name\":\"left-ticket\",\"core_type\":\"i32\",\"offset\":0},{\"name\":\"right-ticket\",\"core_type\":\"i32\",\"offset\":4}],\"source_fields\":[{\"name\":\"left\",\"source_type\":\"left-entry\",\"storage\":[],\"nested_fields\":[{\"name\":\"ticket\",\"source_type\":\"ticket\",\"storage\":[\"left-ticket\"],\"ownership\":\"own\",\"resource\":\"ticket\",\"drop_import\":\"[resource-drop]ticket\"}]},{\"name\":\"right\",\"source_type\":\"right-entry\",\"storage\":[],\"nested_fields\":[{\"name\":\"ticket\",\"source_type\":\"ticket\",\"storage\":[\"right-ticket\"],\"ownership\":\"own\",\"resource\":\"ticket\",\"drop_import\":\"[resource-drop]ticket\"}]}]}";
-    var parsed = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, json, .{});
-    defer parsed.deinit();
-    const layout = try parse_record_layout(std.testing.allocator, parsed.value);
-    defer free_record_layout(std.testing.allocator, layout);
-    try std.testing.expectEqual(@as(usize, 2), layout.source_fields.len);
-    try std.testing.expectEqualStrings("left-entry", layout.source_fields[0].source_type);
-    try std.testing.expectEqualStrings("right-entry", layout.source_fields[1].source_type);
-    try std.testing.expectEqualStrings("left-ticket", layout.source_fields[0].nested_fields[0].storage[0]);
-    try std.testing.expectEqualStrings("right-ticket", layout.source_fields[1].nested_fields[0].storage[0]);
+fn expect_nested_owned_path(
+    root: RecordSourceField,
+    depth: usize,
+    root_name: []const u8,
+    root_type: []const u8,
+    storage_name: []const u8,
+) !void {
+    try std.testing.expectEqualStrings(root_name, root.name);
+    try std.testing.expectEqualStrings(root_type, root.source_type);
+    try std.testing.expectEqual(@as(usize, 0), root.storage.len);
+    try std.testing.expectEqual(RecordOwnership.none, root.ownership);
+    try std.testing.expect(root.resource == null);
+    try std.testing.expect(root.drop_import == null);
+    const path = root.nested_path orelse return error.TestExpectedEqual;
+    try std.testing.expectEqual(depth - 1, path.segments.len);
+    for (path.segments, 0..) |segment, index| {
+        const level = index + 1;
+        const expected_name = try std.fmt.allocPrint(std.testing.allocator, "level-{d}", .{level});
+        defer std.testing.allocator.free(expected_name);
+        const expected_type = try std.fmt.allocPrint(std.testing.allocator, "level-{d}-entry", .{level});
+        defer std.testing.allocator.free(expected_type);
+        try std.testing.expectEqualStrings(expected_name, segment.name);
+        try std.testing.expectEqualStrings(expected_type, segment.source_type);
+    }
+    try std.testing.expectEqualStrings("ticket", path.leaf.name);
+    try std.testing.expectEqualStrings("ticket", path.leaf.source_type);
+    try std.testing.expectEqualStrings(storage_name, path.leaf.storage_name);
+    try std.testing.expectEqualStrings("ticket", path.leaf.resource);
+    try std.testing.expectEqualStrings("[resource-drop]ticket", path.leaf.drop_import);
 }
 
 test "generic record resource metadata rejects unsafe nested ownership shapes" {
@@ -8451,72 +8388,144 @@ test "generic record resource metadata rejects unsafe nested ownership shapes" {
     }
 }
 
-test "generic record resource metadata parses six nested owned resource levels" {
-    const json = "{\"name\":\"resource-entry\",\"byte_size\":4,\"fields\":[{\"name\":\"ticket\",\"core_type\":\"i32\",\"offset\":0}],\"source_fields\":[{\"name\":\"inner\",\"source_type\":\"inner-entry\",\"storage\":[],\"nested_fields\":[{\"name\":\"deep\",\"source_type\":\"deep-entry\",\"storage\":[],\"nested_fields\":[{\"name\":\"deeper\",\"source_type\":\"deeper-entry\",\"storage\":[],\"nested_fields\":[{\"name\":\"deepest\",\"source_type\":\"deepest-entry\",\"storage\":[],\"nested_fields\":[{\"name\":\"ultra\",\"source_type\":\"ultra-entry\",\"storage\":[],\"nested_fields\":[{\"name\":\"hyper\",\"source_type\":\"hyper-entry\",\"storage\":[],\"nested_fields\":[{\"name\":\"ticket\",\"source_type\":\"ticket\",\"storage\":[\"ticket\"],\"ownership\":\"own\",\"resource\":\"ticket\",\"drop_import\":\"[resource-drop]ticket\"}]}]}]}]}]}]}]}";
-    var parsed = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, json, .{});
-    defer parsed.deinit();
-    const layout = try parse_record_layout(std.testing.allocator, parsed.value);
-    defer free_record_layout(std.testing.allocator, layout);
-    const ultra = layout.source_fields[0].nested_fields[0].nested_fields[0].nested_fields[0].nested_fields[0];
-    try std.testing.expectEqualStrings("ultra-entry", ultra.source_type);
-    try std.testing.expectEqualStrings("hyper-entry", ultra.nested_fields[0].source_type);
-    try std.testing.expectEqual(RecordOwnership.own, ultra.nested_fields[0].nested_fields[0].ownership);
+const NestedOwnedLayoutTestCase = enum {
+    valid,
+    missing_leaf,
+    branching_node,
+    extra_owned_leaf,
+    borrowed_leaf,
+    repeated_storage,
+    invalid_leaf_metadata,
+    invalid_segment_metadata,
+};
+
+fn nested_owned_record_layout_json(
+    allocator: std.mem.Allocator,
+    depth: usize,
+    test_case: NestedOwnedLayoutTestCase,
+) ![]u8 {
+    if (depth == 0) return error.InvalidDepth;
+    var json = std.ArrayList(u8).empty;
+    errdefer json.deinit(allocator);
+
+    try json.appendSlice(allocator, "{\"name\":\"resource-entry\",\"byte_size\":4,\"fields\":[{\"name\":\"ticket\",\"core_type\":\"i32\",\"offset\":0}],\"source_fields\":[");
+    if (test_case == .repeated_storage) {
+        try append_nested_owned_path_json(allocator, &json, "left", "left-entry", depth, .valid);
+        try json.append(allocator, ',');
+        try append_nested_owned_path_json(allocator, &json, "right", "right-entry", depth, .valid);
+    } else {
+        try append_nested_owned_path_json(allocator, &json, "inner", "inner-entry", depth, test_case);
+    }
+    try json.appendSlice(allocator, "]}");
+    return json.toOwnedSlice(allocator);
 }
 
-test "generic record resource metadata rejects a seventh nested owned resource level" {
-    const json =
-        \\{
-        \\  "name": "entry",
-        \\  "byte_size": 4,
-        \\  "fields": [{"name":"ticket","core_type":"i32","offset":0}],
-        \\  "source_fields": [{
-        \\    "name": "inner",
-        \\    "source_type": "inner-entry",
-        \\    "storage": [],
-        \\    "nested_fields": [{
-        \\      "name": "deep",
-        \\      "source_type": "deep-entry",
-        \\      "storage": [],
-        \\      "nested_fields": [{
-        \\        "name": "deeper",
-        \\        "source_type": "deeper-entry",
-        \\        "storage": [],
-        \\        "nested_fields": [{
-        \\          "name": "deepest",
-        \\          "source_type": "deepest-entry",
-        \\          "storage": [],
-        \\          "nested_fields": [{
-        \\            "name": "ultra",
-        \\            "source_type": "ultra-entry",
-        \\            "storage": [],
-        \\            "nested_fields": [{
-        \\              "name": "hyper",
-        \\              "source_type": "hyper-entry",
-        \\              "storage": [],
-        \\              "nested_fields": [{
-        \\                "name": "super",
-        \\                "source_type": "super-entry",
-        \\                "storage": [],
-        \\                "nested_fields": [{
-        \\                  "name": "ticket",
-        \\                  "source_type": "ticket",
-        \\                  "storage": ["ticket"],
-        \\                  "ownership": "own",
-        \\                  "resource": "ticket",
-        \\                  "drop_import": "[resource-drop]ticket"
-        \\                }]
-        \\              }]
-        \\            }]
-        \\          }]
-        \\        }]
-        \\      }]
-        \\    }]
-        \\  }]
-        \\}
-    ;
-    var parsed = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, json, .{});
+fn append_nested_owned_path_json(
+    allocator: std.mem.Allocator,
+    json: *std.ArrayList(u8),
+    root_name: []const u8,
+    root_type: []const u8,
+    depth: usize,
+    test_case: NestedOwnedLayoutTestCase,
+) !void {
+    const root = try std.fmt.allocPrint(allocator, "{{\"name\":\"{s}\",\"source_type\":\"{s}\",\"storage\":[],\"nested_fields\":[", .{ root_name, root_type });
+    defer allocator.free(root);
+    try json.appendSlice(allocator, root);
+    for (0..depth - 1) |index| {
+        const name = try std.fmt.allocPrint(allocator, "level-{d}", .{index + 1});
+        defer allocator.free(name);
+        const source_type = if (test_case == .invalid_segment_metadata and index == 0)
+            try allocator.dupe(u8, "")
+        else
+            try std.fmt.allocPrint(allocator, "level-{d}-entry", .{index + 1});
+        defer allocator.free(source_type);
+        const nested_field = if (test_case == .extra_owned_leaf and index == 0)
+            try std.fmt.allocPrint(allocator, "{{\"name\":\"{s}\",\"source_type\":\"{s}\",\"storage\":[\"ticket\"],\"ownership\":\"own\",\"resource\":\"ticket\",\"drop_import\":\"[resource-drop]ticket\"", .{ name, source_type })
+        else
+            try std.fmt.allocPrint(allocator, "{{\"name\":\"{s}\",\"source_type\":\"{s}\",\"storage\":[]", .{ name, source_type });
+        defer allocator.free(nested_field);
+        try json.appendSlice(allocator, nested_field);
+        try json.appendSlice(allocator, ",\"nested_fields\":[");
+    }
+    if (test_case == .missing_leaf) {
+        try json.appendSlice(allocator, "{\"name\":\"missing\",\"source_type\":\"missing-entry\",\"storage\":[],\"nested_fields\":[]}");
+    } else {
+        const ownership = if (test_case == .borrowed_leaf) "borrow" else "own";
+        const drop_import = if (test_case == .invalid_leaf_metadata) "[resource-drop]other" else "[resource-drop]ticket";
+        const leaf = try std.fmt.allocPrint(allocator, "{{\"name\":\"ticket\",\"source_type\":\"ticket\",\"storage\":[\"ticket\"],\"ownership\":\"{s}\",\"resource\":\"ticket\",\"drop_import\":\"{s}\"}}", .{ ownership, drop_import });
+        defer allocator.free(leaf);
+        try json.appendSlice(allocator, leaf);
+        if (test_case == .branching_node) {
+            try json.appendSlice(allocator, ",{\"name\":\"other-ticket\",\"source_type\":\"ticket\",\"storage\":[\"ticket\"],\"ownership\":\"own\",\"resource\":\"ticket\",\"drop_import\":\"[resource-drop]ticket\"}");
+        }
+    }
+    for (0..depth - 1) |_| try json.appendSlice(allocator, "]}");
+    try json.appendSlice(allocator, "]}");
+}
+
+test "generic record resource metadata parses single nested owned-resource paths" {
+    const depths = [_]usize{ 1, 2, 3, 4, 5, 6, 7, 64, 1024 };
+    for (depths) |depth| {
+        const json = try nested_owned_record_layout_json(std.testing.allocator, depth, .valid);
+        defer std.testing.allocator.free(json);
+        var parsed = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, json, .{});
+        defer parsed.deinit();
+        const layout = try parse_record_layout(std.testing.allocator, parsed.value);
+        defer free_record_layout(std.testing.allocator, layout);
+
+        try std.testing.expectEqualStrings("resource-entry", layout.name);
+        try expect_nested_owned_path(layout.source_fields[0], depth, "inner", "inner-entry", "ticket");
+    }
+}
+
+test "generic record resource metadata rejects malformed 1024-level nested owned paths" {
+    const malformed_cases = [_]NestedOwnedLayoutTestCase{
+        .missing_leaf,
+        .branching_node,
+        .extra_owned_leaf,
+        .borrowed_leaf,
+        .repeated_storage,
+        .invalid_segment_metadata,
+        .invalid_leaf_metadata,
+    };
+    for (malformed_cases) |test_case| {
+        const json = try nested_owned_record_layout_json(std.testing.allocator, 1024, test_case);
+        defer std.testing.allocator.free(json);
+        var parsed = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, json, .{});
+        defer parsed.deinit();
+        try std.testing.expectError(error.InvalidP3AsyncManifest, parse_record_layout(std.testing.allocator, parsed.value));
+    }
+}
+
+fn parse_invalid_nested_layout_with_allocator(
+    allocator: std.mem.Allocator,
+    test_case: NestedOwnedLayoutTestCase,
+) !void {
+    const json = try nested_owned_record_layout_json(allocator, 64, test_case);
+    defer allocator.free(json);
+    var parsed = try std.json.parseFromSlice(std.json.Value, allocator, json, .{});
     defer parsed.deinit();
-    try std.testing.expectError(error.InvalidP3AsyncManifest, parse_record_layout(std.testing.allocator, parsed.value));
+    const layout = parse_record_layout(allocator, parsed.value) catch |err| switch (err) {
+        error.InvalidP3AsyncManifest => return,
+        error.OutOfMemory => return error.OutOfMemory,
+    };
+    free_record_layout(allocator, layout);
+    return error.ExpectedInvalidP3AsyncManifest;
+}
+
+test "generic record resource metadata cleans up malformed deep paths after allocation failures" {
+    const malformed_cases = [_]NestedOwnedLayoutTestCase{
+        .invalid_leaf_metadata,
+        .invalid_segment_metadata,
+        .repeated_storage,
+    };
+    for (malformed_cases) |test_case| {
+        try std.testing.checkAllAllocationFailures(
+            std.testing.allocator,
+            parse_invalid_nested_layout_with_allocator,
+            .{test_case},
+        );
+    }
 }
 
 test "checked-in registry admits a generic record stream probe" {
@@ -8564,118 +8573,40 @@ test "checked-in registry admits the multiple owned resource record stream probe
     try std.testing.expectEqualStrings("ticket", shape.record_layout.?.source_fields[2].resource.?);
 }
 
-test "checked-in registry admits the nested owned resource record stream probe" {
+test "checked-in registry preserves flat nested owned-resource paths" {
+    const cases = [_]struct { descriptor: []const u8, depth: usize }{
+        .{ .descriptor = "do:record-resource-stream-nested@0.1.0", .depth = 1 },
+        .{ .descriptor = "do:record-resource-stream-nested-two-level@0.1.0", .depth = 2 },
+        .{ .descriptor = "do:record-resource-stream-nested-three-level@0.1.0", .depth = 3 },
+        .{ .descriptor = "do:record-resource-stream-nested-four-level@0.1.0", .depth = 4 },
+        .{ .descriptor = "do:record-resource-stream-nested-five-level@0.1.0", .depth = 5 },
+        .{ .descriptor = "do:record-resource-stream-nested-six-level@0.1.0", .depth = 6 },
+        .{ .descriptor = "do:record-resource-stream-nested-deep@0.1.0", .depth = 64 },
+    };
     var registry = try Registry.load(std.testing.allocator, @embedFile("p3_async_registry.json"));
     defer registry.deinit(std.testing.allocator);
-    const descriptor = registry.find("do:record-resource-stream-nested@0.1.0", "read-via-stream") orelse return error.TestUnexpectedResult;
-    const shape = switch (lowering_shape(descriptor) orelse return error.TestUnexpectedResult) {
-        .record_stream_reader => |value| value,
-        else => return error.TestUnexpectedResult,
-    };
-    try std.testing.expectEqualStrings("resource-entry", shape.element);
-    const nested = shape.record_layout.?.source_fields[0];
-    try std.testing.expectEqualStrings("inner-entry", nested.source_type);
-    try std.testing.expectEqual(@as(usize, 1), nested.nested_fields.len);
-    try std.testing.expectEqual(RecordOwnership.own, nested.nested_fields[0].ownership);
-    try std.testing.expectEqualStrings("ticket", nested.nested_fields[0].resource.?);
+    for (cases) |case| {
+        const descriptor = registry.find(case.descriptor, "read-via-stream") orelse return error.TestUnexpectedResult;
+        const shape = switch (lowering_shape(descriptor) orelse return error.TestUnexpectedResult) {
+            .record_stream_reader => |value| value,
+            else => return error.TestUnexpectedResult,
+        };
+        try std.testing.expectEqualStrings("resource-entry", shape.element);
+        try std.testing.expectEqual(case.depth - 1, shape.record_layout.?.source_fields[0].nested_path.?.segments.len);
+        try std.testing.expectEqualStrings("ticket", shape.record_layout.?.source_fields[0].nested_path.?.leaf.name);
+        try std.testing.expectEqualStrings("ticket", shape.record_layout.?.source_fields[0].nested_path.?.leaf.resource);
+        try std.testing.expectEqualStrings("ticket", shape.record_layout.?.source_fields[0].nested_path.?.leaf.storage_name);
+        try std.testing.expectEqualStrings("[resource-drop]ticket", shape.record_layout.?.source_fields[0].nested_path.?.leaf.drop_import);
+        if (case.depth == 64) {
+            try std.testing.expectEqualStrings(
+                "139cfbe923f2374408fa74d4f2fb2f192c3689245aef183406671b006871b390",
+                descriptor.wit_sha256 orelse return error.TestExpectedEqual,
+            );
+        }
+    }
 }
 
-test "checked-in registry admits the two-level nested owned resource record stream probe" {
-    var registry = try Registry.load(std.testing.allocator, @embedFile("p3_async_registry.json"));
-    defer registry.deinit(std.testing.allocator);
-    const descriptor = registry.find("do:record-resource-stream-nested-two-level@0.1.0", "read-via-stream") orelse return error.TestUnexpectedResult;
-    const shape = switch (lowering_shape(descriptor) orelse return error.TestUnexpectedResult) {
-        .record_stream_reader => |value| value,
-        else => return error.TestUnexpectedResult,
-    };
-    try std.testing.expectEqualStrings("resource-entry", shape.element);
-    const inner = shape.record_layout.?.source_fields[0];
-    try std.testing.expectEqualStrings("inner-entry", inner.source_type);
-    try std.testing.expectEqual(@as(usize, 1), inner.nested_fields.len);
-    const deep = inner.nested_fields[0];
-    try std.testing.expectEqualStrings("deep-entry", deep.source_type);
-    try std.testing.expectEqual(@as(usize, 1), deep.nested_fields.len);
-    try std.testing.expectEqual(RecordOwnership.own, deep.nested_fields[0].ownership);
-    try std.testing.expectEqualStrings("ticket", deep.nested_fields[0].resource.?);
-}
-
-test "checked-in registry admits the three-level nested owned resource record stream probe" {
-    var registry = try Registry.load(std.testing.allocator, @embedFile("p3_async_registry.json"));
-    defer registry.deinit(std.testing.allocator);
-    const descriptor = registry.find("do:record-resource-stream-nested-three-level@0.1.0", "read-via-stream") orelse return error.TestUnexpectedResult;
-    const shape = switch (lowering_shape(descriptor) orelse return error.TestUnexpectedResult) {
-        .record_stream_reader => |value| value,
-        else => return error.TestUnexpectedResult,
-    };
-    try std.testing.expectEqualStrings("resource-entry", shape.element);
-    const inner = shape.record_layout.?.source_fields[0];
-    try std.testing.expectEqualStrings("inner-entry", inner.source_type);
-    const deep = inner.nested_fields[0];
-    try std.testing.expectEqualStrings("deep-entry", deep.source_type);
-    const deeper = deep.nested_fields[0];
-    try std.testing.expectEqualStrings("deeper-entry", deeper.source_type);
-    try std.testing.expectEqual(RecordOwnership.own, deeper.nested_fields[0].ownership);
-    try std.testing.expectEqualStrings("ticket", deeper.nested_fields[0].resource.?);
-}
-
-test "checked-in registry admits the four-level nested owned resource record stream probe" {
-    var registry = try Registry.load(std.testing.allocator, @embedFile("p3_async_registry.json"));
-    defer registry.deinit(std.testing.allocator);
-    const descriptor = registry.find("do:record-resource-stream-nested-four-level@0.1.0", "read-via-stream") orelse return error.TestUnexpectedResult;
-    const shape = switch (lowering_shape(descriptor) orelse return error.TestUnexpectedResult) {
-        .record_stream_reader => |value| value,
-        else => return error.TestUnexpectedResult,
-    };
-    try std.testing.expectEqualStrings("resource-entry", shape.element);
-    const inner = shape.record_layout.?.source_fields[0];
-    const deep = inner.nested_fields[0];
-    const deeper = deep.nested_fields[0];
-    const deepest = deeper.nested_fields[0];
-    try std.testing.expectEqualStrings("deepest-entry", deepest.source_type);
-    try std.testing.expectEqual(RecordOwnership.own, deepest.nested_fields[0].ownership);
-    try std.testing.expectEqualStrings("ticket", deepest.nested_fields[0].resource.?);
-}
-
-test "checked-in registry admits the five-level nested owned resource record stream probe" {
-    var registry = try Registry.load(std.testing.allocator, @embedFile("p3_async_registry.json"));
-    defer registry.deinit(std.testing.allocator);
-    const descriptor = registry.find("do:record-resource-stream-nested-five-level@0.1.0", "read-via-stream") orelse return error.TestUnexpectedResult;
-    const shape = switch (lowering_shape(descriptor) orelse return error.TestUnexpectedResult) {
-        .record_stream_reader => |value| value,
-        else => return error.TestUnexpectedResult,
-    };
-    try std.testing.expectEqualStrings("resource-entry", shape.element);
-    const inner = shape.record_layout.?.source_fields[0];
-    const deep = inner.nested_fields[0];
-    const deeper = deep.nested_fields[0];
-    const deepest = deeper.nested_fields[0];
-    const ultra = deepest.nested_fields[0];
-    try std.testing.expectEqualStrings("ultra-entry", ultra.source_type);
-    try std.testing.expectEqual(RecordOwnership.own, ultra.nested_fields[0].ownership);
-    try std.testing.expectEqualStrings("ticket", ultra.nested_fields[0].resource.?);
-}
-
-test "checked-in registry admits the six-level nested owned resource record stream probe" {
-    var registry = try Registry.load(std.testing.allocator, @embedFile("p3_async_registry.json"));
-    defer registry.deinit(std.testing.allocator);
-    const descriptor = registry.find("do:record-resource-stream-nested-six-level@0.1.0", "read-via-stream") orelse return error.TestUnexpectedResult;
-    const shape = switch (lowering_shape(descriptor) orelse return error.TestUnexpectedResult) {
-        .record_stream_reader => |value| value,
-        else => return error.TestUnexpectedResult,
-    };
-    try std.testing.expectEqualStrings("resource-entry", shape.element);
-    const inner = shape.record_layout.?.source_fields[0];
-    const deep = inner.nested_fields[0];
-    const deeper = deep.nested_fields[0];
-    const deepest = deeper.nested_fields[0];
-    const ultra = deepest.nested_fields[0];
-    const hyper = ultra.nested_fields[0];
-    try std.testing.expectEqualStrings("hyper-entry", hyper.source_type);
-    try std.testing.expectEqual(RecordOwnership.own, hyper.nested_fields[0].ownership);
-    try std.testing.expectEqualStrings("ticket", hyper.nested_fields[0].resource.?);
-}
-
-test "checked-in registry admits multiple nested owned resource paths" {
+test "checked-in registry admits multiple flat nested owned resource paths" {
     var registry = try Registry.load(std.testing.allocator, @embedFile("p3_async_registry.json"));
     defer registry.deinit(std.testing.allocator);
     const descriptor = registry.find("do:record-resource-stream-multiple-nested@0.1.0", "read-via-stream") orelse return error.TestUnexpectedResult;
@@ -8689,10 +8620,10 @@ test "checked-in registry admits multiple nested owned resource paths" {
     const right = shape.record_layout.?.source_fields[1];
     try std.testing.expectEqualStrings("left-entry", left.source_type);
     try std.testing.expectEqualStrings("right-entry", right.source_type);
-    try std.testing.expectEqual(RecordOwnership.own, left.nested_fields[0].ownership);
-    try std.testing.expectEqual(RecordOwnership.own, right.nested_fields[0].ownership);
-    try std.testing.expectEqualStrings("left-ticket", left.nested_fields[0].storage[0]);
-    try std.testing.expectEqualStrings("right-ticket", right.nested_fields[0].storage[0]);
+    try std.testing.expectEqual(@as(usize, 0), left.nested_path.?.segments.len);
+    try std.testing.expectEqual(@as(usize, 0), right.nested_path.?.segments.len);
+    try std.testing.expectEqualStrings("left-ticket", left.nested_path.?.leaf.storage_name);
+    try std.testing.expectEqualStrings("right-ticket", right.nested_path.?.leaf.storage_name);
 }
 
 test "registry parses exact HTTP payload variant descriptors" {
@@ -9907,35 +9838,25 @@ test "owned record nested producer lowering rejects descriptor and nested ABI dr
     try std.testing.expect(lowering_shape(wrong_path) == null);
 
     var wrong_leaf_name = descriptor;
-    var leaf_name = descriptor.canonical.record_layout.?.source_fields[0].nested_fields[0];
-    leaf_name.name = "wrong";
-    var leaf_names = [_]RecordNestedField{leaf_name};
     var leaf_name_source = descriptor.canonical.record_layout.?.source_fields[0];
-    leaf_name_source.nested_fields = &leaf_names;
+    var leaf_name_path = leaf_name_source.nested_path.?;
+    var leaf_name = leaf_name_path.leaf;
+    leaf_name.name = "wrong";
+    leaf_name_path.leaf = leaf_name;
+    leaf_name_source.nested_path = leaf_name_path;
     var leaf_name_sources = [_]RecordSourceField{leaf_name_source};
     var leaf_name_layout = descriptor.canonical.record_layout.?;
     leaf_name_layout.source_fields = &leaf_name_sources;
     wrong_leaf_name.canonical.record_layout = leaf_name_layout;
     try std.testing.expect(lowering_shape(wrong_leaf_name) == null);
 
-    var wrong_ownership = descriptor;
-    var borrowed_leaf = descriptor.canonical.record_layout.?.source_fields[0].nested_fields[0];
-    borrowed_leaf.ownership = .borrow;
-    var borrowed_leaves = [_]RecordNestedField{borrowed_leaf};
-    var borrowed_source = descriptor.canonical.record_layout.?.source_fields[0];
-    borrowed_source.nested_fields = &borrowed_leaves;
-    var borrowed_sources = [_]RecordSourceField{borrowed_source};
-    var borrowed_layout = descriptor.canonical.record_layout.?;
-    borrowed_layout.source_fields = &borrowed_sources;
-    wrong_ownership.canonical.record_layout = borrowed_layout;
-    try std.testing.expect(lowering_shape(wrong_ownership) == null);
-
     var wrong_resource = descriptor;
-    var resource_leaf = descriptor.canonical.record_layout.?.source_fields[0].nested_fields[0];
-    resource_leaf.resource = "other";
-    var resource_leaves = [_]RecordNestedField{resource_leaf};
     var resource_source = descriptor.canonical.record_layout.?.source_fields[0];
-    resource_source.nested_fields = &resource_leaves;
+    var resource_path = resource_source.nested_path.?;
+    var resource_leaf = resource_path.leaf;
+    resource_leaf.resource = "other";
+    resource_path.leaf = resource_leaf;
+    resource_source.nested_path = resource_path;
     var resource_sources = [_]RecordSourceField{resource_source};
     var resource_layout = descriptor.canonical.record_layout.?;
     resource_layout.source_fields = &resource_sources;
@@ -9959,8 +9880,9 @@ test "owned record nested producer lowering rejects descriptor and nested ABI dr
     var direct_source = descriptor.canonical.record_layout.?.source_fields[0];
     direct_source.name = "ticket";
     direct_source.source_type = "ticket";
-    direct_source.storage = descriptor.canonical.record_layout.?.source_fields[0].nested_fields[0].storage;
-    direct_source.nested_fields = &.{};
+    const direct_storage = [_][]const u8{direct_source.nested_path.?.leaf.storage_name};
+    direct_source.storage = &direct_storage;
+    direct_source.nested_path = null;
     var direct_sources = [_]RecordSourceField{direct_source};
     var direct_layout = descriptor.canonical.record_layout.?;
     direct_layout.source_fields = &direct_sources;

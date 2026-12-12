@@ -387,16 +387,31 @@ fn build_root_list(
     };
 }
 
-fn copy_fields(allocator: std.mem.Allocator, source_fields: anytype) AdapterError![]LegacyField {
+fn copy_fields(allocator: std.mem.Allocator, source_fields: []const manifest.RecordSourceField) AdapterError![]LegacyField {
     const fields = try allocator.alloc(LegacyField, source_fields.len);
     for (source_fields, 0..) |field_info, index| {
+        const nested_fields = if (field_info.nested_path) |path| blk: {
+            if (path.segments.len != 0) return error.UnsupportedLegacyPayload;
+            const nested = try allocator.alloc(LegacyField, 1);
+            const storage = try allocator.alloc([]const u8, 1);
+            storage[0] = path.leaf.storage_name;
+            nested[0] = .{
+                .name = path.leaf.name,
+                .source_type = path.leaf.source_type,
+                .storage = storage,
+                .ownership = .own,
+                .resource = path.leaf.resource,
+                .nested_fields = &.{},
+            };
+            break :blk nested;
+        } else &.{};
         fields[index] = .{
             .name = field_info.name,
             .source_type = field_info.source_type,
             .storage = field_info.storage,
             .ownership = field_info.ownership,
             .resource = field_info.resource,
-            .nested_fields = try copy_fields(allocator, field_info.nested_fields),
+            .nested_fields = nested_fields,
         };
     }
     return fields;

@@ -1253,10 +1253,11 @@ test "producer contract conversion rejects borrowed and malformed nested facts" 
         else => return error.TestUnexpectedResult,
     };
     var nested_source = nested_shape.record_layout.source_fields[0];
-    var nested_leaf = nested_source.nested_fields[0];
+    var nested_path = nested_source.nested_path.?;
+    var nested_leaf = nested_path.leaf;
     nested_leaf.name = "wrong";
-    var nested_leaves = [_]p3_async_manifest.RecordNestedField{nested_leaf};
-    nested_source.nested_fields = &nested_leaves;
+    nested_path.leaf = nested_leaf;
+    nested_source.nested_path = nested_path;
     var nested_sources = [_]p3_async_manifest.RecordSourceField{nested_source};
     nested_shape.record_layout.source_fields = &nested_sources;
     try std.testing.expectError(
@@ -1278,15 +1279,18 @@ test "producer contract conversion rejects a seventh nested level" {
         .record_resource_nested_stream_producer => |value| value,
         else => return error.TestUnexpectedResult,
     };
-    const leaf = shape.record_layout.source_fields[0].nested_fields[0];
-    var level_6 = [_]p3_async_manifest.RecordNestedField{leaf};
-    var level_5 = [_]p3_async_manifest.RecordNestedField{.{ .name = "ticket", .source_type = "inner", .storage = &.{}, .nested_fields = &level_6 }};
-    var level_4 = [_]p3_async_manifest.RecordNestedField{.{ .name = "ticket", .source_type = "inner", .storage = &.{}, .nested_fields = &level_5 }};
-    var level_3 = [_]p3_async_manifest.RecordNestedField{.{ .name = "ticket", .source_type = "inner", .storage = &.{}, .nested_fields = &level_4 }};
-    var level_2 = [_]p3_async_manifest.RecordNestedField{.{ .name = "ticket", .source_type = "inner", .storage = &.{}, .nested_fields = &level_3 }};
-    var level_1 = [_]p3_async_manifest.RecordNestedField{.{ .name = "ticket", .source_type = "inner", .storage = &.{}, .nested_fields = &level_2 }};
+    var segments = [_]p3_async_manifest.RecordNestedPathSegment{
+        .{ .name = "level-1", .source_type = "inner-1" },
+        .{ .name = "level-2", .source_type = "inner-2" },
+        .{ .name = "level-3", .source_type = "inner-3" },
+        .{ .name = "level-4", .source_type = "inner-4" },
+        .{ .name = "level-5", .source_type = "inner-5" },
+        .{ .name = "level-6", .source_type = "inner-6" },
+    };
     var outer = shape.record_layout.source_fields[0];
-    outer.nested_fields = &level_1;
+    var nested_path = outer.nested_path.?;
+    nested_path.segments = &segments;
+    outer.nested_path = nested_path;
     var sources = [_]p3_async_manifest.RecordSourceField{outer};
     shape.record_layout.source_fields = &sources;
 

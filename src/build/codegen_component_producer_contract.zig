@@ -851,19 +851,7 @@ fn record_ownership_path_matches(
     }
 
     for (layout.source_fields) |field| {
-        const storage = owned_storage_for_path(
-            field.name,
-            field.source_type,
-            field.storage,
-            field.ownership,
-            field.resource,
-            field.drop_import,
-            field.nested_fields,
-            leaf.path,
-            0,
-            leaf.resource,
-            leaf.drop_import,
-        ) orelse continue;
+        const storage = owned_storage_for_path(field, leaf.path, 0, leaf.resource, leaf.drop_import) orelse continue;
         for (layout.fields) |measured_field| {
             if (std.mem.eql(u8, measured_field.name, storage) and
                 std.mem.eql(u8, measured_field.core_type, "i32") and
@@ -877,46 +865,36 @@ fn record_ownership_path_matches(
 }
 
 fn owned_storage_for_path(
-    name: []const u8,
-    source_type: []const u8,
-    storage: []const []const u8,
-    ownership: p3_async_manifest.RecordOwnership,
-    resource: ?[]const u8,
-    drop_import: ?[]const u8,
-    nested_fields: []const p3_async_manifest.RecordNestedField,
+    field: p3_async_manifest.RecordSourceField,
     path: []const []const u8,
     path_index: usize,
     expected_resource: []const u8,
     expected_drop_import: []const u8,
 ) ?[]const u8 {
-    if (path_index >= path.len or !std.mem.eql(u8, name, path[path_index])) return null;
+    if (path_index >= path.len or !std.mem.eql(u8, field.name, path[path_index])) return null;
     if (path_index + 1 == path.len) {
-        if (ownership != .own or !std.mem.eql(u8, source_type, expected_resource) or
-            resource == null or !std.mem.eql(u8, resource.?, expected_resource) or
-            drop_import == null or !std.mem.eql(u8, drop_import.?, expected_drop_import) or
-            storage.len != 1)
+        if (field.ownership != .own or !std.mem.eql(u8, field.source_type, expected_resource) or
+            field.resource == null or !std.mem.eql(u8, field.resource.?, expected_resource) or
+            field.drop_import == null or !std.mem.eql(u8, field.drop_import.?, expected_drop_import) or
+            field.storage.len != 1)
         {
             return null;
         }
-        return storage[0];
+        return field.storage[0];
     }
 
-    for (nested_fields) |field| {
-        if (owned_storage_for_path(
-            field.name,
-            field.source_type,
-            field.storage,
-            field.ownership,
-            field.resource,
-            field.drop_import,
-            field.nested_fields,
-            path,
-            path_index + 1,
-            expected_resource,
-            expected_drop_import,
-        )) |owned_storage| return owned_storage;
+    const nested_path = field.nested_path orelse return null;
+    if (path.len - path_index - 2 != nested_path.segments.len) return null;
+    for (nested_path.segments, 0..) |segment, index| {
+        if (!std.mem.eql(u8, segment.name, path[path_index + index + 1])) return null;
     }
-    return null;
+    const leaf = nested_path.leaf;
+    if (!std.mem.eql(u8, leaf.name, path[path.len - 1]) or
+        !std.mem.eql(u8, leaf.source_type, expected_resource) or
+        !std.mem.eql(u8, leaf.resource, expected_resource) or
+        !std.mem.eql(u8, leaf.drop_import, expected_drop_import) or
+        leaf.storage_name.len == 0) return null;
+    return leaf.storage_name;
 }
 
 fn validate_ownership(ownership: OwnershipTransferPlan, allow_root: bool) ContractError!void {
@@ -1719,7 +1697,7 @@ fn ownership_for_mixed(layout: p3_async_manifest.RecordLayout) ContractError!Own
     if (!std.mem.eql(u8, scalar.name, "code") or !std.mem.eql(u8, scalar.source_type, "u32") or
         scalar.storage.len != 1 or !std.mem.eql(u8, scalar.storage[0], "code") or
         scalar.ownership != .none or scalar.resource != null or scalar.drop_import != null or
-        scalar.nested_fields.len != 0)
+        scalar.nested_path != null)
         return error.UnsupportedProducerContract;
     if (!owned_source_matches(layout.source_fields[1], "ticket"))
         return error.UnsupportedProducerContract;
@@ -1745,13 +1723,13 @@ fn ownership_for_nested(layout: p3_async_manifest.RecordLayout) ContractError!Ow
     const outer = layout.source_fields[0];
     if (!std.mem.eql(u8, outer.name, "inner") or !std.mem.eql(u8, outer.source_type, "inner") or
         outer.storage.len != 0 or outer.ownership != .none or outer.resource != null or
-        outer.drop_import != null or outer.nested_fields.len != 1) return error.UnsupportedProducerContract;
-    const leaf = outer.nested_fields[0];
+        outer.drop_import != null or outer.nested_path == null) return error.UnsupportedProducerContract;
+    const nested_path = outer.nested_path.?;
+    if (nested_path.segments.len != 0) return error.UnsupportedProducerContract;
+    const leaf = nested_path.leaf;
     if (!std.mem.eql(u8, leaf.name, "ticket") or !std.mem.eql(u8, leaf.source_type, "ticket") or
-        leaf.storage.len != 1 or !std.mem.eql(u8, leaf.storage[0], "ticket") or
-        leaf.ownership != .own or leaf.resource == null or !std.mem.eql(u8, leaf.resource.?, "ticket") or
-        leaf.drop_import == null or !std.mem.eql(u8, leaf.drop_import.?, "[resource-drop]ticket") or
-        leaf.nested_fields.len != 0) return error.UnsupportedProducerContract;
+        !std.mem.eql(u8, leaf.storage_name, "ticket") or !std.mem.eql(u8, leaf.resource, "ticket") or
+        !std.mem.eql(u8, leaf.drop_import, "[resource-drop]ticket")) return error.UnsupportedProducerContract;
     return .{ .leaves = &nested_ticket_leaves, .parents = &nested_ticket_parents };
 }
 
@@ -1785,7 +1763,7 @@ fn valid_list_owned_record_layout(layout: p3_async_manifest.RecordLayout) bool {
         values.ownership == .none and
         values.resource == null and
         values.drop_import == null and
-        values.nested_fields.len == 0 and
+        values.nested_path == null and
         owned_source_matches(ticket, "ticket");
 }
 
@@ -1814,7 +1792,7 @@ fn valid_two_list_source_matches(field: p3_async_manifest.RecordSourceField, nam
         field.ownership == .none and
         field.resource == null and
         field.drop_import == null and
-        field.nested_fields.len == 0;
+        field.nested_path == null;
 }
 
 fn valid_owned_record_layout(
@@ -1842,7 +1820,7 @@ fn owned_source_matches(field: p3_async_manifest.RecordSourceField, name: []cons
         field.storage.len == 1 and std.mem.eql(u8, field.storage[0], name) and field.ownership == .own and
         field.resource != null and std.mem.eql(u8, field.resource.?, "ticket") and
         field.drop_import != null and std.mem.eql(u8, field.drop_import.?, "[resource-drop]ticket") and
-        field.nested_fields.len == 0;
+        field.nested_path == null;
 }
 
 test "producer contract validates a minimal scalar plan" {

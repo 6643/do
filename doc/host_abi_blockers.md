@@ -1751,8 +1751,8 @@ and exactly-once stream/future/resource cleanup. The producer gate admits only
 two literal `u8` writes through a capacity-one `StreamWriter<u8>` pump and
 selects the registered `do:stream-probe/sink@0.1.0` host instance by descriptor.
 General producer leases, general dynamic producer loops, arbitrary element layouts, borrowed/list/variant
-resource fields, seventh-level or more general nested resource layouts, and arbitrary WIT stream-producing interfaces remain
-outside this runtime path.
+resource fields, branched nested paths, multiple owned leaves per path, and
+arbitrary WIT stream-producing interfaces remain outside this runtime path.
 
 **2026-08-02 read-directory ABI checkpoint:**
 `examples/p3-runtime/test_do_wasi_filesystem_read_directory_abi.sh` generates
@@ -1972,8 +1972,9 @@ nested handle slot at offset zero, and the frame-owned release helper clears
 that slot after `[resource-drop]ticket`. Component lowering plus
 pending/ready/error Rust/Wasmtime gates observe two records, two resource
 drops, one stream drop, one future drop, and an empty resource table for each
-descriptor. Borrowed, list, variant, a seventh level, and resource escape remain
-rejected; multiple nested paths are covered by the bounded checkpoint below.
+descriptor. At that checkpoint, borrowed/list/variant fields, paths deeper
+than the admitted levels, and resource escape remained rejected. Multiple
+nested paths are covered by the bounded checkpoint below.
 
 The pinned validator also supplies a hard boundary for borrowed fields:
 `wasm-tools component embed` with `borrow<ticket>` fails with
@@ -2018,10 +2019,11 @@ Wasmtime ready/pending/cancel cleanup matrix. This does not generalize
 `Future<T>`, add owned streams or borrowed async values, or add public
 `own<T>`/`borrow<T>`/`ref<T>` syntax.
 
-The manifest parser recursively validates the admitted paths and rejects a
-seventh nested level, multiple children, mixed scalar/nested top-level fields,
-or any unsupported child metadata at validation rather than silently lowering
-it as a shallower record.
+The 2026-12-12 nested-path update replaces recursive metadata with a flat,
+iteratively processed single-child path ending in one owned-resource leaf. It
+removes the compiler's numeric depth ceiling for that path while continuing to
+reject multiple children, multiple owned leaves per path, mixed
+scalar/nested top-level fields, and unsupported child metadata.
 
 **2026-08-03 multiple nested owned-resource path checkpoint:** the private
 `do:record-resource-stream-multiple-nested@0.1.0` descriptor admits two
@@ -2038,14 +2040,15 @@ fields, and resource escape remain rejected.
 
 **2026-08-03 three-level nested owned-resource checkpoint:** the private
 `do:record-resource-stream-nested-three-level@0.1.0` descriptor admits one
-`resource-entry.inner -> deep-entry -> deeper-entry -> own<ticket>` path. The
-manifest ceiling is now four container levels; recursive WIT declaration, Core
-decode/release, and the canonical frame-owned handle slot are reused without
-adding public ownership syntax. Component lowering and Rust/Wasmtime
-pending/ready/error gates observe `[111,222]`, two resource creates/drops, one
-stream drop, one future drop, and an empty resource table. Fifth-level paths,
-multiple children, mixed scalar/nested fields, borrow/list/variant fields, and
-resource escape remain rejected. The exact gates are
+`resource-entry.inner -> deep-entry -> deeper-entry -> own<ticket>` path. At
+that checkpoint the manifest admitted up to four container levels. Recursive
+WIT declaration, Core decode/release, and the canonical frame-owned handle
+slot were reused without adding public ownership syntax. Component lowering
+and Rust/Wasmtime pending/ready/error gates observe `[111,222]`, two resource
+creates/drops, one stream drop, one future drop, and an empty resource table.
+Fifth-level paths were outside that checkpoint, as were multiple children,
+mixed scalar/nested fields, borrow/list/variant fields, and resource escape.
+The exact gates are
 `test_do_record_resource_stream_nested_three_level_probe_lowering.sh` and
 `test_rust_record_resource_stream_nested_three_level_probe.sh`.
 
@@ -2056,9 +2059,9 @@ path. The recursive WIT declaration, Core decode/release, and canonical
 frame-owned handle slot remain descriptor-driven; no public ownership syntax is
 added. Component lowering and Rust/Wasmtime pending/ready/error gates observe
 `[111,222]`, two resource creates/drops, one stream drop, one future drop, and
-an empty resource table. Fifth-level paths, multiple children, mixed
-scalar/nested fields, borrow/list/variant fields, and resource escape remain
-rejected. The exact gates are
+an empty resource table. Fifth-level and deeper paths were outside that
+checkpoint, as were multiple children, mixed scalar/nested fields,
+borrow/list/variant fields, and resource escape. The exact gates are
 `test_do_record_resource_stream_nested_four_level_probe_lowering.sh` and
 `test_rust_record_resource_stream_nested_four_level_probe.sh`.
 
@@ -2069,9 +2072,10 @@ path. The recursive WIT declaration, Core decode/release, and canonical
 frame-owned handle slot remain descriptor-driven; no public ownership syntax
 is added. Component lowering and Rust/Wasmtime pending/ready/error gates
 observe `[111,222]`, two resource creates/drops, one stream drop, one future
-drop, and an empty resource table. Seventh-level paths, multiple children, mixed
-scalar/nested fields, borrow/list/variant fields, and resource escape remain
-rejected. The exact gates are
+drop, and an empty resource table. Seventh-level paths had not yet been
+admitted at that checkpoint. Multiple children, mixed scalar/nested fields,
+borrow/list/variant fields, and resource escape were also outside its scope.
+The exact gates are
 `test_do_record_resource_stream_nested_five_level_probe_lowering.sh` and
 `test_rust_record_resource_stream_nested_five_level_probe.sh`.
 
@@ -2082,11 +2086,26 @@ path. The recursive WIT declaration, Core decode/release, canonical
 frame-owned handle slot, and deduplicated resource drop remain
 descriptor-driven. Component lowering and Rust/Wasmtime pending/ready/error
 gates observe `[111,222]`, two resource creates/drops, one stream drop, one
-future drop, and an empty resource table. Seventh-level paths, multiple
-children, mixed scalar/nested fields, borrow/list/variant fields, and resource
-escape remain rejected. The exact gates are
+future drop, and an empty resource table. Seventh-level paths had not yet been
+admitted at that checkpoint. Multiple children, mixed scalar/nested fields,
+borrow/list/variant fields, and resource escape were also outside its scope.
+The exact gates are
 `test_do_record_resource_stream_nested_six_level_probe_lowering.sh` and
 `test_rust_record_resource_stream_nested_six_level_probe.sh`.
+
+**2026-12-12 arbitrary-finite-depth nested owned-resource record-stream:** the
+private `do:record-resource-stream-nested-deep@0.1.0` reader descriptor pins
+WIT SHA-256
+`139cfbe923f2374408fa74d4f2fb2f192c3689245aef183406671b006871b390`. Its
+64-wrapper chain is represented by 63 flat path segments after the root
+source field and one terminal `own<ticket>` leaf. The compiler parses valid
+paths through 1024 wrappers and the `wasm-tools 1.263.0` Component gate accepts
+64 wrappers. The Rust/Wasmtime `50.0.0` lifecycle gate covers pending, ready,
+and completion error with entries `[111,222]`, two resource creates/drops, one
+stream drop, one future drop, and an empty `ResourceTable`. A practical
+external-tool limit above 64 wrappers has not been measured. Branched paths,
+multiple owned leaves per path, borrowed/list/variant resource fields, and
+unregistered descriptors remain outside this shape.
 
 **2026-08-01 writer-frame evidence:** the pinned
 `wasi:cli/stdout.write-via-stream` descriptor now emits a fixed `u8` writer

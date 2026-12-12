@@ -290,8 +290,9 @@ Run `bash test_g6_2_owned_record_nested_canonical.sh` for the pinned WIT/WAT
 ABI and current `wasm-tools` Component gate,
 `bash test_do_g6_2_owned_record_nested_producer.sh` for compiler-generated
 Do/Component admission, and
-`bash test_do_g6_2_owned_record_nested_producer_negative.sh` for 21 fail-closed
-source/descriptor mutations. Run
+`bash test_do_g6_2_owned_record_nested_producer_negative.sh` for 19 fail-closed
+source/descriptor mutations. Local host-binding aliases remain resolved by the
+registered locator/member/signature contract. Run
 `bash test_rust_g6_2_owned_record_nested_producer.sh` for the ten-mode
 Rust/Wasmtime lifecycle and
 `bash test_g6_2_owned_record_nested_producer_equivalence.sh` for
@@ -473,6 +474,25 @@ read-directory Component against a temporary OS directory (`alpha` file and
 `bravo` directory), checking sorted names, pending/ready completion, and exact
 stream/future/resource drops. This is still a pinned record-stream slice, not
 general filesystem async support.
+
+`record-resource-stream-nested-deep-probe-component.do` exercises the generic
+record-stream reader with 64 wrapper records and one terminal `own<ticket>`
+leaf. The private descriptor is
+`do:record-resource-stream-nested-deep@0.1.0`, with WIT SHA-256
+`139cfbe923f2374408fa74d4f2fb2f192c3689245aef183406671b006871b390`. Run
+`bash test_do_record_resource_stream_nested_deep_probe_lowering.sh` to compare
+the WIT snapshot, check the single owned handle slot/decode/drop/release, parse
+Core, assemble the Component, and validate it. Run
+`bash test_rust_record_resource_stream_nested_deep_probe.sh` for pending,
+ready, and completion-error Wasmtime cases. Each receives `[111,222]`, creates
+and drops two tickets, drops one stream and future, and leaves an empty
+`ResourceTable`. Manifest parsing is separately tested at 1024 wrappers. The
+tested Component boundary is 64 wrappers with `wasm-tools 1.263.0` and the
+Rust Wasmtime `50.0.0` runner; a higher external-tool boundary has not been
+measured. The compiler path accepts any finite single-child chain subject to
+memory and output limits. Branched paths, multiple owned leaves per path,
+borrowed/list/variant resource fields, and unregistered descriptors remain
+closed.
 
 `bash test_d2_wasi_filesystem_advise_abi.sh` measures the pinned
 `descriptor.advise` ABI in regular and cancel probe worlds. It checks the direct

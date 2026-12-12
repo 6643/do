@@ -736,6 +736,51 @@ const pure_lowering_cases = [_]PureLoweringCase{
         .forbidden_markers = &.{"directory-entry"},
     },
     .{
+        .name = "G6.2 arbitrary-depth nested owned-record stream lowering",
+        .source = "examples/p3-runtime/record-resource-stream-nested-deep-probe-component.do",
+        .build_flag = "--p3-async-component",
+        .world = "record-resource-stream-nested-deep",
+        .wit_snapshot = "examples/p3-runtime/wit/record-resource-stream-nested-deep-probe.wit",
+        .markers = &.{
+            "[record-stream-plan]",
+            "[record-resource-field-ticket]",
+            "[record-resource-release-ticket]",
+            "[resource-drop]ticket",
+            "call $release-record",
+            "do:record-resource-stream-nested-deep/source@0.1.0\" \"read-via-stream\"",
+            "do:record-resource-stream-nested-deep/source@0.1.0\" \"[resource-drop]ticket\"",
+            "[async-lower][stream-read-0]read-via-stream",
+            "[async-lower][future-read-1]read-via-stream",
+        },
+        .forbidden_markers = &.{},
+        .count_marker = ";; nested owned resource field ticket",
+        .expected_count = 1,
+        .validate_core = true,
+        .wit_sha256 = "139cfbe923f2374408fa74d4f2fb2f192c3689245aef183406671b006871b390",
+    },
+    .{
+        .name = "generic record stream multiple nested owned paths",
+        .source = "examples/p3-runtime/record-resource-stream-multiple-nested-probe-component.do",
+        .build_flag = "--p3-async-component",
+        .world = "record-resource-stream-multiple-nested",
+        .wit_snapshot = "examples/p3-runtime/wit/record-resource-stream-multiple-nested-probe.wit",
+        .markers = &.{
+            "[record-stream-plan]",
+            "[record-resource-field-ticket]",
+            "[record-resource-release-ticket]",
+            "[resource-drop]ticket",
+            "call $release-record",
+            "do:record-resource-stream-multiple-nested/source@0.1.0\" \"read-via-stream\"",
+            "do:record-resource-stream-multiple-nested/source@0.1.0\" \"[resource-drop]ticket\"",
+            "[async-lower][stream-read-0]read-via-stream",
+            "[async-lower][future-read-1]read-via-stream",
+        },
+        .forbidden_markers = &.{},
+        .count_marker = ";; [record-resource-release-ticket]",
+        .expected_count = 2,
+        .validate_core = true,
+    },
+    .{
         .name = "WASI filesystem preopen lowering",
         .source = "examples/p3-runtime/wasi-filesystem-preopen.do",
         .build_flag = "--p3-wasi-filesystem-preopen-component",
@@ -4139,7 +4184,7 @@ fn report_case_failure(init: std.process.Init, result: process.CommandResult) !v
 }
 
 test "integration harness case table has required routes" {
-    try std.testing.expectEqual(@as(usize, 31), test_cases.cases.len);
+    try std.testing.expectEqual(@as(usize, 32), test_cases.cases.len);
 }
 
 test "GC runtime oracle matrix covers async frame and C ABI probes" {

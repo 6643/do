@@ -1,0 +1,218 @@
+package do:record-resource-stream-nested-deep@0.1.0;
+
+interface types {
+  enum error-code { io, no-entry }
+}
+
+interface source {
+  use types.{error-code};
+  resource ticket {}
+
+  record level63-entry {
+    ticket: own<ticket>,
+  }
+  record level62-entry {
+    level63: level63-entry,
+  }
+  record level61-entry {
+    level62: level62-entry,
+  }
+  record level60-entry {
+    level61: level61-entry,
+  }
+  record level59-entry {
+    level60: level60-entry,
+  }
+  record level58-entry {
+    level59: level59-entry,
+  }
+  record level57-entry {
+    level58: level58-entry,
+  }
+  record level56-entry {
+    level57: level57-entry,
+  }
+  record level55-entry {
+    level56: level56-entry,
+  }
+  record level54-entry {
+    level55: level55-entry,
+  }
+  record level53-entry {
+    level54: level54-entry,
+  }
+  record level52-entry {
+    level53: level53-entry,
+  }
+  record level51-entry {
+    level52: level52-entry,
+  }
+  record level50-entry {
+    level51: level51-entry,
+  }
+  record level49-entry {
+    level50: level50-entry,
+  }
+  record level48-entry {
+    level49: level49-entry,
+  }
+  record level47-entry {
+    level48: level48-entry,
+  }
+  record level46-entry {
+    level47: level47-entry,
+  }
+  record level45-entry {
+    level46: level46-entry,
+  }
+  record level44-entry {
+    level45: level45-entry,
+  }
+  record level43-entry {
+    level44: level44-entry,
+  }
+  record level42-entry {
+    level43: level43-entry,
+  }
+  record level41-entry {
+    level42: level42-entry,
+  }
+  record level40-entry {
+    level41: level41-entry,
+  }
+  record level39-entry {
+    level40: level40-entry,
+  }
+  record level38-entry {
+    level39: level39-entry,
+  }
+  record level37-entry {
+    level38: level38-entry,
+  }
+  record level36-entry {
+    level37: level37-entry,
+  }
+  record level35-entry {
+    level36: level36-entry,
+  }
+  record level34-entry {
+    level35: level35-entry,
+  }
+  record level33-entry {
+    level34: level34-entry,
+  }
+  record level32-entry {
+    level33: level33-entry,
+  }
+  record level31-entry {
+    level32: level32-entry,
+  }
+  record level30-entry {
+    level31: level31-entry,
+  }
+  record level29-entry {
+    level30: level30-entry,
+  }
+  record level28-entry {
+    level29: level29-entry,
+  }
+  record level27-entry {
+    level28: level28-entry,
+  }
+  record level26-entry {
+    level27: level27-entry,
+  }
+  record level25-entry {
+    level26: level26-entry,
+  }
+  record level24-entry {
+    level25: level25-entry,
+  }
+  record level23-entry {
+    level24: level24-entry,
+  }
+  record level22-entry {
+    level23: level23-entry,
+  }
+  record level21-entry {
+    level22: level22-entry,
+  }
+  record level20-entry {
+    level21: level21-entry,
+  }
+  record level19-entry {
+    level20: level20-entry,
+  }
+  record level18-entry {
+    level19: level19-entry,
+  }
+  record level17-entry {
+    level18: level18-entry,
+  }
+  record level16-entry {
+    level17: level17-entry,
+  }
+  record level15-entry {
+    level16: level16-entry,
+  }
+  record level14-entry {
+    level15: level15-entry,
+  }
+  record level13-entry {
+    level14: level14-entry,
+  }
+  record level12-entry {
+    level13: level13-entry,
+  }
+  record level11-entry {
+    level12: level12-entry,
+  }
+  record level10-entry {
+    level11: level11-entry,
+  }
+  record level9-entry {
+    level10: level10-entry,
+  }
+  record level8-entry {
+    level9: level9-entry,
+  }
+  record level7-entry {
+    level8: level8-entry,
+  }
+  record level6-entry {
+    level7: level7-entry,
+  }
+  record level5-entry {
+    level6: level6-entry,
+  }
+  record level4-entry {
+    level5: level5-entry,
+  }
+  record level3-entry {
+    level4: level4-entry,
+  }
+  record level2-entry {
+    level3: level3-entry,
+  }
+  record level1-entry {
+    level2: level2-entry,
+  }
+  record inner-entry {
+    level1: level1-entry,
+  }
+  record resource-entry {
+    inner: inner-entry,
+  }
+  read-via-stream: func() -> tuple<stream<resource-entry>, future<result<_, error-code>>>;
+}
+
+interface probe {
+  use types.{error-code};
+  run: async func() -> result<_, error-code>;
+}
+
+world record-resource-stream-nested-deep {
+  import types;
+  import source;
+  export probe;
+}

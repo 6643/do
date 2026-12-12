@@ -609,7 +609,7 @@ only. Public `own<T>`/`borrow<T>`/`ref<T>` syntax remains outside this phase.
 
 | ID | 问题 | 证据 / 停止点 | 恢复条件 |
 | --- | --- | --- | --- |
-| **G6.2** | `descriptor.read-directory` 及 record-stream 通用能力 | 2026-12-12: 当前登记的 20 个 producer descriptor (12 legacy routes, 8 recursive routes) 已接入共享 `.producer_stream` analyzer/emitter, 并通过 compiler, Component, negative-admission, canonical parity 与 Rust/Wasmtime lifecycle gates. Non-producer stream-reader 保持原 target. 参数化 `StreamWriter<u8>` producer 已通过七跳 forwarding gate, 八跳仍在 WAT 前拒绝. 当前阻断限于未登记 producer 形状, arbitrary producer expression, borrowed/variant payload, general async/resource lowering, 第七层或更一般 nested resource fields, 更广的 payload-bearing completion error, 任意其它 filesystem async method 与通用 resource cancellation. 历史 `wasm-tools 1.258.0` probe 显示 `borrow<T>` stream record 与 `future<borrow<T>>` 在 Component embed 阶段拒绝; 同步 `list<borrow<ticket>>` 不进入 Do compiler registry. | 新 shape 须另立 design, probe, negative fixtures, Component parity 和 Rust/Wasmtime cleanup gate |
+| **G6.2** | `descriptor.read-directory` 及 record-stream 通用能力 | 2026-12-12: 当前登记的 20 个 producer descriptor (12 legacy routes, 8 recursive routes) 已接入共享 `.producer_stream` analyzer/emitter, 并通过 compiler, Component, negative-admission, canonical parity 与 Rust/Wasmtime lifecycle gates. Non-producer stream-reader 保持原 target. 参数化 `StreamWriter<u8>` producer 已通过七跳 forwarding gate, 八跳仍在 WAT 前拒绝. Non-producer nested record-stream reader 现接受任意有限深度的单链 owned path, 1024 层 parser 与 64 层 Component/Wasmtime gate 通过. 当前阻断限于未登记 producer 形状, arbitrary producer expression, borrowed/variant payload, general async/resource lowering, 分支或单路径多 owned-leaf nested fields, 更广的 payload-bearing completion error, 任意其它 filesystem async method 与通用 resource cancellation. 历史 `wasm-tools 1.258.0` probe 显示 `borrow<T>` stream record 与 `future<borrow<T>>` 在 Component embed 阶段拒绝, 同步 `list<borrow<ticket>>` 不进入 Do compiler registry. | 新 shape 须另立 design, probe, negative fixtures, Component parity 和 Rust/Wasmtime cleanup gate |
 | **06.2** | 历史总项 | 已拆到 G2–G6；通用 consumer slice 已关闭，剩余边界由 **G6.2** 的后续 gates 承接 | 同上 |
 
 **D2 general filesystem/HTTP recovery boundary (2026-08-11):**
@@ -1213,7 +1213,8 @@ host/WIT 继续 fail-closed；扩展这些形状须独立设计和验收，不�
   capacity is `1`, and seed is `111`. Independent ownership bits
   `guest=1/transferred=2` release the nested leaf exactly once before or after
   transfer. The manifest/source matcher, generated WAT/WIT, Component
-  validation, 21 negative fixtures (`725`-`745`), Rust/Wasmtime ten-mode
+  validation, 19 negative fixtures (`725`-`745`, excluding the two valid local
+  binding aliases), Rust/Wasmtime ten-mode
   lifecycle, and canonical/generated parity gates pass; cancellation/early
   drop has one cancel and pending-future drop with zero completion, repeat is
   `[111,111]`, invalid creates no resources, and every row leaves
@@ -1221,6 +1222,16 @@ host/WIT 继续 fail-closed；扩展这些形状须独立设计和验收，不�
   inventory row; public ownership syntax, generic/arbitrary producer lowering,
   borrowed/list/variant payloads, and general async/resource lowering remain
   pending.
+- **G6.2 arbitrary-depth nested owned-resource record-stream reader (2026-12-12)**:
+  private descriptor `do:record-resource-stream-nested-deep@0.1.0` pins WIT hash
+  `139cfbe923f2374408fa74d4f2fb2f192c3689245aef183406671b006871b390`. Flat
+  metadata accepts any finite single-child path ending in one owned leaf. Parser
+  tests reach 1024 wrappers and `wasm-tools 1.263.0` plus Rust/Wasmtime `50.0.0`
+  accept the 64-wrapper descriptor. Pending/ready/error yields `[111,222]`, two
+  resource creates/drops, one stream drop, one future drop, and an empty
+  `ResourceTable`. Higher external-tool depths are unmeasured. Branched paths,
+  multiple owned leaves per path, borrowed/list/variant resource fields, and
+  unregistered descriptors remain closed.
 - **G6.2 general producer/resource contract consolidation (2026-09-04)**: the
   immutable internal `ProducerContract` now normalizes measured source/sink,
   payload layout, ownership paths, transfer commit, and terminal cleanup for
