@@ -53,6 +53,7 @@ enum ProducerShape {
     ParameterizedFourHop,
     ParameterizedFiveHop,
     ParameterizedSixHop,
+    ParameterizedSevenHop,
     BranchTerminal,
 }
 
@@ -66,9 +67,10 @@ impl ProducerShape {
             Some("parameterized-four-hop") => Ok(Self::ParameterizedFourHop),
             Some("parameterized-five-hop") => Ok(Self::ParameterizedFiveHop),
             Some("parameterized-six-hop") => Ok(Self::ParameterizedSixHop),
+            Some("parameterized-seven-hop") => Ok(Self::ParameterizedSevenHop),
             Some("branch-terminal") => Ok(Self::BranchTerminal),
             Some(other) => bail!(
-                "unknown producer shape {other}; expected parameterized, parameterized-helper, parameterized-three-hop, parameterized-four-hop, parameterized-five-hop, parameterized-six-hop, or branch-terminal"
+                "unknown producer shape {other}; expected parameterized, parameterized-helper, parameterized-three-hop, parameterized-four-hop, parameterized-five-hop, parameterized-six-hop, parameterized-seven-hop, or branch-terminal"
             ),
         }
     }
@@ -82,6 +84,7 @@ impl ProducerShape {
                 | Self::ParameterizedFourHop
                 | Self::ParameterizedFiveHop
                 | Self::ParameterizedSixHop
+                | Self::ParameterizedSevenHop
                 | Self::BranchTerminal
         )
     }
@@ -95,6 +98,7 @@ impl ProducerShape {
             Self::ParameterizedFourHop => "parameterized-four-hop",
             Self::ParameterizedFiveHop => "parameterized-five-hop",
             Self::ParameterizedSixHop => "parameterized-six-hop",
+            Self::ParameterizedSevenHop => "parameterized-seven-hop",
             Self::BranchTerminal => "branch-terminal",
         }
     }
@@ -218,7 +222,7 @@ fn map_wasmtime<T>(result: wasmtime::Result<T>) -> Result<T> {
 fn main() -> Result<()> {
     let component_path = std::env::args()
         .nth(1)
-        .context("usage: do-p3-stream-probe-guest-producer-dynamic-host-runner <component.wasm> [pending|ready|error|abort|cancel-after-transfer] [parameterized|parameterized-helper|parameterized-three-hop|parameterized-four-hop|parameterized-five-hop|parameterized-six-hop|branch-terminal]")?;
+        .context("usage: do-p3-stream-probe-guest-producer-dynamic-host-runner <component.wasm> [pending|ready|error|abort|cancel-after-transfer] [parameterized|parameterized-helper|parameterized-three-hop|parameterized-four-hop|parameterized-five-hop|parameterized-six-hop|parameterized-seven-hop|branch-terminal]")?;
     let mode = Mode::parse(
         &std::env::args()
             .nth(2)

@@ -839,6 +839,27 @@ const pure_lowering_cases = [_]PureLoweringCase{
         .forbidden_markers = &.{},
     },
     .{
+        .name = "G6.2 parameterized seven-hop producer forwarding",
+        .source = "examples/p3-runtime/stream-probe-guest-producer-parameterized-seven-hop.do",
+        .build_flag = "--p3-async-component",
+        .world = "stream-writer-probe",
+        .wit_snapshot = "examples/p3-runtime/wit/stream-probe-guest-producer-parameterized-six-hop.wit",
+        .wit_markers = &.{"export produce: async func(count: u64, value: u8)"},
+        .markers = &.{
+            "[writer-endpoint-mode] guest-producer",
+            "[writer-lease-transfer] async-helper",
+            "[writer-producer-index-offset] 52",
+            "[writer-producer-value-offset] 60",
+            "(type $async-run-i64-i32 (func (param i64 i32) (result i32)))",
+            "(func (export \"[async-lift]produce\") (type $async-run-i64-i32)",
+        },
+        .forbidden_markers = &.{
+            "(ref",
+            "(func (export \"[async-lift]ultra_outer_stream\")",
+        },
+        .validate_core = true,
+    },
+    .{
         .name = "WASI filesystem bounded read-directory lowering",
         .source = "examples/p3-runtime/wasi-filesystem-read-directory-bounded.do",
         .build_flag = "--p3-async-component",

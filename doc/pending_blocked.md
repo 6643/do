@@ -609,7 +609,7 @@ only. Public `own<T>`/`borrow<T>`/`ref<T>` syntax remains outside this phase.
 
 | ID | 问题 | 证据 / 停止点 | 恢复条件 |
 | --- | --- | --- | --- |
-| **G6.2** | `descriptor.read-directory` 及 record-stream 通用能力 | 2026-12-12: 当前登记的 20 个 producer descriptor (12 legacy routes, 8 recursive routes) 已接入共享 `.producer_stream` analyzer/emitter, 并通过 compiler, Component, negative-admission, canonical parity 与 Rust/Wasmtime lifecycle gates. Non-producer stream-reader 保持原 target. 当前阻断限于未登记 producer 形状, arbitrary producer expression, borrowed/variant payload, general async/resource lowering, 第七跳 forwarding, 第七层或更一般 nested resource fields, 更广的 payload-bearing completion error, 任意其它 filesystem async method 与通用 resource cancellation. 历史 `wasm-tools 1.258.0` probe 显示 `borrow<T>` stream record 与 `future<borrow<T>>` 在 Component embed 阶段拒绝; 同步 `list<borrow<ticket>>` 不进入 Do compiler registry. | 新 shape 须另立 design, probe, negative fixtures, Component parity 和 Rust/Wasmtime cleanup gate |
+| **G6.2** | `descriptor.read-directory` 及 record-stream 通用能力 | 2026-12-12: 当前登记的 20 个 producer descriptor (12 legacy routes, 8 recursive routes) 已接入共享 `.producer_stream` analyzer/emitter, 并通过 compiler, Component, negative-admission, canonical parity 与 Rust/Wasmtime lifecycle gates. Non-producer stream-reader 保持原 target. 参数化 `StreamWriter<u8>` producer 已通过七跳 forwarding gate, 八跳仍在 WAT 前拒绝. 当前阻断限于未登记 producer 形状, arbitrary producer expression, borrowed/variant payload, general async/resource lowering, 第七层或更一般 nested resource fields, 更广的 payload-bearing completion error, 任意其它 filesystem async method 与通用 resource cancellation. 历史 `wasm-tools 1.258.0` probe 显示 `borrow<T>` stream record 与 `future<borrow<T>>` 在 Component embed 阶段拒绝; 同步 `list<borrow<ticket>>` 不进入 Do compiler registry. | 新 shape 须另立 design, probe, negative fixtures, Component parity 和 Rust/Wasmtime cleanup gate |
 | **06.2** | 历史总项 | 已拆到 G2–G6；通用 consumer slice 已关闭，剩余边界由 **G6.2** 的后续 gates 承接 | 同上 |
 
 **D2 general filesystem/HTTP recovery boundary (2026-08-11):**
@@ -1171,6 +1171,15 @@ host/WIT 继续 fail-closed；扩展这些形状须独立设计和验收，不�
   with one callback, one stream drop, empty `ResourceTable`, and exactly-once
   cleanup. This does not admit arbitrary producers, seventh-hop forwarding,
   borrowed/list/variant payloads, or general resource lowering.
+- **G6.2 parameterized seven-hop forwarding (2026-12-12)**: the same pinned
+  descriptor, WIT, Core ABI, and `(writer, count, value)` source contract now
+  admit exactly seven static helper transfers. The Do/Component gate compares
+  against the six-hop WIT snapshot, validates the Component, and keeps helpers
+  unexported. Rust/Wasmtime covers pending, ready, sink error, and
+  cancel-after-transfer with `count=0/1/3`, `value=90`, exactly-once cleanup,
+  and an empty `ResourceTable`. Eight hops remain rejected before WAT, as do
+  arbitrary producers, borrowed/list/variant payloads, and general resource
+  lowering.
 - **G6.2 direct owned-record producer**: the private
   `do:g6-2-owned-record-producer@0.1.0` descriptor admits only
   `StreamWriter<ResourceEntry>` with one owned `Ticket` field. The four-byte
