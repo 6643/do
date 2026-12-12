@@ -30,7 +30,7 @@ legacy `wasm-tools 1.254.0` 与 capability `wasm-tools 1.255.0` 的分层边界�
 | scalar/string record consumer | verified | `test_do_record_stream_probe_lowering.sh` + `test_rust_record_stream_probe.sh` | 已有 generic consumer lowering/runtime |
 | direct `own` resource fields | verified | `test_do_record_resource_stream_probe_lowering.sh` + `test_rust_record_resource_stream_probe.sh` | frame-owned handle 与 exactly-once drop 已闭环 |
 | multiple direct `own` fields | verified | `test_do_record_resource_stream_multi_probe_lowering.sh` + `test_rust_record_resource_stream_multi_probe.sh` | 多字段 drop 去重与空表已验证 |
-| one through six nested `own` levels | verified | `test_do_record_resource_stream_nested_*_probe_lowering.sh` + 对应 Rust gates | 当前最大已验证 nested 深度为 6 |
+| one through six nested `own` levels | verified | `test_do_record_resource_stream_nested_*_probe_lowering.sh` + 对应 Rust gates | 截至 2026-08-07，此矩阵当时最大已验证 nested 深度为 6 |
 | two top-level nested paths | verified | `test_do_record_resource_stream_multiple_nested_probe_lowering.sh` + Rust gate | 只允许已登记的固定布局 |
 | bounded `StreamWriter<u8>` producer | verified | `test_rust_stream_writer_guest_producer_descriptor.sh` | 固定 producer sequence 已验证 |
 | parameterized `u64` countdown producer | verified | `test_rust_stream_writer_guest_producer_parameterized.sh`、`...dynamic.sh` | 仅注册 descriptor 的 countdown 形状 |

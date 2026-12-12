@@ -223,16 +223,15 @@ descriptor-specific Component emitter 或 runtime ABI；一般 producer lease、
 composition、任意 producer expression 和公开 `own<T>`/`borrow<T>`/`ref<T>` 仍是后续独立
 设计边界。
 
-G6.2 的 record-stream consumer 另有一条独立的六层 nested owned-resource
-checkpoint：`resource-entry.inner -> deep-entry -> deeper-entry ->
-deepest-entry -> ultra-entry -> hyper-entry -> own<ticket>`。manifest 只允许单子节点容器，递归 WIT 声明、Core
-decode/release 和 frame-owned handle slot 复用同一 descriptor-driven emitter；六层
-Component/Rust/Wasmtime pending/ready/error gate 都观察 `[111,222]`、两次资源创建与
-释放、一次 stream drop、一次 future drop 和空的 resource table。第七层、borrow/list/
-variant、多个子节点、混合 scalar/nested 与资源逃逸仍拒绝；这不引入公开
-`own<T>`、`borrow<T>` 或 `ref<T>` 语法。对应 gate 见
-`test_do_record_resource_stream_nested_six_level_probe_lowering.sh` 和
-`test_rust_record_resource_stream_nested_six_level_probe.sh`。
+G6.2 的 record-stream consumer 接受任意有限深度的单链 nested owned-resource
+path，并将路径扁平存储、迭代处理。Parser regression 覆盖 1024 个 wrapper，64-wrapper
+descriptor 通过 Component 和 Rust/Wasmtime pending/ready/error gate。运行结果为
+`[111,222]`、两次资源创建与释放、一次 stream drop、一次 future drop 和空的
+`ResourceTable`。更深路径受可用内存、生成输出大小及 pinned 外部工具能力约束，当前
+尚未测量高于 64 wrappers 的外部工具边界。borrow/list/variant、多个子节点、混合
+scalar/nested 与资源逃逸仍拒绝；这不引入公开 `own<T>`、`borrow<T>` 或 `ref<T>` 语法。
+历史六层 gate 仍由 `test_do_record_resource_stream_nested_six_level_probe_lowering.sh`
+和 `test_rust_record_resource_stream_nested_six_level_probe.sh` 覆盖。
 
 在此基础上，注册的 `do:stream-probe` sink 还有一个独立的 bounded dynamic
 gate：root 只能是 `(count u64) -> Result<nil, ProbeError>`，容量固定为 1，循环必须是

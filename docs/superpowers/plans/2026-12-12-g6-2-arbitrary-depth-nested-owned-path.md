@@ -101,6 +101,8 @@
 ### Task 4: Synchronize documentation and run complete verification
 
 **Files:**
+- Modify: `doc/async-design.md`
+- Modify: `doc/design/2026-08-03-g6-2-general-resource-ownership.md`
 - Modify: `examples/p3-runtime/README.md`
 - Modify: `doc/host_abi_blockers.md`
 - Modify: `doc/pending_blocked.md`
