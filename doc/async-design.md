@@ -225,11 +225,15 @@ composition、任意 producer expression 和公开 `own<T>`/`borrow<T>`/`ref<T>`
 
 G6.2 的 record-stream consumer 接受任意有限深度的单链 nested owned-resource
 path，并将路径扁平存储、迭代处理。Parser regression 覆盖 1024 个 wrapper，64-wrapper
-descriptor 通过 Component 和 Rust/Wasmtime pending/ready/error gate。运行结果为
+descriptor 通过 Component 和 Rust/Wasmtime pending/ready/error lifecycle gate。运行结果为
 `[111,222]`、两次资源创建与释放、一次 stream drop、一次 future drop 和空的
-`ResourceTable`。更深路径受可用内存、生成输出大小及 pinned 外部工具能力约束，当前
-尚未测量高于 64 wrappers 的外部工具边界。borrow/list/variant、多个子节点、混合
-scalar/nested 与资源逃逸仍拒绝；这不引入公开 `own<T>`、`borrow<T>` 或 `ref<T>` 语法。
+`ResourceTable`。另一个 91-wrapper probe 使用 64-wrapper Core module，扩展 WIT 和临时
+typed Rust host runner。`wasm-tools 1.263.0` 的 component embed/new/validate、Rust/Wasmtime
+`50.0.0` 的 `Component::from_file` 和 pending/ready/error lifecycle 均通过；92 wrappers
+在 `wasm-tools component new` 因 `type nesting is too deep` 失败。91-wrapper lifecycle
+probe 是临时探测，仓库内正式 gate 仍为 64 wrappers。borrow/list/variant、多个子节点、
+混合 scalar/nested 与资源逃逸仍拒绝；
+这不引入公开 `own<T>`、`borrow<T>` 或 `ref<T>` 语法。
 历史六层 gate 仍由 `test_do_record_resource_stream_nested_six_level_probe_lowering.sh`
 和 `test_rust_record_resource_stream_nested_six_level_probe.sh` 覆盖。
 

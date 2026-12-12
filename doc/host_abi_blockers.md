@@ -2099,11 +2099,15 @@ WIT SHA-256
 `139cfbe923f2374408fa74d4f2fb2f192c3689245aef183406671b006871b390`. Its
 64-wrapper chain is represented by 63 flat path segments after the root
 source field and one terminal `own<ticket>` leaf. The compiler parses valid
-paths through 1024 wrappers and the `wasm-tools 1.263.0` Component gate accepts
-64 wrappers. The Rust/Wasmtime `50.0.0` lifecycle gate covers pending, ready,
+paths through 1024 wrappers and the `wasm-tools 1.263.0` generated Component
+gate accepts 64 wrappers. A temporary 91-wrapper probe reusing that Core module
+and an extended typed Rust host passes component embed/new/validate and
+Rust/Wasmtime `50.0.0` pending/ready/error lifecycle; `wasm-tools component new`
+rejects 92 with `type nesting is too deep`. The Rust/Wasmtime `50.0.0`
+checked-in lifecycle gate covers pending, ready,
 and completion error with entries `[111,222]`, two resource creates/drops, one
 stream drop, one future drop, and an empty `ResourceTable`. A practical
-external-tool limit above 64 wrappers has not been measured. Branched paths,
+91-wrapper temporary lifecycle probe is not a checked-in gate. Branched paths,
 multiple owned leaves per path, borrowed/list/variant resource fields, and
 unregistered descriptors remain outside this shape.
 

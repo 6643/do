@@ -487,10 +487,14 @@ Core, assemble the Component, and validate it. Run
 ready, and completion-error Wasmtime cases. Each receives `[111,222]`, creates
 and drops two tickets, drops one stream and future, and leaves an empty
 `ResourceTable`. Manifest parsing is separately tested at 1024 wrappers. The
-tested Component boundary is 64 wrappers with `wasm-tools 1.263.0` and the
-Rust Wasmtime `50.0.0` runner; a higher external-tool boundary has not been
-measured. The compiler path accepts any finite single-child chain subject to
-memory and output limits. Branched paths, multiple owned leaves per path,
+64-wrapper descriptor passes the full Component and pending/ready/error runtime
+gate with `wasm-tools 1.263.0` and Rust Wasmtime `50.0.0`. A temporary 91-wrapper
+probe reuses the 64-wrapper Core module with extended WIT and a typed Rust host
+runner. Component construction/validation and pending/ready/error lifecycle
+pass, while `wasm-tools component new` rejects 92 wrappers with
+`type nesting is too deep`. The 91-wrapper probe is not a checked-in gate. The
+compiler path accepts any finite single-child chain subject to memory and
+output limits. Branched paths, multiple owned leaves per path,
 borrowed/list/variant resource fields, and unregistered descriptors remain
 closed.
 

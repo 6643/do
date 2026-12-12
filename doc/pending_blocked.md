@@ -609,7 +609,7 @@ only. Public `own<T>`/`borrow<T>`/`ref<T>` syntax remains outside this phase.
 
 | ID | 问题 | 证据 / 停止点 | 恢复条件 |
 | --- | --- | --- | --- |
-| **G6.2** | `descriptor.read-directory` 及 record-stream 通用能力 | 2026-12-12: 当前登记的 20 个 producer descriptor (12 legacy routes, 8 recursive routes) 已接入共享 `.producer_stream` analyzer/emitter, 并通过 compiler, Component, negative-admission, canonical parity 与 Rust/Wasmtime lifecycle gates. Non-producer stream-reader 保持原 target. 参数化 `StreamWriter<u8>` producer 已通过七跳 forwarding gate, 八跳仍在 WAT 前拒绝. Non-producer nested record-stream reader 现接受任意有限深度的单链 owned path, 1024 层 parser 与 64 层 Component/Wasmtime gate 通过. 当前阻断限于未登记 producer 形状, arbitrary producer expression, borrowed/variant payload, general async/resource lowering, 分支或单路径多 owned-leaf nested fields, 更广的 payload-bearing completion error, 任意其它 filesystem async method 与通用 resource cancellation. 历史 `wasm-tools 1.258.0` probe 显示 `borrow<T>` stream record 与 `future<borrow<T>>` 在 Component embed 阶段拒绝, 同步 `list<borrow<ticket>>` 不进入 Do compiler registry. | 新 shape 须另立 design, probe, negative fixtures, Component parity 和 Rust/Wasmtime cleanup gate |
+| **G6.2** | `descriptor.read-directory` 及 record-stream 通用能力 | 2026-12-12: 当前登记的 20 个 producer descriptor (12 legacy routes, 8 recursive routes) 已接入共享 `.producer_stream` analyzer/emitter, 并通过 compiler, Component, negative-admission, canonical parity 与 Rust/Wasmtime lifecycle gates. Non-producer stream-reader 保持原 target. 参数化 `StreamWriter<u8>` producer 已通过七跳 forwarding gate, 八跳仍在 WAT 前拒绝. Non-producer nested record-stream reader 现接受任意有限深度的单链 owned path, 1024 层 parser 与 64 层 checked-in Component/Wasmtime lifecycle gate 通过. 临时 91 层 WIT + typed Rust host probe 通过 Component 和 pending/ready/error lifecycle; `wasm-tools component new` 在 92 层报 `type nesting is too deep`. 当前阻断限于未登记 producer 形状, arbitrary producer expression, borrowed/variant payload, general async/resource lowering, 分支或单路径多 owned-leaf nested fields, 更广的 payload-bearing completion error, 任意其它 filesystem async method 与通用 resource cancellation. 历史 `wasm-tools 1.258.0` probe 显示 `borrow<T>` stream record 与 `future<borrow<T>>` 在 Component embed 阶段拒绝, 同步 `list<borrow<ticket>>` 不进入 Do compiler registry. | 新 shape 须另立 design, probe, negative fixtures, Component parity 和 Rust/Wasmtime cleanup gate |
 | **06.2** | 历史总项 | 已拆到 G2–G6；通用 consumer slice 已关闭，剩余边界由 **G6.2** 的后续 gates 承接 | 同上 |
 
 **D2 general filesystem/HTTP recovery boundary (2026-08-11):**
@@ -986,7 +986,7 @@ values, root hard-cancel, general filesystem/HTTP async, and public
 
 本轮执行复核（2026-08-07）重新运行了六跳 forwarding/任意 producer 边界、borrowed stream rejection 与 `p3_async_manifest`（74/74）；三个 gate 均保持预期拒绝/通过。同步确认了 descriptor-bounded StreamMirror 六模式、默认 Bun 回归 `pass=1116 fail=0 skip=3`、WASM 回归 `pass=1118 fail=0 skip=3`（WASM smoke `6/6`）和 ReleaseSmall smoke 通过；nested lowering、borrowed rejection、G6.2 boundary 与完整 compiler/Wasm 矩阵均保持绿色，未新增 descriptor 或 lowering。
 
-**规则**: 固定一至三条目 read-directory slice、generic consumer slice、multi-owned、多个顶层 nested-owned resource path 以及一层/两层/三层/四层/五层/六层 nested-owned resource consumer slice、注册的单读 `stream<list<resource-entry>>` private slice、bounded scalar producer slice、受限（最多六跳 forwarding）helper-mediated producer-lease slice、固定/参数化 `u64` countdown producer slice、参数化 helper producer slice及其七跳 forwarding、三种 typed 参数受限重排形状与 branch-selected terminal slice 均已可用；无对应 producer-lease/resource gate 时，不绕过上述边界扩 WASI async/stream codegen。
+**规则**: 固定一至三条目 read-directory slice、generic consumer slice、multi-owned、多个顶层 nested-owned resource path 与任意有限深度单链 nested-owned resource consumer（parser 测到 1024、WIT/Component 工具 gate 到 91、runtime lifecycle gate 到 64）、注册的单读 `stream<list<resource-entry>>` private slice、bounded scalar producer slice、受限 helper-mediated producer-lease slice、固定/参数化 `u64` countdown producer slice、参数化 helper producer slice及其七跳 forwarding、三种 typed 参数受限重排形状与 branch-selected terminal slice 均已可用；无对应 producer-lease/resource gate 时，不绕过上述边界扩 WASI async/stream codegen。
 
 **G6.2 pinned HTTP payload-error closeout (compiler ABI slice green; provider behavior unproven):**
 固定 `wasi:http@0.3.0-rc-2025-09-16` 的 `client.send` 已覆盖全部 15 个
@@ -1229,9 +1229,12 @@ host/WIT 继续 fail-closed；扩展这些形状须独立设计和验收，不�
   tests reach 1024 wrappers and `wasm-tools 1.263.0` plus Rust/Wasmtime `50.0.0`
   accept the 64-wrapper descriptor. Pending/ready/error yields `[111,222]`, two
   resource creates/drops, one stream drop, one future drop, and an empty
-  `ResourceTable`. Higher external-tool depths are unmeasured. Branched paths,
-  multiple owned leaves per path, borrowed/list/variant resource fields, and
-  unregistered descriptors remain closed.
+  `ResourceTable`. A temporary typed Rust host probe reusing the 64-wrapper
+  Core module passes 91 wrappers through Component construction/validation and
+  pending/ready/error lifecycle; `wasm-tools component new` rejects 92 with
+  `type nesting is too deep`. Branched paths, multiple owned leaves per path,
+  borrowed/list/variant resource fields, and unregistered descriptors remain
+  closed.
 - **G6.2 general producer/resource contract consolidation (2026-09-04)**: the
   immutable internal `ProducerContract` now normalizes measured source/sink,
   payload layout, ownership paths, transfer commit, and terminal cleanup for
