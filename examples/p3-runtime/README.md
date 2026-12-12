@@ -184,18 +184,17 @@ awaits the next helper; `finish_stream` owns the countdown, sink call, and
 `test_do_stream_writer_guest_producer_parameterized_three_hop.sh` and
 `test_rust_stream_writer_guest_producer_parameterized_three_hop.sh` for the
 `count=0/1/3`, value `90`, pending/ready/`Err(pipe)` matrix. The separate
-six-hop and seven-hop fixtures cover the longer bounded chains. Arbitrary async
+six-hop through eight-hop fixtures cover the longer bounded chains. Arbitrary async
 calls and producer/resource shapes outside the registered route remain
 rejected.
 
-`stream-probe-guest-producer-parameterized-seven-hop.do` extends the same
-parameterized route to seven statically resolved helper forwarding edges while
-preserving `(writer, count, value)`. Run
-`test_do_stream_writer_guest_producer_parameterized_seven_hop.sh` for pinned
-WIT comparison and Component validation, and
-`test_rust_stream_writer_guest_producer_parameterized_seven_hop.sh` for
-pending/ready/sink-error/cancel-after-transfer lifecycle coverage. The
-eight-hop fixture remains rejected before WAT emission; this does not enable
+`stream-probe-guest-producer-parameterized-seven-hop.do` and
+`stream-probe-guest-producer-eighth-forwarding.do` extend the same parameterized
+route to seven and eight statically resolved helper forwarding edges while
+preserving `(writer, count, value)`. Run the matching seven-hop and eight-hop
+Do gates for pinned WIT comparison and Component validation, and the Rust gates
+for pending/ready/sink-error/cancel-after-transfer lifecycle coverage. The
+nine-hop fixture remains rejected before WAT emission; this does not enable
 arbitrary producer calls or general async/resource lowering.
 
 `g6-2-owned-record-producer.do` is the private direct owned-record producer

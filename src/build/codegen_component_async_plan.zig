@@ -1635,7 +1635,7 @@ const ParameterizedStreamWriterFunction = struct {
 };
 
 // Keep helper-chain admission bounded until general async-call lowering exists.
-const max_parameterized_forwarding_hops: usize = 7;
+const max_parameterized_forwarding_hops: usize = 8;
 
 const ParameterizedParameterKind = enum {
     writer,
@@ -3859,10 +3859,30 @@ test "StreamWriterPlan accepts a seventh parameterized producer forwarding hop" 
     try std.testing.expectEqualStrings("value", plan.producer_value_name.?);
 }
 
-test "StreamWriterPlan rejects an eighth parameterized producer forwarding hop" {
+test "StreamWriterPlan accepts an eighth parameterized producer forwarding hop" {
     const source = try std.Io.Dir.cwd().readFileAlloc(
         std.testing.io,
         "examples/p3-runtime/stream-probe-guest-producer-eighth-forwarding.do",
+        std.testing.allocator,
+        .limited(1024 * 1024),
+    );
+    defer std.testing.allocator.free(source);
+    const tokens = try lexer.tokenize(std.testing.allocator, source);
+    defer std.testing.allocator.free(tokens);
+    var registry = try p3_async_manifest.Registry.load(std.testing.allocator, @embedFile("p3_async_registry.json"));
+    defer registry.deinit(std.testing.allocator);
+
+    const plan = try StreamWriterPlan.analyze(tokens, registry);
+    try std.testing.expectEqual(ProducerMode.countdown, plan.producer_mode);
+    try std.testing.expectEqualStrings("mega_outer_stream", plan.producer_helper_name.?);
+    try std.testing.expectEqualStrings("count", plan.producer_count_name.?);
+    try std.testing.expectEqualStrings("value", plan.producer_value_name.?);
+}
+
+test "StreamWriterPlan rejects a ninth parameterized producer forwarding hop" {
+    const source = try std.Io.Dir.cwd().readFileAlloc(
+        std.testing.io,
+        "examples/p3-runtime/stream-probe-guest-producer-ninth-forwarding.do",
         std.testing.allocator,
         .limited(1024 * 1024),
     );

@@ -1,17 +1,17 @@
 # Roadmap 执行状态
 
-更新时间: 2026-12-12
+更新时间: 2026-12-13
 
 **本文只保留当前状态与阻断。** 历史小任务勾选与逐条 gate 证据已从仓库移除; 追溯用 git 历史与 `CHANGELOG.md`。
 总规划: `doc/master_plan.md`。接手入口: `doc/start_here.md`。
 G5b async/resource coverage ledger: `doc/g5b_async_resource_coverage.md`。
 
-## 2026-12-12 G6.2 parameterized seven-hop forwarding
+## 2026-12-13 G6.2 parameterized eight-hop forwarding
 
-现有参数化 `StreamWriter<u8>` producer 已接受恰好七条静态 helper
+现有参数化 `StreamWriter<u8>` producer 已接受恰好八条静态 helper
 forwarding edge，保留 pinned descriptor、WIT、Core ABI 和 `(writer, count,
-value)` 参数顺序。Do/Component gate 比对六跳 WIT snapshot、确认 helper 未导出并
-通过 Component validation；八跳 fixture 在 WAT emission 前被拒绝。Rust/Wasmtime
+value)` 参数顺序。Do/Component gate 比对既有 WIT snapshot、确认 helper 未导出并
+通过 Component validation；九跳 fixture 在 WAT emission 前被拒绝。Rust/Wasmtime
 gate 覆盖 pending、ready、sink error、cancel-after-transfer，`count=0/1/3`、
 `value=90` 与资源 exactly-once cleanup。
 
@@ -1092,7 +1092,8 @@ fail-closed/pending。
 | 阶段 A–F、H | done |
 | 阶段 D | 可推进项 done; D2.1 按 B 方案绿色 regression 收口 |
 | D2 真实 host smoke | in progress; real local filesystem preopen/read-directory, CLI pipe, compiler-generated TCP/UDP socket create/bind/drop loopback, and the private pinned `descriptor.get-type`/`descriptor.sync`/`descriptor.get-flags`/`descriptor.stat`/`descriptor.sync-data`/`descriptor.metadata-hash`/`descriptor.metadata-hash-at`/`descriptor.stat-at`/`descriptor.open-at`/`descriptor.set-size`/`descriptor.read-via-stream`/`descriptor.advise`/`descriptor.write-via-stream` async method gates are green; the method-level recovery matrix is documented, while general filesystem async and external HTTP remain blocked |
-| 阶段 G | G1–G5、G6.1、G6.2 bounded read-directory slice + private bounded `descriptor.read-via-stream` byte-reader + generic consumer + multi-owned-resource + arbitrary-finite-depth single-chain nested-owned-resource + multiple nested-owned-resource paths checkpoints + descriptor-bounded single-read `stream<list<resource-entry>>` ownership lowering/runtime checkpoint + bounded scalar producer + scalar-argument async-call + inline scalar-argument async-call + **private bounded async host scalar-argument compiler promotion** + helper-mediated lease（含六跳 forwarding）+ fixed/parameterized `u64` countdown producer + parameterized helper（含六跳 forwarding）producer + reordered helper lease + branch-selected terminal checkpoints + path-sensitive `StreamWriter<T>` lease semantic foundation + registry record-layout/source-mirror lowering/runtime checkpoints + bounded root-owned local-frame async-call slice + private owned-future compiler slice + private closed/dynamic-count/batched C-min list/resource producer slices + **private bounded scalar `stream<list<u32>>` producer promotion** + **private direct owned-record `stream<resource-entry>` producer lifecycle checkpoint** + **private bounded two-owned-field `stream<resource-pair>` producer lifecycle checkpoint** + **private parameterized two-owned-field `stream<resource-pair>` producer lifecycle checkpoint** + **private fixed three-owned-field `ResourceTriple` compiler admission** + **private mixed scalar/owned `MixedEntry` producer compiler admission** + private D2 `descriptor.get-type`/`descriptor.sync`/`descriptor.get-flags`/`descriptor.stat`/`descriptor.sync-data`/`descriptor.metadata-hash`/`descriptor.metadata-hash-at`/`descriptor.stat-at`/`descriptor.open-at`/`descriptor.set-size`/`descriptor.read-via-stream`/`descriptor.advise`/`descriptor.write-via-stream` slices、G6.3、G6.4 done; generic list/producer、borrowed payload、general async-call、D2 general methods 与 root hard-cancel 仍 pending |
+| 阶段 G | G1–G5、G6.1、G6.2 bounded read-directory slice + private bounded `descriptor.read-via-stream` byte-reader + generic consumer + multi-owned-resource + arbitrary-finite-depth single-chain nested-owned-resource + multiple nested-owned-resource paths checkpoints + descriptor-bounded single-read `stream<list<resource-entry>>` ownership lowering/runtime checkpoint + bounded scalar producer + scalar-argument async-call + inline scalar-argument async-call + **private bounded async host scalar-argument compiler promotion** + helper-mediated lease（含六跳 forwarding）+ fixed/parameterized `u64` countdown producer + parameterized helper（含八跳 forwarding）producer + reordered helper lease + branch-selected terminal checkpoints + path-sensitive `StreamWriter<T>` lease semantic foundation + registry record-layout/source-mirror lowering/runtime checkpoints + bounded root-owned local-frame async-call slice + private owned-future compiler slice + private closed/dynamic-count/batched C-min list/resource producer slices + **private bounded scalar `stream<list<u32>>` producer promotion** + **private direct owned-record `stream<resource-entry>` producer lifecycle checkpoint** + **private bounded two-owned-field `stream<resource-pair>` producer lifecycle checkpoint** + **private parameterized two-owned-field `stream<resource-pair>` producer lifecycle checkpoint** + **private fixed three-owned-field `ResourceTriple` compiler admission** + **private mixed scalar/owned `MixedEntry` producer compiler admission** + private D2 `descriptor.get-type`/`descriptor.sync`/`descriptor.get-flags`/`descriptor.stat`/`descriptor.sync-data`/`descriptor.metadata-hash`/`descriptor.metadata-hash-at`/`descriptor.stat-at`/`descriptor.open-at`/`descriptor.set-size`/`descriptor.read-via-stream`/`descriptor.advise`/`descriptor.write-via-stream` slices、G6.3、G6.4 done; generic list/producer、borrowed payload、general async-call、D2 general methods 与 root hard-cancel 仍 pending |
+| G6.2 parameterized `StreamWriter<u8>` forwarding | 同一 pinned descriptor/WIT/Core ABI 准入八跳静态 helper forwarding；八跳 Do/Component 与 Rust/Wasmtime pending/ready/error/cancel-after-transfer gates 通过，九跳 WAT 前拒绝 |
 | Colorless async / WIT bindgen | canonical `@async/@await/@cancel` surface, legacy `async` deprecation, schema 1/2 generated manifest checks, automatic discovery for the admitted schema 2 unit and scalar capabilities, plus opt-in v2 variant/scalar-i64 slices, the `--p3-async-call-component` root-owned local-frame slice including one inline `u32` scalar argument, the private `--p3-async-host-arg-component` scalar-argument compiler slice, and the private `--p3-owned-future-component` `Future<Ticket>` -> `future<own<ticket>>` slice verified; general async-call promotion and D2 recovery designs are frozen without compiler widening; unrestricted generated WIT lowering remains pending |
 | 阶段 I | **closed** (I1 递归/self-tail TCO + I2 `Tuple<...>` 第一版) |
 | 架构扁平拆分 | 已落地: `diagnostics` / `type_name` / `sema_error` / codegen 域竖切 / **`sema_*` 域竖切** (`sema_tokens`/`sema_shapes`/`sema_function_*`/`sema_structures`/`sema_type_checks`/`sema_imports`/`sema_control`) |
@@ -2767,7 +2768,7 @@ Bun regression refresh (2026-08-06)
 ## 下一步
 
 1. 发布候选维护 (回归 / 文档漂移 / 独立小修)。
-2. 推进 G6.2 后续 gates；generic consumer、多个顶层 nested paths、任意有限深度单链 nested resource reader、descriptor-bounded single-read list-owned resource stream、bounded scalar producer、固定/参数化 `u64` countdown producer、参数化 helper（含七跳 forwarding 与 typed-parameter reorder）、受限 helper-mediated lease、branch-selected terminal、固定 read-directory、StreamMirror、private resource Result cancellation、HTTP payload cancellation、pinned negative gates、ownership invariant 复核与固定三字段 `ResourceTriple` compiler admission 均已闭环；一般 producer lease、通用 list、borrowed/variant、第八跳 forwarding、分支或单路径多 owned-leaf nested shapes 与更广泛 async method 仍需独立设计/批准和验证，不绕过剩余边界扩 codegen。
+2. 推进 G6.2 后续 gates；generic consumer、多个顶层 nested paths、任意有限深度单链 nested resource reader、descriptor-bounded single-read list-owned resource stream、bounded scalar producer、固定/参数化 `u64` countdown producer、参数化 helper（含八跳 forwarding 与 typed-parameter reorder）、受限 helper-mediated lease、branch-selected terminal、固定 read-directory、StreamMirror、private resource Result cancellation、HTTP payload cancellation、pinned negative gates、ownership invariant 复核与固定三字段 `ResourceTriple` compiler admission 均已闭环；一般 producer lease、通用 list、borrowed/variant、第九跳 forwarding、分支或单路径多 owned-leaf nested shapes 与更广泛 async method 仍需独立设计/批准和验证，不绕过剩余边界扩 codegen。
 3. 可选授权项见 `doc/pending_blocked.md` 与 README「下一阶段计划」。
 
 ### 2026-08-20 G5c A gate: fixed WASI random `list<u8>` GC lift

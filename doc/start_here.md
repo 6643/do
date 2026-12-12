@@ -2,7 +2,7 @@
 
 这是当前主线的接手入口。状态以本文为准; 计划摘要见 `doc/master_plan.md`; 近期变更见 `CHANGELOG.md`。不保留向后兼容旧路径或历史流水账。
 
-当前基线日期: `2026-12-12`.
+当前基线日期: `2026-12-13`.
 
 2026-12-12 已完成 G6.2 当前登记 producer descriptor 矩阵: 20 个 descriptor
 (12 条 legacy route, 8 条 recursive route) 均经共享 `.producer_stream`
@@ -10,6 +10,11 @@ analyzer/emitter. 完整 compiler harness, 负向准入, 12-route canonical/runt
 82-case recursive Wasmtime gate 和 ReleaseSmall build 均通过. 详细验证与工具版本见
 `doc/roadmap_status.md`. 支持仍限于当前完整登记的 descriptor, 不开放未登记形状,
 borrowed payload, public ownership syntax 或一般 async/resource lowering.
+
+2026-12-13 已扩展现有参数化 `StreamWriter<u8>` producer 到八条静态 helper
+forwarding edge。WIT、descriptor、Core ABI 与参数顺序不变；八跳 Component 和
+Rust/Wasmtime lifecycle gates 通过，九跳在 WAT 前拒绝。一般 producer call 和
+async/resource lowering 仍受限。
 
 2026-12-12 G6.2 generic record-stream reader 的 nested owned path 已移除编译器深度上限。
 固定 private descriptor 接受 64 wrappers 并通过 Component 和 Rust/Wasmtime
@@ -177,7 +182,7 @@ payload。probe 在合成 WAT 中构造输入图；普通 Do struct producer 准
 | 阶段 A–F、H | 已完成 |
 | 阶段 D | 可推进项已完成; D2.1 已按 B 方案绿色 regression 收口; D2 本地 file/dir/CLI/socket smoke 与私有 `descriptor.get-type`/`descriptor.sync`/`descriptor.get-flags`/`descriptor.stat`/`descriptor.sync-data`/`descriptor.metadata-hash`/`descriptor.metadata-hash-at`/`descriptor.stat-at`/`descriptor.open-at`/`descriptor.set-size`/`descriptor.read-via-stream`/`descriptor.advise`/`descriptor.write-via-stream` async slices 已验证；通用 filesystem async、external HTTP 的 method-specific recovery 仍阻断 |
 | 阶段 G | G1-G5, G6.1, bounded G6.2 slices, G6.3, and G6.4 done. The 20 currently registered G6.2 producer descriptors use the shared recursive analyzer/emitter and pass lifecycle conformance. Unregistered producer shapes, borrowed payload, general async/resource lowering, general D2 methods, and root hard-cancel remain pending. |
-| G6.2 parameterized six-hop forwarding | 现有 `StreamWriter<u8>` descriptor 的参数化 helper 链已准入六个静态 forwarding edge；正例 Component、七跳负例、Rust/Wasmtime `count=0/1/3`、`value=90`、pending/ready/error/early-drop/cancel 均通过，保持一次 callback、一次 stream drop、空 `ResourceTable` 与 exactly-once cleanup；任意 producer、七跳、borrowed/list/variant 与通用 resource 仍拒绝 |
+| G6.2 parameterized eight-hop forwarding | 现有 `StreamWriter<u8>` descriptor 的参数化 helper 链已准入八个静态 forwarding edge；正例 Component、九跳负例、Rust/Wasmtime `count=0/1/3`、`value=90`、pending/ready/error/cancel-after-transfer 均通过，保持一次 callback、一次 stream drop 与 exactly-once cleanup；任意 producer、九跳、borrowed/list/variant 与通用 resource 仍拒绝 |
 | G6.2 direct owned-record producer | 私有 descriptor `do:g6-2-owned-record-producer@0.1.0` 仅准入 `StreamWriter<ResourceEntry>`；`ResourceEntry` 为 4 bytes，`ticket: own<Ticket>` 位于 offset `0`，stream capacity `1`，WIT hash 为 `6c1406962ee4c4e3eec5b3b4a866acfd1d8eb6ee159ce5b4077df113063d1ace`。canonical/generated Component 与 Rust/Wasmtime 十模式（ready/pending、传输前后 error/cancel/early-drop、repeat、invalid）通过；valid row exactly-once ticket/stream/future cleanup、空 `ResourceTable`，repeat 为 `2/2`。这是独立 Component 生命周期等价证据，不计入 ARC/GC 26-row 矩阵；当前登记 producer 的共享 lowering 状态见 G6.2 矩阵行；borrowed/list/variant 与公开 ownership syntax 仍拒绝 |
 | G6.2 two-owned-field record producer | 私有 descriptor `do:g6-2-owned-record-pair-producer@0.1.0` 仅准入 `StreamWriter<ResourcePair>`；`ResourcePair` 为 8 bytes，`left/right: own<Ticket>` 位于 offset `0/4`，stream capacity `1`，WIT hash 为 `89345a5213936735d7f065cd54ed42b83d159b80305a1a900ae00df2e811704d`。presence mask 在完整 record 写入成功后原子转移两个 handle，转移前按 `right -> left` 释放，转移后 host 各释放一次。canonical/generated Component、negative admission 与 Rust/Wasmtime 十模式通过；valid row 为 `2/2` ticket cleanup、repeat 为 `4/4`，所有模式 `table-empty=true`，invalid 不创建资源；ABI 还固定观测 `callback-calls`、`poll-calls`、`finish-calls=0` 与取消模式的 `cancel-calls=1`/pending-future-drop。这是独立 Component 生命周期等价证据，不计入 ARC/GC 26-row 矩阵；当前登记 producer 的共享 lowering 状态见 G6.2 矩阵行；arbitrary expression、borrowed/list/variant、general async/resource 与公开 ownership syntax 仍拒绝 |
 | G6.2 parameterized two-owned-field record producer | 私有 descriptor `do:g6-2-owned-record-pair-parameterized-producer@0.1.0` 仅准入 `StreamWriter<ResourcePair>`；WIT hash 为 `e7abd3cf7b7543325865a0b4be4b32ae50a2470ac5083169250719f89b7ce53a`，record 为 8 bytes，`left/right: own<Ticket>` 位于 offset `0/4`，stream capacity `1`，producer inputs 为 `(mode,left-seed,right-seed)` 三个 `u32` words。presence mask 在完整 record 写入成功后原子转移两个 handle，转移前按 `right -> left` 释放，转移后 host 各释放一次。canonical/generated Component、十个 fail-closed negative fixtures 与 Rust/Wasmtime 十模式通过；valid row 为 `2/2` ticket cleanup、repeat 为 `4/4`，所有模式 `table-empty=true`，invalid 不创建资源；`pending` 为两次 stream poll，转移前取消/早退为零次，转移后为一次，所有模式 `finish-calls=0`。这是独立 Component 生命周期等价证据，不计入 ARC/GC 26-row 矩阵；当前登记 producer 的共享 lowering 状态见 G6.2 矩阵行；arbitrary expression、borrowed/list/variant、general async/resource 与公开 ownership syntax 仍拒绝 |
@@ -854,7 +859,7 @@ Rust/Wasmtime -> exactly-once cleanup 顺序单独立项。默认 route 不直�
 
 | ID | 说明 | 恢复条件 |
 | --- | --- | --- |
-| G6.2 | `descriptor.read-directory`、注册 record-stream consumer 与 bounded scalar/dynamic/batched producer | scalar/string、多-owned-resource、多个顶层 nested paths 与任意有限深度单链 nested-owned-resource reader、注册 `do:stream-probe` 的 capacity-one `StreamWriter<u8>` producer、固定/参数化 `u64` countdown producer、参数化 helper 的七跳 forwarding、typed 参数受限重排、其它同类型 async helper、bounded StreamMirror、私有 `variant-resource-stream`、private C-min list/resource producer、动态 count `0..3` producer、固定两批 list-resource producer 与固定三字段 `ResourceTriple` compiler admission 已验证. 一般 producer lease、borrowed/list/通用 variant、分支或单路径多 owned-leaf nested resource、第八跳 forwarding 与任意其它 filesystem async method 仍待单独推进 |
+| G6.2 | `descriptor.read-directory`、注册 record-stream consumer 与 bounded scalar/dynamic/batched producer | scalar/string、多-owned-resource、多个顶层 nested paths 与任意有限深度单链 nested-owned-resource reader、注册 `do:stream-probe` 的 capacity-one `StreamWriter<u8>` producer、固定/参数化 `u64` countdown producer、参数化 helper 的八跳 forwarding、typed 参数受限重排、其它同类型 async helper、bounded StreamMirror、私有 `variant-resource-stream`、private C-min list/resource producer、动态 count `0..3` producer、固定两批 list-resource producer 与固定三字段 `ResourceTriple` compiler admission 已验证. 一般 producer lease、borrowed/list/通用 variant、分支或单路径多 owned-leaf nested resource、第九跳 forwarding 与任意其它 filesystem async method 仍待单独推进 |
 | G6.2-cancel | 私有 resource Result cancellation | 显式 `@cancel(completion)` 的 Do lowering、负边界、Component assembly 与 Rust/Wasmtime pending/drop/empty-table gate 已通过；pinned `wasi:http` service-world gate 另验证 pending、immediate `Ok(response)` 的 exactly-once drop、`DnsTimeout`、bounded `DNS-error.rcode` 的 `Some(nonempty)` 与 `None`（两种长度和 `info-code` optional 状态）以及同一布局的 `InternalError(Some(nonempty string))` / `InternalError(None)` canonical discard。同一组件实例连续两次 nonempty DNS error 会在每次精确释放后复用该私有槽位。`None` 不读取或释放 pointer/length；空字符串和其他 payload error 仍在这个 cancellation world 外；不扩展到通用 resource cancellation 或公开 ownership syntax |
 | G6.3 | **已关闭 (方案 B)** create/bind/drop + dual address | 见 `compile_ok/291`–`294`; TCP/UDP loopback real-host gate 已通过，listen/connect/accept 与真实 socket I/O 仍后置 |
 | D2 | 真实 host runtime smoke | local filesystem preopen/open-at/sync、read-directory stream、CLI stdin pipe、TCP/UDP socket create/bind/drop，以及私有 `descriptor.get-type`/`descriptor.sync`/`descriptor.get-flags`/`descriptor.stat`/`descriptor.sync-data`/`descriptor.metadata-hash`/`descriptor.metadata-hash-at`/`descriptor.stat-at`/`descriptor.open-at`/`descriptor.set-size`/`descriptor.read-via-stream`/`descriptor.advise`/`descriptor.write-via-stream` async slices 已有 gates；通用 filesystem async 与 external HTTP 仍阻断 |

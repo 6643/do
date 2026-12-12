@@ -26,6 +26,6 @@ expect_unsupported() {
   fi
 }
 
-expect_unsupported stream-probe-guest-producer-eighth-forwarding.do eighth-forwarding
+expect_unsupported stream-probe-guest-producer-ninth-forwarding.do ninth-forwarding
 expect_unsupported stream-probe-guest-producer-arbitrary.do arbitrary-producer
-printf 'G6.2 general producer boundary rejection passed eighth-forwarding/arbitrary-producer\n'
+printf 'G6.2 general producer boundary rejection passed ninth-forwarding/arbitrary-producer\n'
