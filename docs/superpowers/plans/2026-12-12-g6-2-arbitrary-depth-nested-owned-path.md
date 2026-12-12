@@ -116,4 +116,4 @@
 - [x] Run Zig formatting, relevant Rust formatting, changed shell `bash -n` checks, and `git diff --check`.
 - [x] Search every `RecordNestedField`/`nested_fields` reference. Confirm no recursive processing or teardown remains for this P3 path. Leave unrelated host-boundary and subsystem-specific tree models unchanged.
 - [x] Perform a fresh-context whole-branch review, fix Critical/Important findings with regression tests, and record deferred Minor findings.
-- [ ] Commit and push only this task's implementation, fixtures, and synchronized docs on the task branch.
+- [x] Commit and push only this task's implementation, fixtures, and synchronized docs on the task branch.
