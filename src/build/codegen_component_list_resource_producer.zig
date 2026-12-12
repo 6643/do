@@ -68,7 +68,7 @@ pub const ListResourceProducerPlan = struct {
             !std.mem.eql(u8, shape.producer.source_import_name, "make-ticket") or
             !std.mem.eql(u8, shape.producer.resource_drop_import, "[resource-drop]ticket")) return error.UnsupportedP3ListResourceProducer;
 
-        const contract = producer_contract.producer_contract_from_descriptor(descriptor) catch
+        const contract = producer_contract.producer_contract_from_legacy_descriptor(descriptor) catch
             return error.UnsupportedP3ListResourceProducer;
         return .{
             .descriptor = descriptor,
@@ -144,8 +144,10 @@ pub fn emit_component_wat_for_tokens(allocator: std.mem.Allocator, tokens: []con
 pub fn emit_component_wit(allocator: std.mem.Allocator, plan: ListResourceProducerPlan) ![]u8 {
     try validate_internal_plans(allocator, plan);
     if (!std.mem.eql(u8, plan.descriptor.wit.world, "c-min-producer")) return error.UnsupportedP3ListResourceProducer;
-    return generated_text.alloc_block(allocator, 0,
-                \\package do:g6-2-c-min-producer@0.1.0;
+    return generated_text.alloc_block(
+        allocator,
+        0,
+        \\package do:g6-2-c-min-producer@0.1.0;
         \\
         \\interface types {
         \\  enum error-code { io, pipe, invalid-mode }

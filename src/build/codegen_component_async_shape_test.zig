@@ -1,5 +1,65 @@
 const std = @import("std");
 const shape = @import("codegen_component_async_shape.zig");
+const async_codegen = @import("codegen_component_async.zig");
+const lexer = @import("lexer.zig");
+
+const producer_fixture_paths = [_][]const u8{
+    "examples/p3-runtime/g6-2-owned-record-producer.do",
+    "examples/p3-runtime/g6-2-owned-record-mixed-producer.do",
+    "examples/p3-runtime/g6-2-owned-record-pair-producer.do",
+    "examples/p3-runtime/g6-2-owned-record-triple-producer.do",
+    "examples/p3-runtime/g6-2-owned-record-nested-producer.do",
+    "examples/p3-runtime/g6-2-owned-record-pair-parameterized-producer.do",
+    "examples/p3-runtime/g6-2-owned-record-list-producer.do",
+    "examples/p3-runtime/g6-2-owned-record-two-list-producer.do",
+    "examples/p3-runtime/g6-2-c-min-list-resource-producer.do",
+    "examples/p3-runtime/g6-2-c-min-dynamic-list-resource-producer.do",
+    "examples/p3-runtime/g6-2-batched-list-resource-producer.do",
+    "examples/p3-runtime/g6-2-scalar-list-producer.do",
+    "src/build/test/check/797_recursive_producer.do",
+    "src/build/test/check/800_recursive_producer_list_entry.do",
+    "src/build/test/check/798_recursive_producer_scalar.do",
+    "src/build/test/check/801_recursive_producer_option_u32.do",
+    "src/build/test/check/802_recursive_producer_option_text.do",
+    "src/build/test/check/803_recursive_producer_option_list.do",
+    "src/build/test/check/804_recursive_producer_option_resource.do",
+    "src/build/test/check/799_recursive_producer_tuple_list.do",
+};
+
+fn read_producer_fixture(path: []const u8) anyerror![]u8 {
+    return std.Io.Dir.cwd().readFileAlloc(
+        std.testing.io,
+        path,
+        std.testing.allocator,
+        .limited(1024 * 1024),
+    );
+}
+
+test "all registered producer shapes select generic producer target" {
+    for (producer_fixture_paths, 0..) |path, index| {
+        const source = try read_producer_fixture(path);
+        defer std.testing.allocator.free(source);
+        const tokens = try lexer.tokenize(std.testing.allocator, source);
+        defer std.testing.allocator.free(tokens);
+
+        const target = try async_codegen.target_for_tokens(std.testing.allocator, tokens);
+        if (!std.mem.eql(u8, @tagName(target), "producer_stream")) {
+            std.debug.print("fixture[{d}] {s} selected target {s}\n", .{ index, path, @tagName(target) });
+            return error.TestUnexpectedResult;
+        }
+    }
+}
+
+test "non-producer stream-reader target stays on current path" {
+    const source =
+        \\probe_read = @host_func("do:stream-probe@0.1.0", "read-via-stream", () -> Tuple<Stream<u8>, Future<Result<nil, ProbeError>>>)
+    ;
+    const tokens = try lexer.tokenize(std.testing.allocator, source);
+    defer std.testing.allocator.free(tokens);
+
+    const target = try async_codegen.target_for_tokens(std.testing.allocator, tokens);
+    try std.testing.expectEqualStrings("stream_reader", @tagName(target));
+}
 
 fn expect_layout(
     actual: shape.BoundedAsyncShape,

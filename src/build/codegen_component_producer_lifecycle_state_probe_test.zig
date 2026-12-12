@@ -125,9 +125,13 @@ const OptionResourceFixture = struct {
 
     fn with_contract(self: *OptionResourceFixture, base: producer_contract.ProducerContract) producer_contract.ProducerContract {
         var guarded = base;
-        self.leaves[0].drop_import = base.sink.drop_import;
-        guarded.payload = .{ .measured = {} };
-        guarded.measured_payload = .{ .source_type = &self.source, .value_plan = &self.plan };
+        self.leaves[0].drop_import = "[resource-drop]ticket";
+        guarded.payload = .{ .measured = .{
+            .source_type = &self.source,
+            .measured = option_resource_measured,
+            .value_plan = &self.plan,
+            .list_allocations = &.{},
+        } };
         guarded.ownership.leaves = self.leaves[0..];
         guarded.ownership.parents = &.{};
         return guarded;
@@ -159,6 +163,7 @@ fn valid_contract() producer_contract.ProducerContract {
         .payload = .{ .scalar = .{ .core_type = "i32", .byte_size = 4, .alignment = 4 } },
         .ownership = .{ .leaves = &.{.{ .path = &ticket_path, .resource = "ticket", .handle_offset = 0, .drop_import = "drop", .bit = 0 }}, .parents = &.{} },
         .terminal = .{ .close_action = "close", .abort_action = null, .cancel_action = "cancel", .cleanup_order = &.{.resource} },
+        .input = .{ .none = {} },
     };
 }
 
@@ -174,7 +179,7 @@ fn invalid_mapping_program() probe.LifecycleProgram {
 
 fn mismatched_batch_count_program() probe.LifecycleProgram {
     var program = valid_program();
-    program.contract.batch_count = 2;
+    program.contract.input = .{ .batch = .{ .mode_parameter = "u32", .lengths = &.{ 1, 1 } } };
     return program;
 }
 
@@ -239,10 +244,11 @@ const many_groups: [65]mapping_probe.OwnershipFact = @splat(.{
     .transferred_value = 2,
     .released_value = 3,
 });
+const many_batch_lengths: [65]u32 = @splat(1);
 
 test "producer lifecycle state probe asset rejects more than 64 groups" {
     var program = valid_program();
-    program.contract.batch_count = 65;
+    program.contract.input = .{ .batch = .{ .mode_parameter = "u32", .lengths = &many_batch_lengths } };
     program.mapping.ownership = &many_groups;
     try std.testing.expectError(error.UnsupportedProbeBound, probe.validate_program(program));
 }
@@ -389,7 +395,7 @@ test "producer lifecycle state probe asset isolates batched asset ranges" {
     var mapping = valid_mapping();
     mapping.ownership = &groups;
     var contract = valid_contract();
-    contract.batch_count = 2;
+    contract.input = .{ .batch = .{ .mode_parameter = "u32", .lengths = &.{ 1, 1 } } };
     var program = valid_program();
     program.mapping = mapping;
     program.contract = contract;
@@ -764,7 +770,7 @@ fn run_checked_in_matrix(scenario: MatrixScenario) !void {
 
         const mapping = mapping_probe.fact_for_route(identity.route_id) orelse
             return error.TestUnexpectedResult;
-        const contract = try producer_contract.producer_contract_from_descriptor(descriptor);
+        const contract = try producer_contract.producer_contract_from_legacy_descriptor(descriptor);
         try std.testing.expectEqualStrings(identity.descriptor_id, contract.descriptor_id);
         try std.testing.expectEqualStrings(identity.member, contract.sink.member);
 
@@ -1146,11 +1152,15 @@ fn assert_checked_in_route_facts(
         try expect_mapping(mapping, "resource-pair", .mask, 3, 4, 0, &.{ "left", "right" });
         try expect_record(contract, "resource-pair", 8, &.{ .{ .name = "left", .offset = 0 }, .{ .name = "right", .offset = 4 } });
         try expect_owned_paths(contract, &.{ &.{"left"}, &.{"right"} }, &.{});
-        try std.testing.expectEqualStrings("u32", contract.runtime_mode_param.?);
-        try std.testing.expectEqualStrings("u32", contract.left_seed_param.?);
-        try std.testing.expectEqualStrings("u32", contract.right_seed_param.?);
-        try std.testing.expectEqual(@as(usize, 3), contract.producer_core_params.len);
-        try std.testing.expectEqual(@as(usize, 1), contract.producer_core_results.len);
+        const policy = switch (contract.input) {
+            .parameterized_pair => |value| value,
+            else => return error.TestUnexpectedResult,
+        };
+        try std.testing.expectEqualStrings("u32", policy.mode_parameter);
+        try std.testing.expectEqualStrings("u32", policy.left_seed_parameter);
+        try std.testing.expectEqualStrings("u32", policy.right_seed_parameter);
+        try std.testing.expectEqual(@as(usize, 3), policy.producer_core_params.len);
+        try std.testing.expectEqual(@as(usize, 1), policy.producer_core_results.len);
     } else if (std.mem.eql(u8, route_id, "c-min-list")) {
         try expect_report(report, 1, 2, 2);
         try expect_mapping(mapping, "resource-or-list", .scalar, 1, 2, 3, &.{ "list-pointer", "list-length" });
@@ -1162,16 +1172,24 @@ fn assert_checked_in_route_facts(
         try expect_mapping(mapping, "resource-or-list", .scalar, 1, 2, 3, &.{ "list-pointer", "list-length" });
         try expect_list_payload(contract, 64, 68, 4, 3);
         try expect_owned_paths(contract, &.{&.{ "list", "ticket" }}, &.{&.{"list"}});
-        try std.testing.expectEqualStrings("u32", contract.runtime_count_param.?);
-        try std.testing.expectEqual(@as(u32, 3), contract.runtime_max.?);
+        const policy = switch (contract.input) {
+            .runtime_count => |value| value,
+            else => return error.TestUnexpectedResult,
+        };
+        try std.testing.expectEqualStrings("u32", policy.parameter);
+        try std.testing.expectEqual(@as(u32, 3), policy.maximum);
     } else if (std.mem.eql(u8, route_id, "scalar-list")) {
         try expect_report(report, 1, 1, 1);
         try expect_mapping(mapping, "resource-or-list", .scalar, 1, 2, 3, &.{ "list-pointer", "list-length" });
         try expect_list_payload(contract, 64, 68, 4, 3);
         try std.testing.expectEqual(@as(usize, 0), contract.ownership.leaves.len);
         try std.testing.expectEqual(@as(usize, 0), contract.ownership.parents.len);
-        try std.testing.expectEqualStrings("u32", contract.runtime_count_param.?);
-        try std.testing.expectEqual(@as(u32, 3), contract.runtime_max.?);
+        const policy = switch (contract.input) {
+            .runtime_count => |value| value,
+            else => return error.TestUnexpectedResult,
+        };
+        try std.testing.expectEqualStrings("u32", policy.parameter);
+        try std.testing.expectEqual(@as(u32, 3), policy.maximum);
     } else if (std.mem.eql(u8, route_id, "c-min-batched-list")) {
         try expect_report(report, 2, 2, 4);
         try expect_mapping(mapping, "batch-0", .batched_scalar, 1, 2, 3, &.{ "batch-0-pointer", "batch-0-length", "batch-1-pointer", "batch-1-length" });
@@ -1179,8 +1197,11 @@ fn assert_checked_in_route_facts(
         try std.testing.expectEqualStrings("batch-1", mapping.ownership[1].name);
         try expect_list_payload(contract, 64, 68, 4, 2);
         try expect_owned_paths(contract, &.{&.{ "list", "ticket" }}, &.{&.{"list"}});
-        try std.testing.expectEqual(@as(u32, 2), contract.batch_count.?);
-        try std.testing.expectEqualSlices(u32, &.{ 2, 1 }, contract.batch_lengths);
+        const policy = switch (contract.input) {
+            .batch => |value| value,
+            else => return error.TestUnexpectedResult,
+        };
+        try std.testing.expectEqualSlices(u32, &.{ 2, 1 }, policy.lengths);
         try std.testing.expectEqual(mapping_probe.OwnershipEncoding.batched_scalar, mapping.ownership[1].encoding);
         try std.testing.expectEqual(@as(u32, 1), mapping.ownership[1].guest_value);
         try std.testing.expectEqual(@as(u32, 2), mapping.ownership[1].transferred_value);

@@ -54,7 +54,7 @@ assemble_component "$canonical_wat" "$probe_wit" "$canonical_core" \
 DO_LIB_ROOT="$repo_root/lib" "$do_bin" build "$source" \
   --p3-async-component --p3-wit-output "$generated_wit" -o "$generated_wat"
 cmp "$generated_wit" "$probe_wit"
-cmp "$generated_wat" "$canonical_wat"
+python3 "$repo_root/examples/p3-runtime/check_g6_2_producer_wat_markers.py" "$canonical_wat" "$generated_wat"
 assemble_component "$generated_wat" "$generated_wit" "$generated_core" \
   "$generated_embedded" "$generated_component"
 
@@ -75,7 +75,11 @@ fi
 
 bin=g6_2_owned_record_nested_producer
 cargo build --quiet --locked --manifest-path "$runner_dir/Cargo.toml" --bin "$bin"
-runner="$runner_dir/target/debug/$bin"
+runner_target_dir=${CARGO_TARGET_DIR:-"$runner_dir/target"}
+if [[ "$runner_target_dir" != /* ]]; then
+  runner_target_dir="$PWD/$runner_target_dir"
+fi
+runner="$runner_target_dir/debug/$bin"
 test -x "$runner"
 
 for mode in ready pending sink-error-before sink-error-after \

@@ -42,26 +42,17 @@ for marker in \
   '[producer-list-element-stride]' \
   '[producer-list-capacity]' \
   '[producer-stream-item-slot]' \
-  '[producer-list-transfer]' \
+  '[producer-record-transfer]' \
   '[producer-list-release-exactly-once]' \
+  '[producer-complete-write-transfer] groups=1 assets=1' \
+  '[producer-pre-transfer-reverse-cleanup] releases=1' \
   '[producer-cancel-before-transfer]'; do
   rg -Fq "$marker" "$core_wat"
 done
 
-marker_value() {
-  local marker="$1"
-  awk -v marker="$marker" '
-    $0 ~ "^[[:space:]]*;; \\[" marker "\\]$" { want = 1; next }
-    want && $1 == "i32.const" { print $2; exit }
-    want { exit 1 }
-  ' "$core_wat"
-}
-
-test "$(marker_value 'producer-list-pointer')" = 64
-test "$(marker_value 'producer-list-length')" = 68
-test "$(marker_value 'producer-list-element-stride')" = 4
-test "$(marker_value 'producer-list-capacity')" = 3
-test "$(marker_value 'producer-stream-item-slot')" = 0
+rg -Fq ';; [producer-payload-node-0] kind=list offset=0 size=8 alignment=4' "$core_wat"
+rg -Fq ';; [producer-measured-payload-nodes] 2' "$core_wat"
+rg -Fq ';; [producer-stream-capacity] 1' "$core_wat"
 
 if rg -Fq '[resource-drop]' "$core_wat"; then
   printf 'scalar-list producer unexpectedly imports resource-drop\n' >&2

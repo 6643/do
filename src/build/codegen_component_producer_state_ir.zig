@@ -35,7 +35,13 @@ pub const CanonicalFrameMap = struct {
 pub const AssetKind = enum { resource, list_backing };
 pub const AssetDisposition = enum { transfer_to_host, release_after_copy };
 pub const AssetId = struct { group_index: u32, asset_index: u32 };
-pub const LifecycleAsset = struct { id: AssetId, kind: AssetKind, disposition: AssetDisposition, path: []const []const u8 };
+pub const LifecycleAsset = struct {
+    id: AssetId,
+    kind: AssetKind,
+    disposition: AssetDisposition,
+    path: []const []const u8,
+    variant_guards: []const producer_contract.VariantOwnershipGuard = &.{},
+};
 pub const LifecycleGroup = struct { group_index: u32, asset_start: u32, asset_count: u32 };
 pub const AtomicGroupTransfer = struct { group_index: u32, asset_start: u32, asset_count: u32 };
 pub const CancelPlan = struct { pre_transfer_state: []const u8, post_transfer_state: []const u8, rolls_back_host_effects: bool };
@@ -161,7 +167,6 @@ pub fn build_lifecycle_ir(contract: producer_contract.ProducerContract, map: Can
     const group_count = try lifecycle_group_count(contract, map);
     const schema_count = try lifecycle_schema_count(contract);
     const asset_count = std.math.mul(u32, group_count, schema_count) catch return error.UnsupportedBound;
-    if (asset_count == 0) return error.InvalidAsset;
     if (asset_count > 64) return error.UnsupportedBound;
 
     var ir = LifecycleStateIR{
@@ -229,7 +234,7 @@ pub fn validate_lifecycle_ir(contract: producer_contract.ProducerContract, map: 
     const schema_count = try lifecycle_schema_count(contract);
     const expected_asset_count = std.math.mul(u32, group_count, schema_count) catch return error.UnsupportedBound;
     if (ir.group_count != group_count or ir.group_count == 0 or ir.group_count > 64) return error.InvalidGroup;
-    if (ir.asset_count != expected_asset_count or ir.asset_count == 0 or ir.asset_count > 64) return error.InvalidAsset;
+    if (ir.asset_count != expected_asset_count or ir.asset_count > 64) return error.InvalidAsset;
     if (ir.asset_count != ir.acquire_count or ir.asset_count != ir.reverse_release_count) return error.InvalidAsset;
     if (ir.group_count != ir.transfer_count) return error.InvalidGroup;
     if (ir.group_count != ir.barrier_count) return error.TransferBeforeCompleteWrite;
@@ -257,7 +262,9 @@ pub fn validate_lifecycle_ir(contract: producer_contract.ProducerContract, map: 
             const asset = ir.assets[global];
             const expected = try expected_asset(contract, local, group);
             if (asset.id.group_index != group or asset.id.asset_index != local) return error.InvalidAsset;
-            if (asset.kind != expected.kind or !same_path(asset.path, expected.path)) {
+            if (asset.kind != expected.kind or !same_path(asset.path, expected.path) or
+                !same_variant_guards(asset.variant_guards, expected.variant_guards))
+            {
                 return error.InvalidAsset;
             }
             if (!valid_disposition(asset)) return error.InvalidDisposition;
@@ -333,10 +340,14 @@ fn lifecycle_group_count(contract: producer_contract.ProducerContract, map: Cano
         !std.mem.eql(u8, map.descriptor_id, contract.descriptor_id)) return error.InvalidGroup;
     if (map.frame_size != 128) return error.UnsupportedBound;
     if (map.ownership.len > 64) return error.UnsupportedBound;
-    if (contract.batch_count) |batch_count| {
-        if (batch_count == 0 or batch_count > 64) return error.UnsupportedBound;
-        if (map.ownership.len != batch_count) return error.InvalidGroup;
-        return batch_count;
+    switch (contract.input) {
+        .batch => |policy| {
+            const batch_count = std.math.cast(u32, policy.lengths.len) orelse return error.UnsupportedBound;
+            if (batch_count == 0 or batch_count > 64) return error.UnsupportedBound;
+            if (map.ownership.len != batch_count) return error.InvalidGroup;
+            return batch_count;
+        },
+        else => {},
     }
     if (map.ownership.len == 0) {
         if (contract.ownership.leaves.len != 0) return error.InvalidGroup;
@@ -353,14 +364,12 @@ fn validate_map_for_lifecycle(contract: producer_contract.ProducerContract, map:
         error.BatchAlias => return error.InvalidGroup,
         else => return error.InvalidAsset,
     };
-    for (contract.ownership.leaves) |leaf| {
-        if (leaf.variant_guards.len != 0) return error.InvalidAsset;
-    }
 }
 
 fn lifecycle_schema_count(contract: producer_contract.ProducerContract) LifecycleError!u32 {
-    var count: u32 = @intCast(contract.ownership.leaves.len);
-    count = std.math.add(u32, count, @intCast(contract.list_allocations.len)) catch return error.UnsupportedBound;
+    var count = std.math.cast(u32, contract.ownership.leaves.len) orelse return error.UnsupportedBound;
+    const legacy_allocation_count = std.math.cast(u32, contract.list_allocations.len) orelse return error.UnsupportedBound;
+    count = std.math.add(u32, count, legacy_allocation_count) catch return error.UnsupportedBound;
     switch (contract.payload) {
         .list => |layout| {
             var covered = false;
@@ -374,20 +383,41 @@ fn lifecycle_schema_count(contract: producer_contract.ProducerContract) Lifecycl
             }
             if (!covered) count = std.math.add(u32, count, 1) catch return error.UnsupportedBound;
         },
+        .measured => |payload| {
+            const measured_allocation_count = std.math.cast(u32, payload.list_allocations.len) orelse return error.UnsupportedBound;
+            count = std.math.add(u32, count, measured_allocation_count) catch return error.UnsupportedBound;
+        },
         else => {},
     }
-    if (count == 0) return error.InvalidAsset;
     if (count > 64) return error.UnsupportedBound;
     return count;
 }
 
 fn expected_asset(contract: producer_contract.ProducerContract, index: u32, group: u32) LifecycleError!LifecycleAsset {
-    const leaf_count: u32 = @intCast(contract.ownership.leaves.len);
-    if (index < leaf_count) return .{ .id = .{ .group_index = group, .asset_index = index }, .kind = .resource, .disposition = .transfer_to_host, .path = contract.ownership.leaves[index].path };
+    const leaf_count = std.math.cast(u32, contract.ownership.leaves.len) orelse return error.UnsupportedBound;
+    if (index < leaf_count) return .{
+        .id = .{ .group_index = group, .asset_index = index },
+        .kind = .resource,
+        .disposition = .transfer_to_host,
+        .path = contract.ownership.leaves[index].path,
+        .variant_guards = contract.ownership.leaves[index].variant_guards,
+    };
     var remaining = index - leaf_count;
-    if (remaining < contract.list_allocations.len) return .{ .id = .{ .group_index = group, .asset_index = index }, .kind = .list_backing, .disposition = .release_after_copy, .path = contract.list_allocations[remaining].path };
-    remaining -= @intCast(contract.list_allocations.len);
+    const legacy_allocation_count = std.math.cast(u32, contract.list_allocations.len) orelse return error.UnsupportedBound;
+    if (remaining < legacy_allocation_count) return .{ .id = .{ .group_index = group, .asset_index = index }, .kind = .list_backing, .disposition = .release_after_copy, .path = contract.list_allocations[remaining].path };
+    remaining -= legacy_allocation_count;
     switch (contract.payload) {
+        .measured => |payload| {
+            const measured_allocation_count = std.math.cast(u32, payload.list_allocations.len) orelse return error.UnsupportedBound;
+            if (remaining < measured_allocation_count) {
+                return .{
+                    .id = .{ .group_index = group, .asset_index = index },
+                    .kind = .list_backing,
+                    .disposition = .release_after_copy,
+                    .path = payload.list_allocations[@intCast(remaining)].path,
+                };
+            }
+        },
         .list => |layout| {
             if (remaining == 0) {
                 var covered = false;
@@ -436,6 +466,18 @@ fn same_path(left: []const []const u8, right: []const []const u8) bool {
     return true;
 }
 
+fn same_variant_guards(
+    left: []const producer_contract.VariantOwnershipGuard,
+    right: []const producer_contract.VariantOwnershipGuard,
+) bool {
+    if (left.len != right.len) return false;
+    for (left, right) |a, b| {
+        if (a.tag != b.tag or !std.mem.eql(u8, a.case_name, b.case_name) or
+            !same_path(a.variant_path, b.variant_path)) return false;
+    }
+    return true;
+}
+
 fn same_optional(left: ?[]const u8, right: ?[]const u8) bool {
     if (left == null or right == null) return left == null and right == null;
     return std.mem.eql(u8, left.?, right.?);
@@ -457,9 +499,6 @@ fn validate_bounds_and_alias(route: facts.RouteFrameFacts, contract: producer_co
     }
     if (pointer_offset != null and length_offset != null and pointer_offset.? == length_offset.?) {
         return error.BatchAlias;
-    }
-    if (contract.batch_count) |count| {
-        if (count > 1 and contract.batch_lengths.len != count) return error.BatchAlias;
     }
 }
 

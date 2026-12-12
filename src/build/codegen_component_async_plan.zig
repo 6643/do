@@ -7,164 +7,60 @@ const imports = @import("imports.zig");
 const module_graph = @import("module_graph.zig");
 const p3_async_manifest = @import("p3_async_manifest.zig");
 const producer_contract = @import("codegen_component_producer_contract.zig");
+const producer_plan = @import("codegen_component_producer_plan.zig");
 const generated_async_scalar_plan = @import("codegen_generated_async_scalar_plan.zig");
 const component_value_plan = @import("codegen_component_value_plan.zig");
 const component_resource_plan = @import("codegen_component_resource_plan.zig");
 const marshal_types = @import("codegen_component_marshal_types.zig");
 const wit_abi_layout = @import("wit_abi_layout.zig");
 const wit_abi_types = @import("wit_abi_types.zig");
-const producer_expression = @import("codegen_component_producer_expression.zig");
 
 pub const GeneratedAsyncScalarPlan = generated_async_scalar_plan.GeneratedAsyncScalarPlan;
 
 pub const ProducerContract = producer_contract.ProducerContract;
 
 pub const ProducerContractAnalysis = struct {
+    plan: producer_plan.ProducerPlan,
     contract: ProducerContract,
     sink_binding_name: []const u8,
     source_binding_name: ?[]const u8,
     source_call_argument: ?u32,
+
+    pub fn deinit(self: *ProducerContractAnalysis) void {
+        self.plan.deinit();
+        self.* = undefined;
+    }
 };
 
 pub const ProducerContractAnalysisError = error{
     UnsupportedP3AsyncComponent,
+    OutOfMemory,
 };
 
-/// Bind one already-selected producer descriptor to the typed host bindings
-/// that appear in the Do source. The descriptor/shape pair is supplied by the
-/// manifest matcher so this adapter cannot select a neighboring descriptor or
-/// infer a layout from source text.
 pub fn analyze_producer_contract(
+    allocator: std.mem.Allocator,
     tokens: []const lexer.Token,
-    descriptor: p3_async_manifest.Descriptor,
-    shape: p3_async_manifest.LoweringShape,
-) ProducerContractAnalysisError!ProducerContractAnalysis {
-    const normalized = producer_contract.producer_contract_from_shape(descriptor, shape) catch
-        return error.UnsupportedP3AsyncComponent;
-
-    var sink_binding_name: ?[]const u8 = null;
-    var sink_binding_count: usize = 0;
-    var source_binding_name: ?[]const u8 = null;
-    var source_binding: ?ProducerHostBinding = null;
-    var source_binding_count: usize = 0;
-    var async_source_binding_count: usize = 0;
-    var sink_binding: ?ProducerHostBinding = null;
-
-    for (tokens, 0..) |_, idx| {
-        const binding = parse_producer_host_binding_at(tokens, idx) orelse continue;
-        if (binding.kind == .async and
-            std.mem.eql(u8, binding.locator, descriptor.locator) and
-            std.mem.eql(u8, binding.member, descriptor.member))
-        {
-            sink_binding_name = binding.name;
-            sink_binding_count += 1;
-            sink_binding = binding;
-            continue;
-        }
-
-        if (!std.mem.eql(u8, binding.locator, normalized.source.module) or
-            !std.mem.eql(u8, binding.member, normalized.source.import_name)) continue;
-        if (binding.kind == .async) {
-            async_source_binding_count += 1;
-        } else {
-            source_binding_name = binding.name;
-            source_binding = binding;
-            source_binding_count += 1;
-        }
-    }
-
-    if (sink_binding_count != 1) return error.UnsupportedP3AsyncComponent;
-    const selected_sink = sink_binding orelse return error.UnsupportedP3AsyncComponent;
-    if (signature_contains_ownership_qualifier(tokens, selected_sink)) return error.UnsupportedP3AsyncComponent;
-
-    const parsed_source = producer_expression.parse(
-        tokens,
-        "produce",
-        "ProducerError",
-        source_binding_name orelse "",
-        "Ticket",
-    ) orelse return error.UnsupportedP3AsyncComponent;
-    const source_call_argument: ?u32 = switch (parsed_source) {
-        .registered_sentinel => null,
-        .source_call => |argument| blk: {
-            const expected_locator = "do:g6-2-owned-record-producer@0.1.0";
-            const selected_source = source_binding orelse return error.UnsupportedP3AsyncComponent;
-            if (!std.mem.eql(u8, descriptor.locator, expected_locator) or
-                source_binding_count != 1 or async_source_binding_count != 0 or
-                !producer_source_signature_is_exact(tokens, selected_source, "Ticket"))
-            {
-                return error.UnsupportedP3AsyncComponent;
-            }
-            break :blk argument;
-        },
-        .source_parameter => return error.UnsupportedP3AsyncComponent,
+    registry: p3_async_manifest.Registry,
+) (ProducerContractAnalysisError || std.mem.Allocator.Error)!ProducerContractAnalysis {
+    var plan = producer_plan.ProducerPlan.analyze(allocator, tokens, registry) catch |err| switch (err) {
+        error.UnsupportedGenericProducerPlan, error.NoRegisteredProducerDescriptor => return error.UnsupportedP3AsyncComponent,
+        error.OutOfMemory => return error.OutOfMemory,
     };
-    // Scalar-list producers source their values from the descriptor's own
-    // async operation and therefore have no separate host source binding.
-    if (normalized.ownership.leaves.len != 0 and
-        (source_binding_count != 1 or async_source_binding_count != 0))
-    {
-        return error.UnsupportedP3AsyncComponent;
-    }
-
+    errdefer plan.deinit();
+    const source_call_argument: ?u32 = switch (plan.source_invocation) {
+        .guest_call => |arguments| if (arguments.len != 0) switch (arguments[0]) {
+            .constant => |value| value,
+            else => null,
+        } else null,
+        else => null,
+    };
     return .{
-        .contract = normalized,
-        .sink_binding_name = sink_binding_name.?,
-        .source_binding_name = source_binding_name,
+        .plan = plan,
+        .contract = plan.contract,
+        .sink_binding_name = plan.sink_binding.local_name,
+        .source_binding_name = if (plan.source_binding) |binding| binding.local_name else null,
         .source_call_argument = source_call_argument,
     };
-}
-
-const ProducerHostBindingKind = enum { sync, async };
-
-const ProducerHostBinding = struct {
-    name: []const u8,
-    locator: []const u8,
-    member: []const u8,
-    kind: ProducerHostBindingKind,
-    signature_open: usize,
-    signature_close: usize,
-};
-
-fn parse_producer_host_binding_at(tokens: []const lexer.Token, idx: usize) ?ProducerHostBinding {
-    if (idx + 8 >= tokens.len or tokens[idx].kind != .ident or !tok_eq(tokens[idx + 1], "=") or
-        !tok_eq(tokens[idx + 2], "@") or (!tok_eq(tokens[idx + 3], "host_func") and
-        !tok_eq(tokens[idx + 3], "host_async_func")) or !tok_eq(tokens[idx + 4], "(") or
-        tokens[idx + 5].kind != .string or !tok_eq(tokens[idx + 6], ",") or
-        tokens[idx + 7].kind != .string or !tok_eq(tokens[idx + 8], ",")) return null;
-    if (idx + 9 >= tokens.len or !tok_eq(tokens[idx + 9], "(")) return null;
-    const signature_close = find_matching(tokens, idx + 9, "(", ")") orelse return null;
-    const locator = string_token_body(tokens[idx + 5]) orelse return null;
-    const member = string_token_body(tokens[idx + 7]) orelse return null;
-    return .{
-        .name = tokens[idx].lexeme,
-        .locator = locator,
-        .member = member,
-        .kind = if (tok_eq(tokens[idx + 3], "host_async_func")) .async else .sync,
-        .signature_open = idx + 9,
-        .signature_close = signature_close,
-    };
-}
-
-fn signature_contains_ownership_qualifier(tokens: []const lexer.Token, binding: ProducerHostBinding) bool {
-    for (tokens[binding.signature_open..binding.signature_close]) |token| {
-        if (tok_eq(token, "own") or tok_eq(token, "borrow") or tok_eq(token, "borrow_mut") or tok_eq(token, "ref")) {
-            return true;
-        }
-    }
-    return false;
-}
-
-fn producer_source_signature_is_exact(
-    tokens: []const lexer.Token,
-    binding: ProducerHostBinding,
-    result_type: []const u8,
-) bool {
-    const open = binding.signature_open;
-    const close = binding.signature_close;
-    return binding.kind == .sync and close == open + 2 and tok_eq(tokens[open + 1], "u32") and
-        close + 4 < tokens.len and tok_eq(tokens[close + 1], "-") and tok_eq(tokens[close + 2], ">") and
-        tok_eq(tokens[close + 3], result_type) and tok_eq(tokens[close + 4], ")");
 }
 
 pub fn analyze_generated_async_scalar(
@@ -4379,9 +4275,9 @@ test "producer contract source analysis binds the measured source and sink" {
     defer registry.deinit(std.testing.allocator);
     const descriptor = registry.find("do:g6-2-owned-record-producer@0.1.0", "consume-via-stream") orelse
         return error.TestUnexpectedResult;
-    const shape = p3_async_manifest.lowering_shape(descriptor) orelse return error.TestUnexpectedResult;
 
-    const analysis = try analyze_producer_contract(tokens, descriptor, shape);
+    var analysis = try analyze_producer_contract(std.testing.allocator, tokens, registry);
+    defer analysis.deinit();
     try std.testing.expectEqualStrings("consume", analysis.sink_binding_name);
     try std.testing.expectEqualStrings("make_ticket", analysis.source_binding_name.?);
     try std.testing.expectEqualStrings(descriptor.locator, analysis.contract.descriptor_id);
@@ -4405,11 +4301,9 @@ test "producer contract source analysis accepts one registered source call" {
     defer std.testing.allocator.free(tokens);
     var registry = try p3_async_manifest.Registry.load(std.testing.allocator, @embedFile("p3_async_registry.json"));
     defer registry.deinit(std.testing.allocator);
-    const descriptor = registry.find("do:g6-2-owned-record-producer@0.1.0", "consume-via-stream") orelse
-        return error.TestUnexpectedResult;
-    const shape = p3_async_manifest.lowering_shape(descriptor) orelse return error.TestUnexpectedResult;
 
-    const analysis = try analyze_producer_contract(tokens, descriptor, shape);
+    var analysis = try analyze_producer_contract(std.testing.allocator, tokens, registry);
+    defer analysis.deinit();
     try std.testing.expectEqualStrings("make_ticket", analysis.source_binding_name.?);
     try std.testing.expectEqual(@as(u32, 222), analysis.source_call_argument.?);
 }
@@ -4427,11 +4321,8 @@ test "producer contract source analysis rejects a missing typed source binding" 
     defer std.testing.allocator.free(tokens);
     var registry = try p3_async_manifest.Registry.load(std.testing.allocator, @embedFile("p3_async_registry.json"));
     defer registry.deinit(std.testing.allocator);
-    const descriptor = registry.find("do:g6-2-owned-record-producer@0.1.0", "consume-via-stream") orelse
-        return error.TestUnexpectedResult;
-    const shape = p3_async_manifest.lowering_shape(descriptor) orelse return error.TestUnexpectedResult;
 
-    try std.testing.expectError(error.UnsupportedP3AsyncComponent, analyze_producer_contract(tokens, descriptor, shape));
+    try std.testing.expectError(error.UnsupportedP3AsyncComponent, analyze_producer_contract(std.testing.allocator, tokens, registry));
 }
 
 test "producer contract source analysis rejects an arbitrary producer expression" {
@@ -4448,11 +4339,8 @@ test "producer contract source analysis rejects an arbitrary producer expression
     defer std.testing.allocator.free(tokens);
     var registry = try p3_async_manifest.Registry.load(std.testing.allocator, @embedFile("p3_async_registry.json"));
     defer registry.deinit(std.testing.allocator);
-    const descriptor = registry.find("do:g6-2-owned-record-producer@0.1.0", "consume-via-stream") orelse
-        return error.TestUnexpectedResult;
-    const shape = p3_async_manifest.lowering_shape(descriptor) orelse return error.TestUnexpectedResult;
 
-    try std.testing.expectError(error.UnsupportedP3AsyncComponent, analyze_producer_contract(tokens, descriptor, shape));
+    try std.testing.expectError(error.UnsupportedP3AsyncComponent, analyze_producer_contract(std.testing.allocator, tokens, registry));
 }
 
 test "producer contract source analysis rejects a shared sink lease" {
@@ -4469,11 +4357,8 @@ test "producer contract source analysis rejects a shared sink lease" {
     defer std.testing.allocator.free(tokens);
     var registry = try p3_async_manifest.Registry.load(std.testing.allocator, @embedFile("p3_async_registry.json"));
     defer registry.deinit(std.testing.allocator);
-    const descriptor = registry.find("do:g6-2-owned-record-producer@0.1.0", "consume-via-stream") orelse
-        return error.TestUnexpectedResult;
-    const shape = p3_async_manifest.lowering_shape(descriptor) orelse return error.TestUnexpectedResult;
 
-    try std.testing.expectError(error.UnsupportedP3AsyncComponent, analyze_producer_contract(tokens, descriptor, shape));
+    try std.testing.expectError(error.UnsupportedP3AsyncComponent, analyze_producer_contract(std.testing.allocator, tokens, registry));
 }
 
 test "producer contract source analysis rejects a borrowed async payload" {
@@ -4490,11 +4375,8 @@ test "producer contract source analysis rejects a borrowed async payload" {
     defer std.testing.allocator.free(tokens);
     var registry = try p3_async_manifest.Registry.load(std.testing.allocator, @embedFile("p3_async_registry.json"));
     defer registry.deinit(std.testing.allocator);
-    const descriptor = registry.find("do:g6-2-owned-record-producer@0.1.0", "consume-via-stream") orelse
-        return error.TestUnexpectedResult;
-    const shape = p3_async_manifest.lowering_shape(descriptor) orelse return error.TestUnexpectedResult;
 
-    try std.testing.expectError(error.UnsupportedP3AsyncComponent, analyze_producer_contract(tokens, descriptor, shape));
+    try std.testing.expectError(error.UnsupportedP3AsyncComponent, analyze_producer_contract(std.testing.allocator, tokens, registry));
 }
 
 test "StreamMirrorPlan accepts the bounded source to writer loop" {

@@ -35,8 +35,7 @@ pub const OwnedRecordPairStreamProducerPlan = struct {
             "consume-via-stream",
         ) orelse return error.UnsupportedP3OwnedRecordPairStreamProducer;
         const shape = switch (p3_async_manifest.lowering_shape(descriptor) orelse
-            return error.UnsupportedP3OwnedRecordPairStreamProducer)
-        {
+            return error.UnsupportedP3OwnedRecordPairStreamProducer) {
             .record_resource_pair_stream_producer => |value| value,
             else => return error.UnsupportedP3OwnedRecordPairStreamProducer,
         };
@@ -102,7 +101,7 @@ pub const OwnedRecordPairStreamProducerPlan = struct {
             shape.producer.batch_lengths != null)
             return error.UnsupportedP3OwnedRecordPairStreamProducer;
 
-        const contract = producer_contract.producer_contract_from_descriptor(descriptor) catch
+        const contract = producer_contract.producer_contract_from_legacy_descriptor(descriptor) catch
             return error.UnsupportedP3OwnedRecordPairStreamProducer;
         return .{
             .descriptor = descriptor,

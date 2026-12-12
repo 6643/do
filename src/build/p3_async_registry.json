@@ -1645,6 +1645,10 @@
             "resource": null,
             "wit_sha256": "8decd27aeca4a1f1863544860caec230a1fc50259336a893de79413c6f9ec3f7",
             "canonical": {
+                "producer_markers": ["[producer-list-pointer]","[producer-list-length]","[producer-list-element-stride]","[producer-list-ticket-offset]","[producer-stream-capacity]"],
+                "producer_entry_params": [
+                    {"role":"mode","name":"mode","core_type":"i32"}
+                ],
                 "core_params": ["i32", "i32"],
                 "core_results": ["i32"],
                 "completion_params": ["i32", "i32"],
@@ -1668,6 +1672,31 @@
                     "ticket_offset": 0,
                     "max_items": 3
                 },
+                "output_construction": {
+                    "kind": "list",
+                    "length": {
+                        "kind": "expression",
+                        "value": {
+                            "kind": "conditional",
+                            "parameter": "mode",
+                            "equals": 0,
+                            "when_true": {"kind": "literal", "core_type": "i32", "bits": 0},
+                            "when_false": {
+                                "kind": "conditional",
+                                "parameter": "mode",
+                                "equals": 1,
+                                "when_true": {"kind": "literal", "core_type": "i32", "bits": 1},
+                                "when_false": {"kind": "literal", "core_type": "i32", "bits": 3}
+                            }
+                        }
+                    },
+                    "element": {
+                        "kind": "record",
+                        "fields": [
+                            {"name": "ticket", "value": {"kind": "source_call", "result_type": "Ticket", "arguments": [{"kind": "add", "left": {"kind": "index"}, "right": {"kind": "literal", "core_type": "i32", "bits": 1}}]}}
+                        ]
+                    }
+                },
                 "producer": {
                     "source_module": "do:g6-2-c-min-producer/source@0.1.0",
                     "source_import_name": "make-ticket",
@@ -1675,7 +1704,9 @@
                     "source_core_results": ["i32"],
                     "resource_drop_import": "[resource-drop]ticket",
                     "stream_capacity": 1,
-                    "terminal": "result-area"
+                    "terminal": "result-area",
+                    "runtime_mode_param": "u32",
+                    "mode_admission": {"kind": "allow_values", "values": [0, 1, 3]}
                 },
                 "stream": {
                     "element": "list<resource-entry>",
@@ -1733,6 +1764,10 @@
             "resource": null,
             "wit_sha256": "95f6d2d616e80248a8710e10199fa3674aa80b76247f25c2e71d3d87ea4afe76",
             "canonical": {
+                "producer_markers": ["[producer-list-pointer]","[producer-list-length]","[producer-list-element-stride]","[producer-list-ticket-offset]","[producer-stream-capacity]"],
+                "producer_entry_params": [
+                    {"role":"count","name":"count","core_type":"i32"}
+                ],
                 "core_params": ["i32", "i32"],
                 "core_results": ["i32"],
                 "completion_params": ["i32", "i32"],
@@ -1755,6 +1790,16 @@
                     "element_stride": 4,
                     "ticket_offset": 0,
                     "max_items": 3
+                },
+                "output_construction": {
+                    "kind": "list",
+                    "length": {"kind": "parameter", "name": "count"},
+                    "element": {
+                        "kind": "record",
+                        "fields": [
+                            {"name": "ticket", "value": {"kind": "source_call", "result_type": "Ticket", "arguments": [{"kind": "add", "left": {"kind": "index"}, "right": {"kind": "literal", "core_type": "i32", "bits": 1}}]}}
+                        ]
+                    }
                 },
                 "producer": {
                     "source_module": "do:g6-2-c-min-dynamic-producer/source@0.1.0",
@@ -1823,6 +1868,10 @@
             "resource": null,
             "wit_sha256": "a0717b2ac8525c4b1f684a4222f66939312a19c959c66b0ace5ebca16f45299f",
             "canonical": {
+                "producer_markers": ["[producer-list-pointer]","[producer-list-length]","[producer-list-pointer-batch-1]","[producer-list-length-batch-1]","[producer-list-element-stride]","[producer-list-ticket-offset]","[producer-stream-capacity]","[producer-batch-child-before-parent-cleanup]","[producer-batch-list-release]","[producer-batch-0]","[producer-batch-1]","[producer-batch-transfer-0]","[producer-batch-transfer-1]","[producer-batch-transfer-0]","[producer-batch-transfer-1]"],
+                "producer_entry_params": [
+                    {"role":"mode","name":"mode","core_type":"i32"}
+                ],
                 "core_params": ["i32", "i32"],
                 "core_results": ["i32"],
                 "completion_params": ["i32", "i32"],
@@ -1846,6 +1895,31 @@
                     "ticket_offset": 0,
                     "max_items": 2
                 },
+                "output_construction": {
+                    "kind": "stream_sequence",
+                    "writes": [
+                        {
+                            "kind": "list",
+                            "length": {"kind": "batch_length", "index": 0},
+                            "element": {
+                                "kind": "record",
+                                "fields": [
+                                    {"name": "ticket", "value": {"kind": "source_call", "result_type": "Ticket", "arguments": [{"kind": "add", "left": {"kind": "literal", "core_type": "i32", "bits": 111}, "right": {"kind": "multiply", "left": {"kind": "index"}, "right": {"kind": "literal", "core_type": "i32", "bits": 111}}}]}}
+                                ]
+                            }
+                        },
+                        {
+                            "kind": "list",
+                            "length": {"kind": "batch_length", "index": 1},
+                            "element": {
+                                "kind": "record",
+                                "fields": [
+                                    {"name": "ticket", "value": {"kind": "source_call", "result_type": "Ticket", "arguments": [{"kind": "literal", "core_type": "i32", "bits": 333}]}}
+                                ]
+                            }
+                        }
+                    ]
+                },
                 "producer": {
                     "source_module": "do:g6-2-batched-list-producer/source@0.1.0",
                     "source_import_name": "make-ticket",
@@ -1857,6 +1931,10 @@
                     "runtime_mode_param": "u32",
                     "batch_count": 2,
                     "batch_lengths": [2, 1]
+                },
+                "producer_cancellation": {
+                    "before_write_modes": [4],
+                    "after_write_modes": [5]
                 },
                 "stream": {
                     "element": "list<resource-entry>",
@@ -1914,6 +1992,10 @@
             "resource": null,
             "wit_sha256": "8feb303ff5150142314a3b8b0aab59c4ca1b177b3f2981eaaa68bed38470ea88",
             "canonical": {
+                "producer_markers": ["[producer-record-byte-size] 12","[producer-record-alignment] 4","[producer-record-values-pointer-offset] 0","[producer-record-values-length-offset] 4","[producer-record-ticket-offset] 8","[producer-list-stride] 4","[producer-list-capacity] 3","[producer-stream-capacity] 1","[producer-measured-payload-nodes] 4","[producer-record-transfer]","[producer-list-release-exactly-once]","[producer-resource-drop-exactly-once]","[producer-child-before-parent-cleanup]","[producer-record-transfer]"],
+                "producer_entry_params": [
+                    {"role":"mode","name":"mode","core_type":"i32"}
+                ],
                 "core_params": ["i32", "i32"],
                 "core_results": ["i32"],
                 "completion_params": ["i32", "i32"],
@@ -1939,6 +2021,11 @@
                     "element_stride": 4,
                     "max_items": 3
                 },
+                "output_construction": {
+                    "kind": "source_call",
+                    "result_type": "ListEntry",
+                    "arguments": [{"kind": "parameter", "name": "mode"}]
+                },
                 "producer": {
                     "source_module": "do:g6-2-owned-record-list-producer/source@0.1.0",
                     "source_import_name": "make-entry",
@@ -1947,7 +2034,12 @@
                     "resource_drop_import": "[resource-drop]ticket",
                     "stream_capacity": 1,
                     "terminal": "task-return",
-                    "runtime_mode_param": "u32"
+                    "runtime_mode_param": "u32",
+                    "mode_admission": {"kind": "max_value", "value": 7}
+                },
+                "producer_cancellation": {
+                    "before_write_modes": [3, 5],
+                    "after_write_modes": [4, 6]
                 },
                 "stream": {
                     "element": "list-entry",
@@ -2007,6 +2099,9 @@
         "resource": null,
         "wit_sha256": "055f2a97788ddb59f12a4d6986748c2dc800aef054d200e02850f6f9e5d3c533",
         "canonical": {
+                "producer_entry_params": [
+                    {"role":"mode","name":"mode","core_type":"i32"}
+                ],
             "core_params": [
                 "i32",
                 "i32"
@@ -2275,6 +2370,17 @@
                     }
                 ]
             },
+
+                "output_construction": {
+                    "kind": "source_call",
+                    "result_type": "Entry",
+                    "arguments": [
+                        {
+                            "kind": "parameter",
+                            "name": "mode"
+                        }
+                    ]
+                },
             "producer": {
                 "source_module": "do:recursive-producer/source@0.1.0",
                 "source_import_name": "make-entry",
@@ -2286,7 +2392,12 @@
                 "resource_drop_import": "[resource-drop]ticket",
                 "stream_capacity": 1,
                 "terminal": "task-return",
-                "runtime_mode_param": "u32"
+                "runtime_mode_param": "u32",
+                "mode_admission": {"kind": "max_value", "value": 7}
+            },
+            "producer_cancellation": {
+                "before_write_modes": [3, 5],
+                "after_write_modes": [4, 6]
             },
             "stream": {
                 "element": "entry",
@@ -2372,6 +2483,9 @@
             "resource": null,
             "wit_sha256": "aeb5ad95b570f8e46d40221d575282b7dc36f93832d086b12ad0326009dee2ba",
             "canonical": {
+                "producer_entry_params": [
+                    {"role":"mode","name":"mode","core_type":"i32"}
+                ],
                 "core_params": [
                     "i32",
                     "i32"
@@ -2471,6 +2585,17 @@
                         }
                     ]
                 },
+
+                    "output_construction": {
+                        "kind": "source_call",
+                        "result_type": "ListEntry",
+                        "arguments": [
+                            {
+                                "kind": "parameter",
+                                "name": "mode"
+                            }
+                        ]
+                    },
                 "producer": {
                     "source_module": "do:recursive-producer-list-entry/source@0.1.0",
                     "source_import_name": "make-entry",
@@ -2482,7 +2607,12 @@
                     "resource_drop_import": "[resource-drop]ticket",
                     "stream_capacity": 1,
                     "terminal": "task-return",
-                    "runtime_mode_param": "u32"
+                    "runtime_mode_param": "u32",
+                    "mode_admission": {"kind": "max_value", "value": 7}
+                },
+                "producer_cancellation": {
+                    "before_write_modes": [3, 5],
+                    "after_write_modes": [4, 6]
                 },
                 "stream": {
                     "element": "list-entry",
@@ -2568,6 +2698,9 @@
             "resource": null,
             "wit_sha256": "dc209341e5d606be83379b4b8915cf01102b9fc69a9e5eccfcb0e3587028f199",
             "canonical": {
+                "producer_entry_params": [
+                    {"role":"mode","name":"mode","core_type":"i32"}
+                ],
                 "core_params": [
                     "i32",
                     "i32"
@@ -2596,6 +2729,17 @@
                     },
                     "resource_actions": []
                 },
+
+                    "output_construction": {
+                        "kind": "source_call",
+                        "result_type": "u32",
+                        "arguments": [
+                            {
+                                "kind": "parameter",
+                                "name": "mode"
+                            }
+                        ]
+                    },
                 "producer": {
                     "source_module": "do:recursive-producer-scalar/source@0.1.0",
                     "source_import_name": "make-value",
@@ -2694,6 +2838,9 @@
             "resource": null,
             "wit_sha256": "07df4ce4cc38e5f0e575336852df2e2d20095ff5278faf5a9fc4f1770918c883",
             "canonical": {
+                "producer_entry_params": [
+                    {"role":"mode","name":"mode","core_type":"i32"}
+                ],
                 "core_params": [
                     "i32",
                     "i32"
@@ -2752,6 +2899,17 @@
                     },
                     "resource_actions": []
                 },
+
+                    "output_construction": {
+                        "kind": "source_call",
+                        "result_type": "u32|nil",
+                        "arguments": [
+                            {
+                                "kind": "parameter",
+                                "name": "mode"
+                            }
+                        ]
+                    },
                 "producer": {
                     "source_module": "do:recursive-producer-option-u32/source@0.1.0",
                     "source_import_name": "make-value",
@@ -2763,7 +2921,12 @@
                     "resource_drop_import": "",
                     "stream_capacity": 1,
                     "terminal": "task-return",
-                    "runtime_mode_param": "u32"
+                    "runtime_mode_param": "u32",
+                    "mode_admission": {"kind": "max_value", "value": 7}
+                },
+                "producer_cancellation": {
+                    "before_write_modes": [3, 5],
+                    "after_write_modes": [4, 6]
                 },
                 "stream": {
                     "element": "option<u32>",
@@ -2849,6 +3012,9 @@
             "resource": null,
             "wit_sha256": "82e41074741efde86f1ac9b185e53e5ecd0c5a1729921efa34ca6f1a0faac728",
             "canonical": {
+                "producer_entry_params": [
+                    {"role":"mode","name":"mode","core_type":"i32"}
+                ],
                 "core_params": [
                     "i32",
                     "i32"
@@ -2908,6 +3074,17 @@
                     },
                     "resource_actions": []
                 },
+
+                    "output_construction": {
+                        "kind": "source_call",
+                        "result_type": "text|nil",
+                        "arguments": [
+                            {
+                                "kind": "parameter",
+                                "name": "mode"
+                            }
+                        ]
+                    },
                 "producer": {
                     "source_module": "do:recursive-producer-option-text/source@0.1.0",
                     "source_import_name": "make-value",
@@ -2919,7 +3096,12 @@
                     "resource_drop_import": "",
                     "stream_capacity": 1,
                     "terminal": "task-return",
-                    "runtime_mode_param": "u32"
+                    "runtime_mode_param": "u32",
+                    "mode_admission": {"kind": "max_value", "value": 7}
+                },
+                "producer_cancellation": {
+                    "before_write_modes": [3, 5],
+                    "after_write_modes": [4, 6]
                 },
                 "stream": {
                     "element": "option<string>",
@@ -3005,6 +3187,9 @@
             "resource": null,
             "wit_sha256": "657c9f5866047abd3bec77ff60237064c3b97877d6f157a7a16cede9fa7cea1a",
             "canonical": {
+                "producer_entry_params": [
+                    {"role":"mode","name":"mode","core_type":"i32"}
+                ],
                 "core_params": [
                     "i32",
                     "i32"
@@ -3084,6 +3269,17 @@
                     },
                     "resource_actions": []
                 },
+
+                    "output_construction": {
+                        "kind": "source_call",
+                        "result_type": "[u32]|nil",
+                        "arguments": [
+                            {
+                                "kind": "parameter",
+                                "name": "mode"
+                            }
+                        ]
+                    },
                 "producer": {
                     "source_module": "do:recursive-producer-option-list/source@0.1.0",
                     "source_import_name": "make-values",
@@ -3095,7 +3291,12 @@
                     "resource_drop_import": "",
                     "stream_capacity": 1,
                     "terminal": "task-return",
-                    "runtime_mode_param": "u32"
+                    "runtime_mode_param": "u32",
+                    "mode_admission": {"kind": "max_value", "value": 7}
+                },
+                "producer_cancellation": {
+                    "before_write_modes": [3, 5],
+                    "after_write_modes": [4, 6]
                 },
                 "stream": {
                     "element": "option<list<u32>>",
@@ -3181,6 +3382,9 @@
             "resource": null,
             "wit_sha256": "ed308770ee6cfd857b6f496d28a1ce200a25a158de38ec9724828f6b4210705b",
             "canonical": {
+                "producer_entry_params": [
+                    {"role":"mode","name":"mode","core_type":"i32"}
+                ],
                 "core_params": [
                     "i32",
                     "i32"
@@ -3248,6 +3452,11 @@
                         }
                     ]
                 },
+                "output_construction": {
+                    "kind": "source_call",
+                    "result_type": "Ticket|nil",
+                    "arguments": [{"kind": "parameter", "name": "mode"}]
+                },
                 "producer": {
                     "source_module": "do:recursive-producer-option-resource/source@0.1.0",
                     "source_import_name": "make-ticket",
@@ -3259,7 +3468,12 @@
                     "resource_drop_import": "[resource-drop]ticket",
                     "stream_capacity": 1,
                     "terminal": "task-return",
-                    "runtime_mode_param": "u32"
+                    "runtime_mode_param": "u32",
+                    "mode_admission": {"kind": "max_value", "value": 7}
+                },
+                "producer_cancellation": {
+                    "before_write_modes": [3, 5],
+                    "after_write_modes": [4, 6]
                 },
                 "stream": {
                     "element": "option<own<ticket>>",
@@ -3345,6 +3559,9 @@
             "resource": null,
             "wit_sha256": "43584337129d949e71e42508f6881683765e82b97cc0ff4d4648736c54a39d3c",
             "canonical": {
+                "producer_entry_params": [
+                    {"role":"mode","name":"mode","core_type":"i32"}
+                ],
                 "core_params": [
                     "i32",
                     "i32"
@@ -3427,6 +3644,17 @@
                     },
                     "resource_actions": []
                 },
+
+                    "output_construction": {
+                        "kind": "source_call",
+                        "result_type": "Tuple<u64,[u32]>",
+                        "arguments": [
+                            {
+                                "kind": "parameter",
+                                "name": "mode"
+                            }
+                        ]
+                    },
                 "producer": {
                     "source_module": "do:recursive-producer-tuple-list/source@0.1.0",
                     "source_import_name": "make-values",
@@ -3522,6 +3750,10 @@
             "resource": null,
             "wit_sha256": "14ba67e070346a127e75c7dfd73c71d6082ad7d9385c7d803834319dabc6404a",
             "canonical": {
+                "producer_markers": ["[producer-record-byte-size] 20","[producer-record-alignment] 4","[producer-first-pointer-offset] 0","[producer-first-length-offset] 4","[producer-second-pointer-offset] 8","[producer-second-length-offset] 12","[producer-ticket-offset] 16","[producer-list-stride] 4","[producer-list-capacity] 3","[producer-stream-capacity] 1","[producer-ticket-seed] 111","[producer-record-transfer]","[producer-list-release-exactly-once]","[producer-resource-drop-exactly-once]","[producer-child-before-parent-cleanup]","[producer-record-transfer]"],
+                "producer_entry_params": [
+                    {"role":"mode","name":"mode","core_type":"i32"}
+                ],
                 "core_params": ["i32", "i32"],
                 "core_results": ["i32"],
                 "completion_params": ["i32", "i32"],
@@ -3543,6 +3775,580 @@
                         {"name": "ticket", "source_type": "ticket", "storage": ["ticket"], "ownership": "own", "resource": "ticket", "drop_import": "[resource-drop]ticket"}
                     ]
                 },
+
+                    "output_construction": {
+                        "kind": "record",
+                        "fields": [
+                            {
+                                "name": "first",
+                                "value": {
+                                    "kind": "list",
+                                    "length": {
+                                        "kind": "expression",
+                                        "value": {
+                                            "kind": "conditional",
+                                            "parameter": "mode",
+                                            "equals": 0,
+                                            "when_true": {
+                                                "kind": "literal",
+                                                "core_type": "i32",
+                                                "bits": 0
+                                            },
+                                            "when_false": {
+                                                "kind": "conditional",
+                                                "parameter": "mode",
+                                                "equals": 1,
+                                                "when_true": {
+                                                    "kind": "literal",
+                                                    "core_type": "i32",
+                                                    "bits": 2
+                                                },
+                                                "when_false": {
+                                                    "kind": "conditional",
+                                                    "parameter": "mode",
+                                                    "equals": 2,
+                                                    "when_true": {
+                                                        "kind": "literal",
+                                                        "core_type": "i32",
+                                                        "bits": 1
+                                                    },
+                                                    "when_false": {
+                                                        "kind": "conditional",
+                                                        "parameter": "mode",
+                                                        "equals": 3,
+                                                        "when_true": {
+                                                            "kind": "literal",
+                                                            "core_type": "i32",
+                                                            "bits": 3
+                                                        },
+                                                        "when_false": {
+                                                            "kind": "conditional",
+                                                            "parameter": "mode",
+                                                            "equals": 4,
+                                                            "when_true": {
+                                                                "kind": "literal",
+                                                                "core_type": "i32",
+                                                                "bits": 1
+                                                            },
+                                                            "when_false": {
+                                                                "kind": "conditional",
+                                                                "parameter": "mode",
+                                                                "equals": 5,
+                                                                "when_true": {
+                                                                    "kind": "literal",
+                                                                    "core_type": "i32",
+                                                                    "bits": 2
+                                                                },
+                                                                "when_false": {
+                                                                    "kind": "conditional",
+                                                                    "parameter": "mode",
+                                                                    "equals": 6,
+                                                                    "when_true": {
+                                                                        "kind": "literal",
+                                                                        "core_type": "i32",
+                                                                        "bits": 3
+                                                                    },
+                                                                    "when_false": {
+                                                                        "kind": "conditional",
+                                                                        "parameter": "mode",
+                                                                        "equals": 7,
+                                                                        "when_true": {
+                                                                            "kind": "literal",
+                                                                            "core_type": "i32",
+                                                                            "bits": 2
+                                                                        },
+                                                                        "when_false": {
+                                                                            "kind": "literal",
+                                                                            "core_type": "i32",
+                                                                            "bits": 0
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    },
+                                    "element": {
+                                        "kind": "scalar",
+                                        "value": {
+                                            "kind": "conditional",
+                                            "parameter": "mode",
+                                            "equals": 1,
+                                            "when_true": {
+                                                "kind": "conditional",
+                                                "parameter": "index",
+                                                "equals": 0,
+                                                "when_true": {
+                                                    "kind": "literal",
+                                                    "core_type": "i32",
+                                                    "bits": 11
+                                                },
+                                                "when_false": {
+                                                    "kind": "literal",
+                                                    "core_type": "i32",
+                                                    "bits": 22
+                                                }
+                                            },
+                                            "when_false": {
+                                                "kind": "conditional",
+                                                "parameter": "mode",
+                                                "equals": 2,
+                                                "when_true": {
+                                                    "kind": "literal",
+                                                    "core_type": "i32",
+                                                    "bits": 12
+                                                },
+                                                "when_false": {
+                                                    "kind": "conditional",
+                                                    "parameter": "mode",
+                                                    "equals": 3,
+                                                    "when_true": {
+                                                        "kind": "conditional",
+                                                        "parameter": "index",
+                                                        "equals": 0,
+                                                        "when_true": {
+                                                            "kind": "literal",
+                                                            "core_type": "i32",
+                                                            "bits": 13
+                                                        },
+                                                        "when_false": {
+                                                            "kind": "conditional",
+                                                            "parameter": "index",
+                                                            "equals": 1,
+                                                            "when_true": {
+                                                                "kind": "literal",
+                                                                "core_type": "i32",
+                                                                "bits": 14
+                                                            },
+                                                            "when_false": {
+                                                                "kind": "literal",
+                                                                "core_type": "i32",
+                                                                "bits": 15
+                                                            }
+                                                        }
+                                                    },
+                                                    "when_false": {
+                                                        "kind": "conditional",
+                                                        "parameter": "mode",
+                                                        "equals": 4,
+                                                        "when_true": {
+                                                            "kind": "literal",
+                                                            "core_type": "i32",
+                                                            "bits": 16
+                                                        },
+                                                        "when_false": {
+                                                            "kind": "conditional",
+                                                            "parameter": "mode",
+                                                            "equals": 5,
+                                                            "when_true": {
+                                                                "kind": "conditional",
+                                                                "parameter": "index",
+                                                                "equals": 0,
+                                                                "when_true": {
+                                                                    "kind": "literal",
+                                                                    "core_type": "i32",
+                                                                    "bits": 17
+                                                                },
+                                                                "when_false": {
+                                                                    "kind": "literal",
+                                                                    "core_type": "i32",
+                                                                    "bits": 18
+                                                                }
+                                                            },
+                                                            "when_false": {
+                                                                "kind": "conditional",
+                                                                "parameter": "mode",
+                                                                "equals": 6,
+                                                                "when_true": {
+                                                                    "kind": "conditional",
+                                                                    "parameter": "index",
+                                                                    "equals": 0,
+                                                                    "when_true": {
+                                                                        "kind": "literal",
+                                                                        "core_type": "i32",
+                                                                        "bits": 19
+                                                                    },
+                                                                    "when_false": {
+                                                                        "kind": "conditional",
+                                                                        "parameter": "index",
+                                                                        "equals": 1,
+                                                                        "when_true": {
+                                                                            "kind": "literal",
+                                                                            "core_type": "i32",
+                                                                            "bits": 20
+                                                                        },
+                                                                        "when_false": {
+                                                                            "kind": "literal",
+                                                                            "core_type": "i32",
+                                                                            "bits": 21
+                                                                        }
+                                                                    }
+                                                                },
+                                                                "when_false": {
+                                                                    "kind": "conditional",
+                                                                    "parameter": "mode",
+                                                                    "equals": 7,
+                                                                    "when_true": {
+                                                                        "kind": "conditional",
+                                                                        "parameter": "index",
+                                                                        "equals": 0,
+                                                                        "when_true": {
+                                                                            "kind": "literal",
+                                                                            "core_type": "i32",
+                                                                            "bits": 22
+                                                                        },
+                                                                        "when_false": {
+                                                                            "kind": "literal",
+                                                                            "core_type": "i32",
+                                                                            "bits": 23
+                                                                        }
+                                                                    },
+                                                                    "when_false": {
+                                                                        "kind": "literal",
+                                                                        "core_type": "i32",
+                                                                        "bits": 23
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            },
+                            {
+                                "name": "second",
+                                "value": {
+                                    "kind": "list",
+                                    "length": {
+                                        "kind": "expression",
+                                        "value": {
+                                            "kind": "conditional",
+                                            "parameter": "mode",
+                                            "equals": 0,
+                                            "when_true": {
+                                                "kind": "literal",
+                                                "core_type": "i32",
+                                                "bits": 1
+                                            },
+                                            "when_false": {
+                                                "kind": "conditional",
+                                                "parameter": "mode",
+                                                "equals": 1,
+                                                "when_true": {
+                                                    "kind": "literal",
+                                                    "core_type": "i32",
+                                                    "bits": 1
+                                                },
+                                                "when_false": {
+                                                    "kind": "conditional",
+                                                    "parameter": "mode",
+                                                    "equals": 2,
+                                                    "when_true": {
+                                                        "kind": "literal",
+                                                        "core_type": "i32",
+                                                        "bits": 2
+                                                    },
+                                                    "when_false": {
+                                                        "kind": "conditional",
+                                                        "parameter": "mode",
+                                                        "equals": 3,
+                                                        "when_true": {
+                                                            "kind": "literal",
+                                                            "core_type": "i32",
+                                                            "bits": 0
+                                                        },
+                                                        "when_false": {
+                                                            "kind": "conditional",
+                                                            "parameter": "mode",
+                                                            "equals": 4,
+                                                            "when_true": {
+                                                                "kind": "literal",
+                                                                "core_type": "i32",
+                                                                "bits": 1
+                                                            },
+                                                            "when_false": {
+                                                                "kind": "conditional",
+                                                                "parameter": "mode",
+                                                                "equals": 5,
+                                                                "when_true": {
+                                                                    "kind": "literal",
+                                                                    "core_type": "i32",
+                                                                    "bits": 3
+                                                                },
+                                                                "when_false": {
+                                                                    "kind": "conditional",
+                                                                    "parameter": "mode",
+                                                                    "equals": 6,
+                                                                    "when_true": {
+                                                                        "kind": "literal",
+                                                                        "core_type": "i32",
+                                                                        "bits": 2
+                                                                    },
+                                                                    "when_false": {
+                                                                        "kind": "conditional",
+                                                                        "parameter": "mode",
+                                                                        "equals": 7,
+                                                                        "when_true": {
+                                                                            "kind": "literal",
+                                                                            "core_type": "i32",
+                                                                            "bits": 3
+                                                                        },
+                                                                        "when_false": {
+                                                                            "kind": "literal",
+                                                                            "core_type": "i32",
+                                                                            "bits": 0
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    },
+                                    "element": {
+                                        "kind": "scalar",
+                                        "value": {
+                                            "kind": "conditional",
+                                            "parameter": "mode",
+                                            "equals": 0,
+                                            "when_true": {
+                                                "kind": "literal",
+                                                "core_type": "i32",
+                                                "bits": 10
+                                            },
+                                            "when_false": {
+                                                "kind": "conditional",
+                                                "parameter": "mode",
+                                                "equals": 1,
+                                                "when_true": {
+                                                    "kind": "literal",
+                                                    "core_type": "i32",
+                                                    "bits": 31
+                                                },
+                                                "when_false": {
+                                                    "kind": "conditional",
+                                                    "parameter": "mode",
+                                                    "equals": 2,
+                                                    "when_true": {
+                                                        "kind": "conditional",
+                                                        "parameter": "index",
+                                                        "equals": 0,
+                                                        "when_true": {
+                                                            "kind": "literal",
+                                                            "core_type": "i32",
+                                                            "bits": 32
+                                                        },
+                                                        "when_false": {
+                                                            "kind": "literal",
+                                                            "core_type": "i32",
+                                                            "bits": 33
+                                                        }
+                                                    },
+                                                    "when_false": {
+                                                        "kind": "conditional",
+                                                        "parameter": "mode",
+                                                        "equals": 3,
+                                                        "when_true": {
+                                                            "kind": "literal",
+                                                            "core_type": "i32",
+                                                            "bits": 40
+                                                        },
+                                                        "when_false": {
+                                                            "kind": "conditional",
+                                                            "parameter": "mode",
+                                                            "equals": 4,
+                                                            "when_true": {
+                                                                "kind": "literal",
+                                                                "core_type": "i32",
+                                                                "bits": 46
+                                                            },
+                                                            "when_false": {
+                                                                "kind": "conditional",
+                                                                "parameter": "mode",
+                                                                "equals": 5,
+                                                                "when_true": {
+                                                                    "kind": "conditional",
+                                                                    "parameter": "index",
+                                                                    "equals": 0,
+                                                                    "when_true": {
+                                                                        "kind": "literal",
+                                                                        "core_type": "i32",
+                                                                        "bits": 79
+                                                                    },
+                                                                    "when_false": {
+                                                                        "kind": "conditional",
+                                                                        "parameter": "index",
+                                                                        "equals": 1,
+                                                                        "when_true": {
+                                                                            "kind": "literal",
+                                                                            "core_type": "i32",
+                                                                            "bits": 80
+                                                                        },
+                                                                        "when_false": {
+                                                                            "kind": "literal",
+                                                                            "core_type": "i32",
+                                                                            "bits": 81
+                                                                        }
+                                                                    }
+                                                                },
+                                                                "when_false": {
+                                                                    "kind": "conditional",
+                                                                    "parameter": "mode",
+                                                                    "equals": 6,
+                                                                    "when_true": {
+                                                                        "kind": "conditional",
+                                                                        "parameter": "index",
+                                                                        "equals": 0,
+                                                                        "when_true": {
+                                                                            "kind": "literal",
+                                                                            "core_type": "i32",
+                                                                            "bits": 79
+                                                                        },
+                                                                        "when_false": {
+                                                                            "kind": "literal",
+                                                                            "core_type": "i32",
+                                                                            "bits": 80
+                                                                        }
+                                                                    },
+                                                                    "when_false": {
+                                                                        "kind": "conditional",
+                                                                        "parameter": "mode",
+                                                                        "equals": 7,
+                                                                        "when_true": {
+                                                                            "kind": "conditional",
+                                                                            "parameter": "index",
+                                                                            "equals": 0,
+                                                                            "when_true": {
+                                                                                "kind": "literal",
+                                                                                "core_type": "i32",
+                                                                                "bits": 82
+                                                                            },
+                                                                            "when_false": {
+                                                                                "kind": "conditional",
+                                                                                "parameter": "index",
+                                                                                "equals": 1,
+                                                                                "when_true": {
+                                                                                    "kind": "literal",
+                                                                                    "core_type": "i32",
+                                                                                    "bits": 83
+                                                                                },
+                                                                                "when_false": {
+                                                                                    "kind": "literal",
+                                                                                    "core_type": "i32",
+                                                                                    "bits": 84
+                                                                                }
+                                                                            }
+                                                                        },
+                                                                        "when_false": {
+                                                                            "kind": "literal",
+                                                                            "core_type": "i32",
+                                                                            "bits": 84
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            },
+                            {
+                                "name": "ticket",
+                                "value": {
+                                    "kind": "source_call",
+                                    "result_type": "Ticket",
+                                    "arguments": [
+                                        {
+                                            "kind": "conditional",
+                                            "parameter": "mode",
+                                            "equals": 1,
+                                            "when_true": {
+                                                "kind": "literal",
+                                                "core_type": "i32",
+                                                "bits": 222
+                                            },
+                                            "when_false": {
+                                                "kind": "conditional",
+                                                "parameter": "mode",
+                                                "equals": 2,
+                                                "when_true": {
+                                                    "kind": "literal",
+                                                    "core_type": "i32",
+                                                    "bits": 333
+                                                },
+                                                "when_false": {
+                                                    "kind": "conditional",
+                                                    "parameter": "mode",
+                                                    "equals": 3,
+                                                    "when_true": {
+                                                        "kind": "literal",
+                                                        "core_type": "i32",
+                                                        "bits": 444
+                                                    },
+                                                    "when_false": {
+                                                        "kind": "conditional",
+                                                        "parameter": "mode",
+                                                        "equals": 4,
+                                                        "when_true": {
+                                                            "kind": "literal",
+                                                            "core_type": "i32",
+                                                            "bits": 555
+                                                        },
+                                                        "when_false": {
+                                                            "kind": "conditional",
+                                                            "parameter": "mode",
+                                                            "equals": 5,
+                                                            "when_true": {
+                                                                "kind": "literal",
+                                                                "core_type": "i32",
+                                                                "bits": 666
+                                                            },
+                                                            "when_false": {
+                                                                "kind": "conditional",
+                                                                "parameter": "mode",
+                                                                "equals": 6,
+                                                                "when_true": {
+                                                                    "kind": "literal",
+                                                                    "core_type": "i32",
+                                                                    "bits": 777
+                                                                },
+                                                                "when_false": {
+                                                                    "kind": "conditional",
+                                                                    "parameter": "mode",
+                                                                    "equals": 7,
+                                                                    "when_true": {
+                                                                        "kind": "literal",
+                                                                        "core_type": "i32",
+                                                                        "bits": 888
+                                                                    },
+                                                                    "when_false": {
+                                                                        "kind": "literal",
+                                                                        "core_type": "i32",
+                                                                        "bits": 111
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    ]
+                                }
+                            }
+                        ]
+                    },
                 "producer": {
                     "source_module": "do:g6-2-owned-record-two-list-producer/source@0.1.0",
                     "source_import_name": "make-ticket",
@@ -3551,7 +4357,12 @@
                     "resource_drop_import": "[resource-drop]ticket",
                     "stream_capacity": 1,
                     "terminal": "task-return",
-                    "runtime_mode_param": "u32"
+                    "runtime_mode_param": "u32",
+                    "mode_admission": {"kind": "max_value", "value": 7}
+                },
+                "producer_cancellation": {
+                    "before_write_modes": [3, 5],
+                    "after_write_modes": [4, 6]
                 },
                 "stream": {
                     "element": "two-list-entry",
@@ -4321,6 +5132,10 @@
             "resource": null,
             "wit_sha256": "a24e467b1746f94432bb495c13fc0ce718a3833dc0ce7659228cfb6eaf69ff9f",
             "canonical": {
+                "producer_markers": ["[producer-list-pointer]","[producer-list-length]","[producer-list-element-stride]","[producer-list-capacity]","[producer-stream-item-slot]","[producer-list-release-exactly-once]","[producer-cancel-before-transfer]"],
+                "producer_entry_params": [
+                    {"role":"count","name":"count","core_type":"i32"}
+                ],
                 "core_params": ["i32", "i32"],
                 "core_results": ["i32"],
                 "completion_params": ["i32", "i32"],
@@ -4337,7 +5152,28 @@
                     "stream_capacity": 1,
                     "runtime_count_param": "u32",
                     "runtime_max": 3,
+                    "control_modes": [10, 11, 12, 13, 14],
                     "terminal": "task-return"
+                },
+                "producer_cancellation": {
+                    "before_write_modes": [13],
+                    "result": "ok"
+                },
+                "output_construction": {
+                    "kind": "list",
+                    "length": {"kind": "parameter", "name": "count"},
+                    "element": {
+                        "kind": "scalar",
+                        "value": {
+                            "kind": "add",
+                            "left": {"kind": "literal", "core_type": "i32", "bits": 10},
+                            "right": {
+                                "kind": "multiply",
+                                "left": {"kind": "index"},
+                                "right": {"kind": "literal", "core_type": "i32", "bits": 10}
+                            }
+                        }
+                    }
                 },
                 "stream": {
                     "element": "list<u32>",
@@ -4395,6 +5231,10 @@
             "resource": null,
             "wit_sha256": "6c1406962ee4c4e3eec5b3b4a866acfd1d8eb6ee159ce5b4077df113063d1ace",
             "canonical": {
+                "producer_markers": ["[producer-record-byte-size] 4","[producer-record-ticket-offset] 0","[producer-stream-capacity] 1","[producer-ticket-seed] 111","[producer-record-transfer]","[producer-resource-drop-exactly-once]","[producer-child-before-parent-cleanup]","[producer-record-transfer]"],
+                "producer_entry_params": [
+                    {"role":"mode","name":"mode","core_type":"i32"}
+                ],
                 "core_params": ["i32", "i32"],
                 "core_results": ["i32"],
                 "completion_params": ["i32", "i32"],
@@ -4422,6 +5262,26 @@
                         }
                     ]
                 },
+
+                    "output_construction": {
+                        "kind": "record",
+                        "fields": [
+                            {
+                                "name": "ticket",
+                                "value": {
+                                    "kind": "source_call",
+                                    "result_type": "Ticket",
+                                    "arguments": [
+                                        {
+                                            "kind": "literal",
+                                            "core_type": "i32",
+                                            "bits": 111
+                                        }
+                                    ]
+                                }
+                            }
+                        ]
+                    },
                 "producer": {
                     "source_module": "do:g6-2-owned-record-producer/source@0.1.0",
                     "source_import_name": "make-ticket",
@@ -4430,7 +5290,12 @@
                     "resource_drop_import": "[resource-drop]ticket",
                     "stream_capacity": 1,
                     "terminal": "task-return",
-                    "runtime_mode_param": "u32"
+                    "runtime_mode_param": "u32",
+                    "mode_admission": {"kind": "reject_values", "values": [255]}
+                },
+                "producer_cancellation": {
+                    "before_write_modes": [4, 6],
+                    "after_write_modes": [5, 7]
                 },
                 "stream": {
                     "element": "resource-entry",
@@ -4488,6 +5353,10 @@
             "resource": null,
             "wit_sha256": "5fe1c2ed6a0c348bf6f0e96596afc419bbbd379345421f02fa36f05aa472d9ed",
             "canonical": {
+                "producer_markers": ["[producer-record-byte-size] 8","[producer-record-alignment] 4","[producer-record-code-offset] 0","[producer-record-ticket-offset] 4","[producer-stream-capacity] 1","[producer-ticket-seed] 111","[producer-record-transfer]","[producer-resource-drop-exactly-once]","[producer-child-before-parent-cleanup]","[producer-record-transfer]"],
+                "producer_entry_params": [
+                    {"role":"mode","name":"mode","core_type":"i32"}
+                ],
                 "core_params": ["i32", "i32"],
                 "core_results": ["i32"],
                 "completion_params": ["i32", "i32"],
@@ -4507,6 +5376,177 @@
                         {"name": "ticket", "source_type": "ticket", "storage": ["ticket"], "ownership": "own", "resource": "ticket", "drop_import": "[resource-drop]ticket"}
                     ]
                 },
+
+                    "output_construction": {
+                        "kind": "record",
+                        "fields": [
+                            {
+                                "name": "code",
+                                "value": {
+                                    "kind": "scalar",
+                                    "value": {
+                                        "kind": "conditional",
+                                        "parameter": "mode",
+                                        "equals": 1,
+                                        "when_true": {
+                                            "kind": "literal",
+                                            "core_type": "i32",
+                                            "bits": 9
+                                        },
+                                        "when_false": {
+                                            "kind": "conditional",
+                                            "parameter": "mode",
+                                            "equals": 2,
+                                            "when_true": {
+                                                "kind": "literal",
+                                                "core_type": "i32",
+                                                "bits": 11
+                                            },
+                                            "when_false": {
+                                                "kind": "conditional",
+                                                "parameter": "mode",
+                                                "equals": 3,
+                                                "when_true": {
+                                                    "kind": "literal",
+                                                    "core_type": "i32",
+                                                    "bits": 13
+                                                },
+                                                "when_false": {
+                                                    "kind": "conditional",
+                                                    "parameter": "mode",
+                                                    "equals": 4,
+                                                    "when_true": {
+                                                        "kind": "literal",
+                                                        "core_type": "i32",
+                                                        "bits": 15
+                                                    },
+                                                    "when_false": {
+                                                        "kind": "conditional",
+                                                        "parameter": "mode",
+                                                        "equals": 5,
+                                                        "when_true": {
+                                                            "kind": "literal",
+                                                            "core_type": "i32",
+                                                            "bits": 17
+                                                        },
+                                                        "when_false": {
+                                                            "kind": "conditional",
+                                                            "parameter": "mode",
+                                                            "equals": 6,
+                                                            "when_true": {
+                                                                "kind": "literal",
+                                                                "core_type": "i32",
+                                                                "bits": 19
+                                                            },
+                                                            "when_false": {
+                                                                "kind": "conditional",
+                                                                "parameter": "mode",
+                                                                "equals": 7,
+                                                                "when_true": {
+                                                                    "kind": "literal",
+                                                                    "core_type": "i32",
+                                                                    "bits": 21
+                                                                },
+                                                                "when_false": {
+                                                                    "kind": "literal",
+                                                                    "core_type": "i32",
+                                                                    "bits": 7
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            },
+                            {
+                                "name": "ticket",
+                                "value": {
+                                    "kind": "source_call",
+                                    "result_type": "Ticket",
+                                    "arguments": [
+                                        {
+                                            "kind": "conditional",
+                                            "parameter": "mode",
+                                            "equals": 1,
+                                            "when_true": {
+                                                "kind": "literal",
+                                                "core_type": "i32",
+                                                "bits": 222
+                                            },
+                                            "when_false": {
+                                                "kind": "conditional",
+                                                "parameter": "mode",
+                                                "equals": 2,
+                                                "when_true": {
+                                                    "kind": "literal",
+                                                    "core_type": "i32",
+                                                    "bits": 333
+                                                },
+                                                "when_false": {
+                                                    "kind": "conditional",
+                                                    "parameter": "mode",
+                                                    "equals": 3,
+                                                    "when_true": {
+                                                        "kind": "literal",
+                                                        "core_type": "i32",
+                                                        "bits": 444
+                                                    },
+                                                    "when_false": {
+                                                        "kind": "conditional",
+                                                        "parameter": "mode",
+                                                        "equals": 4,
+                                                        "when_true": {
+                                                            "kind": "literal",
+                                                            "core_type": "i32",
+                                                            "bits": 555
+                                                        },
+                                                        "when_false": {
+                                                            "kind": "conditional",
+                                                            "parameter": "mode",
+                                                            "equals": 5,
+                                                            "when_true": {
+                                                                "kind": "literal",
+                                                                "core_type": "i32",
+                                                                "bits": 666
+                                                            },
+                                                            "when_false": {
+                                                                "kind": "conditional",
+                                                                "parameter": "mode",
+                                                                "equals": 6,
+                                                                "when_true": {
+                                                                    "kind": "literal",
+                                                                    "core_type": "i32",
+                                                                    "bits": 777
+                                                                },
+                                                                "when_false": {
+                                                                    "kind": "conditional",
+                                                                    "parameter": "mode",
+                                                                    "equals": 7,
+                                                                    "when_true": {
+                                                                        "kind": "literal",
+                                                                        "core_type": "i32",
+                                                                        "bits": 888
+                                                                    },
+                                                                    "when_false": {
+                                                                        "kind": "literal",
+                                                                        "core_type": "i32",
+                                                                        "bits": 111
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    ]
+                                }
+                            }
+                        ]
+                    },
                 "producer": {
                     "source_module": "do:g6-2-owned-record-mixed-producer/source@0.1.0",
                     "source_import_name": "make-ticket",
@@ -4515,7 +5555,13 @@
                     "resource_drop_import": "[resource-drop]ticket",
                     "stream_capacity": 1,
                     "terminal": "task-return",
-                    "runtime_mode_param": "u32"
+                    "runtime_mode_param": "u32",
+                    "mode_admission": {"kind": "reject_values", "values": [255]},
+                    "mode_error_codes": [{"mode": 2, "error": "io"}]
+                },
+                "producer_cancellation": {
+                    "before_write_modes": [4, 6],
+                    "after_write_modes": [5, 7]
                 },
                 "stream": {
                     "element": "mixed-entry",
@@ -4545,6 +5591,10 @@
             "resource": null,
             "wit_sha256": "89345a5213936735d7f065cd54ed42b83d159b80305a1a900ae00df2e811704d",
             "canonical": {
+                "producer_markers": ["[producer-record-byte-size] 8","[producer-record-left-offset] 0","[producer-record-right-offset] 4","[producer-stream-capacity] 1","[producer-left-ticket-seed] 111","[producer-right-ticket-seed] 222","[producer-record-transfer]","[producer-resource-drop-exactly-once]","[producer-child-before-parent-cleanup]","[producer-record-transfer]"],
+                "producer_entry_params": [
+                    {"role":"mode","name":"mode","core_type":"i32"}
+                ],
                 "core_params": ["i32", "i32"],
                 "core_results": ["i32"],
                 "completion_params": ["i32", "i32"],
@@ -4563,6 +5613,40 @@
                         {"name": "right", "source_type": "ticket", "storage": ["right"], "ownership": "own", "resource": "ticket", "drop_import": "[resource-drop]ticket"}
                     ]
                 },
+
+                    "output_construction": {
+                        "kind": "record",
+                        "fields": [
+                            {
+                                "name": "left",
+                                "value": {
+                                    "kind": "source_call",
+                                    "result_type": "Ticket",
+                                    "arguments": [
+                                        {
+                                            "kind": "literal",
+                                            "core_type": "i32",
+                                            "bits": 111
+                                        }
+                                    ]
+                                }
+                            },
+                            {
+                                "name": "right",
+                                "value": {
+                                    "kind": "source_call",
+                                    "result_type": "Ticket",
+                                    "arguments": [
+                                        {
+                                            "kind": "literal",
+                                            "core_type": "i32",
+                                            "bits": 222
+                                        }
+                                    ]
+                                }
+                            }
+                        ]
+                    },
                 "producer": {
                     "source_module": "do:g6-2-owned-record-pair-producer/source@0.1.0",
                     "source_import_name": "make-ticket",
@@ -4571,7 +5655,12 @@
                     "resource_drop_import": "[resource-drop]ticket",
                     "stream_capacity": 1,
                     "terminal": "task-return",
-                    "runtime_mode_param": "u32"
+                    "runtime_mode_param": "u32",
+                    "mode_admission": {"kind": "reject_values", "values": [255]}
+                },
+                "producer_cancellation": {
+                    "before_write_modes": [4, 6],
+                    "after_write_modes": [5, 7]
                 },
                 "stream": {
                     "element": "resource-pair",
@@ -4601,6 +5690,10 @@
             "resource": null,
             "wit_sha256": "9662440709b01044544d4c4350f3e6f783a8f06aaa5c884a96a1e43a935a7543",
             "canonical": {
+                "producer_markers": ["[producer-record-byte-size] 4","[producer-record-alignment] 4","[producer-nested-ticket-offset] 0","[producer-nested-path] inner.ticket","[producer-stream-capacity] 1","[producer-source-signature] (i32) -> (i32)","[producer-ticket-seed] 111","[producer-input-mode]","[producer-ownership-mask] guest=1 transferred=2","[producer-record-transfer]","[producer-resource-drop-exactly-once]","[producer-child-before-parent-cleanup]","[producer-record-transfer]"],
+                "producer_entry_params": [
+                    {"role":"mode","name":"mode","core_type":"i32"}
+                ],
                 "core_params": ["i32", "i32"],
                 "core_results": ["i32"],
                 "completion_params": ["i32", "i32"],
@@ -4619,6 +5712,20 @@
                         ]}
                     ]
                 },
+                "output_construction": {
+                    "kind": "record",
+                    "fields": [
+                        {
+                            "name": "inner",
+                            "value": {
+                                "kind": "record",
+                                "fields": [
+                                    {"name": "ticket", "value": {"kind": "source_call", "result_type": "Ticket", "arguments": [{"kind": "literal", "core_type": "i32", "bits": 111}]}}
+                                ]
+                            }
+                        }
+                    ]
+                },
                 "producer": {
                     "source_module": "do:g6-2-owned-record-nested-producer/source@0.1.0",
                     "source_import_name": "make-ticket",
@@ -4627,7 +5734,12 @@
                     "resource_drop_import": "[resource-drop]ticket",
                     "stream_capacity": 1,
                     "terminal": "task-return",
-                    "runtime_mode_param": "u32"
+                    "runtime_mode_param": "u32",
+                    "mode_admission": {"kind": "reject_values", "values": [255]}
+                },
+                "producer_cancellation": {
+                    "before_write_modes": [4, 6],
+                    "after_write_modes": [5, 7]
                 },
                 "stream": {
                     "element": "outer",
@@ -4657,6 +5769,13 @@
             "resource": null,
             "wit_sha256": "73fd57dc8f34f13023b48f2b82e439b212eab52192886f0d07a37d86e63658b1",
             "canonical": {
+                "producer_markers": ["[producer-record-byte-size] 12","[producer-record-left-offset] 0","[producer-record-middle-offset] 4","[producer-record-right-offset] 8","[producer-stream-capacity] 1","[producer-input-mode]","[producer-left-ticket-seed-param]","[producer-middle-ticket-seed-param]","[producer-right-ticket-seed-param]","[producer-seed-order] left then middle then right","[producer-input-word-count] 4","[producer-record-transfer]","[producer-resource-drop-exactly-once]","[producer-child-before-parent-cleanup]","[producer-record-transfer]"],
+                "producer_entry_params": [
+                    {"role":"mode","name":"mode","core_type":"i32"},
+                    {"role":"left_seed","name":"left_seed","core_type":"i32"},
+                    {"role":"middle_seed","name":"middle_seed","core_type":"i32"},
+                    {"role":"right_seed","name":"right_seed","core_type":"i32"}
+                ],
                 "core_params": ["i32", "i32"],
                 "core_results": ["i32"],
                 "completion_params": ["i32", "i32"],
@@ -4677,6 +5796,51 @@
                         {"name": "right", "source_type": "ticket", "storage": ["right"], "ownership": "own", "resource": "ticket", "drop_import": "[resource-drop]ticket"}
                     ]
                 },
+
+                    "output_construction": {
+                        "kind": "record",
+                        "fields": [
+                            {
+                                "name": "left",
+                                "value": {
+                                    "kind": "source_call",
+                                    "result_type": "Ticket",
+                                    "arguments": [
+                                        {
+                                            "kind": "parameter",
+                                            "name": "left_seed"
+                                        }
+                                    ]
+                                }
+                            },
+                            {
+                                "name": "middle",
+                                "value": {
+                                    "kind": "source_call",
+                                    "result_type": "Ticket",
+                                    "arguments": [
+                                        {
+                                            "kind": "parameter",
+                                            "name": "middle_seed"
+                                        }
+                                    ]
+                                }
+                            },
+                            {
+                                "name": "right",
+                                "value": {
+                                    "kind": "source_call",
+                                    "result_type": "Ticket",
+                                    "arguments": [
+                                        {
+                                            "kind": "parameter",
+                                            "name": "right_seed"
+                                        }
+                                    ]
+                                }
+                            }
+                        ]
+                    },
                 "producer": {
                     "source_module": "do:g6-2-owned-record-triple-producer/source@0.1.0",
                     "source_import_name": "make-ticket",
@@ -4685,7 +5849,12 @@
                     "resource_drop_import": "[resource-drop]ticket",
                     "stream_capacity": 1,
                     "terminal": "task-return",
-                    "runtime_mode_param": "u32"
+                    "runtime_mode_param": "u32",
+                    "mode_admission": {"kind": "reject_values", "values": [255]}
+                },
+                "producer_cancellation": {
+                    "before_write_modes": [4, 6],
+                    "after_write_modes": [5, 7]
                 },
                 "stream": {
                     "element": "resource-triple",
@@ -4715,6 +5884,12 @@
             "resource": null,
             "wit_sha256": "e7abd3cf7b7543325865a0b4be4b32ae50a2470ac5083169250719f89b7ce53a",
             "canonical": {
+                "producer_markers": ["[producer-record-byte-size] 8","[producer-record-left-offset] 0","[producer-record-right-offset] 4","[producer-stream-capacity] 1","[producer-input-mode]","[producer-left-ticket-seed-param]","[producer-right-ticket-seed-param]","[producer-seed-order] left then right","[producer-input-word-count] 3","[producer-record-transfer]","[producer-resource-drop-exactly-once]","[producer-child-before-parent-cleanup]","[producer-record-transfer]"],
+                "producer_entry_params": [
+                    {"role":"mode","name":"mode","core_type":"i32"},
+                    {"role":"left_seed","name":"left_seed","core_type":"i32"},
+                    {"role":"right_seed","name":"right_seed","core_type":"i32"}
+                ],
                 "core_params": ["i32", "i32"],
                 "core_results": ["i32"],
                 "completion_params": ["i32", "i32"],
@@ -4733,6 +5908,38 @@
                         {"name": "right", "source_type": "ticket", "storage": ["right"], "ownership": "own", "resource": "ticket", "drop_import": "[resource-drop]ticket"}
                     ]
                 },
+
+                    "output_construction": {
+                        "kind": "record",
+                        "fields": [
+                            {
+                                "name": "left",
+                                "value": {
+                                    "kind": "source_call",
+                                    "result_type": "Ticket",
+                                    "arguments": [
+                                        {
+                                            "kind": "parameter",
+                                            "name": "left_seed"
+                                        }
+                                    ]
+                                }
+                            },
+                            {
+                                "name": "right",
+                                "value": {
+                                    "kind": "source_call",
+                                    "result_type": "Ticket",
+                                    "arguments": [
+                                        {
+                                            "kind": "parameter",
+                                            "name": "right_seed"
+                                        }
+                                    ]
+                                }
+                            }
+                        ]
+                    },
                 "parameterized_owned_record_pair_producer": {
                     "source_module": "do:g6-2-owned-record-pair-parameterized-producer/source@0.1.0",
                     "source_import_name": "make-ticket",
@@ -4742,10 +5949,15 @@
                     "stream_capacity": 1,
                     "terminal": "task-return",
                     "runtime_mode_param": "u32",
+                    "mode_admission": {"kind": "reject_values", "values": [255]},
                     "left_seed_param": "u32",
                     "right_seed_param": "u32",
                     "producer_core_params": ["i32", "i32", "i32"],
                     "producer_core_results": ["i32"]
+                },
+                "producer_cancellation": {
+                    "before_write_modes": [4, 6],
+                    "after_write_modes": [5, 7]
                 },
                 "stream": {
                     "element": "resource-pair",

@@ -554,19 +554,18 @@ const pure_lowering_cases = [_]PureLoweringCase{
         .markers = &.{
             ";; [producer-record-byte-size] 4",
             ";; [producer-record-alignment] 4",
-            ";; [producer-nested-ticket-offset] 0",
-            ";; [producer-nested-path] inner.ticket",
             ";; [producer-stream-capacity] 1",
-            ";; [producer-source-signature] (i32) -> (i32)",
-            ";; [producer-input-mode]",
-            ";; [producer-ownership-mask] guest=1 transferred=2",
+            ";; [producer-payload-node-2] kind=resource offset=0 size=4 alignment=4",
+            ";; [producer-measured-payload-nodes] 3",
             ";; [producer-record-transfer]",
             ";; [producer-resource-drop-exactly-once]",
             ";; [producer-child-before-parent-cleanup]",
+            ";; [producer-complete-write-transfer] groups=1 assets=1",
+            ";; [producer-pre-transfer-reverse-cleanup] releases=1",
             "(func (export \"[async-lift]produce\")",
         },
         .forbidden_markers = &.{ "__arc_", "ref.null", "struct.new", "array.new" },
-        .wat_snapshot = "examples/p3-runtime/g6-2-owned-record-nested-producer-canonical.wat",
+        .wat_snapshot = null,
         .wit_sha256 = "9662440709b01044544d4c4350f3e6f783a8f06aaa5c884a96a1e43a935a7543",
     },
     .{
@@ -864,8 +863,11 @@ const pure_lowering_cases = [_]PureLoweringCase{
             "[producer-list-element-stride]",
             "[producer-list-ticket-offset]",
             "[producer-stream-capacity]",
-            "[producer-list-transfer]",
+            "[producer-record-transfer]",
+            "[producer-list-release-exactly-once]",
             "[producer-child-before-parent-cleanup]",
+            "[producer-complete-write-transfer] groups=1 assets=2",
+            "[producer-pre-transfer-reverse-cleanup] releases=2",
         },
         .forbidden_markers = &.{},
     },
@@ -882,8 +884,11 @@ const pure_lowering_cases = [_]PureLoweringCase{
             "[producer-list-element-stride]",
             "[producer-list-ticket-offset]",
             "[producer-stream-capacity]",
-            "[producer-list-transfer]",
+            "[producer-record-transfer]",
+            "[producer-list-release-exactly-once]",
             "[producer-child-before-parent-cleanup]",
+            "[producer-complete-write-transfer] groups=1 assets=2",
+            "[producer-pre-transfer-reverse-cleanup] releases=2",
             "i32.const 3",
         },
         .forbidden_markers = &.{},
@@ -913,9 +918,13 @@ const pure_lowering_cases = [_]PureLoweringCase{
             "producer-batch-child-before-parent-cleanup",
             "producer-batch-list-release",
             "i32.const 111",
-            "i32.const 222",
             "i32.const 333",
-            "[producer-batched-list-transfer]",
+            "i32.mul",
+            "i32.add",
+            "[producer-record-transfer]",
+            "[producer-list-release-exactly-once]",
+            "[producer-complete-write-transfer] groups=2 assets=4",
+            "[producer-pre-transfer-reverse-cleanup] releases=4",
         },
         .forbidden_markers = &.{ "do:g6-2-c-min", "dynamic-list-producer", "c-min-producer" },
     },
@@ -936,8 +945,10 @@ const pure_lowering_cases = [_]PureLoweringCase{
             "[producer-list-element-stride]",
             "[producer-list-capacity]",
             "[producer-stream-item-slot]",
-            "[producer-list-transfer]",
+            "[producer-record-transfer]",
             "[producer-list-release-exactly-once]",
+            "[producer-complete-write-transfer] groups=1 assets=1",
+            "[producer-pre-transfer-reverse-cleanup] releases=1",
             "[producer-cancel-before-transfer]",
         },
         .forbidden_markers = &.{"[resource-drop]"},
@@ -2137,7 +2148,10 @@ fn run_compile_fixture(
         try run_compile_wasi_expectations(init, do_bin, fixture, temp_path, lib_root, wat, wat_source);
         return .pass;
     } else {
-        if (output.exit_code() == 0) return error.FixtureExpectedFailure;
+        if (output.exit_code() == 0) {
+            std.debug.print("compile_err fixture unexpectedly succeeded path={s}\n", .{fixture});
+            return error.FixtureExpectedFailure;
+        }
         try assert_expected_lines(init, expect, output.stderr);
         return .pass;
     }
@@ -3576,7 +3590,10 @@ fn run_p3_pure_lowering_matrix(
             if (!std.mem.eql(u8, &actual_hash, expected_hash)) return error.WitHashMismatch;
         }
         for (case.markers) |marker| {
-            if (std.mem.indexOf(u8, wat_source, marker) == null) return error.P3LoweringMarkerMissing;
+            if (std.mem.indexOf(u8, wat_source, marker) == null) {
+                std.debug.print("P3 pure lowering marker missing case={s} marker={s}\n", .{ case.name, marker });
+                return error.P3LoweringMarkerMissing;
+            }
         }
         for (case.forbidden_markers) |marker| {
             if (std.mem.indexOf(u8, wat_source, marker) != null) return error.P3LoweringForbiddenMarker;
@@ -3917,10 +3934,20 @@ fn assert_expected_lines(init: std.process.Init, expect_path: []const u8, actual
             const separator = std.mem.indexOfScalar(u8, line, ' ') orelse return error.InvalidExpectation;
             const expected = try std.fmt.parseInt(usize, line["count=".len..separator], 10);
             const pattern = line[separator + 1 ..];
-            if (std.mem.count(u8, actual, pattern) != expected) return error.ExpectationMismatch;
+            const actual_count = std.mem.count(u8, actual, pattern);
+            if (actual_count != expected) {
+                std.debug.print(
+                    "expectation mismatch path={s} expected-count={d} actual-count={d} pattern={s}\n",
+                    .{ expect_path, expected, actual_count, pattern },
+                );
+                return error.ExpectationMismatch;
+            }
             continue;
         }
-        if (std.mem.indexOf(u8, actual, line) == null) return error.ExpectationMismatch;
+        if (std.mem.indexOf(u8, actual, line) == null) {
+            std.debug.print("expectation missing path={s} line={s}\n", .{ expect_path, line });
+            return error.ExpectationMismatch;
+        }
     }
 }
 

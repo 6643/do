@@ -1,10 +1,44 @@
 # Roadmap 执行状态
 
-更新时间: 2026-12-05
+更新时间: 2026-12-12
 
 **本文只保留当前状态与阻断。** 历史小任务勾选与逐条 gate 证据已从仓库移除; 追溯用 git 历史与 `CHANGELOG.md`。
 总规划: `doc/master_plan.md`。接手入口: `doc/start_here.md`。
 G5b async/resource coverage ledger: `doc/g5b_async_resource_coverage.md`。
+
+## 2026-12-12 G6.2 generic producer recursive lowering
+
+当前登记的 20 个 producer descriptor (12 条 legacy route, 8 条 recursive route)
+已通过共享 `.producer_stream` target, descriptor analyzer, recursive
+`OutputConstruction` validator/emitter, Component WIT emitter 和 lifecycle
+conformance gates. Non-producer stream-reader 继续选择原 target. Production
+lowering 只接受完整登记, hash-pinned 且具有 measured ABI, input policy,
+source/sink signature, ownership action 和 output construction 的 descriptor;
+未登记形状仍在 WAT 前拒绝.
+
+验证结果:
+
+- `./src/build/test/run_tests.sh`: 14/14 build steps, 69/69 tests (6 process, 15 structural, 48 toolchain). 包括
+  compiler fixture matrix, compiled fixture matrix 与 recursive producer lifecycle.
+- `zig test src/build/codegen_component_producer_plan.zig`: 193/193.
+- `codegen_component_async_shape_test.zig`: 655/655. 测试从临时 cwd 和只读
+  fixture symlink 执行, 以满足该 suite 同时使用 `../examples`, `examples` 与
+  `src/build/test` 的相对路径.
+- `zig test src/build/codegen_component_recursive_producer.zig --test-filter
+  'recursive producer'`: 41/41.
+- `test_g6_2_general_producer_contract_negative.sh`: 4 fixtures 均按预期在 emission
+  前拒绝.
+- `test_g6_2_general_producer_contract.sh`: 12 routes, 8 canonical parity gates,
+  12 lifecycle groups 均通过, ResourceTable 终态为空.
+- `test_rust_recursive_producer.sh`: 82 cases 通过, 覆盖 option/list/resource
+  ownership, cancel, sink error, early drop, invalid tag/span 与 allocator failure.
+- ReleaseSmall build, Cargo formatting, 10 个 runtime shell 脚本语法, marker
+  checker Python AST 与 `git diff --check` 均通过.
+
+验证时工具版本为 Zig `0.17.1`, wasm-tools `1.263.0`, Rust/Cargo `1.100.0`,
+Wasmtime CLI `51.0.1`, Rust host runner Wasmtime crate `50.0.0`. 本阶段不开放未登记
+producer 形状, borrowed payload, public ownership syntax, general async/resource
+lowering 或 GC inventory row.
 
 ## 2026-11-28 synchronous recursive canonical marshal slice
 

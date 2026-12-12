@@ -7,6 +7,109 @@ pub const SourceExpression = union(enum) {
     source_parameter,
 };
 
+pub const InvocationArgument = union(enum) {
+    constant: u32,
+    producer_parameter: []const u8,
+};
+
+pub const RegisteredBody = union(enum) {
+    sentinel,
+    source_call: []const InvocationArgument,
+};
+
+/// Parse the producer body forms authorized by a registered descriptor.
+/// A producer may return its registered sentinel, or bind exactly one result
+/// from the selected host source using literal or producer-parameter args.
+pub fn parse_registered_body(
+    allocator: std.mem.Allocator,
+    tokens: []const lexer.Token,
+    body_open: usize,
+    body_close: usize,
+    source_name: ?[]const u8,
+    source_result_type: []const lexer.Token,
+    producer_parameters: []const []const u8,
+) (std.mem.Allocator.Error || error{UnsupportedProducerExpression})!RegisteredBody {
+    if (body_open >= body_close or body_close >= tokens.len) return error.UnsupportedProducerExpression;
+    if (is_registered_sentinel(tokens, body_open, body_close)) return .sentinel;
+    const source_binding = source_name orelse return error.UnsupportedProducerExpression;
+
+    const equals = find_token(tokens, body_open + 1, body_close, "=") orelse return error.UnsupportedProducerExpression;
+    if (equals <= body_open + 2 or tokens[body_open + 1].kind != .ident) return error.UnsupportedProducerExpression;
+    if (!equal_tokens(tokens[body_open + 2 .. equals], source_result_type)) {
+        return error.UnsupportedProducerExpression;
+    }
+    const call_start = equals + 1;
+    if (call_start + 1 >= body_close or !tok_eq(tokens[call_start], source_binding) or
+        !tok_eq(tokens[call_start + 1], "(")) return error.UnsupportedProducerExpression;
+    const call_close = find_matching(tokens, call_start + 1, "(", ")") orelse
+        return error.UnsupportedProducerExpression;
+    if (call_close + 5 != body_close or !tok_eq(tokens[call_close + 1], "return") or
+        !tok_eq(tokens[call_close + 2], "Ok") or !tok_eq(tokens[call_close + 3], "(") or
+        !tok_eq(tokens[call_close + 4], ")")) return error.UnsupportedProducerExpression;
+
+    const arguments = try parse_invocation_arguments(allocator, tokens, call_start + 2, call_close, producer_parameters);
+    return .{ .source_call = arguments };
+}
+
+fn is_registered_sentinel(tokens: []const lexer.Token, body_open: usize, body_close: usize) bool {
+    return body_close == body_open + 5 and tok_eq(tokens[body_open + 1], "return") and
+        tok_eq(tokens[body_open + 2], "Ok") and tok_eq(tokens[body_open + 3], "(") and
+        tok_eq(tokens[body_open + 4], ")");
+}
+
+fn parse_invocation_arguments(
+    allocator: std.mem.Allocator,
+    tokens: []const lexer.Token,
+    start: usize,
+    end: usize,
+    producer_parameters: []const []const u8,
+) (std.mem.Allocator.Error || error{UnsupportedProducerExpression})![]const InvocationArgument {
+    var arguments: std.ArrayList(InvocationArgument) = .empty;
+    errdefer arguments.deinit(allocator);
+    if (start == end) return try arguments.toOwnedSlice(allocator);
+
+    var cursor = start;
+    while (cursor < end) {
+        const token = tokens[cursor];
+        if (token.kind == .number) {
+            try arguments.append(allocator, .{ .constant = std.fmt.parseUnsigned(u32, token.lexeme, 10) catch
+                return error.UnsupportedProducerExpression });
+        } else if (token.kind == .ident and contains_name(producer_parameters, token.lexeme)) {
+            try arguments.append(allocator, .{ .producer_parameter = token.lexeme });
+        } else {
+            return error.UnsupportedProducerExpression;
+        }
+
+        cursor += 1;
+        if (cursor == end) break;
+        if (!tok_eq(tokens[cursor], ",")) return error.UnsupportedProducerExpression;
+        cursor += 1;
+    }
+    return try arguments.toOwnedSlice(allocator);
+}
+
+fn contains_name(names: []const []const u8, wanted: []const u8) bool {
+    for (names) |name| {
+        if (std.mem.eql(u8, name, wanted)) return true;
+    }
+    return false;
+}
+
+fn find_token(tokens: []const lexer.Token, start: usize, end: usize, wanted: []const u8) ?usize {
+    for (tokens[start..end], start..) |token, index| {
+        if (tok_eq(token, wanted)) return index;
+    }
+    return null;
+}
+
+fn equal_tokens(actual: []const lexer.Token, expected: []const lexer.Token) bool {
+    if (actual.len != expected.len) return false;
+    for (actual, expected) |left, right| {
+        if (!tok_eq(left, right.lexeme)) return false;
+    }
+    return true;
+}
+
 pub fn replace_template_once(
     allocator: std.mem.Allocator,
     template: []const u8,

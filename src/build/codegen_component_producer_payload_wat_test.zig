@@ -876,11 +876,16 @@ test "recursive producer releases partial payload allocations before terminal fa
 
     const production_wat = try recursive_producer.emit_component_wat_for_tokens(allocator, tokens);
     defer allocator.free(production_wat);
-    try std.testing.expect(std.mem.indexOf(
+    const failed_memory_grow = std.mem.indexOf(
         u8,
         production_wat,
-        "memory.grow\n        i32.const -1\n        i32.eq\n        if unreachable end",
-    ) != null);
+        "memory.grow\n        i32.const -1\n        i32.eq\n        if",
+    ) orelse return error.TestUnexpectedResult;
+    const failure_block = production_wat[failed_memory_grow..];
+    const rollback = std.mem.indexOf(u8, failure_block, "call $host-result-allocation-rollback") orelse
+        return error.TestUnexpectedResult;
+    const trap = std.mem.indexOf(u8, failure_block, "unreachable") orelse return error.TestUnexpectedResult;
+    try std.testing.expect(rollback < trap);
 
     const payload_wat = try producer_payload_wat.emit(
         allocator,

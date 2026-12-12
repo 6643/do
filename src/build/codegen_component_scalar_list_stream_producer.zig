@@ -56,7 +56,7 @@ pub const ScalarListStreamProducerPlan = struct {
             shape.producer.runtime_max != 3 or
             !std.mem.eql(u8, shape.producer.terminal, "task-return")) return error.UnsupportedP3ScalarListProducer;
 
-        const contract = producer_contract.producer_contract_from_descriptor(descriptor) catch
+        const contract = producer_contract.producer_contract_from_legacy_descriptor(descriptor) catch
             return error.UnsupportedP3ScalarListProducer;
         return .{
             .descriptor = descriptor,
@@ -174,8 +174,10 @@ pub fn emit_component_wat_for_tokens(allocator: std.mem.Allocator, tokens: []con
 pub fn emit_component_wit(allocator: std.mem.Allocator, plan: ScalarListStreamProducerPlan) ![]u8 {
     try validate_internal_plans(allocator, plan);
     if (!std.mem.eql(u8, plan.descriptor.wit.world, "scalar-list-producer")) return error.UnsupportedP3ScalarListProducer;
-    return generated_text.alloc_block(allocator, 0,
-                \\package do:g6-2-scalar-list-producer@0.1.0;
+    return generated_text.alloc_block(
+        allocator,
+        0,
+        \\package do:g6-2-scalar-list-producer@0.1.0;
         \\
         \\interface types {
         \\  enum error-code { io, pipe, invalid-mode }

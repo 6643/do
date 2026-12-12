@@ -49,6 +49,7 @@ assemble_component "$canonical_wat" "$probe_wit" canonical "$canonical_component
 DO_LIB_ROOT="$repo_root/lib" "$do_bin" build "$source" \
   --p3-async-component --p3-wit-output "$generated_wit" -o "$generated_wat"
 cmp "$generated_wit" "$probe_wit"
+python3 "$repo_root/examples/p3-runtime/check_g6_2_producer_wat_markers.py" "$canonical_wat" "$generated_wat"
 test "$(sha256sum "$generated_wit" | awk '{print $1}')" = \
   6c1406962ee4c4e3eec5b3b4a866acfd1d8eb6ee159ce5b4077df113063d1ace
 assemble_component "$generated_wat" "$generated_wit" generated "$generated_component"

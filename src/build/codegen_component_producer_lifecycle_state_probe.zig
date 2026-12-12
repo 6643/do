@@ -119,10 +119,13 @@ fn build_model(program: LifecycleProgram) LifecycleError!Model {
 
     const group_count = std.math.cast(u32, program.mapping.ownership.len) orelse
         return error.UnsupportedProbeBound;
-    if (program.contract.batch_count) |batch_count| {
-        if (batch_count != group_count) return error.InvalidGroupCount;
-    } else if (group_count != 1) {
-        return error.InvalidGroupCount;
+    switch (program.contract.input) {
+        .batch => |policy| {
+            const batch_count = std.math.cast(u32, policy.lengths.len) orelse
+                return error.UnsupportedProbeBound;
+            if (batch_count != group_count) return error.InvalidGroupCount;
+        },
+        else => if (group_count != 1) return error.InvalidGroupCount,
     }
     if (group_count == 0 or group_count > 64) return error.UnsupportedProbeBound;
 

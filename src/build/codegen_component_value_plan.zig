@@ -165,7 +165,106 @@ pub const ValuePlan = struct {
         }
         return found orelse error.MissingRootLinearAsset;
     }
+
+    pub fn matches_measured(
+        self: *const ValuePlan,
+        source: *const wit_types.AbiType,
+        measured: marshal_types.MeasuredNode,
+    ) !bool {
+        var scratch = std.heap.ArenaAllocator.init(self.allocator);
+        defer scratch.deinit();
+
+        var expected = try build(scratch.allocator(), self.descriptor, source, self.direction, measured);
+        defer expected.deinit();
+        return same_value_plan(self, &expected);
+    }
+
+    pub fn has_indirect_layout(self: *const ValuePlan) bool {
+        for (self.nodes) |node| {
+            if (node.slot_indirect != null or node.indirect != null) return true;
+        }
+        for (self.linear_assets) |asset| {
+            if (asset.kind == .indirect) return true;
+        }
+        return false;
+    }
 };
+
+fn same_value_plan(left: *const ValuePlan, right: *const ValuePlan) bool {
+    if (!same_descriptor_identity(left.descriptor, right.descriptor) or left.direction != right.direction or
+        !std.mem.eql(wit_layout.CoreWord, left.canonical_words, right.canonical_words) or
+        left.nodes.len != right.nodes.len or left.linear_assets.len != right.linear_assets.len or
+        left.resources.len != right.resources.len or
+        left.cleanup_ledger.entries.len != right.cleanup_ledger.entries.len)
+    {
+        return false;
+    }
+
+    for (left.nodes, right.nodes) |left_node, right_node| {
+        if (left_node.kind != right_node.kind or left_node.storage_domain != right_node.storage_domain or
+            left_node.offset != right_node.offset or left_node.byte_size != right_node.byte_size or
+            left_node.alignment != right_node.alignment or
+            !std.mem.eql(u32, left_node.path, right_node.path) or
+            !same_optional_indirect(left_node.slot_indirect, right_node.slot_indirect) or
+            !same_optional_indirect(left_node.indirect, right_node.indirect) or
+            !std.mem.eql(wit_layout.CoreWord, left_node.canonical_words, right_node.canonical_words))
+        {
+            return false;
+        }
+    }
+
+    for (left.linear_assets, right.linear_assets) |left_asset, right_asset| {
+        if (left_asset.node_index != right_asset.node_index or left_asset.kind != right_asset.kind or
+            left_asset.storage_domain != right_asset.storage_domain or
+            left_asset.pointer_offset != right_asset.pointer_offset or
+            left_asset.length_offset != right_asset.length_offset or
+            left_asset.element_byte_size != right_asset.element_byte_size or
+            left_asset.element_alignment != right_asset.element_alignment or
+            left_asset.element_stride != right_asset.element_stride or
+            left_asset.allocation != right_asset.allocation or left_asset.free != right_asset.free or
+            !std.mem.eql(u32, left_asset.path, right_asset.path))
+        {
+            return false;
+        }
+    }
+
+    for (left.resources, right.resources) |left_resource, right_resource| {
+        if (left_resource.node_index != right_resource.node_index or left_resource.mode != right_resource.mode or
+            !std.mem.eql(u8, left_resource.type_name, right_resource.type_name) or
+            !std.mem.eql(u32, left_resource.path, right_resource.path))
+        {
+            return false;
+        }
+    }
+
+    for (left.cleanup_ledger.entries, right.cleanup_ledger.entries) |left_entry, right_entry| {
+        if (left_entry.kind != right_entry.kind or left_entry.index != right_entry.index or
+            left_entry.node_index != right_entry.node_index)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+fn same_descriptor_identity(left: DescriptorIdentity, right: DescriptorIdentity) bool {
+    return std.mem.eql(u8, left.package, right.package) and
+        std.mem.eql(u8, left.world, right.world) and
+        std.mem.eql(u8, left.member, right.member) and
+        std.mem.eql(u8, left.revision, right.revision) and
+        std.mem.eql(u8, left.schema_hash, right.schema_hash);
+}
+
+fn same_optional_indirect(
+    left: ?wit_layout.IndirectMeasurement,
+    right: ?wit_layout.IndirectMeasurement,
+) bool {
+    if (left == null or right == null) return left == null and right == null;
+    const left_value = left.?;
+    const right_value = right.?;
+    return left_value.allocation == right_value.allocation and left_value.free == right_value.free and
+        std.mem.eql(wit_layout.CoreWord, left_value.core_words, right_value.core_words);
+}
 
 const BuildContext = struct {
     allocator: std.mem.Allocator,

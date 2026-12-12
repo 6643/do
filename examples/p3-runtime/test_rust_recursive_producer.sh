@@ -416,35 +416,27 @@ import sys
 generated_path, invalid_tag_path, none_stale_path = map(pathlib.Path, sys.argv[1:])
 wat = generated_path.read_text()
 source_call = re.compile(
-    r"    local\.get \$mode\n"
-    r"    local\.get \$frame\n"
-    r"    i32\.const (?P<result_area_offset>\d+)\n"
-    r"    i32\.add\n"
-    r"    call \$make-entry\n"
-    r"    call \$host-result-allocation-commit\n"
+    r"    \(local\.get \$input-0\)\n"
+    r"    \(local\.get \$payload\)\n"
+    r"    call \$producer-source\n"
 )
 matches = list(source_call.finditer(wat))
 if len(matches) != 1:
     raise SystemExit(f"expected one option-resource source call, found {len(matches)}")
 
 match = matches[0]
-result_area_offset = int(match.group("result_area_offset"))
 source_call_text = match.group(0)
 invalid_tag_mutation = (
     source_call_text
-    + f"    local.get $frame\n"
-    + f"    i32.const {result_area_offset}\n"
-    + "    i32.add\n"
+    + "    (local.get $payload)\n"
     + "    i32.const 2\n"
     + "    i32.store8\n"
 )
 none_stale_mutation = (
     source_call_text
-    + f"    local.get $frame\n"
-    + f"    i32.const {result_area_offset + 4}\n"
-    + "    i32.add\n"
+    + "    (local.get $payload)\n"
     + "    i32.const 2147483647\n"
-    + "    i32.store\n"
+    + "    i32.store offset=4\n"
 )
 invalid_tag_path.write_text(wat[:match.start()] + invalid_tag_mutation + wat[match.end():])
 none_stale_path.write_text(wat[:match.start()] + none_stale_mutation + wat[match.end():])
@@ -554,69 +546,51 @@ import sys
 test_wat_path, invalid_tag_path, invalid_span_path, none_stale_path = map(pathlib.Path, sys.argv[1:])
 wat = test_wat_path.read_text()
 source_call = re.compile(
-    r"    local\.get \$mode\n"
-    r"    local\.get \$frame\n"
-    r"    i32\.const (?P<result_area_offset>\d+)\n"
-    r"    i32\.add\n"
-    r"    call \$make-entry\n"
-    r"    call \$host-result-allocation-commit\n"
+    r"    \(local\.get \$input-0\)\n"
+    r"    \(local\.get \$payload\)\n"
+    r"    call \$producer-source\n"
 )
 matches = list(source_call.finditer(wat))
 if len(matches) != 1:
     raise SystemExit(f"expected one option-list source call, found {len(matches)}")
 
 match = matches[0]
-result_area_offset = int(match.group("result_area_offset"))
 
 def insert_after_source_call(instructions):
     return wat[:match.end()] + instructions + wat[match.end():]
 
 
 invalid_tag = (
-    f"    local.get $frame\n"
-    f"    i32.const {result_area_offset}\n"
-    "    i32.add\n"
+    "    (local.get $payload)\n"
     "    i32.const 2\n"
     "    i32.store8\n"
 )
 invalid_tag_path.write_text(insert_after_source_call(invalid_tag))
 
-pointer_offset = result_area_offset + 4
-length_offset = result_area_offset + 8
 invalid_span = (
-    f"    local.get $frame\n"
-    f"    i32.const {pointer_offset}\n"
-    "    i32.add\n"
+    "    (local.get $payload)\n"
     "    memory.size\n"
     "    i32.const 16\n"
     "    i32.shl\n"
-    "    i32.store\n"
-    f"    local.get $frame\n"
-    f"    i32.const {length_offset}\n"
-    "    i32.add\n"
+    "    i32.store offset=4\n"
+    "    (local.get $payload)\n"
     "    i32.const 1\n"
-    "    i32.store\n"
+    "    i32.store offset=8\n"
 )
 invalid_span_path.write_text(insert_after_source_call(invalid_span))
 
 none_stale = (
-    f"    local.get $frame\n"
-    f"    i32.const {result_area_offset}\n"
-    "    i32.add\n"
+    "    (local.get $payload)\n"
     "    i32.const 0\n"
     "    i32.store8\n"
-    f"    local.get $frame\n"
-    f"    i32.const {pointer_offset}\n"
-    "    i32.add\n"
+    "    (local.get $payload)\n"
     "    memory.size\n"
     "    i32.const 16\n"
     "    i32.shl\n"
-    "    i32.store\n"
-    f"    local.get $frame\n"
-    f"    i32.const {length_offset}\n"
-    "    i32.add\n"
+    "    i32.store offset=4\n"
+    "    (local.get $payload)\n"
     "    i32.const 1\n"
-    "    i32.store\n"
+    "    i32.store offset=8\n"
 )
 none_stale_path.write_text(insert_after_source_call(none_stale))
 PY
@@ -647,24 +621,18 @@ import sys
 test_wat_path, invalid_tag_wat_path = map(pathlib.Path, sys.argv[1:])
 wat = test_wat_path.read_text()
 source_call = re.compile(
-    r"    local\.get \$mode\n"
-    r"    local\.get \$frame\n"
-    r"    i32\.const (?P<result_area_offset>\d+)\n"
-    r"    i32\.add\n"
-    r"    call \$make-entry\n"
-    r"    call \$host-result-allocation-commit\n"
+    r"    \(local\.get \$input-0\)\n"
+    r"    \(local\.get \$payload\)\n"
+    r"    call \$producer-source\n"
 )
 matches = list(source_call.finditer(wat))
 if len(matches) != 1:
     raise SystemExit(f"expected one option-text source call, found {len(matches)}")
 
 match = matches[0]
-result_area_offset = int(match.group("result_area_offset"))
 mutation = (
     match.group(0)
-    + f"    local.get $frame\n"
-    + f"    i32.const {result_area_offset}\n"
-    + "    i32.add\n"
+    + "    (local.get $payload)\n"
     + "    i32.const 2\n"
     + "    i32.store8\n"
 )
@@ -685,35 +653,25 @@ import sys
 test_wat_path, invalid_span_wat_path = map(pathlib.Path, sys.argv[1:])
 wat = test_wat_path.read_text()
 source_call = re.compile(
-    r"    local\.get \$mode\n"
-    r"    local\.get \$frame\n"
-    r"    i32\.const (?P<result_area_offset>\d+)\n"
-    r"    i32\.add\n"
-    r"    call \$make-entry\n"
-    r"    call \$host-result-allocation-commit\n"
+    r"    \(local\.get \$input-0\)\n"
+    r"    \(local\.get \$payload\)\n"
+    r"    call \$producer-source\n"
 )
 matches = list(source_call.finditer(wat))
 if len(matches) != 1:
     raise SystemExit(f"expected one option-text source call, found {len(matches)}")
 
 match = matches[0]
-result_area_offset = int(match.group("result_area_offset"))
-pointer_offset = result_area_offset + 4
-length_offset = result_area_offset + 8
 mutation = (
     match.group(0)
-    + f"    local.get $frame\n"
-    + f"    i32.const {pointer_offset}\n"
-    + "    i32.add\n"
+    + "    (local.get $payload)\n"
     + "    memory.size\n"
     + "    i32.const 16\n"
     + "    i32.shl\n"
-    + "    i32.store\n"
-    + f"    local.get $frame\n"
-    + f"    i32.const {length_offset}\n"
-    + "    i32.add\n"
+    + "    i32.store offset=4\n"
+    + "    (local.get $payload)\n"
     + "    i32.const 1\n"
-    + "    i32.store\n"
+    + "    i32.store offset=8\n"
 )
 invalid_span_wat_path.write_text(wat[:match.start()] + mutation + wat[match.end():])
 PY
@@ -732,40 +690,28 @@ import sys
 test_wat_path, none_stale_wat_path = map(pathlib.Path, sys.argv[1:])
 wat = test_wat_path.read_text()
 source_call = re.compile(
-    r"    local\.get \$mode\n"
-    r"    local\.get \$frame\n"
-    r"    i32\.const (?P<result_area_offset>\d+)\n"
-    r"    i32\.add\n"
-    r"    call \$make-entry\n"
-    r"    call \$host-result-allocation-commit\n"
+    r"    \(local\.get \$input-0\)\n"
+    r"    \(local\.get \$payload\)\n"
+    r"    call \$producer-source\n"
 )
 matches = list(source_call.finditer(wat))
 if len(matches) != 1:
     raise SystemExit(f"expected one option-text source call, found {len(matches)}")
 
 match = matches[0]
-result_area_offset = int(match.group("result_area_offset"))
-pointer_offset = result_area_offset + 4
-length_offset = result_area_offset + 8
 mutation = (
     match.group(0)
-    + f"    local.get $frame\n"
-    + f"    i32.const {result_area_offset}\n"
-    + "    i32.add\n"
+    + "    (local.get $payload)\n"
     + "    i32.const 0\n"
     + "    i32.store8\n"
-    + f"    local.get $frame\n"
-    + f"    i32.const {pointer_offset}\n"
-    + "    i32.add\n"
+    + "    (local.get $payload)\n"
     + "    memory.size\n"
     + "    i32.const 16\n"
     + "    i32.shl\n"
-    + "    i32.store\n"
-    + f"    local.get $frame\n"
-    + f"    i32.const {length_offset}\n"
-    + "    i32.add\n"
+    + "    i32.store offset=4\n"
+    + "    (local.get $payload)\n"
     + "    i32.const 1\n"
-    + "    i32.store\n"
+    + "    i32.store offset=8\n"
 )
 none_stale_wat_path.write_text(wat[:match.start()] + mutation + wat[match.end():])
 PY
@@ -813,27 +759,20 @@ counter_exports = '''
 '''
 wat = wat[:-1] + counter_exports + ")\n"
 source_call = re.compile(
-    r"    local\.get \$mode\n"
-    r"    local\.get \$frame\n"
-    r"    i32\.const (?P<result_area_offset>\d+)\n"
-    r"    i32\.add\n"
-    r"    call \$make-entry\n"
-    r"    call \$host-result-allocation-commit\n"
+    r"    \(local\.get \$input-0\)\n"
+    r"    \(local\.get \$payload\)\n"
+    r"    call \$producer-source\n"
 )
 matches = list(source_call.finditer(wat))
 if len(matches) != 1:
     raise SystemExit(f"expected one option source call, found {len(matches)}")
 
 # Keep the canonical u8 discriminant but make its adjacent padding nonzero.
-result_area_offset = int(matches[0].group("result_area_offset"))
-padding_offset = result_area_offset + 1
 padding_mutation = (
     matches[0].group(0)
-    + f"    local.get $frame\n"
-    + f"    i32.const {padding_offset}\n"
-    + "    i32.add\n"
+    + "    (local.get $payload)\n"
     + "    i32.const 255\n"
-    + "    i32.store8\n"
+    + "    i32.store8 offset=1\n"
 )
 wat = source_call.sub(padding_mutation, wat, count=1)
 test_wat.write_text(wat)
@@ -853,27 +792,19 @@ import sys
 test_wat_path, invalid_tag_wat_path = map(pathlib.Path, sys.argv[1:])
 wat = test_wat_path.read_text()
 source_call = re.compile(
-    r"    local\.get \$mode\n"
-    r"    local\.get \$frame\n"
-    r"    i32\.const (?P<result_area_offset>\d+)\n"
-    r"    i32\.add\n"
-    r"    call \$make-entry\n"
-    r"    call \$host-result-allocation-commit\n"
+    r"    \(local\.get \$input-0\)\n"
+    r"    \(local\.get \$payload\)\n"
+    r"    call \$producer-source\n"
 )
 matches = list(source_call.finditer(wat))
 if len(matches) != 1:
     raise SystemExit(f"expected one option source call, found {len(matches)}")
 
-result_area_offset = int(matches[0].group("result_area_offset"))
-tag_offset = 0
-store_offset = result_area_offset + tag_offset
 mutation = (
     matches[0].group(0)
-    + f"    local.get $frame\n"
-    + f"    i32.const {store_offset}\n"
-    + "    i32.add\n"
+    + "    (local.get $payload)\n"
     + "    i32.const 2\n"
-    + "    i32.store\n"
+    + "    i32.store8\n"
 )
 invalid_tag_wat_path.write_text(source_call.sub(mutation, wat, count=1))
 PY

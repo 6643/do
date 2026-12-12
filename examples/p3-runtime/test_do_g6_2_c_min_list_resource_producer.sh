@@ -22,8 +22,11 @@ rg -Fq '[producer-list-length]' "$core_wat"
 rg -Fq '[producer-list-element-stride]' "$core_wat"
 rg -Fq '[producer-list-ticket-offset]' "$core_wat"
 rg -Fq '[producer-stream-capacity]' "$core_wat"
-rg -Fq '[producer-list-transfer]' "$core_wat"
+rg -Fq '[producer-record-transfer]' "$core_wat"
+rg -Fq '[producer-list-release-exactly-once]' "$core_wat"
 rg -Fq '[producer-child-before-parent-cleanup]' "$core_wat"
+rg -Fq '[producer-complete-write-transfer] groups=1 assets=2' "$core_wat"
+rg -Fq '[producer-pre-transfer-reverse-cleanup] releases=2' "$core_wat"
 
 "$toolchain_bin" parse-core "$core_wat" -o "$tmp_dir/c-min-producer.core.wasm"
 printf 'G6.2 C-min producer compiler gate passed\n'

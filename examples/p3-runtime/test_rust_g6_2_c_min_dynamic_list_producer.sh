@@ -27,8 +27,12 @@ test -f "$runner_dir/Cargo.toml"
 DO_LIB_ROOT="$repo_root/lib" "$do_bin" build "$source" \
   --p3-async-component --p3-wit-output "$wit" -o "$wat"
 test -s "$wat"
-rg -Fq '[producer-plan-layout] pointer=64 length=68 stride=4 ticket-offset=0 capacity=1' "$wat"
-rg -Fq '[producer-list-transfer]' "$wat"
+rg -Fq '[producer-list-pointer]' "$wat"
+rg -Fq '[producer-list-length]' "$wat"
+rg -Fq '[producer-list-element-stride]' "$wat"
+rg -Fq '[producer-list-ticket-offset]' "$wat"
+rg -Fq '[producer-stream-capacity]' "$wat"
+rg -Fq '[producer-record-transfer]' "$wat"
 rg -Fq '[producer-child-before-parent-cleanup]' "$wat"
 rg -Fq 'export produce: async func(count: u32)' "$wit"
 
@@ -115,9 +119,9 @@ build_variant() {
     return' "$wat" >"$variant"
       ;;
     source-failure)
-      test "$(rg -c '^\s*;; \[mode-before-ticket-3\]$' "$wat")" = 1
-      sed '/;; \[mode-before-ticket-3\]/a\
-    local.get $index\
+      test "$(rg -c '^\s*call \$producer-source$' "$wat")" = 1
+      sed '/call \$producer-source/i\
+    local.get $output-index-0\
     i32.const 2\
     i32.eq\
     if\

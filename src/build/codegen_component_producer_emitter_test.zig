@@ -5,6 +5,7 @@ const fragments = @import("codegen_component_producer_fragments.zig");
 const lexer = @import("lexer.zig");
 const mapping_probe = @import("codegen_component_producer_mapping_probe.zig");
 const producer = @import("codegen_component_owned_record_stream_producer.zig");
+const producer_plan = @import("codegen_component_producer_plan.zig");
 const p3_async_manifest = @import("p3_async_manifest.zig");
 const state_ir = @import("codegen_component_producer_state_ir.zig");
 const producer_contract = @import("codegen_component_producer_contract.zig");
@@ -71,7 +72,7 @@ const OptionResourceFixture = struct {
     plan: value_plan.ValuePlan,
     leaves: [1]producer_contract.OwnershipLeaf,
 
-    fn init(allocator: std.mem.Allocator) !OptionResourceFixture {
+    fn init(allocator: std.mem.Allocator, schema_hash: []const u8) !OptionResourceFixture {
         var ticket = try wit_abi_types.AbiType.resource(allocator, "ticket", .own);
         defer ticket.deinit();
         var source = try wit_abi_types.AbiType.option(allocator, &ticket);
@@ -81,7 +82,7 @@ const OptionResourceFixture = struct {
             .world = "producer",
             .member = "consume-via-stream",
             .revision = "variant-ownership-guard-test",
-            .schema_hash = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            .schema_hash = schema_hash,
         }, &source, .lower, option_resource_measured);
         errdefer plan.deinit();
         return .{
@@ -100,9 +101,13 @@ const OptionResourceFixture = struct {
 
     fn with_contract(self: *OptionResourceFixture, base: producer_contract.ProducerContract) producer_contract.ProducerContract {
         var guarded = base;
-        self.leaves[0].drop_import = base.sink.drop_import;
-        guarded.payload = .{ .measured = {} };
-        guarded.measured_payload = .{ .source_type = &self.source, .value_plan = &self.plan };
+        self.leaves[0].drop_import = "[resource-drop]ticket";
+        guarded.payload = .{ .measured = .{
+            .source_type = &self.source,
+            .measured = option_resource_measured,
+            .value_plan = &self.plan,
+            .list_allocations = &.{},
+        } };
         guarded.ownership.leaves = self.leaves[0..];
         guarded.ownership.parents = &.{};
         return guarded;
@@ -165,6 +170,312 @@ fn contract_input(plan: producer.OwnedRecordStreamProducerPlan) emitter.Contract
     };
 }
 
+const GenericProducerContext = struct {
+    source: []u8,
+    registry: p3_async_manifest.Registry,
+    tokens: []lexer.Token,
+    plan: producer_plan.ProducerPlan,
+
+    fn init(path: []const u8) !GenericProducerContext {
+        const source = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, path, std.testing.allocator, .limited(1024 * 1024));
+        errdefer std.testing.allocator.free(source);
+        var registry = try p3_async_manifest.Registry.load(std.testing.allocator, @embedFile("p3_async_registry.json"));
+        errdefer registry.deinit(std.testing.allocator);
+        const tokens = try lexer.tokenize(std.testing.allocator, source);
+        errdefer std.testing.allocator.free(tokens);
+        const plan = try producer_plan.ProducerPlan.analyze(std.testing.allocator, tokens, registry);
+        return .{ .source = source, .registry = registry, .tokens = tokens, .plan = plan };
+    }
+
+    fn deinit(self: *GenericProducerContext) void {
+        self.plan.deinit();
+        std.testing.allocator.free(self.tokens);
+        self.registry.deinit(std.testing.allocator);
+        std.testing.allocator.free(self.source);
+    }
+};
+
+fn count_text(haystack: []const u8, needle: []const u8) usize {
+    var count: usize = 0;
+    var cursor: usize = 0;
+    while (std.mem.indexOfPos(u8, haystack, cursor, needle)) |found| {
+        count += 1;
+        cursor = found + needle.len;
+    }
+    return count;
+}
+
+test "generic producer emitter derives frame facts from normalized contract" {
+    const fixtures = [_][]const u8{
+        "examples/p3-runtime/g6-2-scalar-list-producer.do",
+        "examples/p3-runtime/g6-2-owned-record-list-producer.do",
+        "examples/p3-runtime/g6-2-owned-record-nested-producer.do",
+        "src/build/test/check/804_recursive_producer_option_resource.do",
+        "examples/p3-runtime/g6-2-c-min-dynamic-list-resource-producer.do",
+        "examples/p3-runtime/g6-2-batched-list-resource-producer.do",
+    };
+
+    for (fixtures) |path| {
+        var context = try GenericProducerContext.init(path);
+        defer context.deinit();
+
+        const route = try facts.route_facts_from_contract(context.plan.arena.allocator(), context.plan.contract);
+        const map = try state_ir.build_frame_map(.{
+            .route_id = route.route_id,
+            .descriptor_id = route.descriptor_id,
+            .contract = context.plan.contract,
+            .frame_facts = route,
+        });
+        const lifecycle = try state_ir.build_lifecycle_ir(context.plan.contract, map);
+        try std.testing.expect(lifecycle.asset_count > 0);
+        try std.testing.expectEqual(lifecycle.acquire_order[0], lifecycle.reverse_release[lifecycle.asset_count - 1]);
+        try std.testing.expect(context.plan.output_construction != null);
+        if (std.mem.endsWith(u8, path, "g6-2-scalar-list-producer.do")) {
+            try std.testing.expectEqual(state_ir.AssetKind.list_backing, lifecycle.assets[0].kind);
+        }
+
+        const wat = try emitter.emit_producer_wat(std.testing.allocator, &context.plan);
+        defer std.testing.allocator.free(wat);
+        try std.testing.expectEqual(@as(usize, 1), count_text(wat, "(func $validate-payload"));
+        try std.testing.expectEqual(@as(usize, 1), count_text(wat, "(func $release-payload"));
+        try std.testing.expect(std.mem.indexOf(u8, wat, "[producer-complete-write-transfer]") != null);
+        try std.testing.expect(std.mem.indexOf(u8, wat, "[producer-pre-transfer-reverse-cleanup]") != null);
+        if (std.mem.endsWith(u8, path, "g6-2-batched-list-resource-producer.do")) {
+            try std.testing.expect(std.mem.indexOf(u8, wat, "[producer-complete-write-transfer] groups=2") != null);
+            try std.testing.expectEqual(@as(usize, 2), count_text(wat, "call $make-record"));
+            try std.testing.expect(std.mem.indexOf(u8, wat, "i32.load offset=44") != null);
+            try std.testing.expect(std.mem.indexOf(u8, wat, "[producer-batched-plan-layout] pointer=64 length=68 stride=4 ticket-offset=0 capacity=1 batches=2 lengths=2,1") != null);
+        }
+    }
+}
+
+test "generic producer emitter closes the stream after a failed write" {
+    var context = try GenericProducerContext.init("examples/p3-runtime/g6-2-batched-list-resource-producer.do");
+    defer context.deinit();
+
+    const wat = try emitter.emit_producer_wat(std.testing.allocator, &context.plan);
+    defer std.testing.allocator.free(wat);
+
+    try std.testing.expect(std.mem.indexOf(u8, wat, "(func $write-failure-or-close") != null);
+    const write_record = std.mem.indexOf(u8, wat, "(func $write-record") orelse return error.TestUnexpectedResult;
+    const write_end = std.mem.indexOfPos(u8, wat, write_record, "\n  )") orelse return error.TestUnexpectedResult;
+    const write_body = wat[write_record..write_end];
+    const failure_status = std.mem.lastIndexOf(u8, write_body, "i32.shr_u") orelse return error.TestUnexpectedResult;
+    try std.testing.expect(std.mem.indexOfPos(u8, write_body, failure_status, "call $write-failure-or-close") != null);
+    try std.testing.expect(std.mem.indexOfPos(u8, write_body, failure_status, "call $write-next-or-close") == null);
+}
+
+test "generic producer emitter renders descriptor cancellation phases" {
+    const fixtures = [_]struct {
+        path: []const u8,
+        before_write_modes: []const []const u8,
+        after_write_modes: []const []const u8,
+        cancelled_result: []const u8,
+    }{
+        .{
+            .path = "examples/p3-runtime/g6-2-batched-list-resource-producer.do",
+            .before_write_modes = &.{"i32.const 4"},
+            .after_write_modes = &.{"i32.const 5"},
+            .cancelled_result = "i32.const 1",
+        },
+        .{
+            .path = "examples/p3-runtime/g6-2-owned-record-list-producer.do",
+            .before_write_modes = &.{ "i32.const 3", "i32.const 5" },
+            .after_write_modes = &.{ "i32.const 4", "i32.const 6" },
+            .cancelled_result = "i32.const 1",
+        },
+        .{
+            .path = "examples/p3-runtime/g6-2-scalar-list-producer.do",
+            .before_write_modes = &.{"i32.const 13"},
+            .after_write_modes = &.{},
+            .cancelled_result = "i32.const 0",
+        },
+    };
+
+    for (fixtures) |fixture| {
+        var context = try GenericProducerContext.init(fixture.path);
+        defer context.deinit();
+
+        const wat = try emitter.emit_producer_wat(std.testing.allocator, &context.plan);
+        defer std.testing.allocator.free(wat);
+
+        const before_start = std.mem.indexOf(u8, wat, "(func $cancels-before-write") orelse return error.TestUnexpectedResult;
+        const before_end = std.mem.indexOfPos(u8, wat, before_start, "\n  )") orelse return error.TestUnexpectedResult;
+        const before_body = wat[before_start..before_end];
+        for (fixture.before_write_modes) |mode| try std.testing.expect(std.mem.indexOf(u8, before_body, mode) != null);
+        try std.testing.expectEqual(
+            @max(@as(usize, 1), fixture.before_write_modes.len),
+            count_text(before_body, "i32.const "),
+        );
+
+        const after_start = std.mem.indexOf(u8, wat, "(func $cancels-after-write") orelse return error.TestUnexpectedResult;
+        const after_end = std.mem.indexOfPos(u8, wat, after_start, "\n  )") orelse return error.TestUnexpectedResult;
+        const after_body = wat[after_start..after_end];
+        for (fixture.after_write_modes) |mode| try std.testing.expect(std.mem.indexOf(u8, after_body, mode) != null);
+        try std.testing.expectEqual(
+            @max(@as(usize, 1), fixture.after_write_modes.len),
+            count_text(after_body, "i32.const "),
+        );
+        const cancel_start = std.mem.indexOf(u8, wat, "(func $finish-cancelled") orelse return error.TestUnexpectedResult;
+        const cancel_end = std.mem.indexOfPos(u8, wat, cancel_start, "\n  )") orelse return error.TestUnexpectedResult;
+        try std.testing.expect(std.mem.indexOf(u8, wat[cancel_start..cancel_end], fixture.cancelled_result) != null);
+    }
+}
+
+test "generic producer emitter rejects invalid mode before constructing payload" {
+    var context = try GenericProducerContext.init("examples/p3-runtime/g6-2-owned-record-producer.do");
+    defer context.deinit();
+
+    const wat = try emitter.emit_producer_wat(std.testing.allocator, &context.plan);
+    defer std.testing.allocator.free(wat);
+    const guard = std.mem.indexOf(u8, wat,
+        \\(local.get $mode)
+        \\    (i32.const 255)
+        \\    (i32.eq)
+        \\    if
+        \\      (i32.const -1)
+        \\      return
+        \\    end
+    );
+    const construct = std.mem.indexOf(u8, wat, "call $construct-payload");
+    try std.testing.expect(guard != null);
+    try std.testing.expect(construct != null);
+    try std.testing.expect(guard.? < construct.?);
+}
+
+test "generic producer emitter keeps parameter seeds out of write index frame slot" {
+    var context = try GenericProducerContext.init("examples/p3-runtime/g6-2-owned-record-pair-parameterized-producer.do");
+    defer context.deinit();
+
+    const wat = try emitter.emit_producer_wat(std.testing.allocator, &context.plan);
+    defer std.testing.allocator.free(wat);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "(local.get $entry-1)\n    i32.store offset=44") == null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "(local.get $entry-2)\n    i32.store offset=48") == null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "(local.get $input-1)\n    call $producer-source") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "(local.get $input-2)\n    call $producer-source") != null);
+}
+
+test "generic producer emitter uses nested record construction literal" {
+    var context = try GenericProducerContext.init("examples/p3-runtime/g6-2-owned-record-nested-producer.do");
+    defer context.deinit();
+
+    const wat = try emitter.emit_producer_wat(std.testing.allocator, &context.plan);
+    defer std.testing.allocator.free(wat);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "(i32.const 111)\n    call $producer-source") != null);
+}
+
+test "generic producer emitter applies descriptor sink error overrides" {
+    var context = try GenericProducerContext.init("examples/p3-runtime/g6-2-owned-record-mixed-producer.do");
+    defer context.deinit();
+
+    const wat = try emitter.emit_producer_wat(std.testing.allocator, &context.plan);
+    defer std.testing.allocator.free(wat);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "(func $mode-error-code (param $mode i32) (result i32)\n    (local.get $mode)\n    (i32.const 2)\n    (i32.eq)\n    if (result i32)\n      (i32.const 0)") != null);
+}
+
+test "generic producer emitter preserves canonical marker multiplicity" {
+    var context = try GenericProducerContext.init("examples/p3-runtime/g6-2-owned-record-producer.do");
+    defer context.deinit();
+
+    const wat = try emitter.emit_producer_wat(std.testing.allocator, &context.plan);
+    defer std.testing.allocator.free(wat);
+
+    try std.testing.expect(std.mem.indexOf(u8, wat, ";; [producer-record-ticket-offset] 0") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, ";; [producer-ticket-seed] 111") != null);
+    try std.testing.expectEqual(@as(usize, 2), count_text(wat, ";; [producer-record-transfer]"));
+}
+
+test "generic producer emitter rejects source result type drift in output construction" {
+    var context = try GenericProducerContext.init("src/build/test/check/804_recursive_producer_option_resource.do");
+    defer context.deinit();
+
+    context.plan.source_result_type = "u32|nil";
+    try std.testing.expectError(
+        error.InvalidProducerPlan,
+        emitter.emit_producer_wat(std.testing.allocator, &context.plan),
+    );
+}
+
+test "generic producer emitter rejects malformed contract before WAT" {
+    var context = try GenericProducerContext.init("examples/p3-runtime/g6-2-owned-record-producer.do");
+    defer context.deinit();
+
+    var bad_leaf = context.plan.contract.ownership.leaves[0];
+    bad_leaf.path = &.{"wrong"};
+    const bad_leaves = [_]producer_contract.OwnershipLeaf{bad_leaf};
+    context.plan.contract.ownership.leaves = &bad_leaves;
+    try std.testing.expectError(
+        error.InvalidProducerPlan,
+        emitter.emit_producer_wat(std.testing.allocator, &context.plan),
+    );
+}
+
+test "generic producer WIT emitter uses owned registered identity" {
+    var context = try GenericProducerContext.init("src/build/test/check/804_recursive_producer_option_resource.do");
+    defer context.deinit();
+
+    try std.testing.expectEqualStrings("Result<nil,error-code>", context.plan.sink_result_type);
+    const wit = try emitter.emit_producer_component_wit(std.testing.allocator, &context.plan);
+    defer std.testing.allocator.free(wit);
+    try std.testing.expect(std.mem.indexOf(u8, wit, context.plan.wit.package) != null);
+    try std.testing.expect(std.mem.indexOf(u8, wit, context.plan.wit.world) != null);
+    try std.testing.expect(std.mem.indexOf(u8, wit, context.plan.wit.interface) != null);
+    try std.testing.expect(std.mem.indexOf(u8, wit, context.plan.wit.operation) != null);
+    try std.testing.expect(std.mem.indexOf(u8, wit, context.plan.wit.parameter) != null);
+    try std.testing.expect(std.mem.indexOf(u8, wit, "make-ticket: func(seed: u32) -> option<own<ticket>>;") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wit, "stream<option<own<ticket>>>") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wit, "enum error-code { io, pipe, invalid-mode }") != null);
+}
+
+test "generic producer WIT emitter preserves canonical singleton root record formatting" {
+    var context = try GenericProducerContext.init("examples/p3-runtime/g6-2-owned-record-producer.do");
+    defer context.deinit();
+
+    const wit = try emitter.emit_producer_component_wit(std.testing.allocator, &context.plan);
+    defer std.testing.allocator.free(wit);
+    try std.testing.expect(std.mem.indexOf(u8, wit, "record resource-entry { ticket: own<ticket> }") != null);
+}
+
+test "generic producer WIT emitter preserves parameterized source and entry signatures" {
+    var context = try GenericProducerContext.init("examples/p3-runtime/g6-2-owned-record-pair-parameterized-producer.do");
+    defer context.deinit();
+
+    const wit = try emitter.emit_producer_component_wit(std.testing.allocator, &context.plan);
+    defer std.testing.allocator.free(wit);
+    try std.testing.expect(std.mem.indexOf(u8, wit, "make-ticket: func(seed: u32) -> own<ticket>;") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wit, "    right-seed: u32\n  ) -> result<_, error-code>;") != null);
+}
+
+test "generic producer WIT emitter uses source declaration arity for composite results" {
+    var context = try GenericProducerContext.init("examples/p3-runtime/g6-2-owned-record-list-producer.do");
+    defer context.deinit();
+
+    const wit = try emitter.emit_producer_component_wit(std.testing.allocator, &context.plan);
+    defer std.testing.allocator.free(wit);
+    try std.testing.expect(std.mem.indexOf(u8, wit, "make-entry: func(seed: u32) -> list-entry;") != null);
+}
+
+test "generic producer WIT emitter keeps nested singleton record declarations multiline" {
+    var context = try GenericProducerContext.init("examples/p3-runtime/g6-2-owned-record-nested-producer.do");
+    defer context.deinit();
+
+    const wit = try emitter.emit_producer_component_wit(std.testing.allocator, &context.plan);
+    defer std.testing.allocator.free(wit);
+    try std.testing.expect(std.mem.indexOf(u8, wit, "record outer {\n    inner: inner,\n  }") != null);
+}
+
+test "generic producer WIT emitter renders identifiers without output construction" {
+    var context = try GenericProducerContext.init("examples/p3-runtime/g6-2-owned-record-triple-producer.do");
+    defer context.deinit();
+
+    context.plan.output_construction = null;
+    const wit = try emitter.emit_producer_component_wit(std.testing.allocator, &context.plan);
+    defer std.testing.allocator.free(wit);
+    try std.testing.expect(std.mem.indexOf(u8, wit, "left-seed: u32") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wit, "middle-seed: u32") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wit, "right-seed: u32") != null);
+}
+
 test "producer shared emitter has no route template ownership" {
     try std.testing.expect(std.mem.indexOf(u8, emitter_source, "owned_record_stream_producer_template.wat") == null);
     try std.testing.expect(std.mem.indexOf(u8, emitter_source, "@embedFile") == null);
@@ -183,7 +494,8 @@ test "shared contract emitter accepts direct route facts" {
 test "producer shared emitter rejects variant ownership guard" {
     var context = try PlanContext.init();
     defer context.deinit();
-    var fixture = try OptionResourceFixture.init(std.testing.allocator);
+    const schema_hash = context.plan.contract.descriptor_hash orelse return error.TestUnexpectedResult;
+    var fixture = try OptionResourceFixture.init(std.testing.allocator, schema_hash);
     defer fixture.deinit();
     var input = contract_input(context.plan);
     input.contract = fixture.with_contract(input.contract);
@@ -455,7 +767,12 @@ test "producer shared emitter pilot adapter rejects mutated measured plan facts"
     try std.testing.expectError(error.InvalidAdmission, producer.emit_component_wat_pilot(std.testing.allocator, changed));
 
     changed = plan;
-    changed.contract.producer_core_params = &.{"i32"};
+    var mode_input = switch (changed.contract.input) {
+        .runtime_mode => |policy| policy,
+        else => return error.TestUnexpectedResult,
+    };
+    mode_input.parameter = "other";
+    changed.contract.input = .{ .runtime_mode = mode_input };
     try std.testing.expectError(error.InvalidAdmission, producer.emit_component_wat_pilot(std.testing.allocator, changed));
 
     changed = plan;

@@ -81,7 +81,7 @@ pub const BatchedListResourceProducerPlan = struct {
             lengths[0] != 2 or
             lengths[1] != 1) return error.UnsupportedP3BatchedListResourceProducer;
 
-        const contract = producer_contract.producer_contract_from_descriptor(descriptor) catch
+        const contract = producer_contract.producer_contract_from_legacy_descriptor(descriptor) catch
             return error.UnsupportedP3BatchedListResourceProducer;
         return .{
             .descriptor = descriptor,
@@ -158,8 +158,10 @@ pub fn emit_component_wat_for_tokens(allocator: std.mem.Allocator, tokens: []con
 pub fn emit_component_wit(allocator: std.mem.Allocator, plan: BatchedListResourceProducerPlan) ![]u8 {
     try validate_internal_plans(allocator, plan);
     if (!std.mem.eql(u8, plan.descriptor.wit.world, "batched-list-producer")) return error.UnsupportedP3BatchedListResourceProducer;
-    return generated_text.alloc_block(allocator, 0,
-                \\package do:g6-2-batched-list-producer@0.1.0;
+    return generated_text.alloc_block(
+        allocator,
+        0,
+        \\package do:g6-2-batched-list-producer@0.1.0;
         \\
         \\interface types {
         \\  enum error-code { io, pipe, invalid-mode }
@@ -494,7 +496,11 @@ test "batched list producer plan accepts the exact fixed Do source" {
     try std.testing.expectEqual(@as(u32, 1), plan.producer.batch_lengths.?[1]);
     try std.testing.expectEqualStrings(plan.descriptor.locator, plan.contract.descriptor_id);
     try std.testing.expectEqual(@as(usize, 1), plan.contract.ownership.leaves.len);
-    try std.testing.expectEqual(@as(u32, 2), plan.contract.batch_count.?);
+    const input_policy = switch (plan.contract.input) {
+        .batch => |policy| policy,
+        else => return error.TestUnexpectedResult,
+    };
+    try std.testing.expectEqualSlices(u32, &.{ 2, 1 }, input_policy.lengths);
 
     const wat = try emit_component_wat(std.testing.allocator, plan);
     defer std.testing.allocator.free(wat);

@@ -5,7 +5,7 @@ Deep {
     .ticket Ticket
 }
 Inner {
-    .ticket Ticket
+    .deep Deep
 }
 Outer {
     .inner Inner

@@ -124,7 +124,7 @@ pub const OwnedRecordStreamProducerPlan = struct {
             shape.producer.batch_count != null or
             shape.producer.batch_lengths != null) return error.UnsupportedP3OwnedRecordStreamProducer;
 
-        const contract = producer_contract.producer_contract_from_descriptor(descriptor) catch
+        const contract = producer_contract.producer_contract_from_legacy_descriptor(descriptor) catch
             return error.UnsupportedP3OwnedRecordStreamProducer;
         return .{
             .descriptor = descriptor,
@@ -333,18 +333,44 @@ fn contract_equal(left: producer_contract.ProducerContract, right: producer_cont
         left.sink.capacity != right.sink.capacity or !std.mem.eql(u8, left.sink.read_import, right.sink.read_import) or
         !std.mem.eql(u8, left.sink.write_import, right.sink.write_import) or !std.mem.eql(u8, left.sink.drop_import, right.sink.drop_import) or
         !payload_equal(left.payload, right.payload) or !ownership_equal(left.ownership, right.ownership) or
-        !terminal_equal(left.terminal, right.terminal) or !same_optional(left.runtime_count_param, right.runtime_count_param) or
-        left.runtime_max != right.runtime_max or !same_optional(left.runtime_mode_param, right.runtime_mode_param) or
-        left.batch_count != right.batch_count or !same_u32_slice(left.batch_lengths, right.batch_lengths) or
-        left.list_allocations.len != right.list_allocations.len or !same_string_list(left.producer_core_params, right.producer_core_params) or
-        !same_string_list(left.producer_core_results, right.producer_core_results) or !same_optional(left.left_seed_param, right.left_seed_param) or
-        !same_optional(left.right_seed_param, right.right_seed_param)) return false;
+        !terminal_equal(left.terminal, right.terminal) or !input_policy_equal(left.input, right.input) or
+        left.list_allocations.len != right.list_allocations.len) return false;
     for (left.list_allocations, right.list_allocations) |a, b| {
         if (!same_string_list(a.path, b.path) or !std.mem.eql(u8, a.element_core_type, b.element_core_type) or
             a.pointer_offset != b.pointer_offset or a.length_offset != b.length_offset or a.element_stride != b.element_stride or
             a.max_items != b.max_items or !std.mem.eql(u8, a.release_import, b.release_import)) return false;
     }
     return true;
+}
+
+fn input_policy_equal(left: producer_contract.ProducerInputPolicy, right: producer_contract.ProducerInputPolicy) bool {
+    return switch (left) {
+        .none => switch (right) {
+            .none => true,
+            else => false,
+        },
+        .runtime_count => |a| switch (right) {
+            .runtime_count => |b| std.mem.eql(u8, a.parameter, b.parameter) and a.maximum == b.maximum,
+            else => false,
+        },
+        .runtime_mode => |a| switch (right) {
+            .runtime_mode => |b| std.mem.eql(u8, a.parameter, b.parameter),
+            else => false,
+        },
+        .batch => |a| switch (right) {
+            .batch => |b| std.mem.eql(u8, a.mode_parameter, b.mode_parameter) and
+                same_u32_slice(a.lengths, b.lengths),
+            else => false,
+        },
+        .parameterized_pair => |a| switch (right) {
+            .parameterized_pair => |b| std.mem.eql(u8, a.mode_parameter, b.mode_parameter) and
+                std.mem.eql(u8, a.left_seed_parameter, b.left_seed_parameter) and
+                std.mem.eql(u8, a.right_seed_parameter, b.right_seed_parameter) and
+                same_string_list(a.producer_core_params, b.producer_core_params) and
+                same_string_list(a.producer_core_results, b.producer_core_results),
+            else => false,
+        },
+    };
 }
 
 fn payload_equal(left: producer_contract.PayloadLayout, right: producer_contract.PayloadLayout) bool {

@@ -38,9 +38,9 @@ pub const OwnedRecordNestedStreamProducerPlan = struct {
         const source = find_host_binding(tokens, .source) orelse return error.UnsupportedP3OwnedRecordNestedStreamProducer;
         const sink = find_host_binding(tokens, .sink) orelse return error.UnsupportedP3OwnedRecordNestedStreamProducer;
         if (count_host_bindings(tokens) != 2 or
-        !std.mem.eql(u8, source.name, "make_ticket") or
-        !std.mem.eql(u8, sink.name, "consume") or
-        !std.mem.eql(u8, source.locator, "do:g6-2-owned-record-nested-producer/source@0.1.0") or
+            !std.mem.eql(u8, source.name, "make_ticket") or
+            !std.mem.eql(u8, sink.name, "consume") or
+            !std.mem.eql(u8, source.locator, "do:g6-2-owned-record-nested-producer/source@0.1.0") or
             !std.mem.eql(u8, source.member, "make-ticket") or
             !source_signature_is_exact(tokens, source.signature_open) or
             !std.mem.eql(u8, sink.locator, descriptor.locator) or
@@ -82,7 +82,7 @@ pub const OwnedRecordNestedStreamProducerPlan = struct {
             shape.producer.batch_count != null or
             shape.producer.batch_lengths != null) return error.UnsupportedP3OwnedRecordNestedStreamProducer;
 
-        const contract = producer_contract.producer_contract_from_descriptor(descriptor) catch
+        const contract = producer_contract.producer_contract_from_legacy_descriptor(descriptor) catch
             return error.UnsupportedP3OwnedRecordNestedStreamProducer;
         return .{
             .descriptor = descriptor,
@@ -214,13 +214,13 @@ fn validate_internal_plans(allocator: std.mem.Allocator, plan: OwnedRecordNested
         shape.producer.stream_capacity != plan.producer.stream_capacity or
         !std.mem.eql(u8, shape.producer.terminal, plan.producer.terminal) or
         !std.mem.eql(u8, shape.producer.runtime_mode_param.?, plan.producer.runtime_mode_param.?) or
-        !valid_named_stream_operation(shape.stream.new, "[stream-new-0]consume-via-stream", &.{}, &.{ "i64" }) or
-        !valid_named_stream_operation(shape.stream.cancel_read, "[stream-cancel-read-0]consume-via-stream", &.{ "i32" }, &.{ "i32" }) or
-        !valid_named_stream_operation(shape.stream.cancel_write, "[stream-cancel-write-0]consume-via-stream", &.{ "i32" }, &.{ "i32" }) or
-        !valid_named_stream_operation(shape.stream.drop_readable, "[stream-drop-readable-0]consume-via-stream", &.{ "i32" }, &.{}) or
-        !valid_named_stream_operation(shape.stream.drop_writable, "[stream-drop-writable-0]consume-via-stream", &.{ "i32" }, &.{}) or
-        !valid_named_stream_operation(shape.stream.read, "[async-lower][stream-read-0]consume-via-stream", &.{ "i32", "i32", "i32" }, &.{ "i32" }) or
-        !valid_named_stream_operation(shape.stream.write, "[async-lower][stream-write-0]consume-via-stream", &.{ "i32", "i32", "i32" }, &.{ "i32" }))
+        !valid_named_stream_operation(shape.stream.new, "[stream-new-0]consume-via-stream", &.{}, &.{"i64"}) or
+        !valid_named_stream_operation(shape.stream.cancel_read, "[stream-cancel-read-0]consume-via-stream", &.{"i32"}, &.{"i32"}) or
+        !valid_named_stream_operation(shape.stream.cancel_write, "[stream-cancel-write-0]consume-via-stream", &.{"i32"}, &.{"i32"}) or
+        !valid_named_stream_operation(shape.stream.drop_readable, "[stream-drop-readable-0]consume-via-stream", &.{"i32"}, &.{}) or
+        !valid_named_stream_operation(shape.stream.drop_writable, "[stream-drop-writable-0]consume-via-stream", &.{"i32"}, &.{}) or
+        !valid_named_stream_operation(shape.stream.read, "[async-lower][stream-read-0]consume-via-stream", &.{ "i32", "i32", "i32" }, &.{"i32"}) or
+        !valid_named_stream_operation(shape.stream.write, "[async-lower][stream-write-0]consume-via-stream", &.{ "i32", "i32", "i32" }, &.{"i32"}))
         return error.UnsupportedP3OwnedRecordNestedStreamProducer;
 
     var ticket = wit_abi_types.AbiType.resource(allocator, "ticket", .own) catch

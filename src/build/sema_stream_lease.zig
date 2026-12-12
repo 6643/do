@@ -803,6 +803,7 @@ test "producer lease transfer requires a complete write commit" {
         .payload = .{ .scalar = .{ .core_type = "i32", .byte_size = 4, .alignment = 4 } },
         .ownership = .{ .leaves = &leaves, .parents = &.{} },
         .terminal = .{ .close_action = "close", .abort_action = null, .cancel_action = "cancel", .cleanup_order = &.{ .resource, .stream, .future, .waitable, .frame } },
+        .input = .{ .none = {} },
     };
     var env = try ProducerLeaseEnv.init(std.testing.allocator, value);
     defer env.deinit(std.testing.allocator);
@@ -863,8 +864,12 @@ test "variant guarded producer lease reserves one state slot" {
             .write_import = "[async-lower][stream-write-0]consume-via-stream",
             .drop_import = "[stream-drop-writable-0]consume-via-stream",
         },
-        .payload = .measured,
-        .measured_payload = .{ .source_type = &payload.source_type, .value_plan = &plan },
+        .payload = .{ .measured = .{
+            .source_type = &payload.source_type,
+            .measured = payload.measured,
+            .value_plan = &plan,
+            .list_allocations = &.{},
+        } },
         .ownership = .{ .leaves = &leaves, .parents = &.{} },
         .terminal = .{
             .close_action = "task-return",
@@ -872,6 +877,7 @@ test "variant guarded producer lease reserves one state slot" {
             .cancel_action = "[stream-cancel-write-0]consume-via-stream",
             .cleanup_order = &.{ .resource, .list, .stream, .future, .subtask, .waitable, .frame },
         },
+        .input = .{ .none = {} },
     };
 
     var lease = try ProducerLeaseEnv.init(std.testing.allocator, value);
@@ -904,6 +910,7 @@ test "producer lease cancellation and finalization are exactly once" {
         .payload = .{ .scalar = .{ .core_type = "i32", .byte_size = 4, .alignment = 4 } },
         .ownership = .{ .leaves = &.{}, .parents = &.{} },
         .terminal = .{ .close_action = "close", .abort_action = null, .cancel_action = "cancel", .cleanup_order = &.{ .stream, .future, .waitable, .frame } },
+        .input = .{ .none = {} },
     };
     var env = try ProducerLeaseEnv.init(std.testing.allocator, value);
     defer env.deinit(std.testing.allocator);
@@ -924,6 +931,7 @@ fn test_producer_contract() producer_contract.ProducerContract {
         .payload = .{ .scalar = .{ .core_type = "i32", .byte_size = 4, .alignment = 4 } },
         .ownership = .{ .leaves = &.{}, .parents = &.{} },
         .terminal = .{ .close_action = "close", .abort_action = null, .cancel_action = "cancel", .cleanup_order = &.{ .stream, .future, .waitable, .frame } },
+        .input = .{ .none = {} },
     };
 }
 

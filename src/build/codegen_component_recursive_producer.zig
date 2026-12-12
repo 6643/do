@@ -3,6 +3,8 @@ const lexer = @import("lexer.zig");
 const sema_tokens = @import("sema_tokens.zig");
 const p3_async_manifest = @import("p3_async_manifest.zig");
 const producer_contract = @import("codegen_component_producer_contract.zig");
+const producer_payload_plan = @import("codegen_component_producer_payload_plan.zig");
+const measured_node_clone = @import("codegen_component_measured_node_clone.zig");
 const producer_expression = @import("codegen_component_producer_expression.zig");
 const marshal_types = @import("codegen_component_marshal_types.zig");
 const value_plan = @import("codegen_component_value_plan.zig");
@@ -45,6 +47,7 @@ pub const RecursiveProducerPlan = struct {
     measured: marshal_types.MeasuredNode,
     value_plan: value_plan.ValuePlan,
     ownership: producer_contract.OwnershipTransferPlan,
+    contract: producer_contract.ProducerContract,
 
     pub fn deinit(self: *RecursiveProducerPlan) void {
         self.value_plan.deinit();
@@ -144,7 +147,7 @@ pub fn analyze(
         else => return error.UnsupportedP3RecursiveProducer,
     };
     errdefer source_type.deinit();
-    const measured = try clone_measured_node(arena_allocator, recursive_payload.measured);
+    const measured = try measured_node_clone.clone_into_arena(arena_allocator, recursive_payload.measured);
     const member = try std.fmt.allocPrint(arena_allocator, "source.{s}", .{source.member});
     var source_value_plan = value_plan.build(arena_allocator, .{
         .package = descriptor.wit.package,
@@ -160,13 +163,31 @@ pub fn analyze(
 
     if (!source_core_signature_matches(shape.producer, source_value_plan.canonical_words))
         return error.UnsupportedP3RecursiveProducer;
-    const ownership = try build_ownership(arena_allocator, &source_type, &source_value_plan, recursive_payload.resource_actions);
-    _ = producer_contract.measured_stream_contract(
+    const source_type_storage = try arena_allocator.create(wit_abi_types.AbiType);
+    source_type_storage.* = source_type;
+    const value_plan_storage = try arena_allocator.create(value_plan.ValuePlan);
+    value_plan_storage.* = source_value_plan;
+    const normalized = producer_payload_plan.normalize(arena_allocator, .{
+        .descriptor_identity = value_plan_storage.descriptor,
+        .source_type = source_type_storage,
+        .measured = measured,
+        .value_plan = value_plan_storage,
+        .resource_actions = recursive_payload.resource_actions,
+        .allocation_limits = &.{},
+    }) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return error.UnsupportedP3RecursiveProducer,
+    };
+    const ownership = normalized.ownership;
+    const producer = producer_contract.measured_stream_contract(
         descriptor,
         shape,
-        .{ .source_type = &source_type, .value_plan = &source_value_plan },
+        normalized.payload,
         ownership,
-    ) catch return error.UnsupportedP3RecursiveProducer;
+    ) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return error.UnsupportedP3RecursiveProducer,
+    };
 
     return .{
         .arena = arena,
@@ -178,105 +199,8 @@ pub fn analyze(
         .measured = measured,
         .value_plan = source_value_plan,
         .ownership = ownership,
+        .contract = producer,
     };
-}
-
-fn build_ownership(
-    allocator: std.mem.Allocator,
-    source: *const wit_abi_types.AbiType,
-    plan: *const value_plan.ValuePlan,
-    actions: []const p3_async_manifest.RecursivePayloadResourceAction,
-) (ProducerError || std.mem.Allocator.Error)!producer_contract.OwnershipTransferPlan {
-    if (actions.len != plan.resources.len or actions.len > 256) return error.UnsupportedP3RecursiveProducer;
-    const leaves = try allocator.alloc(producer_contract.OwnershipLeaf, plan.resources.len);
-    for (plan.resources, leaves, 0..) |resource, *leaf, index| {
-        if (resource.mode != .own) return error.UnsupportedP3RecursiveProducer;
-        var current = source;
-        const path = try allocator.alloc([]const u8, resource.path.len);
-        var variant_guards: std.ArrayList(producer_contract.VariantOwnershipGuard) = .empty;
-        defer variant_guards.deinit(allocator);
-        for (resource.path, path, 0..) |step, *name, path_index| {
-            switch (current.kind()) {
-                .record => {
-                    const field = current.record_field_at(step) orelse return error.UnsupportedP3RecursiveProducer;
-                    name.* = field.name;
-                    current = field.value;
-                },
-                .tuple => {
-                    name.* = try std.fmt.allocPrint(allocator, "{d}", .{step});
-                    current = current.tuple_element_at(step) orelse return error.UnsupportedP3RecursiveProducer;
-                },
-                .list => {
-                    name.* = "element";
-                    current = current.list_element() orelse return error.UnsupportedP3RecursiveProducer;
-                },
-                .map => {
-                    name.* = if (step == 0) "key" else "value";
-                    current = (if (step == 0) current.map_key() else current.map_value()) orelse return error.UnsupportedP3RecursiveProducer;
-                },
-                .option, .result, .variant => {
-                    const source_case = source_variant_case_at(current, step) orelse return error.UnsupportedP3RecursiveProducer;
-                    const payload = source_case.payload orelse return error.UnsupportedP3RecursiveProducer;
-                    name.* = source_case.name;
-                    try variant_guards.append(allocator, .{
-                        .variant_path = path[0..path_index],
-                        .case_name = source_case.name,
-                        .tag = source_case.tag,
-                    });
-                    current = payload;
-                },
-                else => return error.UnsupportedP3RecursiveProducer,
-            }
-        }
-        const drop = try std.fmt.allocPrint(allocator, "[resource-drop]{s}", .{resource.type_name});
-        for (actions) |action| {
-            if (std.mem.eql(u8, resource.type_name, action.resource) and std.mem.eql(u8, drop, action.drop_import) and
-                string_path_eql(path, action.path)) break;
-        } else return error.UnsupportedP3RecursiveProducer;
-        leaf.* = .{
-            .path = path,
-            .resource = resource.type_name,
-            .handle_offset = plan.nodes[resource.node_index].offset,
-            .drop_import = drop,
-            .bit = @intCast(index),
-            .variant_guards = try variant_guards.toOwnedSlice(allocator),
-        };
-    }
-    return .{ .leaves = leaves, .parents = &.{} };
-}
-
-const SourceVariantCase = struct {
-    name: []const u8,
-    tag: u32,
-    payload: ?*const wit_abi_types.AbiType,
-};
-
-fn source_variant_case_at(source: *const wit_abi_types.AbiType, index: u32) ?SourceVariantCase {
-    return switch (source.kind()) {
-        .option => if (index == 0)
-            .{ .name = "none", .tag = 0, .payload = null }
-        else if (index == 1)
-            .{ .name = "some", .tag = 1, .payload = source.option_value() }
-        else
-            null,
-        .result => if (index == 0)
-            .{ .name = "ok", .tag = 0, .payload = source.result_ok() }
-        else if (index == 1)
-            .{ .name = "err", .tag = 1, .payload = source.result_err() }
-        else
-            null,
-        .variant => blk: {
-            const case = source.variant_case_at(@intCast(index)) orelse break :blk null;
-            break :blk .{ .name = case.name, .tag = case.tag, .payload = case.payload };
-        },
-        else => null,
-    };
-}
-
-fn string_path_eql(left: []const []const u8, right: []const []const u8) bool {
-    if (left.len != right.len) return false;
-    for (left, right) |a, b| if (!std.mem.eql(u8, a, b)) return false;
-    return true;
 }
 
 fn source_core_signature_matches(producer: p3_async_manifest.ProducerCanonical, words: []const wit_abi_layout.CoreWord) bool {
@@ -578,129 +502,6 @@ fn matches_interface(module: []const u8, package: []const u8, version: usize, in
         std.mem.startsWith(u8, module, package[0..version]) and
         std.mem.eql(u8, module[version .. version + interface.len], interface) and
         std.mem.eql(u8, module[version + interface.len ..], package[version..]);
-}
-
-fn clone_measured_node(allocator: std.mem.Allocator, source: marshal_types.MeasuredNode) !marshal_types.MeasuredNode {
-    const children = try allocator.alloc(marshal_types.MeasuredNode, source.children.len);
-    for (source.children, children) |child, *target| target.* = try clone_measured_node(allocator, child);
-    return .{
-        .layout = try clone_measured_layout(allocator, source.layout),
-        .children = children,
-        .slot_indirect = try clone_indirect(allocator, source.slot_indirect),
-    };
-}
-
-fn clone_measured_layout(allocator: std.mem.Allocator, source: marshal_types.MeasuredLayout) !marshal_types.MeasuredLayout {
-    return switch (source) {
-        .scalar => |measurement| .{ .scalar = measurement },
-        .text => |measurement| .{ .text = measurement },
-        .list => |measurement| .{ .list = .{
-            .pointer_offset = measurement.pointer_offset,
-            .length_offset = measurement.length_offset,
-            .element_byte_size = measurement.element_byte_size,
-            .element_stride = measurement.element_stride,
-            .element_alignment = measurement.element_alignment,
-            .ticket_offset = measurement.ticket_offset,
-            .capacity = measurement.capacity,
-            .accepted_lengths = try allocator.dupe(u32, measurement.accepted_lengths),
-            .allocation = measurement.allocation,
-            .free = measurement.free,
-        } },
-        .byte_list => |measurement| .{ .byte_list = .{
-            .pointer_offset = measurement.pointer_offset,
-            .length_offset = measurement.length_offset,
-            .element_byte_size = measurement.element_byte_size,
-            .element_stride = measurement.element_stride,
-            .element_alignment = measurement.element_alignment,
-            .capacity = measurement.capacity,
-            .accepted_lengths = try allocator.dupe(u32, measurement.accepted_lengths),
-            .allocation = measurement.allocation,
-            .free = measurement.free,
-        } },
-        .map => |measurement| .{ .map = .{
-            .pointer_offset = measurement.pointer_offset,
-            .length_offset = measurement.length_offset,
-            .element_byte_size = measurement.element_byte_size,
-            .element_stride = measurement.element_stride,
-            .element_alignment = measurement.element_alignment,
-            .key = .{
-                .offset = measurement.key.offset,
-                .byte_size = measurement.key.byte_size,
-                .alignment = measurement.key.alignment,
-                .indirect = try clone_indirect(allocator, measurement.key.indirect),
-            },
-            .value = .{
-                .offset = measurement.value.offset,
-                .byte_size = measurement.value.byte_size,
-                .alignment = measurement.value.alignment,
-                .indirect = try clone_indirect(allocator, measurement.value.indirect),
-            },
-            .capacity = measurement.capacity,
-            .accepted_lengths = try allocator.dupe(u32, measurement.accepted_lengths),
-            .allocation = measurement.allocation,
-            .free = measurement.free,
-        } },
-        .record => |measurement| blk: {
-            const fields = try allocator.alloc(wit_abi_layout.FieldMeasurement, measurement.fields.len);
-            for (measurement.fields, fields) |field, *target| target.* = .{
-                .name = try allocator.dupe(u8, field.name),
-                .offset = field.offset,
-                .byte_size = field.byte_size,
-                .alignment = field.alignment,
-                .indirect = try clone_indirect(allocator, field.indirect),
-            };
-            break :blk .{ .record = .{
-                .byte_size = measurement.byte_size,
-                .alignment = measurement.alignment,
-                .fields = fields,
-                .indirect = try clone_indirect(allocator, measurement.indirect),
-            } };
-        },
-        .tuple => |measurement| blk: {
-            const fields = try allocator.alloc(wit_abi_layout.TupleFieldMeasurement, measurement.fields.len);
-            for (measurement.fields, fields) |field, *target| target.* = .{
-                .offset = field.offset,
-                .byte_size = field.byte_size,
-                .alignment = field.alignment,
-                .indirect = try clone_indirect(allocator, field.indirect),
-            };
-            break :blk .{ .tuple = .{
-                .byte_size = measurement.byte_size,
-                .alignment = measurement.alignment,
-                .fields = fields,
-                .indirect = try clone_indirect(allocator, measurement.indirect),
-            } };
-        },
-        .variant => |measurement| blk: {
-            const cases = try allocator.alloc(wit_abi_layout.VariantCaseMeasurement, measurement.cases.len);
-            for (measurement.cases, cases) |case, *target| target.* = .{
-                .name = try allocator.dupe(u8, case.name),
-                .tag = case.tag,
-                .payload_required = case.payload_required,
-                .payload = case.payload,
-            };
-            break :blk .{ .variant = .{
-                .tag_offset = measurement.tag_offset,
-                .payload_offset = measurement.payload_offset,
-                .byte_size = measurement.byte_size,
-                .alignment = measurement.alignment,
-                .indirect = try clone_indirect(allocator, measurement.indirect),
-                .cases = cases,
-            } };
-        },
-    };
-}
-
-fn clone_indirect(
-    allocator: std.mem.Allocator,
-    source: ?wit_abi_layout.IndirectMeasurement,
-) !?wit_abi_layout.IndirectMeasurement {
-    const measurement = source orelse return null;
-    return .{
-        .core_words = try allocator.dupe(wit_abi_layout.CoreWord, measurement.core_words),
-        .allocation = measurement.allocation,
-        .free = measurement.free,
-    };
 }
 
 fn find_host_binding(tokens: []const lexer.Token, kind: BindingKind) ?HostBinding {
@@ -2132,6 +1933,34 @@ test "recursive producer option-list analysis admits only the measured source sh
     try std.testing.expectEqualStrings(expected_option_list_descriptor_hash, plan.descriptor.wit_sha256 orelse return error.TestUnexpectedResult);
 }
 
+test "recursive producer plan retains its normalized payload contract" {
+    const tokens = try lexer.tokenize(std.testing.allocator, @embedFile("test/check/803_recursive_producer_option_list.do"));
+    defer std.testing.allocator.free(tokens);
+    var registry = try p3_async_manifest.Registry.load(std.testing.allocator, @embedFile("p3_async_registry.json"));
+    defer registry.deinit(std.testing.allocator);
+    var plan = try analyze(std.testing.allocator, tokens, registry);
+    defer plan.deinit();
+
+    if (comptime @hasField(RecursiveProducerPlan, "contract")) {
+        const producer = @field(plan, "contract");
+        const payload = switch (producer.payload) {
+            .measured => |value| value,
+            else => return error.TestUnexpectedResult,
+        };
+        try std.testing.expectEqual(wit_abi_types.AbiTypeKind.option, payload.source_type.kind());
+        try std.testing.expectEqual(@as(usize, 1), payload.list_allocations.len);
+        try std.testing.expectEqualStrings("some", payload.list_allocations[0].path[0]);
+        try std.testing.expectEqual(@as(u32, 3), payload.list_allocations[0].max_items);
+        try std.testing.expectEqual(@as(usize, 0), producer.ownership.leaves.len);
+        try std.testing.expectEqual(
+            @intFromPtr(plan.value_plan.nodes.ptr),
+            @intFromPtr(payload.value_plan.nodes.ptr),
+        );
+    } else {
+        try std.testing.expect(false);
+    }
+}
+
 const OptionListMeasurementDrift = enum {
     case_name,
     case_order,
@@ -2738,6 +2567,23 @@ fn build_ownership_test_plan(
     }, source, .lower, measured);
 }
 
+fn normalize_ownership_test_payload(
+    allocator: std.mem.Allocator,
+    source: *const wit_abi_types.AbiType,
+    measured: marshal_types.MeasuredNode,
+    plan: *const value_plan.ValuePlan,
+    resource_actions: []const p3_async_manifest.RecursivePayloadResourceAction,
+) !producer_payload_plan.NormalizedPayload {
+    return producer_payload_plan.normalize(allocator, .{
+        .descriptor_identity = plan.descriptor,
+        .source_type = source,
+        .measured = measured,
+        .value_plan = plan,
+        .resource_actions = resource_actions,
+        .allocation_limits = &.{},
+    });
+}
+
 fn resource_handle_measurement() marshal_types.MeasuredNode {
     return .{ .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } } };
 }
@@ -2784,7 +2630,14 @@ test "recursive producer ownership derives result and named variant guards" {
         .{ .path = &result_ok_path, .resource = "ticket", .drop_import = "[resource-drop]ticket" },
         .{ .path = &result_err_path, .resource = "ticket", .drop_import = "[resource-drop]ticket" },
     };
-    const result_ownership = try build_ownership(allocator, &result, &result_plan, &result_actions);
+    const result_normalized = try normalize_ownership_test_payload(
+        allocator,
+        &result,
+        result_measured,
+        &result_plan,
+        &result_actions,
+    );
+    const result_ownership = result_normalized.ownership;
 
     try std.testing.expectEqual(@as(usize, 2), result_ownership.leaves.len);
     try std.testing.expectEqualStrings("ok", result_ownership.leaves[0].path[0]);
@@ -2817,7 +2670,14 @@ test "recursive producer ownership derives result and named variant guards" {
         .{ .path = &first_path, .resource = "ticket", .drop_import = "[resource-drop]ticket" },
         .{ .path = &second_path, .resource = "ticket", .drop_import = "[resource-drop]ticket" },
     };
-    const named_ownership = try build_ownership(allocator, &named_variant, &named_plan, &named_actions);
+    const named_normalized = try normalize_ownership_test_payload(
+        allocator,
+        &named_variant,
+        named_measured,
+        &named_plan,
+        &named_actions,
+    );
+    const named_ownership = named_normalized.ownership;
 
     try std.testing.expectEqual(@as(usize, 2), named_ownership.leaves.len);
     try std.testing.expectEqual(@as(u32, 1), named_plan.resources[0].path[0]);
@@ -2861,7 +2721,14 @@ test "recursive producer variant payload deduplicates resource imports before si
         .{ .path = &first_path, .resource = "ticket", .drop_import = "[resource-drop]ticket" },
         .{ .path = &second_path, .resource = "ticket", .drop_import = "[resource-drop]ticket" },
     };
-    const ownership = try build_ownership(allocator, &source, &plan, &resource_actions);
+    const normalized = try normalize_ownership_test_payload(
+        allocator,
+        &source,
+        measured,
+        &plan,
+        &resource_actions,
+    );
+    const ownership = normalized.ownership;
 
     try std.testing.expectEqual(@as(usize, 2), plan.resources.len);
     try std.testing.expectEqual(@as(usize, 2), ownership.leaves.len);

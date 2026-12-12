@@ -3,6 +3,7 @@ const p3_async_manifest = @import("p3_async_manifest.zig");
 const contract = @import("codegen_component_producer_contract.zig");
 const marshal_types = @import("codegen_component_marshal_types.zig");
 const value_plan = @import("codegen_component_value_plan.zig");
+const producer_payload_plan = @import("codegen_component_producer_payload_plan.zig");
 const wit_abi_layout = @import("wit_abi_layout.zig");
 const wit_abi_types = @import("wit_abi_types.zig");
 
@@ -61,11 +62,76 @@ fn base_contract(
             .pre_transfer_reverse_order = true,
         },
         .terminal = terminal_contract(),
+        .input = .{ .none = {} },
     };
 }
 
 fn registry() !p3_async_manifest.Registry {
     return p3_async_manifest.Registry.load(std.testing.allocator, @embedFile("p3_async_registry.json"));
+}
+
+fn descriptor_identity_for_payload(
+    allocator: std.mem.Allocator,
+    descriptor: p3_async_manifest.Descriptor,
+) !value_plan.DescriptorIdentity {
+    const producer = descriptor.canonical.producer orelse return error.UnsupportedProducerContract;
+    return .{
+        .package = descriptor.wit.package,
+        .world = descriptor.wit.world,
+        .member = try std.fmt.allocPrint(allocator, "source.{s}", .{producer.source_import_name}),
+        .revision = "p3-async-wit-v1",
+        .schema_hash = descriptor.wit_sha256 orelse descriptor.locator,
+    };
+}
+
+fn input_for_recursive_payload(
+    allocator: std.mem.Allocator,
+    descriptor: p3_async_manifest.Descriptor,
+    payload: *const p3_async_manifest.RecursivePayloadCanonical,
+) !producer_payload_plan.Input {
+    const identity = try descriptor_identity_for_payload(allocator, descriptor);
+    const payload_value_plan = try allocator.create(value_plan.ValuePlan);
+    payload_value_plan.* = try value_plan.build(
+        allocator,
+        identity,
+        &payload.source_type,
+        .lower,
+        payload.measured,
+    );
+    return .{
+        .descriptor_identity = identity,
+        .source_type = &payload.source_type,
+        .measured = payload.measured,
+        .value_plan = payload_value_plan,
+        .resource_actions = payload.resource_actions,
+        .allocation_limits = &.{},
+    };
+}
+
+fn normalize_descriptor_payload(
+    allocator: std.mem.Allocator,
+    descriptor: p3_async_manifest.Descriptor,
+    payload: *const p3_async_manifest.RecursivePayloadCanonical,
+) !producer_payload_plan.NormalizedPayload {
+    const input = try input_for_recursive_payload(allocator, descriptor, payload);
+    return producer_payload_plan.normalize(allocator, input);
+}
+
+fn expect_normalized_descriptor_payload(
+    allocator: std.mem.Allocator,
+    loaded: p3_async_manifest.Registry,
+    locator: []const u8,
+    member: []const u8,
+    root_kind: wit_abi_types.AbiTypeKind,
+    allocations: usize,
+    resources: usize,
+) !void {
+    const descriptor = loaded.find(locator, member) orelse return error.TestUnexpectedResult;
+    const payload = descriptor.canonical.recursive_payload orelse return error.TestUnexpectedResult;
+    const normalized = try normalize_descriptor_payload(allocator, descriptor, &payload);
+    try std.testing.expectEqual(root_kind, normalized.payload.source_type.kind());
+    try std.testing.expectEqual(allocations, normalized.payload.list_allocations.len);
+    try std.testing.expectEqual(resources, normalized.ownership.leaves.len);
 }
 
 fn converted(
@@ -135,8 +201,12 @@ fn validate_measured_ownership_contract(
     }, source, .lower, measured);
     defer plan.deinit();
 
-    var producer = base_contract(.measured, leaves, &.{});
-    producer.measured_payload = .{ .source_type = source, .value_plan = &plan };
+    const producer = base_contract(.{ .measured = .{
+        .source_type = source,
+        .measured = measured,
+        .value_plan = &plan,
+        .list_allocations = &.{},
+    } }, leaves, &.{});
     try contract.validate_contract(producer);
 }
 
@@ -325,15 +395,25 @@ test "producer contract validates a recursively measured record tuple list and m
     }, &source, .lower, measured);
     defer measured_plan.deinit();
 
-    var producer = base_contract(.{ .scalar = .{ .core_type = "i32", .byte_size = 4, .alignment = 4 } }, &.{}, &.{});
-    producer.measured_payload = .{ .source_type = &source, .value_plan = &measured_plan };
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const normalized = try producer_payload_plan.normalize(arena.allocator(), .{
+        .descriptor_identity = measured_plan.descriptor,
+        .source_type = &source,
+        .measured = measured,
+        .value_plan = &measured_plan,
+        .resource_actions = &.{},
+        .allocation_limits = &.{},
+    });
+    const producer = base_contract(.{ .measured = normalized.payload }, &.{}, &.{});
 
     try contract.validate_contract(producer);
     try std.testing.expectEqual(@as(usize, 9), measured_plan.nodes.len);
     try std.testing.expectEqual(@as(usize, 3), measured_plan.linear_assets.len);
+    try std.testing.expectEqual(@as(usize, 3), normalized.payload.list_allocations.len);
 
     var mismatched_source = producer;
-    mismatched_source.measured_payload.?.source_type = &u32_type;
+    mismatched_source.payload.measured.source_type = &u32_type;
     try std.testing.expectError(error.InvalidPayloadLayout, contract.validate_contract(mismatched_source));
 
     const malformed = producer;
@@ -364,25 +444,40 @@ test "producer contract ties measured owned resources to explicit source paths" 
     }, &source, .lower, measured);
     defer measured_plan.deinit();
 
-    const fields = [_]p3_async_manifest.RecordField{
-        .{ .name = "ticket", .core_type = "i32", .offset = 0 },
-    };
     const path = [_][]const u8{"ticket"};
     const leaves = [_]contract.OwnershipLeaf{
         .{ .path = &path, .resource = "ticket", .handle_offset = 0, .drop_import = "[resource-drop]ticket", .bit = 0 },
     };
-    var producer = base_contract(.{ .record = record_layout("resource-entry", &fields) }, &leaves, &.{});
-    producer.measured_payload = .{ .source_type = &source, .value_plan = &measured_plan };
+    const producer = base_contract(.{ .measured = .{
+        .source_type = &source,
+        .measured = measured,
+        .value_plan = &measured_plan,
+        .list_allocations = &.{},
+    } }, &leaves, &.{});
     try contract.validate_contract(producer);
+
+    var missing_resource_leaf = producer;
+    missing_resource_leaf.ownership.leaves = &.{};
+    try std.testing.expectError(error.InvalidOwnershipPath, contract.validate_contract(missing_resource_leaf));
 
     const missing_path = [_][]const u8{"missing"};
     const invalid_leaves = [_]contract.OwnershipLeaf{
         .{ .path = &missing_path, .resource = "ticket", .handle_offset = 0, .drop_import = "[resource-drop]ticket", .bit = 0 },
     };
-    const invalid = base_contract(.{ .record = record_layout("resource-entry", &fields) }, &invalid_leaves, &.{});
-    var invalid_producer = invalid;
-    invalid_producer.measured_payload = producer.measured_payload;
+    const invalid_producer = base_contract(.{ .measured = producer.payload.measured }, &invalid_leaves, &.{});
     try std.testing.expectError(error.InvalidOwnershipPath, contract.validate_contract(invalid_producer));
+
+    var wrong_offset_leaves = leaves;
+    wrong_offset_leaves[0].handle_offset = 4;
+    var wrong_offset_producer = producer;
+    wrong_offset_producer.ownership.leaves = &wrong_offset_leaves;
+    try std.testing.expectError(error.InvalidOwnershipPath, contract.validate_contract(wrong_offset_producer));
+
+    var wrong_drop_leaves = leaves;
+    wrong_drop_leaves[0].drop_import = "[resource-drop]other";
+    var wrong_drop_producer = producer;
+    wrong_drop_producer.ownership.leaves = &wrong_drop_leaves;
+    try std.testing.expectError(error.InvalidOwnershipPath, contract.validate_contract(wrong_drop_producer));
 }
 
 test "variant ownership guard rejects a resource leaf without a source guard" {
@@ -678,17 +773,18 @@ test "producer contract requires ownership parents to name measured aggregate pa
     }, &source, .lower, measured);
     defer measured_plan.deinit();
 
-    const fields = [_]p3_async_manifest.RecordField{
-        .{ .name = "ticket", .core_type = "i32", .offset = 0 },
-    };
     const leaf_path = [_][]const u8{ "inner", "ticket" };
     const parent_path = [_][]const u8{"inner"};
     const leaves = [_]contract.OwnershipLeaf{
         .{ .path = &leaf_path, .resource = "ticket", .handle_offset = 0, .drop_import = "[resource-drop]ticket", .bit = 0 },
     };
     const parents = [_]contract.OwnershipParent{.{ .path = &parent_path, .bit = 1 }};
-    var producer = base_contract(.{ .record = record_layout("resource-entry", &fields) }, &leaves, &parents);
-    producer.measured_payload = .{ .source_type = &source, .value_plan = &measured_plan };
+    const producer = base_contract(.{ .measured = .{
+        .source_type = &source,
+        .measured = measured,
+        .value_plan = &measured_plan,
+        .list_allocations = &.{},
+    } }, &leaves, &parents);
     try contract.validate_contract(producer);
 
     const missing_parent_path = [_][]const u8{"missing"};
@@ -778,6 +874,130 @@ test "producer contract conversion admits every registered producer shape" {
         try std.testing.expectEqualStrings(descriptor.canonical.async_import_module, value.sink.module);
         try std.testing.expectEqualStrings(descriptor.member, value.sink.member);
     }
+}
+
+fn expect_runtime_count(
+    input: contract.ProducerInputPolicy,
+    expected_parameter: []const u8,
+    expected_maximum: u32,
+) !void {
+    switch (input) {
+        .runtime_count => |policy| {
+            try std.testing.expectEqualStrings(expected_parameter, policy.parameter);
+            try std.testing.expectEqual(expected_maximum, policy.maximum);
+        },
+        else => return error.TestUnexpectedResult,
+    }
+}
+
+fn expect_runtime_mode(input: contract.ProducerInputPolicy, expected_parameter: []const u8) !void {
+    switch (input) {
+        .runtime_mode => |policy| try std.testing.expectEqualStrings(expected_parameter, policy.parameter),
+        else => return error.TestUnexpectedResult,
+    }
+}
+
+test "producer input policy normalizes every registered producer route" {
+    var loaded = try registry();
+    defer loaded.deinit(std.testing.allocator);
+
+    const route_locators = [_][]const u8{
+        "do:g6-2-c-min-producer@0.1.0",
+        "do:g6-2-c-min-dynamic-producer@0.1.0",
+        "do:g6-2-batched-list-producer@0.1.0",
+        "do:g6-2-owned-record-list-producer@0.1.0",
+        "do:g6-2-owned-record-two-list-producer@0.1.0",
+        "do:g6-2-owned-record-producer@0.1.0",
+        "do:g6-2-owned-record-mixed-producer@0.1.0",
+        "do:g6-2-owned-record-pair-producer@0.1.0",
+        "do:g6-2-owned-record-triple-producer@0.1.0",
+        "do:g6-2-owned-record-nested-producer@0.1.0",
+        "do:g6-2-owned-record-pair-parameterized-producer@0.1.0",
+        "do:g6-2-scalar-list-producer@0.1.0",
+    };
+    try std.testing.expectEqual(@as(usize, 12), route_locators.len);
+    for (route_locators) |locator| {
+        _ = try converted(loaded, locator);
+    }
+
+    const list_mode = try converted(loaded, "do:g6-2-c-min-producer@0.1.0");
+    try expect_runtime_mode(list_mode.input, "u32");
+
+    const dynamic = try converted(loaded, "do:g6-2-c-min-dynamic-producer@0.1.0");
+    try expect_runtime_count(dynamic.input, "u32", 3);
+
+    const scalar = try converted(loaded, "do:g6-2-scalar-list-producer@0.1.0");
+    try expect_runtime_count(scalar.input, "u32", 3);
+    switch (scalar.input) {
+        .runtime_count => |policy| try std.testing.expectEqualSlices(u32, &.{ 10, 11, 12, 13, 14 }, policy.control_modes),
+        else => return error.TestUnexpectedResult,
+    }
+
+    const batched = try converted(loaded, "do:g6-2-batched-list-producer@0.1.0");
+    switch (batched.input) {
+        .batch => |policy| {
+            try std.testing.expectEqualStrings("u32", policy.mode_parameter);
+            try std.testing.expectEqualSlices(u32, &.{ 2, 1 }, policy.lengths);
+        },
+        else => return error.TestUnexpectedResult,
+    }
+
+    const mode_locators = [_][]const u8{
+        "do:g6-2-c-min-producer@0.1.0",
+        "do:g6-2-owned-record-list-producer@0.1.0",
+        "do:g6-2-owned-record-two-list-producer@0.1.0",
+        "do:g6-2-owned-record-producer@0.1.0",
+        "do:g6-2-owned-record-mixed-producer@0.1.0",
+        "do:g6-2-owned-record-pair-producer@0.1.0",
+        "do:g6-2-owned-record-triple-producer@0.1.0",
+        "do:g6-2-owned-record-nested-producer@0.1.0",
+    };
+    for (mode_locators) |locator| {
+        const value = try converted(loaded, locator);
+        try expect_runtime_mode(value.input, "u32");
+    }
+
+    const parameterized = try converted(loaded, "do:g6-2-owned-record-pair-parameterized-producer@0.1.0");
+    switch (parameterized.input) {
+        .parameterized_pair => |policy| {
+            try std.testing.expectEqualStrings("u32", policy.mode_parameter);
+            try std.testing.expectEqualStrings("u32", policy.left_seed_parameter);
+            try std.testing.expectEqualStrings("u32", policy.right_seed_parameter);
+            try std.testing.expectEqual(@as(usize, 3), policy.producer_core_params.len);
+            try std.testing.expectEqualStrings("i32", policy.producer_core_params[0]);
+            try std.testing.expectEqualStrings("i32", policy.producer_core_params[1]);
+            try std.testing.expectEqualStrings("i32", policy.producer_core_params[2]);
+            try std.testing.expectEqual(@as(usize, 1), policy.producer_core_results.len);
+            try std.testing.expectEqualStrings("i32", policy.producer_core_results[0]);
+        },
+        else => return error.TestUnexpectedResult,
+    }
+}
+
+test "producer input policy rejects malformed count batch and parameterized inputs" {
+    var value = base_contract(.{ .scalar = .{ .core_type = "i32", .byte_size = 4, .alignment = 4 } }, &.{}, &.{});
+
+    value.input = .{ .runtime_count = .{ .parameter = "u32", .maximum = 0 } };
+    try std.testing.expectError(error.InvalidProducerInputPolicy, contract.validate_contract(value));
+
+    value.input = .{ .runtime_count = .{
+        .parameter = "u32",
+        .maximum = 3,
+        .control_modes = &.{ 10, 9 },
+    } };
+    try std.testing.expectError(error.InvalidProducerInputPolicy, contract.validate_contract(value));
+
+    value.input = .{ .batch = .{ .mode_parameter = "u32", .lengths = &.{} } };
+    try std.testing.expectError(error.InvalidProducerInputPolicy, contract.validate_contract(value));
+
+    value.input = .{ .parameterized_pair = .{
+        .mode_parameter = "u32",
+        .left_seed_parameter = "u32",
+        .right_seed_parameter = "u32",
+        .producer_core_params = &.{"i32"},
+        .producer_core_results = &.{},
+    } };
+    try std.testing.expectError(error.InvalidProducerInputPolicy, contract.validate_contract(value));
 }
 
 test "two-list owned-record producer normalizes independent list allocations" {
@@ -952,22 +1172,29 @@ test "producer contract conversion preserves dynamic, batched, scalar-list, and 
     defer loaded.deinit(std.testing.allocator);
 
     const dynamic = try converted(loaded, "do:g6-2-c-min-dynamic-producer@0.1.0");
-    try std.testing.expectEqualStrings("u32", dynamic.runtime_count_param.?);
-    try std.testing.expectEqual(@as(u32, 3), dynamic.runtime_max.?);
+    try expect_runtime_count(dynamic.input, "u32", 3);
 
     const batched = try converted(loaded, "do:g6-2-batched-list-producer@0.1.0");
-    try std.testing.expectEqual(@as(u32, 2), batched.batch_count.?);
-    try std.testing.expectEqualSlices(u32, &.{ 2, 1 }, batched.batch_lengths);
+    const batch = switch (batched.input) {
+        .batch => |policy| policy,
+        else => return error.TestUnexpectedResult,
+    };
+    try std.testing.expectEqualSlices(u32, &.{ 2, 1 }, batch.lengths);
 
     const scalar = try converted(loaded, "do:g6-2-scalar-list-producer@0.1.0");
-    try std.testing.expectEqualStrings("u32", scalar.runtime_count_param.?);
+    try expect_runtime_count(scalar.input, "u32", 3);
     try std.testing.expectEqual(@as(usize, 0), scalar.ownership.leaves.len);
 
     const parameterized = try converted(loaded, "do:g6-2-owned-record-pair-parameterized-producer@0.1.0");
-    try std.testing.expectEqualStrings("u32", parameterized.runtime_mode_param.?);
-    try std.testing.expectEqualStrings("u32", parameterized.left_seed_param.?);
-    try std.testing.expectEqualStrings("u32", parameterized.right_seed_param.?);
-    try std.testing.expectEqual(@as(usize, 3), parameterized.producer_core_params.len);
+    switch (parameterized.input) {
+        .parameterized_pair => |policy| {
+            try std.testing.expectEqualStrings("u32", policy.mode_parameter);
+            try std.testing.expectEqualStrings("u32", policy.left_seed_parameter);
+            try std.testing.expectEqualStrings("u32", policy.right_seed_parameter);
+            try std.testing.expectEqual(@as(usize, 3), policy.producer_core_params.len);
+        },
+        else => return error.TestUnexpectedResult,
+    }
 }
 
 test "producer contract conversion rejects variant and non-producer shapes" {
@@ -1070,4 +1297,482 @@ test "producer contract conversion rejects a seventh nested level" {
             .{ .record_resource_nested_stream_producer = shape },
         ),
     );
+}
+
+test "producer payload normalizer aligns ABI type measured tree and ValuePlan" {
+    var loaded = try registry();
+    defer loaded.deinit(std.testing.allocator);
+
+    const cases = [_]struct {
+        locator: []const u8,
+        root_kind: wit_abi_types.AbiTypeKind,
+        allocations: usize,
+        resources: usize,
+    }{
+        .{ .locator = "do:recursive-producer@0.1.0", .root_kind = .record, .allocations = 2, .resources = 1 },
+        .{ .locator = "do:recursive-producer-list-entry@0.1.0", .root_kind = .record, .allocations = 1, .resources = 1 },
+        .{ .locator = "do:recursive-producer-scalar@0.1.0", .root_kind = .scalar, .allocations = 0, .resources = 0 },
+        .{ .locator = "do:recursive-producer-option-u32@0.1.0", .root_kind = .option, .allocations = 0, .resources = 0 },
+        .{ .locator = "do:recursive-producer-option-text@0.1.0", .root_kind = .option, .allocations = 0, .resources = 0 },
+        .{ .locator = "do:recursive-producer-option-list@0.1.0", .root_kind = .option, .allocations = 1, .resources = 0 },
+        .{ .locator = "do:recursive-producer-option-resource@0.1.0", .root_kind = .option, .allocations = 0, .resources = 1 },
+        .{ .locator = "do:recursive-producer-tuple-list@0.1.0", .root_kind = .tuple, .allocations = 1, .resources = 0 },
+    };
+
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+    for (cases) |case| {
+        try expect_normalized_descriptor_payload(
+            allocator,
+            loaded,
+            case.locator,
+            "consume-via-stream",
+            case.root_kind,
+            case.allocations,
+            case.resources,
+        );
+    }
+}
+
+test "producer payload normalizer derives active variant guards and list cleanup" {
+    var loaded = try registry();
+    defer loaded.deinit(std.testing.allocator);
+
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+
+    const option_descriptor = loaded.find("do:recursive-producer-option-resource@0.1.0", "consume-via-stream") orelse
+        return error.TestUnexpectedResult;
+    const option_payload = option_descriptor.canonical.recursive_payload orelse return error.TestUnexpectedResult;
+    const option = try normalize_descriptor_payload(allocator, option_descriptor, &option_payload);
+    const option_variant = switch (option.payload.measured.layout) {
+        .variant => |facts| facts,
+        else => return error.TestUnexpectedResult,
+    };
+    try std.testing.expectEqual(@as(usize, 2), option_variant.cases.len);
+    try std.testing.expect(!option_variant.cases[0].payload_required);
+    try std.testing.expect(option_variant.cases[0].payload == null);
+    try std.testing.expectEqual(@as(usize, 1), option.ownership.leaves.len);
+    try std.testing.expectEqualStrings("some", option.ownership.leaves[0].path[0]);
+    try std.testing.expectEqual(@as(usize, 1), option.ownership.leaves[0].variant_guards.len);
+    try std.testing.expectEqual(@as(u32, 1), option.ownership.leaves[0].variant_guards[0].tag);
+    try std.testing.expectEqualStrings("some", option.ownership.leaves[0].variant_guards[0].case_name);
+
+    const list_descriptor = loaded.find("do:recursive-producer-option-list@0.1.0", "consume-via-stream") orelse
+        return error.TestUnexpectedResult;
+    const list_payload = list_descriptor.canonical.recursive_payload orelse return error.TestUnexpectedResult;
+    const list = try normalize_descriptor_payload(allocator, list_descriptor, &list_payload);
+    try std.testing.expectEqual(@as(usize, 1), list.payload.list_allocations.len);
+    const list_allocation = list.payload.list_allocations[0];
+    try std.testing.expectEqualStrings("list", @tagName(list_allocation.kind));
+    try std.testing.expectEqual(@as(usize, 1), list_allocation.path.len);
+    try std.testing.expectEqualStrings("some", list_allocation.path[0]);
+    try std.testing.expectEqual(@as(u32, 3), list_allocation.max_items);
+    try std.testing.expectEqual(wit_abi_layout.FreeAction.cabi_realloc, list_allocation.free);
+
+    const map_descriptor = loaded.find("do:recursive-producer@0.1.0", "consume-via-stream") orelse
+        return error.TestUnexpectedResult;
+    const map_payload = map_descriptor.canonical.recursive_payload orelse return error.TestUnexpectedResult;
+    const map = try normalize_descriptor_payload(allocator, map_descriptor, &map_payload);
+    try std.testing.expectEqual(@as(usize, 2), map.payload.list_allocations.len);
+    var saw_map = false;
+    var saw_nested_list = false;
+    for (map.payload.list_allocations) |allocation| {
+        if (std.mem.eql(u8, @tagName(allocation.kind), "map")) {
+            saw_map = true;
+            try std.testing.expectEqual(@as(usize, 2), allocation.path.len);
+            try std.testing.expectEqualStrings("data", allocation.path[0]);
+            try std.testing.expectEqualStrings("pairs", allocation.path[1]);
+        }
+        if (std.mem.eql(u8, @tagName(allocation.kind), "list")) {
+            saw_nested_list = true;
+            try std.testing.expectEqual(@as(usize, 4), allocation.path.len);
+            try std.testing.expectEqualStrings("data", allocation.path[0]);
+            try std.testing.expectEqualStrings("pairs", allocation.path[1]);
+            try std.testing.expectEqualStrings("value", allocation.path[2]);
+            try std.testing.expectEqualStrings("1", allocation.path[3]);
+        }
+    }
+    try std.testing.expect(saw_map);
+    try std.testing.expect(saw_nested_list);
+
+    var ticket = try wit_abi_types.AbiType.resource(allocator, "ticket", .own);
+    var named_variant = try wit_abi_types.AbiType.variant(allocator, &.{
+        .{ .tag = 0, .name = "empty", .payload = null },
+        .{ .tag = 2, .name = "first", .payload = &ticket },
+        .{ .tag = 4, .name = "spacer", .payload = null },
+        .{ .tag = 7, .name = "second", .payload = &ticket },
+    });
+    const named_cases = [_]wit_abi_layout.VariantCaseMeasurement{
+        .{ .name = "empty", .tag = 0, .payload_required = false, .payload = null },
+        .{ .name = "first", .tag = 2, .payload_required = true, .payload = .{ .offset = 4, .byte_size = 4, .alignment = 4, .core_type = .i32 } },
+        .{ .name = "spacer", .tag = 4, .payload_required = false, .payload = null },
+        .{ .name = "second", .tag = 7, .payload_required = true, .payload = .{ .offset = 4, .byte_size = 4, .alignment = 4, .core_type = .i32 } },
+    };
+    const handle = scalar_resource_node();
+    const named_children = [_]marshal_types.MeasuredNode{ handle, handle };
+    const named_measured = measured_variant(&named_cases, &named_children, 8);
+    const identity = value_plan.DescriptorIdentity{
+        .package = "do:test-producer@0.1.0",
+        .world = "producer",
+        .member = "make-event",
+        .revision = "producer-payload-normalizer-test",
+        .schema_hash = "sha256:test-producer-payload-v1",
+    };
+    var named_plan = try value_plan.build(allocator, identity, &named_variant, .lower, named_measured);
+    const first_path = [_][]const u8{"first"};
+    const second_path = [_][]const u8{"second"};
+    const actions = [_]p3_async_manifest.RecursivePayloadResourceAction{
+        .{ .path = &first_path, .resource = "ticket", .drop_import = "[resource-drop]ticket" },
+        .{ .path = &second_path, .resource = "ticket", .drop_import = "[resource-drop]ticket" },
+    };
+    const normalized = try producer_payload_plan.normalize(allocator, .{
+        .descriptor_identity = identity,
+        .source_type = &named_variant,
+        .measured = named_measured,
+        .value_plan = &named_plan,
+        .resource_actions = &actions,
+        .allocation_limits = &.{},
+    });
+    try std.testing.expectEqual(@as(usize, 2), normalized.ownership.leaves.len);
+    try std.testing.expectEqualStrings("ticket", normalized.ownership.leaves[0].resource);
+    try std.testing.expectEqualStrings("ticket", normalized.ownership.leaves[1].resource);
+    try std.testing.expectEqualStrings("first", normalized.ownership.leaves[0].path[0]);
+    try std.testing.expectEqualStrings("second", normalized.ownership.leaves[1].path[0]);
+    try std.testing.expectEqual(@as(u8, 0), normalized.ownership.leaves[0].bit);
+    try std.testing.expectEqual(@as(u8, 1), normalized.ownership.leaves[1].bit);
+    try std.testing.expectEqual(@as(u32, 2), normalized.ownership.leaves[0].variant_guards[0].tag);
+    try std.testing.expectEqual(@as(u32, 7), normalized.ownership.leaves[1].variant_guards[0].tag);
+    try std.testing.expectEqual(@as(usize, 2), named_plan.cleanup_ledger.entries.len);
+    try std.testing.expect(named_plan.cleanup_ledger.entries[0].index != named_plan.cleanup_ledger.entries[1].index);
+    try std.testing.expect(named_plan.cleanup_ledger.entries[0].node_index > named_plan.cleanup_ledger.entries[1].node_index);
+
+    var result_ticket = try wit_abi_types.AbiType.resource(allocator, "ticket", .own);
+    var result_type = try wit_abi_types.AbiType.result(allocator, null, &result_ticket);
+    const result_cases = [_]wit_abi_layout.VariantCaseMeasurement{
+        .{ .name = "ok", .tag = 0, .payload_required = false, .payload = null },
+        .{
+            .name = "err",
+            .tag = 1,
+            .payload_required = true,
+            .payload = .{ .offset = 4, .byte_size = 4, .alignment = 4, .core_type = .i32 },
+        },
+    };
+    const result_children = [_]marshal_types.MeasuredNode{scalar_resource_node()};
+    const result_measured = measured_variant(&result_cases, &result_children, 8);
+    const result_plan = try allocator.create(value_plan.ValuePlan);
+    result_plan.* = try value_plan.build(allocator, identity, &result_type, .lower, result_measured);
+    const result_path = [_][]const u8{"err"};
+    const result_actions = [_]p3_async_manifest.RecursivePayloadResourceAction{.{
+        .path = &result_path,
+        .resource = "ticket",
+        .drop_import = "[resource-drop]ticket",
+    }};
+    const result_normalized = try producer_payload_plan.normalize(allocator, .{
+        .descriptor_identity = identity,
+        .source_type = &result_type,
+        .measured = result_measured,
+        .value_plan = result_plan,
+        .resource_actions = &result_actions,
+        .allocation_limits = &.{},
+    });
+    try std.testing.expectEqual(@as(usize, 1), result_normalized.ownership.leaves.len);
+    try std.testing.expectEqualStrings("err", result_normalized.ownership.leaves[0].path[0]);
+    try std.testing.expectEqual(@as(u32, 1), result_normalized.ownership.leaves[0].variant_guards[0].tag);
+}
+
+test "producer payload normalizer handles a root resource leaf" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+
+    var ticket = try wit_abi_types.AbiType.resource(allocator, "ticket", .own);
+    const measured = marshal_types.MeasuredNode{
+        .layout = .{ .scalar = .{ .offset = 0, .byte_size = 4, .alignment = 4, .core_type = .i32 } },
+    };
+    const identity = value_plan.DescriptorIdentity{
+        .package = "do:test-producer@0.1.0",
+        .world = "producer",
+        .member = "source",
+        .revision = "producer-payload-normalizer-test",
+        .schema_hash = "sha256:test-producer-payload-v1",
+    };
+    var plan = try value_plan.build(allocator, identity, &ticket, .lower, measured);
+    const action = [_]p3_async_manifest.RecursivePayloadResourceAction{.{
+        .path = &.{},
+        .resource = "ticket",
+        .drop_import = "[resource-drop]ticket",
+    }};
+
+    const normalized = try producer_payload_plan.normalize(allocator, .{
+        .descriptor_identity = identity,
+        .source_type = &ticket,
+        .measured = measured,
+        .value_plan = &plan,
+        .resource_actions = &action,
+        .allocation_limits = &.{},
+    });
+    try std.testing.expectEqual(@as(usize, 1), normalized.ownership.leaves.len);
+    try std.testing.expectEqual(@as(usize, 0), normalized.ownership.leaves[0].path.len);
+    try std.testing.expectEqual(@as(u32, 0), normalized.ownership.leaves[0].handle_offset);
+    try std.testing.expectEqual(@as(usize, 0), normalized.ownership.parents.len);
+}
+
+test "producer contract rejects drifted measured list allocation facts" {
+    var loaded = try registry();
+    defer loaded.deinit(std.testing.allocator);
+
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+
+    const descriptor = loaded.find("do:recursive-producer-option-list@0.1.0", "consume-via-stream") orelse
+        return error.TestUnexpectedResult;
+    const recursive_payload = descriptor.canonical.recursive_payload orelse return error.TestUnexpectedResult;
+    const input = try input_for_recursive_payload(allocator, descriptor, &recursive_payload);
+    const normalized = try producer_payload_plan.normalize(allocator, input);
+    const valid = base_contract(.{ .measured = normalized.payload }, &.{}, &.{});
+    try contract.validate_contract(valid);
+
+    var missing_allocation = normalized.payload;
+    missing_allocation.list_allocations = &.{};
+    try std.testing.expectError(
+        error.InvalidListAllocation,
+        contract.validate_contract(base_contract(.{ .measured = missing_allocation }, &.{}, &.{})),
+    );
+
+    var over_capacity_allocation = normalized.payload.list_allocations[0];
+    over_capacity_allocation.max_items += 1;
+    const over_capacity_allocations = [_]contract.PayloadListAllocation{over_capacity_allocation};
+    var over_capacity = normalized.payload;
+    over_capacity.list_allocations = &over_capacity_allocations;
+    try std.testing.expectError(
+        error.InvalidListAllocation,
+        contract.validate_contract(base_contract(.{ .measured = over_capacity }, &.{}, &.{})),
+    );
+
+    var wrong_pointer_allocation = normalized.payload.list_allocations[0];
+    wrong_pointer_allocation.pointer_offset += 16;
+    const wrong_pointer_allocations = [_]contract.PayloadListAllocation{wrong_pointer_allocation};
+    var wrong_pointer = normalized.payload;
+    wrong_pointer.list_allocations = &wrong_pointer_allocations;
+    try std.testing.expectError(
+        error.InvalidListAllocation,
+        contract.validate_contract(base_contract(.{ .measured = wrong_pointer }, &.{}, &.{})),
+    );
+
+    var wrong_element_words = [_]wit_abi_layout.CoreWord{.i64};
+    var wrong_word_allocation = normalized.payload.list_allocations[0];
+    wrong_word_allocation.element_core_words = &wrong_element_words;
+    const wrong_word_allocations = [_]contract.PayloadListAllocation{wrong_word_allocation};
+    var wrong_words = normalized.payload;
+    wrong_words.list_allocations = &wrong_word_allocations;
+    try std.testing.expectError(
+        error.InvalidListAllocation,
+        contract.validate_contract(base_contract(.{ .measured = wrong_words }, &.{}, &.{})),
+    );
+}
+
+test "producer contract ties measured payload to its descriptor hash" {
+    var loaded = try registry();
+    defer loaded.deinit(std.testing.allocator);
+
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+
+    const descriptor = loaded.find("do:recursive-producer-option-list@0.1.0", "consume-via-stream") orelse
+        return error.TestUnexpectedResult;
+    const recursive_payload = descriptor.canonical.recursive_payload orelse return error.TestUnexpectedResult;
+    const input = try input_for_recursive_payload(allocator, descriptor, &recursive_payload);
+    const normalized = try producer_payload_plan.normalize(allocator, input);
+    var producer = base_contract(.{ .measured = normalized.payload }, &.{}, &.{});
+    producer.descriptor_hash = descriptor.wit_sha256;
+    try contract.validate_contract(producer);
+
+    producer.descriptor_hash = "sha256:wrong";
+    try std.testing.expectError(error.InvalidContract, contract.validate_contract(producer));
+}
+
+test "producer payload normalizer rejects incomplete or mismatched facts" {
+    var loaded = try registry();
+    defer loaded.deinit(std.testing.allocator);
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+
+    const descriptor = loaded.find("do:recursive-producer-option-resource@0.1.0", "consume-via-stream") orelse
+        return error.TestUnexpectedResult;
+    const payload = descriptor.canonical.recursive_payload orelse return error.TestUnexpectedResult;
+    const original = try input_for_recursive_payload(allocator, descriptor, &payload);
+
+    var identity_drift = original;
+    identity_drift.descriptor_identity.member = "other.member";
+    try std.testing.expectError(error.DescriptorIdentityMismatch, producer_payload_plan.normalize(allocator, identity_drift));
+
+    const mutable_plan = @constCast(original.value_plan);
+    mutable_plan.resources[0].path[0] = 0;
+    try std.testing.expectError(error.ValuePlanMismatch, producer_payload_plan.normalize(allocator, original));
+
+    const fresh_plan_input = try input_for_recursive_payload(allocator, descriptor, &payload);
+    var child_count_drift = fresh_plan_input;
+    child_count_drift.measured.children = &.{};
+    try std.testing.expectError(error.SourceMeasuredMismatch, producer_payload_plan.normalize(allocator, child_count_drift));
+
+    var tag_drift = fresh_plan_input;
+    var variant = switch (tag_drift.measured.layout) {
+        .variant => |facts| facts,
+        else => return error.TestUnexpectedResult,
+    };
+    var tag_cases = [_]wit_abi_layout.VariantCaseMeasurement{ variant.cases[0], variant.cases[1] };
+    tag_cases[1].tag = 2;
+    variant.cases = &tag_cases;
+    tag_drift.measured.layout = .{ .variant = variant };
+    try std.testing.expectError(error.SourceMeasuredMismatch, producer_payload_plan.normalize(allocator, tag_drift));
+
+    var case_name_drift = fresh_plan_input;
+    var named_variant = switch (case_name_drift.measured.layout) {
+        .variant => |facts| facts,
+        else => return error.TestUnexpectedResult,
+    };
+    var named_cases = [_]wit_abi_layout.VariantCaseMeasurement{ named_variant.cases[0], named_variant.cases[1] };
+    named_cases[1].name = "other";
+    named_variant.cases = &named_cases;
+    case_name_drift.measured.layout = .{ .variant = named_variant };
+    try std.testing.expectError(error.SourceMeasuredMismatch, producer_payload_plan.normalize(allocator, case_name_drift));
+
+    var offset_drift = fresh_plan_input;
+    var offset_variant = switch (offset_drift.measured.layout) {
+        .variant => |facts| facts,
+        else => return error.TestUnexpectedResult,
+    };
+    var offset_cases = [_]wit_abi_layout.VariantCaseMeasurement{ offset_variant.cases[0], offset_variant.cases[1] };
+    var payload_measurement = offset_cases[1].payload.?;
+    payload_measurement.offset = 8;
+    offset_cases[1].payload = payload_measurement;
+    offset_variant.cases = &offset_cases;
+    offset_drift.measured.layout = .{ .variant = offset_variant };
+    try std.testing.expectError(error.SourceMeasuredMismatch, producer_payload_plan.normalize(allocator, offset_drift));
+
+    var alignment_drift = fresh_plan_input;
+    var alignment_variant = switch (alignment_drift.measured.layout) {
+        .variant => |facts| facts,
+        else => return error.TestUnexpectedResult,
+    };
+    alignment_variant.alignment = 8;
+    alignment_drift.measured.layout = .{ .variant = alignment_variant };
+    try std.testing.expectError(error.ValuePlanMismatch, producer_payload_plan.normalize(allocator, alignment_drift));
+
+    var core_drift = fresh_plan_input;
+    var changed_child = core_drift.measured.children[0];
+    var scalar = switch (changed_child.layout) {
+        .scalar => |facts| facts,
+        else => return error.TestUnexpectedResult,
+    };
+    scalar.core_type = .i64;
+    changed_child.layout = .{ .scalar = scalar };
+    const core_children = [_]marshal_types.MeasuredNode{changed_child};
+    core_drift.measured.children = &core_children;
+    try std.testing.expectError(error.SourceMeasuredMismatch, producer_payload_plan.normalize(allocator, core_drift));
+
+    const wrong_path = [_][]const u8{"missing"};
+    const wrong_action = [_]p3_async_manifest.RecursivePayloadResourceAction{.{
+        .path = &wrong_path,
+        .resource = "ticket",
+        .drop_import = "[resource-drop]ticket",
+    }};
+    var unknown_action = fresh_plan_input;
+    unknown_action.resource_actions = &wrong_action;
+    try std.testing.expectError(error.UnknownResourceAction, producer_payload_plan.normalize(allocator, unknown_action));
+
+    const duplicate_action = [_]p3_async_manifest.RecursivePayloadResourceAction{ fresh_plan_input.resource_actions[0], fresh_plan_input.resource_actions[0] };
+    var duplicate_path = fresh_plan_input;
+    duplicate_path.resource_actions = &duplicate_action;
+    try std.testing.expectError(error.DuplicateOwnershipPath, producer_payload_plan.normalize(allocator, duplicate_path));
+
+    const incomplete_ledger = @constCast(fresh_plan_input.value_plan);
+    incomplete_ledger.cleanup_ledger.entries = &.{};
+    try std.testing.expectError(error.IncompleteCleanupLedger, producer_payload_plan.normalize(allocator, fresh_plan_input));
+
+    const list_descriptor = loaded.find("do:recursive-producer-option-list@0.1.0", "consume-via-stream") orelse
+        return error.TestUnexpectedResult;
+    const list_payload = list_descriptor.canonical.recursive_payload orelse return error.TestUnexpectedResult;
+    var list_input = try input_for_recursive_payload(allocator, list_descriptor, &list_payload);
+    const list_path = [_][]const u8{"some"};
+    const invalid_limit = [_]producer_payload_plan.AllocationLimit{.{ .path = &list_path, .maximum = 0 }};
+    list_input.allocation_limits = &invalid_limit;
+    try std.testing.expectError(error.InvalidAllocationLimit, producer_payload_plan.normalize(allocator, list_input));
+
+    var borrowed_resource = try wit_abi_types.AbiType.resource(allocator, "ticket", .borrow);
+    var borrowed_option = try wit_abi_types.AbiType.option(allocator, &borrowed_resource);
+    const borrowed_identity = try descriptor_identity_for_payload(allocator, descriptor);
+    const borrowed_plan = try allocator.create(value_plan.ValuePlan);
+    borrowed_plan.* = try value_plan.build(allocator, borrowed_identity, &borrowed_option, .lower, payload.measured);
+    var borrowed_input = fresh_plan_input;
+    borrowed_input.source_type = &borrowed_option;
+    borrowed_input.value_plan = borrowed_plan;
+    try std.testing.expectError(error.BorrowedResource, producer_payload_plan.normalize(allocator, borrowed_input));
+
+    var indirect_measured = payload.measured;
+    var indirect_variant = switch (indirect_measured.layout) {
+        .variant => |facts| facts,
+        else => return error.TestUnexpectedResult,
+    };
+    const indirect_words = [_]wit_abi_layout.CoreWord{.i64};
+    indirect_variant.indirect = .{ .core_words = &indirect_words, .allocation = .cabi_realloc, .free = .cabi_realloc };
+    indirect_measured.layout = .{ .variant = indirect_variant };
+    const indirect_plan = try allocator.create(value_plan.ValuePlan);
+    indirect_plan.* = try value_plan.build(
+        allocator,
+        fresh_plan_input.descriptor_identity,
+        &payload.source_type,
+        .lower,
+        indirect_measured,
+    );
+    var unsupported_indirect = fresh_plan_input;
+    unsupported_indirect.measured = indirect_measured;
+    unsupported_indirect.value_plan = indirect_plan;
+    try std.testing.expectError(error.UnsupportedIndirectFacts, producer_payload_plan.normalize(allocator, unsupported_indirect));
+
+    const resource_path = [_][]const u8{"some"};
+    const resource_guards = [_]contract.VariantOwnershipGuard{
+        .{ .variant_path = &.{}, .case_name = "some", .tag = 1 },
+    };
+    const resource_leaves = [_]contract.OwnershipLeaf{.{
+        .path = &resource_path,
+        .resource = "ticket",
+        .handle_offset = indirect_plan.nodes[indirect_plan.resources[0].node_index].offset,
+        .drop_import = "[resource-drop]ticket",
+        .bit = 0,
+        .variant_guards = &resource_guards,
+    }};
+    const indirect_payload = contract.PayloadPlan{
+        .source_type = &payload.source_type,
+        .measured = indirect_measured,
+        .value_plan = indirect_plan,
+        .list_allocations = &.{},
+    };
+    try std.testing.expectError(
+        error.InvalidPayloadLayout,
+        contract.validate_contract(base_contract(.{ .measured = indirect_payload }, &resource_leaves, &.{})),
+    );
+}
+
+test "generic producer conformance matrix covers every registered producer descriptor" {
+    var producer_registry = try p3_async_manifest.Registry.load(
+        std.testing.allocator,
+        @embedFile("p3_async_registry.json"),
+    );
+    defer producer_registry.deinit(std.testing.allocator);
+
+    var producer_count: usize = 0;
+    for (producer_registry.descriptors) |descriptor| {
+        if (descriptor.canonical.producer_entry_params.len == 0) continue;
+        producer_count += 1;
+        try std.testing.expect(descriptor.canonical.output_construction != null);
+        try std.testing.expect(descriptor.canonical.stream != null);
+    }
+    try std.testing.expectEqual(@as(usize, 20), producer_count);
 }

@@ -318,8 +318,110 @@ pub const ProducerCanonical = struct {
     runtime_count_param: ?[]const u8 = null,
     runtime_max: ?u32 = null,
     runtime_mode_param: ?[]const u8 = null,
+    mode_admission: ?ProducerModeAdmission = null,
+    mode_error_codes: []const ProducerModeErrorCode = &.{},
     batch_count: ?u32 = null,
     batch_lengths: ?[]const u32 = null,
+};
+
+pub const ProducerModeAdmission = union(enum) {
+    reject_values: []const u32,
+    max_value: u32,
+    allow_values: []const u32,
+};
+
+pub const ProducerErrorCode = enum(u32) { io = 0, pipe = 1, invalid_mode = 2 };
+
+pub const ProducerModeErrorCode = struct {
+    mode: u32,
+    error_code: ProducerErrorCode,
+};
+
+pub const ProducerCancellation = struct {
+    before_write_modes: []const u32 = &.{},
+    after_write_modes: []const u32 = &.{},
+    result: enum { ok, pipe } = .pipe,
+
+    pub fn deinit(self: ProducerCancellation, allocator: std.mem.Allocator) void {
+        if (self.before_write_modes.len != 0) allocator.free(self.before_write_modes);
+        if (self.after_write_modes.len != 0) allocator.free(self.after_write_modes);
+    }
+};
+
+pub const ProducerEntryRole = enum {
+    mode,
+    count,
+    left_seed,
+    middle_seed,
+    right_seed,
+};
+
+pub const ProducerEntryParam = struct {
+    role: ProducerEntryRole,
+    name: []const u8,
+    core_type: []const u8,
+};
+
+pub const ProducerOutputScalar = union(enum) {
+    literal: struct { core_type: []const u8, bits: u64 },
+    parameter: []const u8,
+    index: void,
+    add: ProducerOutputBinary,
+    multiply: ProducerOutputBinary,
+    conditional: ProducerOutputConditional,
+};
+
+pub const ProducerOutputBinary = struct {
+    left: *const ProducerOutputScalar,
+    right: *const ProducerOutputScalar,
+};
+
+pub const ProducerOutputConditional = struct {
+    parameter: []const u8,
+    equals: u64,
+    when_true: *const ProducerOutputScalar,
+    when_false: *const ProducerOutputScalar,
+};
+
+pub const ProducerOutputLength = union(enum) {
+    fixed: u32,
+    parameter: []const u8,
+    batch_length: u32,
+    expression: ProducerOutputScalar,
+};
+
+pub const ProducerOutputField = struct {
+    name: []const u8,
+    value: *const ProducerOutputNode,
+};
+
+pub const ProducerOutputSourceCall = struct {
+    result_type: []const u8,
+    arguments: []const ProducerOutputScalar,
+};
+
+pub const ProducerOutputVariant = struct {
+    case_name: []const u8,
+    payload: ?*const ProducerOutputNode,
+};
+
+pub const ProducerOutputList = struct {
+    length: ProducerOutputLength,
+    element: *const ProducerOutputNode,
+};
+
+pub const ProducerOutputStreamSequence = struct {
+    writes: []const *const ProducerOutputNode,
+};
+
+pub const ProducerOutputNode = union(enum) {
+    source_call: ProducerOutputSourceCall,
+    scalar: ProducerOutputScalar,
+    record: []const ProducerOutputField,
+    tuple: []const *const ProducerOutputNode,
+    variant: ProducerOutputVariant,
+    list: ProducerOutputList,
+    stream_sequence: ProducerOutputStreamSequence,
 };
 
 pub const ParameterizedOwnedRecordPairProducerCanonical = struct {
@@ -331,6 +433,7 @@ pub const ParameterizedOwnedRecordPairProducerCanonical = struct {
     stream_capacity: u32,
     terminal: []const u8,
     runtime_mode_param: []const u8,
+    mode_admission: ?ProducerModeAdmission = null,
     left_seed_param: []const u8,
     right_seed_param: []const u8,
     producer_core_params: []const []const u8,
@@ -341,6 +444,7 @@ pub const ScalarListProducerCanonical = struct {
     stream_capacity: u32,
     runtime_count_param: []const u8,
     runtime_max: u32,
+    control_modes: []const u32 = &.{},
     terminal: []const u8,
 };
 
@@ -1666,7 +1770,11 @@ pub const Canonical = struct {
     record_list_layout: ?RecordListLayout = null,
     recursive_producer_measurement: ?RecursiveProducerMeasurement = null,
     recursive_payload: ?RecursivePayloadCanonical = null,
+    output_construction: ?ProducerOutputNode = null,
     producer: ?ProducerCanonical = null,
+    producer_entry_params: []const ProducerEntryParam = &.{},
+    producer_cancellation: ProducerCancellation = .{},
+    producer_markers: []const []const u8 = &.{},
     parameterized_owned_record_pair_producer: ?ParameterizedOwnedRecordPairProducerCanonical = null,
     scalar_list_layout: ?ScalarListLayout = null,
     scalar_list_producer: ?ScalarListProducerCanonical = null,
@@ -1910,11 +2018,32 @@ fn parse_canonical(allocator: std.mem.Allocator, value: ?std.json.Value) !Canoni
     else
         null;
     errdefer if (recursive_payload) |payload| free_recursive_payload(allocator, payload);
+    const output_construction = if (canonical.get("output_construction")) |output_value|
+        try parse_producer_output_node(allocator, output_value, 0)
+    else
+        null;
+    errdefer if (output_construction) |output| free_producer_output_node(allocator, output);
     const producer = if (canonical.get("producer")) |producer_value|
         try parse_producer_canonical(allocator, producer_value, recursive_payload != null)
     else
         null;
     errdefer if (producer) |value_to_free| free_producer_canonical(allocator, value_to_free);
+    const producer_entry_params = try parse_producer_entry_params(allocator, canonical.get("producer_entry_params"));
+    errdefer free_producer_entry_params(allocator, producer_entry_params);
+    const producer_cancellation = if (canonical.get("producer_cancellation")) |cancellation_value|
+        try parse_producer_cancellation(allocator, cancellation_value)
+    else
+        ProducerCancellation{};
+    errdefer producer_cancellation.deinit(allocator);
+    const producer_markers = if (canonical.get("producer_markers")) |raw|
+        try duplicate_params(allocator, array_value(raw) orelse return error.InvalidP3AsyncManifest)
+    else
+        &.{};
+    errdefer if (producer_markers.len != 0) free_string_list(allocator, producer_markers);
+    for (producer_markers) |marker| if (!valid_producer_marker(marker)) return error.InvalidP3AsyncManifest;
+    if ((producer_cancellation.before_write_modes.len != 0 or producer_cancellation.after_write_modes.len != 0) and
+        producer_entry_params.len == 0) return error.InvalidP3AsyncManifest;
+    if (producer_markers.len != 0 and producer_entry_params.len == 0) return error.InvalidP3AsyncManifest;
     const parameterized_owned_record_pair_producer = if (canonical.get("parameterized_owned_record_pair_producer")) |producer_value|
         try parse_parameterized_owned_record_pair_producer_canonical(allocator, producer_value)
     else
@@ -2002,7 +2131,11 @@ fn parse_canonical(allocator: std.mem.Allocator, value: ?std.json.Value) !Canoni
         .record_list_layout = record_list_layout,
         .recursive_producer_measurement = recursive_producer_measurement,
         .recursive_payload = recursive_payload,
+        .output_construction = output_construction,
         .producer = producer,
+        .producer_entry_params = producer_entry_params,
+        .producer_cancellation = producer_cancellation,
+        .producer_markers = producer_markers,
         .parameterized_owned_record_pair_producer = parameterized_owned_record_pair_producer,
         .scalar_list_layout = scalar_list_layout,
         .scalar_list_producer = scalar_list_producer,
@@ -2105,6 +2238,231 @@ fn parse_recursive_producer_measurement(
         .tuple = try parse_recursive_tuple_measurement(allocator, object.get("tuple") orelse return error.InvalidP3AsyncManifest),
         .list = try parse_recursive_list_measurement(allocator, object.get("list") orelse return error.InvalidP3AsyncManifest),
     };
+}
+
+fn parse_producer_output_node(
+    allocator: std.mem.Allocator,
+    value: std.json.Value,
+    depth: usize,
+) anyerror!ProducerOutputNode {
+    if (depth > 64) return error.InvalidP3AsyncManifest;
+    const object = object_value(value) orelse return error.InvalidP3AsyncManifest;
+    const kind = string_value(object.get("kind")) orelse return error.InvalidP3AsyncManifest;
+
+    if (std.mem.eql(u8, kind, "stream_sequence")) {
+        if (!object_has_only_fields(object, &.{ "kind", "writes" })) return error.InvalidP3AsyncManifest;
+        const values = array_value(object.get("writes")) orelse return error.InvalidP3AsyncManifest;
+        if (values.items.len == 0 or values.items.len > 64) return error.InvalidP3AsyncManifest;
+        const writes = try allocator.alloc(*const ProducerOutputNode, values.items.len);
+        var initialized: usize = 0;
+        errdefer free_producer_output_nodes_prefix(allocator, writes, initialized);
+        for (values.items, 0..) |item, index| {
+            writes[index] = try parse_producer_output_node_ptr(allocator, item, depth + 1);
+            initialized += 1;
+        }
+        return .{ .stream_sequence = .{ .writes = writes } };
+    }
+
+    if (std.mem.eql(u8, kind, "source_call")) {
+        if (!object_has_only_fields(object, &.{ "kind", "result_type", "arguments" })) return error.InvalidP3AsyncManifest;
+        const result_type = string_value(object.get("result_type")) orelse return error.InvalidP3AsyncManifest;
+        if (result_type.len == 0) return error.InvalidP3AsyncManifest;
+        const values = array_value(object.get("arguments")) orelse return error.InvalidP3AsyncManifest;
+        const arguments = try allocator.alloc(ProducerOutputScalar, values.items.len);
+        var initialized: usize = 0;
+        errdefer {
+            for (arguments[0..initialized]) |argument| free_producer_output_scalar(allocator, argument);
+            allocator.free(arguments);
+        }
+        for (values.items, 0..) |item, index| {
+            arguments[index] = try parse_producer_output_scalar(allocator, item, depth + 1);
+            initialized += 1;
+        }
+        const owned_result_type = try allocator.dupe(u8, result_type);
+        return .{ .source_call = .{ .result_type = owned_result_type, .arguments = arguments } };
+    }
+
+    if (std.mem.eql(u8, kind, "scalar")) {
+        if (!object_has_only_fields(object, &.{ "kind", "value" })) return error.InvalidP3AsyncManifest;
+        return .{ .scalar = try parse_producer_output_scalar(allocator, object.get("value") orelse return error.InvalidP3AsyncManifest, depth + 1) };
+    }
+
+    if (std.mem.eql(u8, kind, "record")) {
+        if (!object_has_only_fields(object, &.{ "kind", "fields" })) return error.InvalidP3AsyncManifest;
+        const values = array_value(object.get("fields")) orelse return error.InvalidP3AsyncManifest;
+        const fields = try allocator.alloc(ProducerOutputField, values.items.len);
+        var initialized: usize = 0;
+        errdefer free_producer_output_fields_prefix(allocator, fields, initialized);
+        for (values.items, 0..) |item, index| {
+            const field_object = object_value(item) orelse return error.InvalidP3AsyncManifest;
+            if (!object_has_only_fields(field_object, &.{ "name", "value" })) return error.InvalidP3AsyncManifest;
+            const name = string_value(field_object.get("name")) orelse return error.InvalidP3AsyncManifest;
+            if (name.len == 0) return error.InvalidP3AsyncManifest;
+            for (fields[0..initialized]) |previous| {
+                if (std.mem.eql(u8, previous.name, name)) return error.InvalidP3AsyncManifest;
+            }
+            const owned_name = try allocator.dupe(u8, name);
+            errdefer allocator.free(owned_name);
+            const child = try parse_producer_output_node_ptr(allocator, field_object.get("value") orelse return error.InvalidP3AsyncManifest, depth + 1);
+            fields[index] = .{ .name = owned_name, .value = child };
+            initialized += 1;
+        }
+        return .{ .record = fields };
+    }
+
+    if (std.mem.eql(u8, kind, "tuple")) {
+        if (!object_has_only_fields(object, &.{ "kind", "elements" })) return error.InvalidP3AsyncManifest;
+        const values = array_value(object.get("elements")) orelse return error.InvalidP3AsyncManifest;
+        const elements = try allocator.alloc(*const ProducerOutputNode, values.items.len);
+        var initialized: usize = 0;
+        errdefer free_producer_output_nodes_prefix(allocator, elements, initialized);
+        for (values.items, 0..) |item, index| {
+            elements[index] = try parse_producer_output_node_ptr(allocator, item, depth + 1);
+            initialized += 1;
+        }
+        return .{ .tuple = elements };
+    }
+
+    if (std.mem.eql(u8, kind, "variant")) {
+        if (!object_has_only_fields(object, &.{ "kind", "case", "payload" })) return error.InvalidP3AsyncManifest;
+        const case_name = string_value(object.get("case")) orelse return error.InvalidP3AsyncManifest;
+        if (case_name.len == 0) return error.InvalidP3AsyncManifest;
+        const payload_value = object.get("payload") orelse return error.InvalidP3AsyncManifest;
+        const payload = switch (payload_value) {
+            .null => null,
+            else => try parse_producer_output_node_ptr(allocator, payload_value, depth + 1),
+        };
+        errdefer if (payload) |node| free_producer_output_node_ptr(allocator, node);
+        return .{ .variant = .{ .case_name = try allocator.dupe(u8, case_name), .payload = payload } };
+    }
+
+    if (std.mem.eql(u8, kind, "list")) {
+        if (!object_has_only_fields(object, &.{ "kind", "length", "element" })) return error.InvalidP3AsyncManifest;
+        const length = try parse_producer_output_length(allocator, object.get("length") orelse return error.InvalidP3AsyncManifest);
+        errdefer free_producer_output_length(allocator, length);
+        const element = try parse_producer_output_node_ptr(allocator, object.get("element") orelse return error.InvalidP3AsyncManifest, depth + 1);
+        errdefer free_producer_output_node_ptr(allocator, element);
+        return .{ .list = .{ .length = length, .element = element } };
+    }
+
+    return error.InvalidP3AsyncManifest;
+}
+
+fn parse_producer_output_node_ptr(
+    allocator: std.mem.Allocator,
+    value: std.json.Value,
+    depth: usize,
+) anyerror!*const ProducerOutputNode {
+    const node = try allocator.create(ProducerOutputNode);
+    errdefer allocator.destroy(node);
+    node.* = try parse_producer_output_node(allocator, value, depth);
+    return node;
+}
+
+fn parse_producer_output_scalar(
+    allocator: std.mem.Allocator,
+    value: std.json.Value,
+    depth: usize,
+) anyerror!ProducerOutputScalar {
+    if (depth > 64) return error.InvalidP3AsyncManifest;
+    const object = object_value(value) orelse return error.InvalidP3AsyncManifest;
+    const kind = string_value(object.get("kind")) orelse return error.InvalidP3AsyncManifest;
+    if (std.mem.eql(u8, kind, "literal")) {
+        if (!object_has_only_fields(object, &.{ "kind", "core_type", "bits" })) return error.InvalidP3AsyncManifest;
+        const core_type = string_value(object.get("core_type")) orelse return error.InvalidP3AsyncManifest;
+        if (!is_core_scalar(core_type)) return error.InvalidP3AsyncManifest;
+        const bits = unsigned_value(object.get("bits")) orelse return error.InvalidP3AsyncManifest;
+        const owned_core_type = try allocator.dupe(u8, core_type);
+        errdefer allocator.free(owned_core_type);
+        return .{ .literal = .{
+            .core_type = owned_core_type,
+            .bits = bits,
+        } };
+    }
+    if (std.mem.eql(u8, kind, "parameter")) {
+        if (!object_has_only_fields(object, &.{ "kind", "name" })) return error.InvalidP3AsyncManifest;
+        const name = string_value(object.get("name")) orelse return error.InvalidP3AsyncManifest;
+        if (name.len == 0) return error.InvalidP3AsyncManifest;
+        return .{ .parameter = try allocator.dupe(u8, name) };
+    }
+    if (std.mem.eql(u8, kind, "index")) {
+        if (!object_has_only_fields(object, &.{"kind"})) return error.InvalidP3AsyncManifest;
+        return .{ .index = {} };
+    }
+    if (std.mem.eql(u8, kind, "add") or std.mem.eql(u8, kind, "multiply")) {
+        if (!object_has_only_fields(object, &.{ "kind", "left", "right" })) return error.InvalidP3AsyncManifest;
+        const left = try parse_producer_output_scalar_ptr(allocator, object.get("left") orelse return error.InvalidP3AsyncManifest, depth + 1);
+        errdefer free_producer_output_scalar_ptr(allocator, left);
+        const right = try parse_producer_output_scalar_ptr(allocator, object.get("right") orelse return error.InvalidP3AsyncManifest, depth + 1);
+        errdefer free_producer_output_scalar_ptr(allocator, right);
+        if (std.mem.eql(u8, kind, "add")) return .{ .add = .{ .left = left, .right = right } };
+        return .{ .multiply = .{ .left = left, .right = right } };
+    }
+    if (std.mem.eql(u8, kind, "conditional")) {
+        if (!object_has_only_fields(object, &.{ "kind", "parameter", "equals", "when_true", "when_false" })) {
+            return error.InvalidP3AsyncManifest;
+        }
+        const parameter = string_value(object.get("parameter")) orelse return error.InvalidP3AsyncManifest;
+        if (parameter.len == 0) return error.InvalidP3AsyncManifest;
+        const when_true = try parse_producer_output_scalar_ptr(
+            allocator,
+            object.get("when_true") orelse return error.InvalidP3AsyncManifest,
+            depth + 1,
+        );
+        errdefer free_producer_output_scalar_ptr(allocator, when_true);
+        const when_false = try parse_producer_output_scalar_ptr(
+            allocator,
+            object.get("when_false") orelse return error.InvalidP3AsyncManifest,
+            depth + 1,
+        );
+        errdefer free_producer_output_scalar_ptr(allocator, when_false);
+        return .{ .conditional = .{
+            .parameter = try allocator.dupe(u8, parameter),
+            .equals = unsigned_value(object.get("equals")) orelse return error.InvalidP3AsyncManifest,
+            .when_true = when_true,
+            .when_false = when_false,
+        } };
+    }
+    return error.InvalidP3AsyncManifest;
+}
+
+fn parse_producer_output_scalar_ptr(
+    allocator: std.mem.Allocator,
+    value: std.json.Value,
+    depth: usize,
+) anyerror!*const ProducerOutputScalar {
+    const expression = try allocator.create(ProducerOutputScalar);
+    errdefer allocator.destroy(expression);
+    expression.* = try parse_producer_output_scalar(allocator, value, depth);
+    return expression;
+}
+
+fn parse_producer_output_length(allocator: std.mem.Allocator, value: std.json.Value) anyerror!ProducerOutputLength {
+    const object = object_value(value) orelse return error.InvalidP3AsyncManifest;
+    const kind = string_value(object.get("kind")) orelse return error.InvalidP3AsyncManifest;
+    if (std.mem.eql(u8, kind, "fixed")) {
+        if (!object_has_only_fields(object, &.{ "kind", "value" })) return error.InvalidP3AsyncManifest;
+        return .{ .fixed = try required_u32_value(object.get("value")) };
+    }
+    if (std.mem.eql(u8, kind, "parameter")) {
+        if (!object_has_only_fields(object, &.{ "kind", "name" })) return error.InvalidP3AsyncManifest;
+        const name = string_value(object.get("name")) orelse return error.InvalidP3AsyncManifest;
+        if (name.len == 0) return error.InvalidP3AsyncManifest;
+        return .{ .parameter = try allocator.dupe(u8, name) };
+    }
+    if (std.mem.eql(u8, kind, "batch_length")) {
+        if (!object_has_only_fields(object, &.{ "kind", "index" })) return error.InvalidP3AsyncManifest;
+        return .{ .batch_length = try required_u32_value(object.get("index")) };
+    }
+    if (std.mem.eql(u8, kind, "expression")) {
+        if (!object_has_only_fields(object, &.{ "kind", "value" })) return error.InvalidP3AsyncManifest;
+        return .{ .expression = try parse_producer_output_scalar(
+            allocator,
+            object.get("value") orelse return error.InvalidP3AsyncManifest,
+            0,
+        ) };
+    }
+    return error.InvalidP3AsyncManifest;
 }
 
 fn parse_recursive_payload(
@@ -2840,8 +3198,7 @@ fn validate_recursive_payload(
     measured: marshal_types.MeasuredNode,
     resource_actions: []const RecursivePayloadResourceAction,
 ) !void {
-    source_type.validate() catch return error.InvalidP3AsyncManifest;
-    try validate_recursive_payload_node(allocator, source_type, measured, 0);
+    try validate_recursive_payload_layout(allocator, source_type, measured);
 
     if (recursive_resource_count(source_type) != resource_actions.len) return error.InvalidP3AsyncManifest;
     for (resource_actions, 0..) |action, index| {
@@ -2857,6 +3214,15 @@ fn validate_recursive_payload(
             return error.InvalidP3AsyncManifest;
         }
     }
+}
+
+pub fn validate_recursive_payload_layout(
+    allocator: std.mem.Allocator,
+    source_type: *const wit_abi_types.AbiType,
+    measured: marshal_types.MeasuredNode,
+) !void {
+    source_type.validate() catch return error.InvalidP3AsyncManifest;
+    try validate_recursive_payload_node(allocator, source_type, measured, 0);
 }
 
 pub fn validate_recursive_payload_canonical(
@@ -3249,7 +3615,7 @@ fn parse_recursive_list_measurement(allocator: std.mem.Allocator, value: std.jso
 
 fn parse_scalar_list_producer_canonical(allocator: std.mem.Allocator, value: std.json.Value) !ScalarListProducerCanonical {
     const object = object_value(value) orelse return error.InvalidP3AsyncManifest;
-    if (!object_has_only_fields(object, &.{ "stream_capacity", "runtime_count_param", "runtime_max", "terminal" })) {
+    if (!object_has_only_fields(object, &.{ "stream_capacity", "runtime_count_param", "runtime_max", "control_modes", "terminal" })) {
         return error.InvalidP3AsyncManifest;
     }
     const stream_capacity = unsigned_value(object.get("stream_capacity")) orelse return error.InvalidP3AsyncManifest;
@@ -3257,6 +3623,11 @@ fn parse_scalar_list_producer_canonical(allocator: std.mem.Allocator, value: std
     if (stream_capacity > std.math.maxInt(u32) or runtime_max > std.math.maxInt(u32)) return error.InvalidP3AsyncManifest;
     const runtime_count_param = try duplicate_required(allocator, object.get("runtime_count_param"));
     errdefer allocator.free(runtime_count_param);
+    const control_modes = if (object.get("control_modes")) |raw|
+        try duplicate_u32_list(allocator, array_value(raw) orelse return error.InvalidP3AsyncManifest)
+    else
+        &.{};
+    errdefer if (control_modes.len != 0) allocator.free(control_modes);
     const terminal = try duplicate_required(allocator, object.get("terminal"));
     errdefer allocator.free(terminal);
     if (runtime_count_param.len == 0 or terminal.len == 0) return error.InvalidP3AsyncManifest;
@@ -3264,12 +3635,29 @@ fn parse_scalar_list_producer_canonical(allocator: std.mem.Allocator, value: std
         .stream_capacity = @intCast(stream_capacity),
         .runtime_count_param = runtime_count_param,
         .runtime_max = @intCast(runtime_max),
+        .control_modes = control_modes,
         .terminal = terminal,
     };
 }
 
 fn parse_producer_canonical(allocator: std.mem.Allocator, value: std.json.Value, measured_payload: bool) !ProducerCanonical {
     const object = object_value(value) orelse return error.InvalidP3AsyncManifest;
+    if (!object_has_only_fields(object, &.{
+        "source_module",
+        "source_import_name",
+        "source_core_params",
+        "source_core_results",
+        "resource_drop_import",
+        "stream_capacity",
+        "terminal",
+        "runtime_count_param",
+        "runtime_max",
+        "runtime_mode_param",
+        "mode_admission",
+        "mode_error_codes",
+        "batch_count",
+        "batch_lengths",
+    })) return error.InvalidP3AsyncManifest;
     const source_module = try duplicate_required(allocator, object.get("source_module"));
     errdefer allocator.free(source_module);
     const source_import_name = try duplicate_required(allocator, object.get("source_import_name"));
@@ -3301,6 +3689,10 @@ fn parse_producer_canonical(allocator: std.mem.Allocator, value: std.json.Value,
         break :blk try allocator.dupe(u8, value_text);
     } else null;
     errdefer if (runtime_mode_param) |value_text| allocator.free(value_text);
+    const mode_admission = try parse_producer_mode_admission(allocator, object.get("mode_admission"));
+    errdefer free_producer_mode_admission(allocator, mode_admission);
+    const mode_error_codes = try parse_producer_mode_error_codes(allocator, object.get("mode_error_codes"));
+    errdefer if (mode_error_codes.len != 0) allocator.free(mode_error_codes);
     const batch_count = if (object.get("batch_count")) |raw| blk: {
         const value_number = unsigned_value(raw) orelse return error.InvalidP3AsyncManifest;
         if (value_number > std.math.maxInt(u32)) return error.InvalidP3AsyncManifest;
@@ -3313,6 +3705,7 @@ fn parse_producer_canonical(allocator: std.mem.Allocator, value: std.json.Value,
     if (source_module.len == 0 or source_import_name.len == 0 or (!measured_payload and resource_drop_import.len == 0) or terminal.len == 0) {
         return error.InvalidP3AsyncManifest;
     }
+    if (mode_admission != null and runtime_mode_param == null) return error.InvalidP3AsyncManifest;
     for (source_core_params) |param| if (!is_core_scalar(param)) return error.InvalidP3AsyncManifest;
     for (source_core_results) |result| if (!is_core_scalar(result)) return error.InvalidP3AsyncManifest;
     return .{
@@ -3326,9 +3719,156 @@ fn parse_producer_canonical(allocator: std.mem.Allocator, value: std.json.Value,
         .runtime_count_param = runtime_count_param,
         .runtime_max = runtime_max,
         .runtime_mode_param = runtime_mode_param,
+        .mode_admission = mode_admission,
+        .mode_error_codes = mode_error_codes,
         .batch_count = batch_count,
         .batch_lengths = batch_lengths,
     };
+}
+
+fn parse_producer_mode_admission(allocator: std.mem.Allocator, value: ?std.json.Value) !?ProducerModeAdmission {
+    const raw = value orelse return null;
+    const object = object_value(raw) orelse return error.InvalidP3AsyncManifest;
+    const kind = string_value(object.get("kind")) orelse return error.InvalidP3AsyncManifest;
+    if (std.mem.eql(u8, kind, "reject_values")) {
+        if (!object_has_only_fields(object, &.{ "kind", "values" })) return error.InvalidP3AsyncManifest;
+        const values = try duplicate_u32_list(allocator, array_value(object.get("values")) orelse return error.InvalidP3AsyncManifest);
+        errdefer allocator.free(values);
+        if (values.len == 0 or !unique_u32_values(values)) return error.InvalidP3AsyncManifest;
+        return .{ .reject_values = values };
+    }
+    if (std.mem.eql(u8, kind, "max_value")) {
+        if (!object_has_only_fields(object, &.{ "kind", "value" })) return error.InvalidP3AsyncManifest;
+        const value_number = unsigned_value(object.get("value")) orelse return error.InvalidP3AsyncManifest;
+        if (value_number > std.math.maxInt(u32)) return error.InvalidP3AsyncManifest;
+        return .{ .max_value = @intCast(value_number) };
+    }
+    if (std.mem.eql(u8, kind, "allow_values")) {
+        if (!object_has_only_fields(object, &.{ "kind", "values" })) return error.InvalidP3AsyncManifest;
+        const values = try duplicate_u32_list(allocator, array_value(object.get("values")) orelse return error.InvalidP3AsyncManifest);
+        errdefer allocator.free(values);
+        if (values.len == 0 or !unique_u32_values(values)) return error.InvalidP3AsyncManifest;
+        return .{ .allow_values = values };
+    }
+    return error.InvalidP3AsyncManifest;
+}
+
+fn unique_u32_values(values: []const u32) bool {
+    for (values, 0..) |value, index| {
+        for (values[0..index]) |previous| if (previous == value) return false;
+    }
+    return true;
+}
+
+fn free_producer_mode_admission(allocator: std.mem.Allocator, admission: ?ProducerModeAdmission) void {
+    if (admission) |value| switch (value) {
+        .reject_values => |values| allocator.free(values),
+        .max_value => {},
+        .allow_values => |values| allocator.free(values),
+    };
+}
+
+fn parse_producer_mode_error_codes(
+    allocator: std.mem.Allocator,
+    value: ?std.json.Value,
+) ![]const ProducerModeErrorCode {
+    const raw_modes = if (value) |raw| array_value(raw) orelse return error.InvalidP3AsyncManifest else null;
+    const modes = raw_modes orelse return &.{};
+    if (modes.items.len > 32) return error.InvalidP3AsyncManifest;
+    const parsed_modes = try allocator.alloc(ProducerModeErrorCode, modes.items.len);
+    errdefer allocator.free(parsed_modes);
+    for (modes.items, 0..) |raw_mode, index| {
+        const object = object_value(raw_mode) orelse return error.InvalidP3AsyncManifest;
+        if (!object_has_only_fields(object, &.{ "mode", "error" })) return error.InvalidP3AsyncManifest;
+        const mode_value = unsigned_value(object.get("mode")) orelse return error.InvalidP3AsyncManifest;
+        if (mode_value > std.math.maxInt(u32)) return error.InvalidP3AsyncManifest;
+        const error_text = string_value(object.get("error")) orelse return error.InvalidP3AsyncManifest;
+        const error_code: ProducerErrorCode = if (std.mem.eql(u8, error_text, "io"))
+            .io
+        else if (std.mem.eql(u8, error_text, "pipe"))
+            .pipe
+        else if (std.mem.eql(u8, error_text, "invalid-mode"))
+            .invalid_mode
+        else
+            return error.InvalidP3AsyncManifest;
+        for (parsed_modes[0..index]) |previous| {
+            if (previous.mode == mode_value) return error.InvalidP3AsyncManifest;
+        }
+        parsed_modes[index] = .{ .mode = @intCast(mode_value), .error_code = error_code };
+    }
+    return parsed_modes;
+}
+
+fn parse_producer_cancellation(allocator: std.mem.Allocator, value: std.json.Value) !ProducerCancellation {
+    const object = object_value(value) orelse return error.InvalidP3AsyncManifest;
+    if (!object_has_only_fields(object, &.{ "before_write_modes", "after_write_modes", "result" })) {
+        return error.InvalidP3AsyncManifest;
+    }
+    const before = if (object.get("before_write_modes")) |raw|
+        try duplicate_u32_list(allocator, array_value(raw) orelse return error.InvalidP3AsyncManifest)
+    else
+        &.{};
+    errdefer if (before.len != 0) allocator.free(before);
+    const after = if (object.get("after_write_modes")) |raw|
+        try duplicate_u32_list(allocator, array_value(raw) orelse return error.InvalidP3AsyncManifest)
+    else
+        &.{};
+    errdefer if (after.len != 0) allocator.free(after);
+
+    if (!valid_cancel_mode_sets(before, after)) return error.InvalidP3AsyncManifest;
+    var cancellation = ProducerCancellation{ .before_write_modes = before, .after_write_modes = after };
+    if (object.get("result")) |result| {
+        cancellation.result = std.meta.stringToEnum(@TypeOf(cancellation.result), string_value(result) orelse
+            return error.InvalidP3AsyncManifest) orelse return error.InvalidP3AsyncManifest;
+    }
+    return cancellation;
+}
+
+fn valid_cancel_mode_sets(before: []const u32, after: []const u32) bool {
+    for (before, 0..) |mode, index| {
+        for (before[0..index]) |previous| if (previous == mode) return false;
+        for (after) |after_mode| if (after_mode == mode) return false;
+    }
+    for (after, 0..) |mode, index| {
+        for (after[0..index]) |previous| if (previous == mode) return false;
+    }
+    return true;
+}
+
+fn valid_producer_marker(value: []const u8) bool {
+    if (!std.mem.startsWith(u8, value, "[producer-") or std.mem.indexOfScalar(u8, value, ']') == null) return false;
+    for (value) |character| if (character == '\n' or character == '\r') return false;
+    return true;
+}
+
+fn parse_producer_entry_params(allocator: std.mem.Allocator, value: ?std.json.Value) ![]ProducerEntryParam {
+    const raw_params = if (value) |raw|
+        array_value(raw) orelse return error.InvalidP3AsyncManifest
+    else
+        return try allocator.alloc(ProducerEntryParam, 0);
+    const params = try allocator.alloc(ProducerEntryParam, raw_params.items.len);
+    var initialized: usize = 0;
+    errdefer {
+        free_producer_entry_params(allocator, params[0..initialized]);
+        allocator.free(params);
+    }
+
+    for (raw_params.items) |raw_param| {
+        const object = object_value(raw_param) orelse return error.InvalidP3AsyncManifest;
+        const role_text = string_value(object.get("role")) orelse return error.InvalidP3AsyncManifest;
+        const role = std.meta.stringToEnum(ProducerEntryRole, role_text) orelse return error.InvalidP3AsyncManifest;
+        const name = try duplicate_required(allocator, object.get("name"));
+        errdefer allocator.free(name);
+        const core_type = try duplicate_required(allocator, object.get("core_type"));
+        errdefer allocator.free(core_type);
+        if (name.len == 0 or !is_core_scalar(core_type)) return error.InvalidP3AsyncManifest;
+        for (params[0..initialized]) |previous| {
+            if (previous.role == role or std.mem.eql(u8, previous.name, name)) return error.InvalidP3AsyncManifest;
+        }
+        params[initialized] = .{ .role = role, .name = name, .core_type = core_type };
+        initialized += 1;
+    }
+    return params;
 }
 
 fn parse_parameterized_owned_record_pair_producer_canonical(
@@ -3345,6 +3885,7 @@ fn parse_parameterized_owned_record_pair_producer_canonical(
         "stream_capacity",
         "terminal",
         "runtime_mode_param",
+        "mode_admission",
         "left_seed_param",
         "right_seed_param",
         "producer_core_params",
@@ -3373,6 +3914,8 @@ fn parse_parameterized_owned_record_pair_producer_canonical(
     errdefer allocator.free(terminal);
     const runtime_mode_param = try duplicate_required(allocator, object.get("runtime_mode_param"));
     errdefer allocator.free(runtime_mode_param);
+    const mode_admission = try parse_producer_mode_admission(allocator, object.get("mode_admission"));
+    errdefer free_producer_mode_admission(allocator, mode_admission);
     const left_seed_param = try duplicate_required(allocator, object.get("left_seed_param"));
     errdefer allocator.free(left_seed_param);
     const right_seed_param = try duplicate_required(allocator, object.get("right_seed_param"));
@@ -3407,6 +3950,7 @@ fn parse_parameterized_owned_record_pair_producer_canonical(
         .stream_capacity = @intCast(raw_stream_capacity),
         .terminal = terminal,
         .runtime_mode_param = runtime_mode_param,
+        .mode_admission = mode_admission,
         .left_seed_param = left_seed_param,
         .right_seed_param = right_seed_param,
         .producer_core_params = producer_core_params,
@@ -4631,6 +5175,7 @@ fn valid_scalar_list_stream_producer_descriptor(descriptor: Descriptor) ?ScalarL
         producer.stream_capacity != 1 or
         !std.mem.eql(u8, producer.runtime_count_param, "u32") or
         producer.runtime_max != 3 or
+        !std.mem.eql(u32, producer.control_modes, &.{ 10, 11, 12, 13, 14 }) or
         !std.mem.eql(u8, producer.terminal, "task-return")) return null;
 
     if (!valid_named_stream_operation(stream.new, "[stream-new-0]consume-via-stream", &.{}, &.{"i64"}) or
@@ -5681,7 +6226,11 @@ fn free_canonical(allocator: std.mem.Allocator, canonical: Canonical) void {
     if (canonical.record_layout) |layout| free_record_layout(allocator, layout);
     if (canonical.recursive_producer_measurement) |measurement| free_recursive_producer_measurement(allocator, measurement);
     if (canonical.recursive_payload) |payload| free_recursive_payload(allocator, payload);
+    if (canonical.output_construction) |output| free_producer_output_node(allocator, output);
     if (canonical.producer) |producer| free_producer_canonical(allocator, producer);
+    free_producer_entry_params(allocator, canonical.producer_entry_params);
+    canonical.producer_cancellation.deinit(allocator);
+    if (canonical.producer_markers.len != 0) free_string_list(allocator, canonical.producer_markers);
     if (canonical.parameterized_owned_record_pair_producer) |producer| free_parameterized_owned_record_pair_producer_canonical(allocator, producer);
     if (canonical.scalar_list_producer) |producer| free_scalar_list_producer_canonical(allocator, producer);
     allocator.free(canonical.async_import_module);
@@ -5693,6 +6242,88 @@ fn free_canonical(allocator: std.mem.Allocator, canonical: Canonical) void {
     if (canonical.variant_future) |future| free_variant_future_canonical(allocator, future);
     if (canonical.event_layout) |layout| free_variant_event_layout(allocator, layout);
     if (canonical.ticket_drop_import) |import_name| allocator.free(import_name);
+}
+
+fn free_producer_output_node(allocator: std.mem.Allocator, node: ProducerOutputNode) void {
+    switch (node) {
+        .source_call => |arguments| {
+            allocator.free(arguments.result_type);
+            for (arguments.arguments) |argument| free_producer_output_scalar(allocator, argument);
+            allocator.free(arguments.arguments);
+        },
+        .scalar => |expression| free_producer_output_scalar(allocator, expression),
+        .record => |fields| free_producer_output_fields_prefix(allocator, fields, fields.len),
+        .tuple => |elements| free_producer_output_nodes_prefix(allocator, elements, elements.len),
+        .stream_sequence => |sequence| free_producer_output_nodes_prefix(allocator, sequence.writes, sequence.writes.len),
+        .variant => |variant| {
+            allocator.free(variant.case_name);
+            if (variant.payload) |payload| free_producer_output_node_ptr(allocator, payload);
+        },
+        .list => |list| {
+            free_producer_output_length(allocator, list.length);
+            free_producer_output_node_ptr(allocator, list.element);
+        },
+    }
+}
+
+fn free_producer_output_node_ptr(allocator: std.mem.Allocator, node: *const ProducerOutputNode) void {
+    free_producer_output_node(allocator, node.*);
+    allocator.destroy(@constCast(node));
+}
+
+fn free_producer_output_fields_prefix(
+    allocator: std.mem.Allocator,
+    fields: []const ProducerOutputField,
+    initialized: usize,
+) void {
+    for (fields[0..initialized]) |field| {
+        allocator.free(field.name);
+        free_producer_output_node_ptr(allocator, field.value);
+    }
+    allocator.free(fields);
+}
+
+fn free_producer_output_nodes_prefix(
+    allocator: std.mem.Allocator,
+    nodes: []const *const ProducerOutputNode,
+    initialized: usize,
+) void {
+    for (nodes[0..initialized]) |node| free_producer_output_node_ptr(allocator, node);
+    allocator.free(nodes);
+}
+
+fn free_producer_output_scalar(allocator: std.mem.Allocator, expression: ProducerOutputScalar) void {
+    switch (expression) {
+        .literal => |literal| allocator.free(literal.core_type),
+        .parameter => |name| allocator.free(name),
+        .index => {},
+        .add => |operation| {
+            free_producer_output_scalar_ptr(allocator, operation.left);
+            free_producer_output_scalar_ptr(allocator, operation.right);
+        },
+        .multiply => |operation| {
+            free_producer_output_scalar_ptr(allocator, operation.left);
+            free_producer_output_scalar_ptr(allocator, operation.right);
+        },
+        .conditional => |conditional| {
+            allocator.free(conditional.parameter);
+            free_producer_output_scalar_ptr(allocator, conditional.when_true);
+            free_producer_output_scalar_ptr(allocator, conditional.when_false);
+        },
+    }
+}
+
+fn free_producer_output_scalar_ptr(allocator: std.mem.Allocator, expression: *const ProducerOutputScalar) void {
+    free_producer_output_scalar(allocator, expression.*);
+    allocator.destroy(@constCast(expression));
+}
+
+fn free_producer_output_length(allocator: std.mem.Allocator, length: ProducerOutputLength) void {
+    switch (length) {
+        .fixed, .batch_length => {},
+        .parameter => |name| allocator.free(name),
+        .expression => |expression| free_producer_output_scalar(allocator, expression),
+    }
 }
 
 fn free_recursive_producer_measurement(allocator: std.mem.Allocator, measurement: RecursiveProducerMeasurement) void {
@@ -5774,7 +6405,17 @@ fn free_producer_canonical(allocator: std.mem.Allocator, producer: ProducerCanon
     allocator.free(producer.terminal);
     if (producer.runtime_count_param) |value| allocator.free(value);
     if (producer.runtime_mode_param) |value| allocator.free(value);
+    free_producer_mode_admission(allocator, producer.mode_admission);
+    if (producer.mode_error_codes.len != 0) allocator.free(producer.mode_error_codes);
     if (producer.batch_lengths) |values| allocator.free(values);
+}
+
+fn free_producer_entry_params(allocator: std.mem.Allocator, params: []const ProducerEntryParam) void {
+    for (params) |param| {
+        allocator.free(param.name);
+        allocator.free(param.core_type);
+    }
+    allocator.free(params);
 }
 
 fn free_parameterized_owned_record_pair_producer_canonical(
@@ -5788,6 +6429,7 @@ fn free_parameterized_owned_record_pair_producer_canonical(
     allocator.free(producer.resource_drop_import);
     allocator.free(producer.terminal);
     allocator.free(producer.runtime_mode_param);
+    free_producer_mode_admission(allocator, producer.mode_admission);
     allocator.free(producer.left_seed_param);
     allocator.free(producer.right_seed_param);
     free_string_list(allocator, producer.producer_core_params);
@@ -5796,6 +6438,7 @@ fn free_parameterized_owned_record_pair_producer_canonical(
 
 fn free_scalar_list_producer_canonical(allocator: std.mem.Allocator, producer: ScalarListProducerCanonical) void {
     allocator.free(producer.runtime_count_param);
+    if (producer.control_modes.len != 0) allocator.free(producer.control_modes);
     allocator.free(producer.terminal);
 }
 
@@ -6443,6 +7086,88 @@ test "registry rejects obsolete descriptor cancellation metadata" {
     ;
 
     try std.testing.expectError(error.InvalidP3AsyncManifest, Registry.load(std.testing.allocator, json));
+}
+
+test "producer cancellation metadata parses owned mode sets and result" {
+    const valid_json = "{\"before_write_modes\":[3,5],\"after_write_modes\":[4,6]}";
+    var valid = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, valid_json, .{});
+    defer valid.deinit();
+    const cancellation = try parse_producer_cancellation(std.testing.allocator, valid.value);
+    defer cancellation.deinit(std.testing.allocator);
+    try std.testing.expectEqualSlices(u32, &.{ 3, 5 }, cancellation.before_write_modes);
+    try std.testing.expectEqualSlices(u32, &.{ 4, 6 }, cancellation.after_write_modes);
+    try std.testing.expectEqual(@as(@TypeOf(cancellation.result), .pipe), cancellation.result);
+
+    const ok_json = "{\"before_write_modes\":[13],\"result\":\"ok\"}";
+    var ok = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, ok_json, .{});
+    defer ok.deinit();
+    const success_cancellation = try parse_producer_cancellation(std.testing.allocator, ok.value);
+    defer success_cancellation.deinit(std.testing.allocator);
+    try std.testing.expectEqual(@as(@TypeOf(success_cancellation.result), .ok), success_cancellation.result);
+
+    const duplicate_json = "{\"before_write_modes\":[3,3]}";
+    var duplicate = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, duplicate_json, .{});
+    defer duplicate.deinit();
+    try std.testing.expectError(
+        error.InvalidP3AsyncManifest,
+        parse_producer_cancellation(std.testing.allocator, duplicate.value),
+    );
+}
+
+test "producer mode admission parses bounded and rejected values" {
+    const rejected_json = "{\"kind\":\"reject_values\",\"values\":[255]}";
+    var rejected_value = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, rejected_json, .{});
+    defer rejected_value.deinit();
+    const rejected = try parse_producer_mode_admission(std.testing.allocator, rejected_value.value);
+    defer free_producer_mode_admission(std.testing.allocator, rejected);
+    try std.testing.expect(rejected.? == .reject_values);
+    try std.testing.expectEqualSlices(u32, &.{255}, rejected.?.reject_values);
+
+    const bounded_json = "{\"kind\":\"max_value\",\"value\":7}";
+    var bounded_value = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, bounded_json, .{});
+    defer bounded_value.deinit();
+    const bounded = try parse_producer_mode_admission(std.testing.allocator, bounded_value.value);
+    defer free_producer_mode_admission(std.testing.allocator, bounded);
+    try std.testing.expectEqual(@as(u32, 7), bounded.?.max_value);
+
+    const duplicate_json = "{\"kind\":\"reject_values\",\"values\":[255,255]}";
+    var duplicate_value = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, duplicate_json, .{});
+    defer duplicate_value.deinit();
+    try std.testing.expectError(error.InvalidP3AsyncManifest, parse_producer_mode_admission(std.testing.allocator, duplicate_value.value));
+}
+
+test "producer mode admission parses an explicit accepted-value set" {
+    const accepted_json = "{\"kind\":\"allow_values\",\"values\":[0,1,3]}";
+    var accepted_value = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, accepted_json, .{});
+    defer accepted_value.deinit();
+    const accepted = try parse_producer_mode_admission(std.testing.allocator, accepted_value.value);
+    defer free_producer_mode_admission(std.testing.allocator, accepted);
+    try std.testing.expect(accepted.? == .allow_values);
+    try std.testing.expectEqualSlices(u32, &.{ 0, 1, 3 }, accepted.?.allow_values);
+
+    const duplicate_json = "{\"kind\":\"allow_values\",\"values\":[0,1,1]}";
+    var duplicate_value = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, duplicate_json, .{});
+    defer duplicate_value.deinit();
+    try std.testing.expectError(error.InvalidP3AsyncManifest, parse_producer_mode_admission(std.testing.allocator, duplicate_value.value));
+}
+
+test "producer mode error metadata preserves unique per-mode tags" {
+    const valid_json = "[{\"mode\":2,\"error\":\"io\"}]";
+    var valid_value = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, valid_json, .{});
+    defer valid_value.deinit();
+    const codes = try parse_producer_mode_error_codes(std.testing.allocator, valid_value.value);
+    defer std.testing.allocator.free(codes);
+    try std.testing.expectEqual(@as(usize, 1), codes.len);
+    try std.testing.expectEqual(@as(u32, 2), codes[0].mode);
+    try std.testing.expectEqual(ProducerErrorCode.io, codes[0].error_code);
+
+    const duplicate_json = "[{\"mode\":2,\"error\":\"io\"},{\"mode\":2,\"error\":\"pipe\"}]";
+    var duplicate_value = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, duplicate_json, .{});
+    defer duplicate_value.deinit();
+    try std.testing.expectError(
+        error.InvalidP3AsyncManifest,
+        parse_producer_mode_error_codes(std.testing.allocator, duplicate_value.value),
+    );
 }
 
 test "registry rejects obsolete operation token metadata" {
@@ -7171,7 +7896,7 @@ test "dynamic C-min producer descriptor admits only its bounded runtime shape" {
 
 const scalar_list_producer_descriptor_json =
     \\{"schema":1,"wit_sha256":"abc","descriptors":[
-    \\  {"locator":"do:g6-2-scalar-list-producer@0.1.0","member":"consume-via-stream","effect":"scalar-list-stream-producer","params":["stream<list<u32>>"],"result":"Result<nil,error-code>","resource":null,"wit_sha256":"a24e467b1746f94432bb495c13fc0ce718a3833dc0ce7659228cfb6eaf69ff9f","canonical":{"core_params":["i32","i32"],"core_results":["i32"],"completion_params":["i32","i32"],"completion":"task-return","async_import_module":"do:g6-2-scalar-list-producer/sink@0.1.0","async_import_name":"[async-lower]consume-via-stream","scalar_list_layout":{"result_pointer_offset":64,"result_length_offset":68,"element_stride":4,"max_items":3},"scalar_list_producer":{"stream_capacity":1,"runtime_count_param":"u32","runtime_max":3,"terminal":"task-return"},"stream":{"element":"list<u32>","new":{"import_name":"[stream-new-0]consume-via-stream","core_params":[],"core_results":["i64"]},"cancel_read":{"import_name":"[stream-cancel-read-0]consume-via-stream","core_params":["i32"],"core_results":["i32"]},"cancel_write":{"import_name":"[stream-cancel-write-0]consume-via-stream","core_params":["i32"],"core_results":["i32"]},"drop_readable":{"import_name":"[stream-drop-readable-0]consume-via-stream","core_params":["i32"],"core_results":[]},"drop_writable":{"import_name":"[stream-drop-writable-0]consume-via-stream","core_params":["i32"],"core_results":[]},"read":{"import_name":"[async-lower][stream-read-0]consume-via-stream","core_params":["i32","i32","i32"],"core_results":["i32"]},"write":{"import_name":"[async-lower][stream-write-0]consume-via-stream","core_params":["i32","i32","i32"],"core_results":["i32"]}}},"wit":{"package":"do:g6-2-scalar-list-producer@0.1.0","interface":"sink","operation":"consume-via-stream","world":"scalar-list-producer","parameter":"data"}}
+    \\  {"locator":"do:g6-2-scalar-list-producer@0.1.0","member":"consume-via-stream","effect":"scalar-list-stream-producer","params":["stream<list<u32>>"],"result":"Result<nil,error-code>","resource":null,"wit_sha256":"a24e467b1746f94432bb495c13fc0ce718a3833dc0ce7659228cfb6eaf69ff9f","canonical":{"core_params":["i32","i32"],"core_results":["i32"],"completion_params":["i32","i32"],"completion":"task-return","async_import_module":"do:g6-2-scalar-list-producer/sink@0.1.0","async_import_name":"[async-lower]consume-via-stream","scalar_list_layout":{"result_pointer_offset":64,"result_length_offset":68,"element_stride":4,"max_items":3},"scalar_list_producer":{"stream_capacity":1,"runtime_count_param":"u32","runtime_max":3,"control_modes":[10,11,12,13,14],"terminal":"task-return"},"stream":{"element":"list<u32>","new":{"import_name":"[stream-new-0]consume-via-stream","core_params":[],"core_results":["i64"]},"cancel_read":{"import_name":"[stream-cancel-read-0]consume-via-stream","core_params":["i32"],"core_results":["i32"]},"cancel_write":{"import_name":"[stream-cancel-write-0]consume-via-stream","core_params":["i32"],"core_results":["i32"]},"drop_readable":{"import_name":"[stream-drop-readable-0]consume-via-stream","core_params":["i32"],"core_results":[]},"drop_writable":{"import_name":"[stream-drop-writable-0]consume-via-stream","core_params":["i32"],"core_results":[]},"read":{"import_name":"[async-lower][stream-read-0]consume-via-stream","core_params":["i32","i32","i32"],"core_results":["i32"]},"write":{"import_name":"[async-lower][stream-write-0]consume-via-stream","core_params":["i32","i32","i32"],"core_results":["i32"]}}},"wit":{"package":"do:g6-2-scalar-list-producer@0.1.0","interface":"sink","operation":"consume-via-stream","world":"scalar-list-producer","parameter":"data"}}
     \\]}
 ;
 
@@ -7209,6 +7934,7 @@ test "scalar list producer descriptor is admitted only with measured layout" {
             try std.testing.expectEqual(@as(u32, 1), shape.producer.stream_capacity);
             try std.testing.expectEqualStrings("u32", shape.producer.runtime_count_param);
             try std.testing.expectEqual(@as(u32, 3), shape.producer.runtime_max);
+            try std.testing.expectEqualSlices(u32, &.{ 10, 11, 12, 13, 14 }, shape.producer.control_modes);
             try std.testing.expectEqualStrings("task-return", shape.producer.terminal);
         },
         else => return error.TestUnexpectedResult,
@@ -7242,7 +7968,8 @@ test "scalar list producer descriptor rejects drift" {
     try expect_scalar_list_producer_drift("\"element_stride\":4", "\"element_stride\":8");
     try expect_scalar_list_producer_drift("\"max_items\":3", "\"max_items\":4");
     try expect_scalar_list_producer_drift("\"stream_capacity\":1", "\"stream_capacity\":2");
-    try expect_scalar_list_producer_drift("\"scalar_list_producer\":{\"stream_capacity\":1,\"runtime_count_param\":\"u32\",\"runtime_max\":3,\"terminal\":\"task-return\"}", "\"scalar_list_producer\":{\"stream_capacity\":1,\"runtime_count_param\":\"u32\",\"runtime_max\":3,\"terminal\":\"result-area\"}");
+    try expect_scalar_list_producer_drift("\"scalar_list_producer\":{\"stream_capacity\":1,\"runtime_count_param\":\"u32\",\"runtime_max\":3,\"control_modes\":[10,11,12,13,14],\"terminal\":\"task-return\"}", "\"scalar_list_producer\":{\"stream_capacity\":1,\"runtime_count_param\":\"u32\",\"runtime_max\":3,\"control_modes\":[10,11,12,13,14],\"terminal\":\"result-area\"}");
+    try expect_scalar_list_producer_drift("\"control_modes\":[10,11,12,13,14]", "\"control_modes\":[10,11,12,13,15]");
     try expect_scalar_list_producer_drift("\"runtime_count_param\":\"u32\"", "\"runtime_count_param\":\"u64\"");
     try expect_scalar_list_producer_drift("\"resource\":null", "\"resource\":\"ticket\"");
     try expect_scalar_list_producer_drift("\"scalar_list_layout\":{", "\"record_layout\":{\"name\":\"extra\",\"byte_size\":4,\"fields\":[{\"name\":\"x\",\"core_type\":\"i32\",\"offset\":0}],\"source_fields\":[{\"name\":\"x\",\"source_type\":\"u32\",\"storage\":[\"x\"],\"ownership\":\"none\"}]},\"scalar_list_layout\":{");

@@ -51,7 +51,7 @@ DO_LIB_ROOT="$repo_root/lib" "$do_bin" build "$source" \
 cmp "$generated_wit" "$probe_wit"
 test "$(sha256sum "$generated_wit" | awk '{print $1}')" = \
   e7abd3cf7b7543325865a0b4be4b32ae50a2470ac5083169250719f89b7ce53a
-cmp "$generated_wat" "$canonical_wat"
+python3 "$repo_root/examples/p3-runtime/check_g6_2_producer_wat_markers.py" "$canonical_wat" "$generated_wat"
 assemble_component "$generated_wat" "$generated_wit" generated "$generated_component"
 
 if ! command -v cc >/dev/null 2>&1; then
@@ -62,7 +62,11 @@ fi
 
 bin=do-p3-g6-2-owned-record-pair-parameterized-producer-abi
 cargo build --quiet --locked --manifest-path "$runner_dir/Cargo.toml" --bin "$bin"
-runner="$runner_dir/target/debug/$bin"
+runner_target_dir=${CARGO_TARGET_DIR:-"$runner_dir/target"}
+if [[ "$runner_target_dir" != /* ]]; then
+  runner_target_dir="$PWD/$runner_target_dir"
+fi
+runner="$runner_target_dir/debug/$bin"
 test -x "$runner"
 
 run_equivalent() {

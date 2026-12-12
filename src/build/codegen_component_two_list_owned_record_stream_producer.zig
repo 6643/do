@@ -77,7 +77,7 @@ pub const TwoListOwnedRecordStreamProducerPlan = struct {
             return error.UnsupportedP3TwoListOwnedRecordStreamProducer;
 
         if (!shape_matches(shape)) return error.UnsupportedP3TwoListOwnedRecordStreamProducer;
-        const contract = producer_contract.producer_contract_from_descriptor(descriptor) catch
+        const contract = producer_contract.producer_contract_from_legacy_descriptor(descriptor) catch
             return error.UnsupportedP3TwoListOwnedRecordStreamProducer;
         return .{
             .descriptor = descriptor,

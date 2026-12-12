@@ -73,6 +73,7 @@ fn base_contract() producer_contract.ProducerContract {
             .cancel_action = "subtask-cancel",
             .cleanup_order = &.{ .stream, .future, .subtask, .waitable, .frame },
         },
+        .input = .{ .none = {} },
     };
 }
 

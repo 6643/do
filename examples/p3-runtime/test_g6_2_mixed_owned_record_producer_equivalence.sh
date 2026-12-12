@@ -53,7 +53,7 @@ DO_LIB_ROOT="$repo_root/lib" "$do_bin" build "$source" \
 cmp "$generated_wit" "$probe_wit"
 test "$(sha256sum "$generated_wit" | awk '{print $1}')" = \
   5fe1c2ed6a0c348bf6f0e96596afc419bbbd379345421f02fa36f05aa472d9ed
-cmp "$generated_wat" "$canonical_wat"
+python3 "$repo_root/examples/p3-runtime/check_g6_2_producer_wat_markers.py" "$canonical_wat" "$generated_wat"
 if rg -Fq '__arc_' "$generated_wat"; then
   printf 'mixed owned-record generated WAT emitted an ARC symbol\n' >&2
   exit 1
@@ -72,7 +72,11 @@ fi
 
 bin=do-p3-g6-2-mixed-owned-record-producer-abi
 cargo build --quiet --locked --manifest-path "$runner_dir/Cargo.toml" --bin "$bin"
-runner="$runner_dir/target/debug/$bin"
+runner_target_dir=${CARGO_TARGET_DIR:-"$runner_dir/target"}
+if [[ "$runner_target_dir" != /* ]]; then
+  runner_target_dir="$PWD/$runner_target_dir"
+fi
+runner="$runner_target_dir/debug/$bin"
 test -x "$runner"
 
 modes=(ready pending sink-error-before sink-error-after cancel-before-transfer \

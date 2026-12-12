@@ -101,7 +101,7 @@ pub fn analyze(
         shape.producer.batch_lengths != null)
         return error.UnsupportedP3OwnedRecordTripleStreamProducer;
 
-    const contract = producer_contract.producer_contract_from_descriptor(descriptor) catch
+    const contract = producer_contract.producer_contract_from_legacy_descriptor(descriptor) catch
         return error.UnsupportedP3OwnedRecordTripleStreamProducer;
     return .{
         .descriptor = descriptor,

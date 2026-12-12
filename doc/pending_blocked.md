@@ -1,17 +1,19 @@
 # 待处理与阻断清单
 
-更新时间: 2026-11-22
+更新时间: 2026-12-12
 基线: 默认回归由 `./src/build/test/run_tests.sh` 薄入口转发到 Zig harness
 关系: 总规划 `doc/master_plan.md`; 接手 `doc/start_here.md`; 执行状态 `doc/roadmap_status.md`
 约定: **只记未关闭项**; 完成后从本文件删除或移入「已关闭摘要」, 并同步入口文档与 `CHANGELOG.md`。
 
-当前状态（2026-11-21）：G5c 15-row migration inventory 已全部闭环，
-`check_gc_migration_inventory.sh` 为 `complete_rows=15 pending_rows=0`、退出码
-`0`；全量回归、ReleaseSmall/release smoke、GC default、ARC post-cutover、
-semantic-equivalence 和 evidence checker 均通过。本文带日期的旧增量保留当时
-快照；其中出现的 `complete_rows=15 pending_rows=15` 只表示历史状态，不是当前
-阻断。当前未关闭项包括通用 async/resource、通用 producer/borrowed shape 和其他单独
-列出的 deferred 设计。公开 `own<T>`/`borrow<T>`/`ref<T>` 不属于当前 GC-first v1 模型。
+当前状态 (2026-12-12): G5c 15-row migration inventory 已全部闭环,
+`check_gc_migration_inventory.sh` 为 `complete_rows=15 pending_rows=0`, exit `0`.
+全量回归, ReleaseSmall/release smoke, GC default, ARC post-cutover,
+semantic-equivalence 和 evidence checker 均通过. 本文带日期的旧增量保留当时
+快照; 其中出现的 `complete_rows=15 pending_rows=15` 只表示历史状态, 不代表当前
+阻断. G6.2 当前登记的 20 个 producer descriptor 已完成共享 lowering 与
+conformance gates. 当前未关闭项包括未登记 producer/borrowed shape, 通用 async/resource
+和其他单独列出的 deferred 设计. 公开 `own<T>`/`borrow<T>`/`ref<T>` 不属于当前
+GC-first v1 模型.
 
 2026-11-21 G6.2 pinned HTTP error payload closeout：pinned
 `wasi:http/client.send` 的 15 个 payload-bearing `error-code` variants 已完成
@@ -607,7 +609,7 @@ only. Public `own<T>`/`borrow<T>`/`ref<T>` syntax remains outside this phase.
 
 | ID | 问题 | 证据 / 停止点 | 恢复条件 |
 | --- | --- | --- | --- |
-| **G6.2** | `descriptor.read-directory` 及 record-stream 通用能力 | generic consumer 已覆盖注册的非 filesystem record streams；bounded producer、StreamMirror、private Result cancellation、HTTP payload cancellation、resource-list stream、私有 `do:variant-resource-stream-canonical@0.1.0`、动态 count `0..3` 的私有 `do:g6-2-c-min-dynamic-producer@0.1.0`、固定两批 `[111,222]`/`[333]` 的私有 `do:g6-2-batched-list-producer@0.1.0`，以及私有 `do:g6-2-scalar-list-producer@0.1.0` `stream<list<u32>>` producer 的 compiler-generated Component/Rust/Wasmtime gate 均已通过。scalar producer 固定 `ptr=64/len=68/stride=4/max=3`、stream capacity `1`、count `0..3`/invalid `4`，并保留 pending、sink error、early drop、转移前/后 cancellation、exactly-once list cleanup、empty `ResourceTable` 与 fail-closed 负例。D2 另关闭了私有 `descriptor.get-type`、`descriptor.sync`、`descriptor.get-flags`、`descriptor.stat`、`descriptor.sync-data`、`descriptor.metadata-hash`、`descriptor.metadata-hash-at`、`descriptor.stat-at`、`descriptor.open-at` 与 `descriptor.set-size` 十个有界方法，以及本轮的私有 `descriptor.read-via-stream` bounded byte reader；前十者均固定 upstream WIT hash `8421d2ac1b15d121ccce9e3596ee342a641043a8b4558f7a4f2893a3eee6359f`，并分别通过独立 ABI、compiler admission 和 ready/pending/error/cancel cleanup gate；`read-via-stream` 另固定同步 `(i32,i64,i32) -> nil` method ABI、`u64` offset、一至三次 byte read 与独立 completion await，且通过自己的 Component/Rust/Wasmtime 生命周期 gate。`sync-data`、`metadata-hash`、`metadata-hash-at`、`stat-at`、`open-at` 与 `set-size` 另通过 repeat 与 Store-disposal early-drop 边界。固定三字段 `ResourceTriple` compiler admission 已关闭，但仍缺一般 async helper/producer lease、任意 producer 表达式、通用 list、通用 borrowed/variant lowering、第七跳 forwarding、第七层或更一般 nested resource 字段、payload-bearing completion error 的更广形状、任意其它 filesystem async method 与通用 resource cancellation。当前锁定的 `wasm-tools 1.258.0` 复核仍显示含 `borrow<T>` 的 stream record 与 `future<borrow<T>>` 在 Component embed 阶段拒绝；同步 `list<borrow<ticket>>` 仍可作为 canonical ABI 证据，但不进入 Do compiler registry | 保持所有 private bounded descriptor 的精确边界；扩展其他 producer/resource shape 前必须另立 design、probe 与 gate |
+| **G6.2** | `descriptor.read-directory` 及 record-stream 通用能力 | 2026-12-12: 当前登记的 20 个 producer descriptor (12 legacy routes, 8 recursive routes) 已接入共享 `.producer_stream` analyzer/emitter, 并通过 compiler, Component, negative-admission, canonical parity 与 Rust/Wasmtime lifecycle gates. Non-producer stream-reader 保持原 target. 当前阻断限于未登记 producer 形状, arbitrary producer expression, borrowed/variant payload, general async/resource lowering, 第七跳 forwarding, 第七层或更一般 nested resource fields, 更广的 payload-bearing completion error, 任意其它 filesystem async method 与通用 resource cancellation. 历史 `wasm-tools 1.258.0` probe 显示 `borrow<T>` stream record 与 `future<borrow<T>>` 在 Component embed 阶段拒绝; 同步 `list<borrow<ticket>>` 不进入 Do compiler registry. | 新 shape 须另立 design, probe, negative fixtures, Component parity 和 Rust/Wasmtime cleanup gate |
 | **06.2** | 历史总项 | 已拆到 G2–G6；通用 consumer slice 已关闭，剩余边界由 **G6.2** 的后续 gates 承接 | 同上 |
 
 **D2 general filesystem/HTTP recovery boundary (2026-08-11):**

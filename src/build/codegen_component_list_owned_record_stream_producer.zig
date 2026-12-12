@@ -90,7 +90,7 @@ pub const ListOwnedRecordStreamProducerPlan = struct {
             return error.UnsupportedP3ListOwnedRecordStreamProducer;
 
         if (!shape_matches(shape)) return error.UnsupportedP3ListOwnedRecordStreamProducer;
-        const contract = producer_contract.producer_contract_from_descriptor(descriptor) catch
+        const contract = producer_contract.producer_contract_from_legacy_descriptor(descriptor) catch
             return error.UnsupportedP3ListOwnedRecordStreamProducer;
         return .{
             .descriptor = descriptor,

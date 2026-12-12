@@ -1,4 +1,6 @@
 const std = @import("std");
+const producer_contract = @import("codegen_component_producer_contract.zig");
+const codegen_constants = @import("codegen_constants.zig");
 
 /// Immutable producer layout facts shared by production consumers and probes.
 pub const FactError = error{
@@ -17,7 +19,7 @@ pub const FactError = error{
     MissingLifecycle,
 };
 
-pub const FrameRole = enum { result_tag, result_payload, waitable, readable, writable, ownership_state, subtask, pending_write, mode, payload, resource_handle, list_pointer, list_length, list_element_area };
+pub const FrameRole = enum { result_tag, result_payload, waitable, readable, writable, ownership_state, subtask, pending_write, mode, count, seed, payload, resource_handle, list_pointer, list_length, list_element_area, construction_resource_tracker, construction_resource_tracker_pointer, construction_resource_tracker_count };
 pub const FrameFact = struct { name: []const u8, offset: u32, width: u32, alignment: u32, role: FrameRole };
 pub const OwnershipEncoding = enum { scalar, mask, batched_scalar };
 pub const OwnershipFact = struct { name: []const u8, encoding: OwnershipEncoding, state_offset: u32, guest_value: u32, transferred_value: u32, released_value: u32 };
@@ -99,6 +101,199 @@ pub fn direct_route_facts() RouteFrameFacts {
         .bindings = &direct_bindings,
         .lifecycle = &direct_lifecycle,
         .markers = &direct_markers,
+    };
+}
+
+pub const ContractFactsError = error{ InvalidContract, InvalidPayload, UnsupportedBound, OutOfMemory };
+
+/// Derive one shared frame description from normalized producer facts.
+/// Allocation ownership belongs to the caller's allocator, usually the plan arena.
+pub fn route_facts_from_contract(
+    allocator: std.mem.Allocator,
+    contract: producer_contract.ProducerContract,
+) ContractFactsError!RouteFrameFacts {
+    producer_contract.validate_contract(contract) catch return error.InvalidContract;
+    const payload_size = contract_payload_size(contract) orelse return error.InvalidPayload;
+    if (payload_size == 0) return error.InvalidPayload;
+
+    const route_id = std.fmt.allocPrint(allocator, "producer:{s}", .{contract.descriptor_id}) catch return error.OutOfMemory;
+    const group_count = switch (contract.input) {
+        .batch => |policy| blk: {
+            if (policy.lengths.len == 0 or policy.lengths.len > 3) return error.UnsupportedBound;
+            break :blk policy.lengths.len;
+        },
+        else => @as(usize, if (contract.ownership.leaves.len == 0) 0 else 1),
+    };
+    const tracker_capacity = try construction_tracker_capacity(contract);
+    const payload_slots = std.math.mul(u32, payload_size, @intCast(group_count)) catch return error.UnsupportedBound;
+    const payload_end = std.math.add(u32, 64, payload_slots) catch return error.UnsupportedBound;
+    const tracker_offset = if (tracker_capacity == 0) 0 else align_forward_u32(payload_end, 4) catch return error.UnsupportedBound;
+    const tracker_bytes = std.math.mul(u32, tracker_capacity, 8) catch return error.UnsupportedBound;
+    if (tracker_capacity != 0 and @as(u64, tracker_offset) + tracker_bytes > 128) return error.UnsupportedBound;
+
+    var frames = std.ArrayList(FrameFact).empty;
+    const fixed_frames = [_]FrameFact{
+        .{ .name = "result-tag", .offset = 0, .width = 4, .alignment = 4, .role = .result_tag },
+        .{ .name = "result-payload", .offset = 4, .width = 4, .alignment = 4, .role = .result_payload },
+        .{ .name = "waitable-set", .offset = 8, .width = 4, .alignment = 4, .role = .waitable },
+        .{ .name = "readable", .offset = 12, .width = 4, .alignment = 4, .role = .readable },
+        .{ .name = "writable", .offset = 16, .width = 4, .alignment = 4, .role = .writable },
+        .{ .name = "sink-subtask", .offset = 32, .width = 4, .alignment = 4, .role = .subtask },
+        .{ .name = "pending-write", .offset = 36, .width = 4, .alignment = 4, .role = .pending_write },
+        .{ .name = "construction-resource-tracker", .offset = codegen_constants.PRODUCER_CONSTRUCTION_TRACKER_POINTER_OFFSET, .width = 4, .alignment = 4, .role = .construction_resource_tracker_pointer },
+        .{ .name = "construction-resource-count", .offset = codegen_constants.PRODUCER_CONSTRUCTION_TRACKER_COUNT_OFFSET, .width = 4, .alignment = 4, .role = .construction_resource_tracker_count },
+        .{ .name = "payload-value", .offset = 64, .width = 4, .alignment = 4, .role = .payload },
+    };
+    frames.appendSlice(allocator, &fixed_frames) catch return error.OutOfMemory;
+    if (tracker_capacity != 0) frames.append(allocator, .{
+        .name = "construction-resource-handles",
+        .offset = tracker_offset,
+        .width = tracker_bytes,
+        .alignment = 4,
+        .role = .construction_resource_tracker,
+    }) catch return error.OutOfMemory;
+
+    switch (contract.input) {
+        .none => {},
+        .runtime_count => frames.append(allocator, .{
+            .name = "producer-count",
+            .offset = 40,
+            .width = 4,
+            .alignment = 4,
+            .role = .count,
+        }) catch return error.OutOfMemory,
+        .runtime_mode, .batch => frames.append(allocator, .{
+            .name = "producer-mode",
+            .offset = 40,
+            .width = 4,
+            .alignment = 4,
+            .role = .mode,
+        }) catch return error.OutOfMemory,
+        .parameterized_pair => {
+            frames.appendSlice(allocator, &.{
+                .{ .name = "producer-mode", .offset = 40, .width = 4, .alignment = 4, .role = .mode },
+                .{ .name = "producer-left-seed", .offset = 44, .width = 4, .alignment = 4, .role = .seed },
+                .{ .name = "producer-right-seed", .offset = 48, .width = 4, .alignment = 4, .role = .seed },
+            }) catch return error.OutOfMemory;
+        },
+    }
+
+    var ownership_facts: []OwnershipFact = &.{};
+    if (group_count != 0) {
+        if (20 + group_count * 4 > 32) return error.UnsupportedBound;
+        for (0..group_count) |index| {
+            const offset = 20 + @as(u32, @intCast(index)) * 4;
+            frames.append(allocator, .{
+                .name = if (group_count == 1) "producer-ownership-state" else try std.fmt.allocPrint(allocator, "producer-ownership-state-{d}", .{index}),
+                .offset = offset,
+                .width = 4,
+                .alignment = 4,
+                .role = .ownership_state,
+            }) catch return error.OutOfMemory;
+        }
+        ownership_facts = allocator.alloc(OwnershipFact, group_count) catch return error.OutOfMemory;
+        for (ownership_facts, 0..) |*fact, index| {
+            fact.* = .{
+                .name = if (group_count == 1) "producer-ownership" else try std.fmt.allocPrint(allocator, "producer-ownership-{d}", .{index}),
+                .encoding = if (group_count == 1) .mask else .batched_scalar,
+                .state_offset = 20 + @as(u32, @intCast(index)) * 4,
+                .guest_value = 1,
+                .transferred_value = 2,
+                .released_value = 3,
+            };
+        }
+    }
+
+    const payload_binding = try allocator.alloc(CanonicalBinding, 1);
+    payload_binding[0] = .{
+        .name = "payload-value",
+        .canonical_offset = 0,
+        .payload_size = payload_size,
+        .frame_offset = 64,
+        .width = @min(payload_size, 4),
+    };
+    const markers = try allocator.alloc(MarkerBinding, 2);
+    markers[0] = .{ .name = "producer-stream-capacity", .expected_value = try std.fmt.allocPrint(allocator, "{d}", .{contract.sink.capacity}) };
+    markers[1] = .{ .name = "producer-payload-size", .expected_value = try std.fmt.allocPrint(allocator, "{d}", .{payload_size}) };
+    const lifecycle_anchors = [_][]const u8{
+        "(func $validate-payload",
+        "(func $release-payload",
+        "(func $transfer-after-complete-write",
+        "(func $release-pre-transfer-in-reverse-order",
+        "(func $cleanup",
+    };
+    const lifecycle = try allocator.alloc(LifecycleAnchor, 1);
+    lifecycle[0] = .{
+        .name = "producer-lifecycle",
+        .required_text = &lifecycle_anchors,
+        .ordered_anchors = &lifecycle_anchors,
+    };
+
+    return .{
+        .route_id = route_id,
+        .descriptor_id = contract.descriptor_id,
+        .template_name = "producer_stream_template.wat",
+        .frame_size = 128,
+        .frames = try frames.toOwnedSlice(allocator),
+        .ownership = ownership_facts,
+        .bindings = payload_binding,
+        .lifecycle = lifecycle,
+        .markers = markers,
+    };
+}
+
+fn construction_tracker_capacity(contract: producer_contract.ProducerContract) ContractFactsError!u32 {
+    if (contract.ownership.leaves.len == 0) return 0;
+
+    var total: u64 = 0;
+    for (contract.ownership.leaves) |leaf| {
+        var repetitions: u64 = 1;
+        switch (contract.payload) {
+            .measured => |payload| {
+                if (payload.list_allocations.len != 0) {
+                    for (payload.list_allocations) |allocation| {
+                        if (!path_is_prefix(allocation.path, leaf.path)) continue;
+                        repetitions = std.math.mul(u64, repetitions, allocation.max_items) catch return error.UnsupportedBound;
+                    }
+                } else {
+                    for (contract.list_allocations) |allocation| {
+                        if (!path_is_prefix(allocation.path, leaf.path)) continue;
+                        repetitions = std.math.mul(u64, repetitions, allocation.max_items) catch return error.UnsupportedBound;
+                    }
+                }
+            },
+            else => for (contract.list_allocations) |allocation| {
+                if (!path_is_prefix(allocation.path, leaf.path)) continue;
+                repetitions = std.math.mul(u64, repetitions, allocation.max_items) catch return error.UnsupportedBound;
+            },
+        }
+        total = std.math.add(u64, total, repetitions) catch return error.UnsupportedBound;
+    }
+    const capacity = total;
+    if (capacity > std.math.maxInt(u32)) return error.UnsupportedBound;
+    return @intCast(capacity);
+}
+
+fn path_is_prefix(prefix: []const []const u8, path: []const []const u8) bool {
+    if (prefix.len > path.len) return false;
+    for (prefix, path[0..prefix.len]) |prefix_part, path_part| {
+        if (!std.mem.eql(u8, prefix_part, path_part)) return false;
+    }
+    return true;
+}
+
+fn align_forward_u32(value: u32, alignment: u32) error{Overflow}!u32 {
+    const mask = alignment - 1;
+    const rounded = std.math.add(u32, value, mask) catch return error.Overflow;
+    return rounded & ~mask;
+}
+
+fn contract_payload_size(contract: producer_contract.ProducerContract) ?u32 {
+    return switch (contract.payload) {
+        .scalar => |layout| layout.byte_size,
+        .record => |layout| layout.byte_size,
+        .list => 8,
+        .measured => |payload| if (payload.value_plan.nodes.len == 0) null else payload.value_plan.nodes[0].byte_size,
     };
 }
 

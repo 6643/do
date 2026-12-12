@@ -255,76 +255,33 @@ TEST_PROBE = """  (func $test-allocator-span-valid (result i32)
   )
 """
 
-PRODUCER_VALIDATION = """    call $host-result-allocation-begin
-    local.get $mode
-    local.get $frame
-    i32.const 64
-    i32.add
-    call $make-entry
-    call $host-result-allocation-commit
-    local.get $frame
-    i32.const 20
-    i32.add
-    i32.const 1
-    i32.store
-    local.get $frame
-    i32.const 64
-    i32.add
+PRODUCER_VALIDATION = """    (local.get $payload)
     call $validate-payload
 """
 
-PRODUCER_VALIDATION_WITH_TEST_PROBE = """    call $host-result-allocation-begin
-    local.get $mode
-    local.get $frame
-    i32.const 64
-    i32.add
-    call $make-entry
-    call $host-result-allocation-commit
-    global.get $__test_source_return_count
+PRODUCER_VALIDATION_WITH_TEST_PROBE = """    global.get $__test_source_return_count
     i32.const 1
     i32.add
     global.set $__test_source_return_count
-    local.get $frame
-    i32.const 20
-    i32.add
-    i32.const 1
-    i32.store
     call $test-allocator-span-valid
     i32.eqz
     if
       i32.const -1
       return
     end
-    local.get $frame
-    i32.const 64
-    i32.add
+    (local.get $payload)
     call $validate-payload
 """
 
-PRODUCER_VALIDATION_WITHOUT_TEST_PROBE = """    call $host-result-allocation-begin
-    local.get $mode
-    local.get $frame
-    i32.const 64
-    i32.add
-    call $make-entry
-    call $host-result-allocation-commit
-    global.get $__test_source_return_count
+PRODUCER_VALIDATION_WITHOUT_TEST_PROBE = """    global.get $__test_source_return_count
     i32.const 1
     i32.add
     global.set $__test_source_return_count
     __TEST_RECORD_SOURCE_RETURN__
     __TEST_SOURCE_RETURN_TRACE__
-    local.get $frame
-    i32.const 20
-    i32.add
-    i32.const 1
-    i32.store
-    local.get $frame
-    i32.const 64
-    i32.add
+    (local.get $payload)
     call $validate-payload
 """
-
 
 def replace_once(text: str, old: str, new: str, description: str) -> str:
     count = text.count(old)
@@ -379,11 +336,14 @@ def instrument(wat: str, boundary: str) -> str:
         wat = wat[: memory.start()] + memory_declaration + wat[memory.end() :]
         memory_matches = list(MEMORY_PATTERN.finditer(wat))
         if boundary != "list-entry-first-allocation-oob":
-            memory_position = memory_matches[0].start()
+            first_function = re.search(r"(?m)^  \(func ", wat)
+            if first_function is None:
+                raise SystemExit("expected a Core WAT function definition for test trace import")
+            function_position = first_function.start()
             wat = (
-                wat[:memory_position]
+                wat[:function_position]
                 + TEST_TRACE_IMPORT
-                + wat[memory_position:]
+                + wat[function_position:]
             )
             memory_matches = list(MEMORY_PATTERN.finditer(wat))
     memory = memory_matches[0]

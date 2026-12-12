@@ -38,8 +38,7 @@ pub const ParameterizedOwnedRecordPairStreamProducerPlan = struct {
             "consume-via-stream",
         ) orelse return error.UnsupportedP3ParameterizedOwnedRecordPairStreamProducer;
         const shape = switch (p3_async_manifest.lowering_shape(descriptor) orelse
-            return error.UnsupportedP3ParameterizedOwnedRecordPairStreamProducer)
-        {
+            return error.UnsupportedP3ParameterizedOwnedRecordPairStreamProducer) {
             .record_resource_pair_parameterized_stream_producer => |value| value,
             else => return error.UnsupportedP3ParameterizedOwnedRecordPairStreamProducer,
         };
@@ -100,13 +99,13 @@ pub const ParameterizedOwnedRecordPairStreamProducerPlan = struct {
             !std.mem.eql(u8, shape.producer.runtime_mode_param, "u32") or
             !std.mem.eql(u8, shape.producer.left_seed_param, "u32") or
             !std.mem.eql(u8, shape.producer.right_seed_param, "u32") or
-            !equal_core_types(shape.producer.source_core_params, &.{ "i32" }) or
-            !equal_core_types(shape.producer.source_core_results, &.{ "i32" }) or
+            !equal_core_types(shape.producer.source_core_params, &.{"i32"}) or
+            !equal_core_types(shape.producer.source_core_results, &.{"i32"}) or
             !equal_core_types(shape.producer.producer_core_params, &.{ "i32", "i32", "i32" }) or
-            !equal_core_types(shape.producer.producer_core_results, &.{ "i32" }))
+            !equal_core_types(shape.producer.producer_core_results, &.{"i32"}))
             return error.UnsupportedP3ParameterizedOwnedRecordPairStreamProducer;
 
-        const contract = producer_contract.producer_contract_from_descriptor(descriptor) catch
+        const contract = producer_contract.producer_contract_from_legacy_descriptor(descriptor) catch
             return error.UnsupportedP3ParameterizedOwnedRecordPairStreamProducer;
         return .{
             .descriptor = descriptor,
@@ -555,7 +554,11 @@ test "parameterized owned record pair producer plan and emitter accept only the 
     try std.testing.expectEqual(@as(usize, 2), plan.layout.fields.len);
     try std.testing.expectEqualStrings(plan.descriptor.locator, plan.contract.descriptor_id);
     try std.testing.expectEqual(@as(usize, 2), plan.contract.ownership.leaves.len);
-    try std.testing.expectEqualStrings("u32", plan.contract.runtime_mode_param.?);
+    const input_policy = switch (plan.contract.input) {
+        .parameterized_pair => |policy| policy,
+        else => return error.TestUnexpectedResult,
+    };
+    try std.testing.expectEqualStrings("u32", input_policy.mode_parameter);
 
     const wat = try emit_component_wat(std.testing.allocator, plan);
     defer std.testing.allocator.free(wat);

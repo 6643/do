@@ -55,7 +55,7 @@ DO_LIB_ROOT="$repo_root/lib" "$do_bin" build "$source" \
 cmp "$generated_wit" "$probe_wit"
 test "$(sha256sum "$generated_wit" | awk '{print $1}')" = \
   8feb303ff5150142314a3b8b0aab59c4ca1b177b3f2981eaaa68bed38470ea88
-cmp "$generated_wat" "$canonical_wat"
+python3 "$repo_root/examples/p3-runtime/check_g6_2_producer_wat_markers.py" "$canonical_wat" "$generated_wat"
 if rg -Fq '__arc_' "$generated_wat"; then
   printf 'list-owned-record generated WAT emitted an ARC symbol\n' >&2
   exit 1

@@ -32,7 +32,7 @@ rg -Fq '[producer-list-length]' "$wat"
 rg -Fq '[producer-list-element-stride]' "$wat"
 rg -Fq '[producer-list-ticket-offset]' "$wat"
 rg -Fq '[producer-stream-capacity]' "$wat"
-rg -Fq '[producer-list-transfer]' "$wat"
+rg -Fq '[producer-record-transfer]' "$wat"
 rg -Fq '[producer-child-before-parent-cleanup]' "$wat"
 rg -Fq 'export produce: async func(mode: u32)' "$wit"
 

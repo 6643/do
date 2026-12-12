@@ -61,7 +61,7 @@ const option_resource_guards = [_]producer_contract.VariantOwnershipGuard{
     .{ .variant_path = &.{}, .case_name = "some", .tag = 1 },
 };
 const option_resource_leaves = [_]producer_contract.OwnershipLeaf{
-    .{ .path = &option_resource_path, .resource = "ticket", .handle_offset = 4, .drop_import = "drop", .bit = 0, .variant_guards = &option_resource_guards },
+    .{ .path = &option_resource_path, .resource = "ticket", .handle_offset = 4, .drop_import = "[resource-drop]ticket", .bit = 0, .variant_guards = &option_resource_guards },
 };
 
 const OptionResourceFixture = struct {
@@ -86,8 +86,12 @@ const OptionResourceFixture = struct {
 
     fn with_contract(self: *const OptionResourceFixture, base: producer_contract.ProducerContract) producer_contract.ProducerContract {
         var guarded = base;
-        guarded.payload = .{ .measured = {} };
-        guarded.measured_payload = .{ .source_type = &self.source, .value_plan = &self.plan };
+        guarded.payload = .{ .measured = .{
+            .source_type = &self.source,
+            .measured = option_resource_measured,
+            .value_plan = &self.plan,
+            .list_allocations = &.{},
+        } };
         guarded.ownership.leaves = &option_resource_leaves;
         guarded.ownership.parents = &.{};
         return guarded;
@@ -107,6 +111,7 @@ fn contract() producer_contract.ProducerContract {
         .payload = .{ .scalar = .{ .core_type = "i32", .byte_size = 4, .alignment = 4 } },
         .ownership = .{ .leaves = &.{.{ .path = &path, .resource = "ticket", .handle_offset = 0, .drop_import = "drop", .bit = 0 }}, .parents = &.{} },
         .terminal = .{ .close_action = "close", .abort_action = null, .cancel_action = "cancel", .cleanup_order = &.{.resource} },
+        .input = .{ .none = {} },
     };
 }
 
@@ -144,6 +149,7 @@ fn list_contract() producer_contract.ProducerContract {
         .payload = .{ .list = .{ .pointer_offset = 8, .length_offset = 12, .element_stride = 4, .max_items = 2 } },
         .ownership = contract().ownership,
         .terminal = .{ .close_action = "close", .abort_action = null, .cancel_action = "cancel", .cleanup_order = &.{ .resource, .list } },
+        .input = .{ .none = {} },
         .list_allocations = &.{.{ .path = &list_values_path, .element_core_type = "i32", .pointer_offset = 8, .length_offset = 12, .element_stride = 4, .max_items = 2, .release_import = "release" }},
     };
 }
@@ -170,6 +176,73 @@ test "producer canonical frame map accepts a valid direct route" {
     try std.testing.expectEqualStrings("test-descriptor", map.descriptor_id);
     try std.testing.expectEqual(@as(u32, 128), map.frame_size);
     try std.testing.expectEqual(@as(u32, 0), map.bindings[0].canonical_offset);
+}
+
+test "generic producer frame facts derive lifecycle assets from the contract" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+
+    const value = contract();
+    const route = try facts.route_facts_from_contract(arena.allocator(), value);
+    try std.testing.expectEqualStrings("producer:test-descriptor", route.route_id);
+    try std.testing.expectEqualStrings(value.descriptor_id, route.descriptor_id);
+    try std.testing.expectEqual(@as(usize, 1), route.ownership.len);
+    try std.testing.expectEqual(@as(usize, 1), route.bindings.len);
+
+    const map = try state_ir.build_frame_map(.{
+        .route_id = route.route_id,
+        .descriptor_id = route.descriptor_id,
+        .contract = value,
+        .frame_facts = route,
+    });
+    const ir = try state_ir.build_lifecycle_ir(value, map);
+    try std.testing.expectEqual(@as(u32, 1), ir.asset_count);
+    try std.testing.expectEqual(@as(u32, 0), ir.complete_write_barrier[0]);
+    try std.testing.expectEqual(ir.acquire_order[0], ir.reverse_release[0]);
+}
+
+test "generic producer lifecycle supports payloads without owned assets" {
+    var value = contract();
+    value.ownership.leaves = &.{};
+    value.ownership.parents = &.{};
+    value.terminal.cleanup_order = &.{.stream};
+
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const route = try facts.route_facts_from_contract(arena.allocator(), value);
+    const map = try state_ir.build_frame_map(.{
+        .route_id = route.route_id,
+        .descriptor_id = route.descriptor_id,
+        .contract = value,
+        .frame_facts = route,
+    });
+    const ir = try state_ir.build_lifecycle_ir(value, map);
+
+    try std.testing.expectEqual(@as(u32, 1), ir.group_count);
+    try std.testing.expectEqual(@as(u32, 0), ir.asset_count);
+    try std.testing.expectEqual(@as(u32, 1), ir.transfer_count);
+    try std.testing.expectEqual(@as(u32, 1), ir.barrier_count);
+    try std.testing.expectEqual(@as(u32, 0), ir.reverse_release_count);
+}
+
+test "generic producer frame retains active variant guards in lifecycle assets" {
+    var fixture = try OptionResourceFixture.init(std.testing.allocator);
+    defer fixture.deinit();
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+
+    const guarded = fixture.with_contract(contract());
+    const route = try facts.route_facts_from_contract(arena.allocator(), guarded);
+    const map = try state_ir.build_frame_map(.{
+        .route_id = route.route_id,
+        .descriptor_id = route.descriptor_id,
+        .contract = guarded,
+        .frame_facts = route,
+    });
+    const ir = try state_ir.build_lifecycle_ir(guarded, map);
+    try std.testing.expectEqual(@as(usize, 1), ir.assets[0].variant_guards.len);
+    try std.testing.expectEqualStrings("some", ir.assets[0].variant_guards[0].case_name);
+    try std.testing.expectEqual(@as(u32, 1), ir.assets[0].variant_guards[0].tag);
 }
 
 test "producer canonical frame map rejects empty identity" {
@@ -272,7 +345,7 @@ test "producer canonical frame map rejects batched pointer alias" {
         .{ .name = "length", .offset = 8, .width = 4, .alignment = 4, .role = .list_length },
     };
     value.frame_facts.frames = &changed;
-    value.contract.batch_count = 2;
+    value.contract.input = .{ .batch = .{ .mode_parameter = "u32", .lengths = &.{ 1, 1 } } };
     try std.testing.expectError(error.BatchAlias, state_ir.build_frame_map(value));
 }
 
@@ -330,8 +403,7 @@ test "producer lifecycle IR rejects a path that cleans before terminal state" {
 
 test "producer lifecycle IR keeps one independent path per frame group" {
     var value = input();
-    value.contract.batch_count = 2;
-    value.contract.batch_lengths = &.{ 1, 1 };
+    value.contract.input = .{ .batch = .{ .mode_parameter = "u32", .lengths = &.{ 1, 1 } } };
     const batched_fields = [_]facts.FrameFact{
         fields[0],
         fields[1],
@@ -387,8 +459,7 @@ test "producer lifecycle state IR isolates batched group ranges" {
     };
     const batched_ownership = [_]facts.OwnershipFact{ ownership[0], .{ .name = "ticket-2", .encoding = .scalar, .state_offset = 8, .guest_value = 4, .transferred_value = 5, .released_value = 6 } };
     var value = input();
-    value.contract.batch_count = 2;
-    value.contract.batch_lengths = &.{ 1, 1 };
+    value.contract.input = .{ .batch = .{ .mode_parameter = "u32", .lengths = &.{ 1, 1 } } };
     value.frame_facts.frames = &batched_fields;
     value.frame_facts.ownership = &batched_ownership;
     const map = try state_ir.build_frame_map(value);
@@ -457,7 +528,7 @@ test "producer lifecycle state IR rejects malformed canonical map" {
     try std.testing.expectError(error.InvalidAsset, state_ir.build_lifecycle_ir(contract(), map));
 }
 
-test "producer lifecycle state IR rejects variant ownership guard" {
+test "producer lifecycle state IR rejects variant guard drift" {
     var fixture = try OptionResourceFixture.init(std.testing.allocator);
     defer fixture.deinit();
     const guarded = fixture.with_contract(contract());
@@ -465,10 +536,9 @@ test "producer lifecycle state IR rejects variant ownership guard" {
     try producer_contract.validate_contract(guarded);
     const map = lifecycle_map();
     try state_ir.validate_frame_map(map, guarded);
-
-    _ = state_ir.build_lifecycle_ir(guarded, map) catch |err| {
-        try std.testing.expectEqual(error.InvalidAsset, err);
-        return;
-    };
-    return error.TestUnexpectedResult;
+    var ir = try state_ir.build_lifecycle_ir(guarded, map);
+    var changed_guards = [_]producer_contract.VariantOwnershipGuard{option_resource_guards[0]};
+    changed_guards[0].tag = 2;
+    ir.assets[0].variant_guards = &changed_guards;
+    try std.testing.expectError(error.InvalidAsset, state_ir.validate_lifecycle_ir(guarded, map, ir));
 }

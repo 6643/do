@@ -23,19 +23,7 @@ const codegen_component_wasi_filesystem_stat_at = @import("codegen_component_was
 const codegen_component_wasi_filesystem_stat = @import("codegen_component_wasi_filesystem_stat.zig");
 const codegen_component_record_stream = @import("codegen_component_record_stream.zig");
 const codegen_component_record_resource_list_stream = @import("codegen_component_record_resource_list_stream.zig");
-const codegen_component_owned_record_stream_producer = @import("codegen_component_owned_record_stream_producer.zig");
-const codegen_component_mixed_owned_record_stream_producer = @import("codegen_component_mixed_owned_record_stream_producer.zig");
-const codegen_component_owned_record_pair_stream_producer = @import("codegen_component_owned_record_pair_stream_producer.zig");
-const codegen_component_owned_record_triple_stream_producer = @import("codegen_component_owned_record_triple_stream_producer.zig");
-const codegen_component_owned_record_nested_stream_producer = @import("codegen_component_owned_record_nested_stream_producer.zig");
-const codegen_component_parameterized_owned_record_pair_stream_producer = @import("codegen_component_parameterized_owned_record_pair_stream_producer.zig");
-const codegen_component_list_resource_producer = @import("codegen_component_list_resource_producer.zig");
-const codegen_component_list_owned_record_stream_producer = @import("codegen_component_list_owned_record_stream_producer.zig");
-const codegen_component_recursive_producer = @import("codegen_component_recursive_producer.zig");
-const codegen_component_two_list_owned_record_stream_producer = @import("codegen_component_two_list_owned_record_stream_producer.zig");
-const codegen_component_dynamic_list_resource_producer = @import("codegen_component_dynamic_list_resource_producer.zig");
-const codegen_component_batched_list_resource_producer = @import("codegen_component_batched_list_resource_producer.zig");
-const codegen_component_scalar_list_stream_producer = @import("codegen_component_scalar_list_stream_producer.zig");
+const codegen_component_producer_emitter = @import("codegen_component_producer_emitter.zig");
 const codegen_component_variant_resource_stream = @import("codegen_component_variant_resource_stream.zig");
 const codegen_component_wasi_http = @import("codegen_component_wasi_http.zig");
 const codegen_component_cabi_realloc = @import("codegen_component_cabi_realloc.zig");
@@ -63,19 +51,7 @@ pub const Target = enum {
     stream_reader,
     record_stream,
     record_resource_list_stream,
-    record_resource_list_owned_record_stream_producer,
-    recursive_record_stream_producer,
-    record_resource_two_list_owned_record_stream_producer,
-    owned_record_stream_producer,
-    mixed_owned_record_stream_producer,
-    owned_record_pair_stream_producer,
-    owned_record_triple_stream_producer,
-    owned_record_nested_stream_producer,
-    parameterized_owned_record_pair_stream_producer,
-    record_resource_list_stream_producer,
-    record_resource_list_stream_dynamic_producer,
-    record_resource_list_stream_batched_producer,
-    scalar_list_stream_producer,
+    producer_stream,
     variant_resource_stream,
     stream_writer,
     stream_mirror,
@@ -210,57 +186,9 @@ pub fn emit_component_wat(
             error.UnsupportedP3RecordResourceListStreamComponent => error.UnsupportedP3AsyncComponent,
             else => err,
         },
-        .record_resource_list_owned_record_stream_producer => codegen_component_list_owned_record_stream_producer.emit_component_wat_for_tokens(allocator, tokens) catch |err| switch (err) {
-            error.UnsupportedP3ListOwnedRecordStreamProducer => error.UnsupportedP3AsyncComponent,
-            else => err,
-        },
-        .recursive_record_stream_producer => codegen_component_recursive_producer.emit_component_wat_for_tokens(allocator, tokens) catch |err| switch (err) {
-            error.UnsupportedP3RecursiveProducer => error.UnsupportedP3AsyncComponent,
-            else => err,
-        },
-        .record_resource_two_list_owned_record_stream_producer => codegen_component_two_list_owned_record_stream_producer.emit_component_wat_for_tokens(allocator, tokens) catch |err| switch (err) {
-            error.UnsupportedP3TwoListOwnedRecordStreamProducer => error.UnsupportedP3AsyncComponent,
-            else => err,
-        },
-        .owned_record_stream_producer => codegen_component_owned_record_stream_producer.emit_component_wat_for_tokens(allocator, tokens) catch |err| switch (err) {
-            error.UnsupportedP3OwnedRecordStreamProducer => error.UnsupportedP3AsyncComponent,
-            else => err,
-        },
-        .mixed_owned_record_stream_producer => codegen_component_mixed_owned_record_stream_producer.emit_component_wat_for_tokens(allocator, tokens) catch |err| switch (err) {
-            error.UnsupportedP3MixedOwnedRecordStreamProducer => error.UnsupportedP3AsyncComponent,
-            else => err,
-        },
-        .owned_record_pair_stream_producer => codegen_component_owned_record_pair_stream_producer.emit_component_wat_for_tokens(allocator, tokens) catch |err| switch (err) {
-            error.UnsupportedP3OwnedRecordPairStreamProducer => error.UnsupportedP3AsyncComponent,
-            else => err,
-        },
-        .owned_record_nested_stream_producer => codegen_component_owned_record_nested_stream_producer.emit_component_wat_for_tokens(allocator, tokens) catch |err| switch (err) {
-            error.UnsupportedP3OwnedRecordNestedStreamProducer => error.UnsupportedP3AsyncComponent,
-            else => err,
-        },
-        .owned_record_triple_stream_producer => codegen_component_owned_record_triple_stream_producer.emit_component_wat_for_tokens(allocator, tokens) catch |err| switch (err) {
-            error.UnsupportedP3OwnedRecordTripleStreamProducer => error.UnsupportedP3AsyncComponent,
-            else => err,
-        },
-        .parameterized_owned_record_pair_stream_producer => codegen_component_parameterized_owned_record_pair_stream_producer.emit_component_wat_for_tokens(allocator, tokens) catch |err| switch (err) {
-            error.UnsupportedP3ParameterizedOwnedRecordPairStreamProducer => error.UnsupportedP3AsyncComponent,
-            else => err,
-        },
-        .record_resource_list_stream_producer => codegen_component_list_resource_producer.emit_component_wat_for_tokens(allocator, tokens) catch |err| switch (err) {
-            error.UnsupportedP3ListResourceProducer => error.UnsupportedP3AsyncComponent,
-            else => err,
-        },
-        .record_resource_list_stream_dynamic_producer => codegen_component_dynamic_list_resource_producer.emit_component_wat_for_tokens(allocator, tokens) catch |err| switch (err) {
-            error.UnsupportedP3DynamicListResourceProducer => error.UnsupportedP3AsyncComponent,
-            else => err,
-        },
-        .record_resource_list_stream_batched_producer => codegen_component_batched_list_resource_producer.emit_component_wat_for_tokens(allocator, tokens) catch |err| switch (err) {
-            error.UnsupportedP3BatchedListResourceProducer => error.UnsupportedP3AsyncComponent,
-            else => err,
-        },
-        .scalar_list_stream_producer => codegen_component_scalar_list_stream_producer.emit_component_wat_for_tokens(allocator, tokens) catch |err| switch (err) {
-            error.UnsupportedP3ScalarListProducer => error.UnsupportedP3AsyncComponent,
-            else => err,
+        .producer_stream => emit_producer_stream_wat_for_tokens(allocator, tokens) catch |err| switch (err) {
+            error.OutOfMemory => error.OutOfMemory,
+            else => error.UnsupportedP3AsyncComponent,
         },
         .variant_resource_stream => finalize_component_wat(allocator, codegen_component_variant_resource_stream.emit_component_wat(allocator, program, tokens, module_graph) catch |err| switch (err) {
             error.UnsupportedP3VariantResourceStream => error.UnsupportedP3AsyncComponent,
@@ -1035,57 +963,9 @@ pub fn emit_component_wit_with_graph(
             error.UnsupportedP3RecordResourceListStreamComponent => error.UnsupportedP3AsyncComponent,
             else => err,
         },
-        .record_resource_list_owned_record_stream_producer => codegen_component_list_owned_record_stream_producer.emit_component_wit_for_tokens(allocator, tokens) catch |err| switch (err) {
-            error.UnsupportedP3ListOwnedRecordStreamProducer => error.UnsupportedP3AsyncComponent,
-            else => err,
-        },
-        .recursive_record_stream_producer => codegen_component_recursive_producer.emit_component_wit_for_tokens(allocator, tokens) catch |err| switch (err) {
-            error.UnsupportedP3RecursiveProducer => error.UnsupportedP3AsyncComponent,
-            else => err,
-        },
-        .record_resource_two_list_owned_record_stream_producer => codegen_component_two_list_owned_record_stream_producer.emit_component_wit_for_tokens(allocator, tokens) catch |err| switch (err) {
-            error.UnsupportedP3TwoListOwnedRecordStreamProducer => error.UnsupportedP3AsyncComponent,
-            else => err,
-        },
-        .owned_record_stream_producer => codegen_component_owned_record_stream_producer.emit_component_wit_for_tokens(allocator, tokens) catch |err| switch (err) {
-            error.UnsupportedP3OwnedRecordStreamProducer => error.UnsupportedP3AsyncComponent,
-            else => err,
-        },
-        .mixed_owned_record_stream_producer => codegen_component_mixed_owned_record_stream_producer.emit_component_wit_for_tokens(allocator, tokens) catch |err| switch (err) {
-            error.UnsupportedP3MixedOwnedRecordStreamProducer => error.UnsupportedP3AsyncComponent,
-            else => err,
-        },
-        .owned_record_pair_stream_producer => codegen_component_owned_record_pair_stream_producer.emit_component_wit_for_tokens(allocator, tokens) catch |err| switch (err) {
-            error.UnsupportedP3OwnedRecordPairStreamProducer => error.UnsupportedP3AsyncComponent,
-            else => err,
-        },
-        .owned_record_nested_stream_producer => codegen_component_owned_record_nested_stream_producer.emit_component_wit_for_tokens(allocator, tokens) catch |err| switch (err) {
-            error.UnsupportedP3OwnedRecordNestedStreamProducer => error.UnsupportedP3AsyncComponent,
-            else => err,
-        },
-        .owned_record_triple_stream_producer => codegen_component_owned_record_triple_stream_producer.emit_component_wit_for_tokens(allocator, tokens) catch |err| switch (err) {
-            error.UnsupportedP3OwnedRecordTripleStreamProducer => error.UnsupportedP3AsyncComponent,
-            else => err,
-        },
-        .parameterized_owned_record_pair_stream_producer => codegen_component_parameterized_owned_record_pair_stream_producer.emit_component_wit_for_tokens(allocator, tokens) catch |err| switch (err) {
-            error.UnsupportedP3ParameterizedOwnedRecordPairStreamProducer => error.UnsupportedP3AsyncComponent,
-            else => err,
-        },
-        .record_resource_list_stream_producer => codegen_component_list_resource_producer.emit_component_wit_for_tokens(allocator, tokens) catch |err| switch (err) {
-            error.UnsupportedP3ListResourceProducer => error.UnsupportedP3AsyncComponent,
-            else => err,
-        },
-        .record_resource_list_stream_dynamic_producer => codegen_component_dynamic_list_resource_producer.emit_component_wit_for_tokens(allocator, tokens) catch |err| switch (err) {
-            error.UnsupportedP3DynamicListResourceProducer => error.UnsupportedP3AsyncComponent,
-            else => err,
-        },
-        .record_resource_list_stream_batched_producer => codegen_component_batched_list_resource_producer.emit_component_wit_for_tokens(allocator, tokens) catch |err| switch (err) {
-            error.UnsupportedP3BatchedListResourceProducer => error.UnsupportedP3AsyncComponent,
-            else => err,
-        },
-        .scalar_list_stream_producer => codegen_component_scalar_list_stream_producer.emit_component_wit_for_tokens(allocator, tokens) catch |err| switch (err) {
-            error.UnsupportedP3ScalarListProducer => error.UnsupportedP3AsyncComponent,
-            else => err,
+        .producer_stream => emit_producer_stream_wit_for_tokens(allocator, tokens) catch |err| switch (err) {
+            error.OutOfMemory => error.OutOfMemory,
+            else => error.UnsupportedP3AsyncComponent,
         },
         .variant_resource_stream => codegen_component_variant_resource_stream.emit_component_wit(allocator, tokens) catch |err| switch (err) {
             error.UnsupportedP3VariantResourceStream => error.UnsupportedP3AsyncComponent,
@@ -1162,6 +1042,50 @@ pub fn target_for_tokens(allocator: std.mem.Allocator, tokens: []const lexer.Tok
     return target_for_tokens_with_graph(allocator, tokens, null);
 }
 
+fn emit_producer_stream_wat_for_tokens(
+    allocator: std.mem.Allocator,
+    tokens: []const lexer.Token,
+) ![]u8 {
+    var registry = p3_async_manifest.Registry.load(allocator, @embedFile("p3_async_registry.json")) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return error.UnsupportedP3AsyncComponent,
+    };
+    defer registry.deinit(allocator);
+
+    var analysis = component_async_plan.analyze_producer_contract(allocator, tokens, registry) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return error.UnsupportedP3AsyncComponent,
+    };
+    defer analysis.deinit();
+
+    return codegen_component_producer_emitter.emit_producer_wat(allocator, &analysis.plan) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return error.UnsupportedP3AsyncComponent,
+    };
+}
+
+fn emit_producer_stream_wit_for_tokens(
+    allocator: std.mem.Allocator,
+    tokens: []const lexer.Token,
+) ![]u8 {
+    var registry = p3_async_manifest.Registry.load(allocator, @embedFile("p3_async_registry.json")) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return error.UnsupportedP3AsyncComponent,
+    };
+    defer registry.deinit(allocator);
+
+    var analysis = component_async_plan.analyze_producer_contract(allocator, tokens, registry) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return error.UnsupportedP3AsyncComponent,
+    };
+    defer analysis.deinit();
+
+    return codegen_component_producer_emitter.emit_producer_component_wit(allocator, &analysis.plan) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return error.UnsupportedP3AsyncComponent,
+    };
+}
+
 pub fn target_for_tokens_with_graph(
     allocator: std.mem.Allocator,
     tokens: []const lexer.Token,
@@ -1205,90 +1129,36 @@ pub fn target_for_tokens_with_graph(
         else => return err,
     }
 
-    if (codegen_component_recursive_producer.analyze(allocator, tokens, registry)) |plan_value| {
-        var plan = plan_value;
-        plan.deinit();
-        return .recursive_record_stream_producer;
-    } else |_| {}
-
     if (component_async_plan.StreamMirrorPlan.analyze(tokens, registry)) |_| {
         return .stream_mirror;
     } else |_| {}
 
-    if (codegen_component_list_owned_record_stream_producer.ListOwnedRecordStreamProducerPlan.analyze(tokens, registry)) |_| {
-        return .record_resource_list_owned_record_stream_producer;
-    } else |_| {}
-
-    if (codegen_component_two_list_owned_record_stream_producer.TwoListOwnedRecordStreamProducerPlan.analyze(tokens, registry)) |_| {
-        return .record_resource_two_list_owned_record_stream_producer;
-    } else |_| {}
-
-    if (codegen_component_list_resource_producer.ListResourceProducerPlan.analyze(tokens, registry)) |_| {
-        return .record_resource_list_stream_producer;
-    } else |_| {}
-
-    if (codegen_component_owned_record_stream_producer.OwnedRecordStreamProducerPlan.analyze(tokens, registry)) |_| {
-        return .owned_record_stream_producer;
-    } else |_| {}
-
-    if (codegen_component_mixed_owned_record_stream_producer.MixedOwnedRecordStreamProducerPlan.analyze(tokens, registry)) |_| {
-        return .mixed_owned_record_stream_producer;
-    } else |_| {}
-
-    if (codegen_component_owned_record_pair_stream_producer.OwnedRecordPairStreamProducerPlan.analyze(tokens, registry)) |_| {
-        return .owned_record_pair_stream_producer;
-    } else |_| {}
-
-    if (codegen_component_owned_record_nested_stream_producer.OwnedRecordNestedStreamProducerPlan.analyze(tokens, registry)) |_| {
-        return .owned_record_nested_stream_producer;
-    } else |_| {}
-
-    if (codegen_component_owned_record_triple_stream_producer.analyze(tokens, registry)) |_| {
-        return .owned_record_triple_stream_producer;
-    } else |_| {}
-
-    if (codegen_component_parameterized_owned_record_pair_stream_producer.ParameterizedOwnedRecordPairStreamProducerPlan.analyze(tokens, registry)) |_| {
-        return .parameterized_owned_record_pair_stream_producer;
-    } else |_| {}
-
-    if (codegen_component_dynamic_list_resource_producer.DynamicListResourceProducerPlan.analyze(tokens, registry)) |_| {
-        return .record_resource_list_stream_dynamic_producer;
-    } else |_| {}
-
-    if (codegen_component_scalar_list_stream_producer.ScalarListStreamProducerPlan.analyze(tokens, registry)) |_| {
-        return .scalar_list_stream_producer;
-    } else |_| {}
-
     var target: ?Target = null;
+    var producer_plan_checked = false;
+    var producer_plan_valid = false;
     var idx: usize = 0;
     while (idx + 8 < tokens.len) : (idx += 1) {
         const binding = host_binding_at(tokens, idx) orelse continue;
         const descriptor = registry.find(binding.locator, binding.member) orelse continue;
         const shape = p3_async_manifest.lowering_shape(descriptor) orelse return error.UnsupportedP3AsyncComponent;
-        const is_normalized_producer = switch (shape) {
-            .owned_record_stream_producer,
-            .record_resource_mixed_stream_producer,
-            .record_resource_pair_stream_producer,
-            .record_resource_triple_stream_producer,
-            .record_resource_nested_stream_producer,
-            .record_resource_pair_parameterized_stream_producer,
-            .record_resource_list_owned_record_stream_producer,
-            .recursive_record_stream_producer,
-            .record_resource_two_list_owned_record_stream_producer,
-            .record_resource_list_stream_producer,
-            .record_resource_list_stream_dynamic_producer,
-            .record_resource_list_stream_batched_producer,
-            .scalar_list_stream_producer,
-            => true,
-            else => false,
-        };
-        if (is_normalized_producer) {
-            // Keep the normalized contract check observable for accepted
-            // routes, but let the route-specific analyzer own its established
-            // diagnostic when the exact private shape is rejected.
-            _ = component_async_plan.analyze_producer_contract(tokens, descriptor, shape) catch {};
-        }
-        const next: Target = switch (shape) {
+        const is_producer_descriptor = descriptor.canonical.producer_entry_params.len != 0;
+        const next: Target = if (is_producer_descriptor) blk: {
+            if (binding.kind != .host_async_func) return error.UnsupportedP3AsyncComponent;
+
+            if (!producer_plan_checked) {
+                producer_plan_checked = true;
+                if (component_async_plan.analyze_producer_contract(allocator, tokens, registry)) |analysis_value| {
+                    var analysis = analysis_value;
+                    analysis.deinit();
+                    producer_plan_valid = true;
+                } else |err| switch (err) {
+                    error.UnsupportedP3AsyncComponent => {},
+                    error.OutOfMemory => return error.OutOfMemory,
+                }
+            }
+            if (!producer_plan_valid) return error.UnsupportedP3AsyncComponent;
+            break :blk .producer_stream;
+        } else switch (shape) {
             .stream_reader_acquire => if (binding.kind == .host_func and stream_reader_signature_at(tokens, idx)) .stream_reader else return error.UnsupportedP3AsyncComponent,
             .record_stream_reader => blk: {
                 const is_read_directory =
@@ -1307,72 +1177,6 @@ pub fn target_for_tokens_with_graph(
                 try list_resource_stream_target_for_tokens(tokens, registry)
             else
                 return error.UnsupportedP3AsyncComponent,
-            .owned_record_stream_producer => if (binding.kind == .host_async_func) blk: {
-                _ = codegen_component_owned_record_stream_producer.OwnedRecordStreamProducerPlan.analyze(tokens, registry) catch
-                    return error.UnsupportedP3AsyncComponent;
-                break :blk .owned_record_stream_producer;
-            } else return error.UnsupportedP3AsyncComponent,
-            .record_resource_mixed_stream_producer => if (binding.kind == .host_async_func) blk: {
-                _ = codegen_component_mixed_owned_record_stream_producer.MixedOwnedRecordStreamProducerPlan.analyze(tokens, registry) catch
-                    return error.UnsupportedP3AsyncComponent;
-                break :blk .mixed_owned_record_stream_producer;
-            } else return error.UnsupportedP3AsyncComponent,
-            .record_resource_pair_stream_producer => if (binding.kind == .host_async_func) blk: {
-                _ = codegen_component_owned_record_pair_stream_producer.OwnedRecordPairStreamProducerPlan.analyze(tokens, registry) catch
-                    return error.UnsupportedP3AsyncComponent;
-                break :blk .owned_record_pair_stream_producer;
-            } else return error.UnsupportedP3AsyncComponent,
-            .record_resource_nested_stream_producer => if (binding.kind == .host_async_func) blk: {
-                _ = codegen_component_owned_record_nested_stream_producer.OwnedRecordNestedStreamProducerPlan.analyze(tokens, registry) catch
-                    return error.UnsupportedP3AsyncComponent;
-                break :blk .owned_record_nested_stream_producer;
-            } else return error.UnsupportedP3AsyncComponent,
-            .record_resource_triple_stream_producer => if (binding.kind == .host_async_func) blk: {
-                _ = codegen_component_owned_record_triple_stream_producer.analyze(tokens, registry) catch
-                    return error.UnsupportedP3AsyncComponent;
-                break :blk .owned_record_triple_stream_producer;
-            } else return error.UnsupportedP3AsyncComponent,
-            .record_resource_pair_parameterized_stream_producer => if (binding.kind == .host_async_func) blk: {
-                _ = codegen_component_parameterized_owned_record_pair_stream_producer.ParameterizedOwnedRecordPairStreamProducerPlan.analyze(tokens, registry) catch
-                    return error.UnsupportedP3AsyncComponent;
-                break :blk .parameterized_owned_record_pair_stream_producer;
-            } else return error.UnsupportedP3AsyncComponent,
-            .record_resource_list_stream_producer => if (binding.kind == .host_async_func) blk: {
-                _ = codegen_component_list_resource_producer.ListResourceProducerPlan.analyze(tokens, registry) catch
-                    return error.UnsupportedP3AsyncComponent;
-                break :blk .record_resource_list_stream_producer;
-            } else return error.UnsupportedP3AsyncComponent,
-            .record_resource_list_owned_record_stream_producer => if (binding.kind == .host_async_func) blk: {
-                _ = codegen_component_list_owned_record_stream_producer.ListOwnedRecordStreamProducerPlan.analyze(tokens, registry) catch
-                    return error.UnsupportedP3AsyncComponent;
-                break :blk .record_resource_list_owned_record_stream_producer;
-            } else return error.UnsupportedP3AsyncComponent,
-            .recursive_record_stream_producer => if (binding.kind == .host_async_func) blk: {
-                var plan = codegen_component_recursive_producer.analyze(allocator, tokens, registry) catch
-                    return error.UnsupportedP3AsyncComponent;
-                defer plan.deinit();
-                break :blk .recursive_record_stream_producer;
-            } else return error.UnsupportedP3AsyncComponent,
-            .record_resource_two_list_owned_record_stream_producer => if (binding.kind == .host_async_func) blk: {
-                _ = codegen_component_two_list_owned_record_stream_producer.TwoListOwnedRecordStreamProducerPlan.analyze(tokens, registry) catch
-                    return error.UnsupportedP3AsyncComponent;
-                break :blk .record_resource_two_list_owned_record_stream_producer;
-            } else return error.UnsupportedP3AsyncComponent,
-            .record_resource_list_stream_dynamic_producer => if (binding.kind == .host_async_func) blk: {
-                _ = codegen_component_dynamic_list_resource_producer.DynamicListResourceProducerPlan.analyze(tokens, registry) catch
-                    return error.UnsupportedP3AsyncComponent;
-                break :blk .record_resource_list_stream_dynamic_producer;
-            } else return error.UnsupportedP3AsyncComponent,
-            .record_resource_list_stream_batched_producer => if (binding.kind == .host_async_func) blk: {
-                _ = codegen_component_batched_list_resource_producer.BatchedListResourceProducerPlan.analyze(tokens, registry) catch
-                    return error.UnsupportedP3BatchedListResourceProducer;
-                break :blk .record_resource_list_stream_batched_producer;
-            } else return error.UnsupportedP3BatchedListResourceProducer,
-            .scalar_list_stream_producer => if (binding.kind == .host_async_func) blk: {
-                _ = codegen_component_scalar_list_stream_producer.ScalarListStreamProducerPlan.analyze(tokens, registry) catch
-                    return error.UnsupportedP3AsyncComponent;
-                break :blk .scalar_list_stream_producer;
-            } else return error.UnsupportedP3AsyncComponent,
             .variant_resource_stream_reader => if (binding.kind == .host_func and variant_resource_stream_signature_at(tokens, idx))
                 .variant_resource_stream
             else
@@ -1481,6 +1285,8 @@ pub fn requires_http_wit_package(allocator: std.mem.Allocator, tokens: []const l
 
 fn target_for_descriptor(descriptor: p3_async_manifest.Descriptor) !Target {
     const shape = p3_async_manifest.lowering_shape(descriptor) orelse return error.UnsupportedP3AsyncComponent;
+    if (descriptor.canonical.producer_entry_params.len != 0) return .producer_stream;
+
     return switch (shape) {
         .scalar_unit => .scalar_unit,
         .async_host_scalar_argument => error.UnsupportedP3AsyncComponent,
@@ -1504,19 +1310,6 @@ fn target_for_descriptor(descriptor: p3_async_manifest.Descriptor) !Target {
         .filesystem_stat_at => .wasi_filesystem_stat_at,
         .filesystem_stat => .wasi_filesystem_stat,
         .record_resource_list_stream_reader => error.UnsupportedP3AsyncComponent,
-        .owned_record_stream_producer => .owned_record_stream_producer,
-        .record_resource_mixed_stream_producer => .mixed_owned_record_stream_producer,
-        .record_resource_pair_stream_producer => .owned_record_pair_stream_producer,
-        .record_resource_nested_stream_producer => .owned_record_nested_stream_producer,
-        .record_resource_triple_stream_producer => .owned_record_triple_stream_producer,
-        .record_resource_pair_parameterized_stream_producer => .parameterized_owned_record_pair_stream_producer,
-        .record_resource_list_owned_record_stream_producer => .record_resource_list_owned_record_stream_producer,
-        .recursive_record_stream_producer => .recursive_record_stream_producer,
-        .record_resource_two_list_owned_record_stream_producer => .record_resource_two_list_owned_record_stream_producer,
-        .record_resource_list_stream_producer => .record_resource_list_stream_producer,
-        .record_resource_list_stream_dynamic_producer => .record_resource_list_stream_dynamic_producer,
-        .record_resource_list_stream_batched_producer => .record_resource_list_stream_batched_producer,
-        .scalar_list_stream_producer => .scalar_list_stream_producer,
         .variant_resource_stream_reader => .variant_resource_stream,
         .stream_writer => .stream_writer,
         .http_resource_result => error.UnsupportedP3AsyncComponent,
@@ -1537,6 +1330,7 @@ fn target_for_descriptor(descriptor: p3_async_manifest.Descriptor) !Target {
             .resource_result_2word
         else
             error.UnsupportedP3AsyncComponent,
+        else => error.UnsupportedP3AsyncComponent,
     };
 }
 
@@ -1727,7 +1521,7 @@ test "generic Component async target classifies the pinned batched list resource
     defer std.testing.allocator.free(tokens);
 
     try std.testing.expectEqual(
-        Target.record_resource_list_stream_batched_producer,
+        Target.producer_stream,
         try target_for_tokens(std.testing.allocator, tokens),
     );
 }
@@ -1750,7 +1544,7 @@ test "generic Component async target rejects a non-fixed batched producer before
     defer std.testing.allocator.free(tokens);
 
     try std.testing.expectError(
-        error.UnsupportedP3BatchedListResourceProducer,
+        error.UnsupportedP3AsyncComponent,
         target_for_tokens(std.testing.allocator, tokens),
     );
 }
@@ -2175,7 +1969,7 @@ test "generic Component async target classifies the C-min list resource producer
     const tokens = try lexer.tokenize(std.testing.allocator, source);
     defer std.testing.allocator.free(tokens);
     try std.testing.expectEqual(
-        Target.record_resource_list_stream_producer,
+        Target.producer_stream,
         try target_for_tokens(std.testing.allocator, tokens),
     );
 }
@@ -2185,7 +1979,7 @@ test "generic Component async target classifies the list-owned-record producer" 
     const tokens = try lexer.tokenize(std.testing.allocator, source);
     defer std.testing.allocator.free(tokens);
     try std.testing.expectEqual(
-        Target.record_resource_list_owned_record_stream_producer,
+        Target.producer_stream,
         try target_for_tokens(std.testing.allocator, tokens),
     );
 }
@@ -2195,7 +1989,7 @@ test "generic Component async dispatches the hash-pinned recursive producer" {
     const tokens = try lexer.tokenize(std.testing.allocator, source);
     defer std.testing.allocator.free(tokens);
     try std.testing.expectEqual(
-        Target.recursive_record_stream_producer,
+        Target.producer_stream,
         try target_for_tokens(std.testing.allocator, tokens),
     );
 
@@ -2218,7 +2012,7 @@ test "generic Component async target classifies the two-list owned-record produc
     defer std.testing.allocator.free(tokens);
     const target = try target_for_tokens(std.testing.allocator, tokens);
     try std.testing.expectEqualStrings(
-        "record_resource_two_list_owned_record_stream_producer",
+        "producer_stream",
         @tagName(target),
     );
 }
@@ -2232,7 +2026,8 @@ test "generic Component async two-list owned-record dispatch emits pinned contra
 
     const wat = try emit_component_wat(std.testing.allocator, program, tokens, null);
     defer std.testing.allocator.free(wat);
-    try std.testing.expect(std.mem.indexOf(u8, wat, "[producer-second-pointer-offset] 8") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "[producer-payload-node-1] kind=list offset=0 size=8 alignment=4") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "[producer-payload-node-3] kind=list offset=8 size=8 alignment=4") != null);
     try std.testing.expect(std.mem.indexOf(u8, wat, "[producer-list-release-exactly-once]") != null);
     try std.testing.expect(std.mem.indexOf(u8, wat, "__arc_") == null);
 
@@ -2260,7 +2055,7 @@ test "generic Component async list-owned-record dispatch emits pinned contracts"
     defer std.testing.allocator.free(wit);
     const expected = try std.Io.Dir.cwd().readFileAlloc(
         std.testing.io,
-        "../examples/p3-runtime/wit/g6-2-owned-record-list-producer.wit",
+        "examples/p3-runtime/wit/g6-2-owned-record-list-producer.wit",
         std.testing.allocator,
         .limited(1024 * 1024),
     );
@@ -2281,7 +2076,7 @@ test "generic Component async target classifies the direct owned-record producer
     const tokens = try lexer.tokenize(std.testing.allocator, source);
     defer std.testing.allocator.free(tokens);
     try std.testing.expectEqual(
-        Target.owned_record_stream_producer,
+        Target.producer_stream,
         try target_for_tokens(std.testing.allocator, tokens),
     );
 }
@@ -2291,7 +2086,7 @@ test "generic Component async target classifies the mixed owned-record producer"
     const tokens = try lexer.tokenize(std.testing.allocator, source);
     defer std.testing.allocator.free(tokens);
     try std.testing.expectEqual(
-        Target.mixed_owned_record_stream_producer,
+        Target.producer_stream,
         try target_for_tokens(std.testing.allocator, tokens),
     );
 }
@@ -2305,8 +2100,10 @@ test "generic Component async mixed owned-record dispatch emits scalar and resou
 
     const wat = try emit_component_wat(std.testing.allocator, program, tokens, null);
     defer std.testing.allocator.free(wat);
-    try std.testing.expect(std.mem.indexOf(u8, wat, "[producer-record-code-offset] 0") != null);
-    try std.testing.expect(std.mem.indexOf(u8, wat, "[producer-record-ticket-offset] 4") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "[producer-payload-node-0] kind=record") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "[producer-payload-node-1] kind=scalar") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "[producer-payload-node-2] kind=resource") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "[producer-resource-drop-exactly-once]") != null);
     try std.testing.expect(std.mem.indexOf(u8, wat, "[producer-record-transfer]") != null);
     try std.testing.expect(std.mem.indexOf(u8, wat, "__arc_") == null);
 
@@ -2357,7 +2154,7 @@ test "generic Component async target classifies the direct owned-record pair pro
     const tokens = try lexer.tokenize(std.testing.allocator, source);
     defer std.testing.allocator.free(tokens);
     try std.testing.expectEqual(
-        Target.owned_record_pair_stream_producer,
+        Target.producer_stream,
         try target_for_tokens(std.testing.allocator, tokens),
     );
 }
@@ -2383,8 +2180,8 @@ test "generic Component async direct owned-record pair dispatch emits pinned mar
     const wat = try emit_component_wat(std.testing.allocator, program, tokens, null);
     defer std.testing.allocator.free(wat);
     try std.testing.expect(std.mem.indexOf(u8, wat, "[producer-record-byte-size] 8") != null);
-    try std.testing.expect(std.mem.indexOf(u8, wat, "[producer-record-left-offset] 0") != null);
-    try std.testing.expect(std.mem.indexOf(u8, wat, "[producer-record-right-offset] 4") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "[producer-payload-node-1] kind=resource") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "[producer-payload-node-2] kind=resource") != null);
     try std.testing.expect(std.mem.indexOf(u8, wat, "__arc_") == null);
 
     const wit = try emit_component_wit_with_graph(std.testing.allocator, tokens, null);
@@ -2408,7 +2205,7 @@ test "generic Component async target classifies the parameterized owned-record p
     const tokens = try lexer.tokenize(std.testing.allocator, source);
     defer std.testing.allocator.free(tokens);
     try std.testing.expectEqual(
-        Target.parameterized_owned_record_pair_stream_producer,
+        Target.producer_stream,
         try target_for_tokens(std.testing.allocator, tokens),
     );
 }
@@ -2433,11 +2230,9 @@ test "generic Component async parameterized owned-record pair dispatch emits thr
 
     const wat = try emit_component_wat(std.testing.allocator, program, tokens, null);
     defer std.testing.allocator.free(wat);
-    try std.testing.expect(std.mem.indexOf(u8, wat, "[producer-input-word-count] 3") != null);
-    try std.testing.expect(std.mem.indexOf(u8, wat, "[producer-input-mode]") != null);
-    try std.testing.expect(std.mem.indexOf(u8, wat, "[producer-left-ticket-seed-param]") != null);
-    try std.testing.expect(std.mem.indexOf(u8, wat, "[producer-right-ticket-seed-param]") != null);
-    try std.testing.expect(std.mem.indexOf(u8, wat, "[producer-seed-order] left then right") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "(param $entry-0 i32)(param $entry-1 i32)(param $entry-2 i32)") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "(local.get $entry-1)") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "(local.get $entry-2)") != null);
     try std.testing.expect(std.mem.indexOf(u8, wat, "__arc_") == null);
 
     const wit = try emit_component_wit_with_graph(std.testing.allocator, tokens, null);
@@ -2452,7 +2247,7 @@ test "generic Component async target classifies the bounded dynamic list produce
     const tokens = try lexer.tokenize(std.testing.allocator, source);
     defer std.testing.allocator.free(tokens);
     try std.testing.expectEqual(
-        Target.record_resource_list_stream_dynamic_producer,
+        Target.producer_stream,
         try target_for_tokens(std.testing.allocator, tokens),
     );
 }
@@ -3091,7 +2886,8 @@ test "scalar list producer dispatch emits the independent WAT and WIT" {
 
     const wat = try emit_component_wat(std.testing.allocator, program, tokens, null);
     defer std.testing.allocator.free(wat);
-    try std.testing.expect(std.mem.indexOf(u8, wat, "[producer-list-transfer]") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "[producer-complete-write-transfer] groups=1") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "[producer-payload-node-0] kind=list") != null);
     const wit = try emit_component_wit(std.testing.allocator, tokens);
     defer std.testing.allocator.free(wit);
     try std.testing.expect(std.mem.indexOf(u8, wit, "world scalar-list-producer") != null);
@@ -3126,7 +2922,7 @@ test "generic Component async target classifies the direct owned-record triple p
     const tokens = try lexer.tokenize(std.testing.allocator, source);
     defer std.testing.allocator.free(tokens);
     try std.testing.expectEqual(
-        Target.owned_record_triple_stream_producer,
+        Target.producer_stream,
         try target_for_tokens(std.testing.allocator, tokens),
     );
 }
@@ -3145,7 +2941,7 @@ test "generic Component async target classifies the nested owned-record producer
     const tokens = try lexer.tokenize(std.testing.allocator, source);
     defer std.testing.allocator.free(tokens);
     try std.testing.expectEqual(
-        Target.owned_record_nested_stream_producer,
+        Target.producer_stream,
         try target_for_tokens(std.testing.allocator, tokens),
     );
 }
@@ -3168,8 +2964,8 @@ test "generic Component async nested owned-record dispatch emits pinned contract
 
     const wat = try emit_component_wat(std.testing.allocator, program, tokens, null);
     defer std.testing.allocator.free(wat);
-    try std.testing.expect(std.mem.indexOf(u8, wat, "[producer-nested-path] inner.ticket") != null);
-    try std.testing.expect(std.mem.indexOf(u8, wat, "[producer-ownership-mask] guest=1 transferred=2") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "[producer-payload-node-0] kind=record") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "[producer-resource-drop-exactly-once]") != null);
     try std.testing.expect(std.mem.indexOf(u8, wat, "__arc_") == null);
 
     const wit = try emit_component_wit(std.testing.allocator, tokens);
@@ -3200,8 +2996,8 @@ test "generic Component async direct owned-record triple dispatch emits pinned c
     const wat = try emit_component_wat(std.testing.allocator, program, tokens, null);
     defer std.testing.allocator.free(wat);
     try std.testing.expect(std.mem.indexOf(u8, wat, "[producer-record-byte-size] 12") != null);
-    try std.testing.expect(std.mem.indexOf(u8, wat, "[producer-record-middle-offset] 4") != null);
-    try std.testing.expect(std.mem.indexOf(u8, wat, "[producer-seed-order] left then middle then right") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "[producer-measured-payload-nodes] 4") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "(param $entry-0 i32)(param $entry-1 i32)(param $entry-2 i32)(param $entry-3 i32)") != null);
     try std.testing.expect(std.mem.indexOf(u8, wat, "__arc_") == null);
 
     const wit = try emit_component_wit(std.testing.allocator, tokens);

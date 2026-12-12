@@ -1,7 +1,11 @@
 const std = @import("std");
 const p3_async_manifest = @import("p3_async_manifest.zig");
+const marshal_types = @import("codegen_component_marshal_types.zig");
 const value_plan = @import("codegen_component_value_plan.zig");
+const wit_abi_layout = @import("wit_abi_layout.zig");
 const wit_abi_types = @import("wit_abi_types.zig");
+const producer_payload_plan = @import("codegen_component_producer_payload_plan.zig");
+const measured_node_clone = @import("codegen_component_measured_node_clone.zig");
 
 /// This module contains the immutable facts shared by the private producer
 /// emitters. Slices borrow the descriptor/lexer storage owned by the caller;
@@ -25,7 +29,9 @@ pub const ContractError = error{
     InvalidListAllocation,
     DuplicateListAllocationPath,
     ListAllocationOwnershipOverlap,
+    InvalidProducerInputPolicy,
     UnsupportedProducerContract,
+    OutOfMemory,
 };
 
 pub const SourceContract = struct {
@@ -67,16 +73,34 @@ pub const ListAllocation = struct {
     release_import: []const u8,
 };
 
+pub const PayloadAllocationKind = enum { list, map };
+
+pub const PayloadListAllocation = struct {
+    kind: PayloadAllocationKind,
+    path: []const []const u8,
+    pointer_offset: u32,
+    length_offset: u32,
+    element_byte_size: u32,
+    element_alignment: u32,
+    element_stride: u32,
+    element_core_words: []const wit_abi_layout.CoreWord,
+    max_items: u32,
+    allocation: wit_abi_layout.AllocationAction,
+    free: wit_abi_layout.FreeAction,
+};
+
+pub const PayloadPlan = struct {
+    source_type: *const wit_abi_types.AbiType,
+    measured: marshal_types.MeasuredNode,
+    value_plan: *const value_plan.ValuePlan,
+    list_allocations: []const PayloadListAllocation,
+};
+
 pub const PayloadLayout = union(enum) {
     scalar: ScalarLayout,
     record: p3_async_manifest.RecordLayout,
     list: ListLayout,
-    measured: void,
-};
-
-pub const MeasuredPayload = struct {
-    source_type: *const wit_abi_types.AbiType,
-    value_plan: *const value_plan.ValuePlan,
+    measured: PayloadPlan,
 };
 
 pub const OwnershipLeaf = struct {
@@ -126,6 +150,29 @@ pub const TerminalContract = struct {
     cleanup_order: []const CleanupStage,
 };
 
+pub const ProducerInputPolicy = union(enum) {
+    none: void,
+    runtime_count: struct {
+        parameter: []const u8,
+        maximum: u32,
+        control_modes: []const u32 = &.{},
+    },
+    runtime_mode: struct {
+        parameter: []const u8,
+    },
+    batch: struct {
+        mode_parameter: []const u8,
+        lengths: []const u32,
+    },
+    parameterized_pair: struct {
+        mode_parameter: []const u8,
+        left_seed_parameter: []const u8,
+        right_seed_parameter: []const u8,
+        producer_core_params: []const []const u8,
+        producer_core_results: []const []const u8,
+    },
+};
+
 pub const ProducerContract = struct {
     descriptor_id: []const u8,
     /// The registry hash is carried through the normalized plan so a caller
@@ -134,19 +181,24 @@ pub const ProducerContract = struct {
     source: SourceContract,
     sink: SinkContract,
     payload: PayloadLayout,
-    measured_payload: ?MeasuredPayload = null,
     ownership: OwnershipTransferPlan,
     terminal: TerminalContract,
-    runtime_count_param: ?[]const u8 = null,
-    runtime_max: ?u32 = null,
-    runtime_mode_param: ?[]const u8 = null,
-    batch_count: ?u32 = null,
-    batch_lengths: []const u32 = &.{},
+    input: ProducerInputPolicy,
     list_allocations: []const ListAllocation = &.{},
-    producer_core_params: []const []const u8 = &.{},
-    producer_core_results: []const []const u8 = &.{},
-    left_seed_param: ?[]const u8 = null,
-    right_seed_param: ?[]const u8 = null,
+};
+
+pub const ProducerDescriptorView = struct {
+    descriptor_id: []const u8,
+    descriptor_hash: []const u8,
+    source: SourceContract,
+    source_binding_required: bool,
+    sink: SinkContract,
+    input: ProducerInputPolicy,
+    entry_params: []const p3_async_manifest.ProducerEntryParam,
+    terminal: TerminalContract,
+    payload: PayloadLayout,
+    ownership: OwnershipTransferPlan,
+    contract: ProducerContract,
 };
 
 pub fn validate_contract(value: ProducerContract) ContractError!void {
@@ -165,7 +217,12 @@ pub fn validate_contract(value: ProducerContract) ContractError!void {
     }
 
     switch (value.payload) {
-        .measured => if (value.measured_payload == null) return error.InvalidPayloadLayout,
+        .measured => |payload| {
+            if (value.descriptor_hash) |hash| {
+                if (!std.mem.eql(u8, hash, payload.value_plan.descriptor.schema_hash)) return error.InvalidContract;
+            }
+            try validate_measured_payload(payload, value.ownership);
+        },
         .scalar => |layout| {
             if (layout.core_type.len == 0 or layout.byte_size == 0 or layout.alignment == 0) {
                 return error.InvalidPayloadLayout;
@@ -181,9 +238,7 @@ pub fn validate_contract(value: ProducerContract) ContractError!void {
         },
     }
 
-    if (value.measured_payload) |payload| {
-        try validate_measured_payload(payload, value.ownership);
-    } else {
+    if (value.payload != .measured) {
         for (value.ownership.leaves) |leaf| {
             if (leaf.variant_guards.len != 0) return error.InvalidOwnershipPath;
         }
@@ -194,26 +249,120 @@ pub fn validate_contract(value: ProducerContract) ContractError!void {
     try validate_ownership(value.ownership, value.payload == .measured);
     try validate_record_ownership_paths(value.payload, value.ownership);
     try validate_list_allocations(value.list_allocations, value.ownership);
+    try validate_input_policy(value.input);
     try validate_terminal(value.terminal);
 }
 
-fn validate_measured_payload(payload: MeasuredPayload, ownership: OwnershipTransferPlan) ContractError!void {
+fn validate_input_policy(input: ProducerInputPolicy) ContractError!void {
+    switch (input) {
+        .none => {},
+        .runtime_count => |policy| {
+            if (policy.parameter.len == 0 or policy.maximum == 0) return error.InvalidProducerInputPolicy;
+            var previous: ?u32 = null;
+            for (policy.control_modes) |mode| {
+                if (mode <= policy.maximum or (previous != null and mode <= previous.?)) {
+                    return error.InvalidProducerInputPolicy;
+                }
+                previous = mode;
+            }
+        },
+        .runtime_mode => |policy| {
+            if (policy.parameter.len == 0) return error.InvalidProducerInputPolicy;
+        },
+        .batch => |policy| {
+            if (policy.mode_parameter.len == 0 or policy.lengths.len == 0) return error.InvalidProducerInputPolicy;
+        },
+        .parameterized_pair => |policy| {
+            if (policy.mode_parameter.len == 0 or policy.left_seed_parameter.len == 0 or
+                policy.right_seed_parameter.len == 0 or policy.producer_core_params.len == 0 or
+                policy.producer_core_results.len == 0)
+            {
+                return error.InvalidProducerInputPolicy;
+            }
+            for (policy.producer_core_params) |core_type| {
+                if (core_type.len == 0) return error.InvalidProducerInputPolicy;
+            }
+            for (policy.producer_core_results) |core_type| {
+                if (core_type.len == 0) return error.InvalidProducerInputPolicy;
+            }
+        },
+    }
+}
+
+fn input_policy_from_producer(producer: p3_async_manifest.ProducerCanonical) ContractError!ProducerInputPolicy {
+    const has_count = producer.runtime_count_param != null or producer.runtime_max != null;
+    const has_batch = producer.batch_count != null or producer.batch_lengths != null;
+
+    if (has_count) {
+        if (producer.runtime_count_param == null or producer.runtime_max == null or
+            producer.runtime_mode_param != null or has_batch)
+        {
+            return error.UnsupportedProducerContract;
+        }
+        return .{ .runtime_count = .{
+            .parameter = producer.runtime_count_param.?,
+            .maximum = producer.runtime_max.?,
+        } };
+    }
+
+    if (has_batch) {
+        if (producer.runtime_mode_param == null or producer.batch_count == null or producer.batch_lengths == null) {
+            return error.UnsupportedProducerContract;
+        }
+        const batch_count = std.math.cast(u32, producer.batch_lengths.?.len) orelse
+            return error.UnsupportedProducerContract;
+        if (producer.batch_count.? != batch_count) return error.UnsupportedProducerContract;
+        return .{ .batch = .{
+            .mode_parameter = producer.runtime_mode_param.?,
+            .lengths = producer.batch_lengths.?,
+        } };
+    }
+
+    if (producer.runtime_mode_param) |parameter| {
+        return .{ .runtime_mode = .{ .parameter = parameter } };
+    }
+    return .{ .none = {} };
+}
+
+fn validate_measured_payload(payload: PayloadPlan, ownership: OwnershipTransferPlan) ContractError!void {
     payload.source_type.validate() catch return error.InvalidPayloadLayout;
-    payload.value_plan.validate() catch return error.InvalidPayloadLayout;
+    payload.value_plan.validate() catch |err| switch (err) {
+        error.CleanupLedgerMismatch => return error.InvalidPayloadLayout,
+        else => return error.InvalidPayloadLayout,
+    };
     if (payload.value_plan.direction != .lower) return error.InvalidPayloadLayout;
+    const matches = payload.value_plan.matches_measured(payload.source_type, payload.measured) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return error.InvalidPayloadLayout,
+    };
+    if (!matches) return error.InvalidPayloadLayout;
+    if (payload.value_plan.has_indirect_layout()) return error.InvalidPayloadLayout;
+    try validate_payload_list_allocations(payload);
 
     var next_node: usize = 0;
     validate_measured_source_node(payload.source_type, payload.value_plan, &next_node, &.{}, null) catch
         return error.InvalidPayloadLayout;
-    if (next_node != payload.value_plan.nodes.len or
-        payload.value_plan.resources.len != ownership.leaves.len)
-    {
+    if (next_node != payload.value_plan.nodes.len) {
         return error.InvalidPayloadLayout;
     }
 
+    if (payload.value_plan.resources.len != ownership.leaves.len) return error.InvalidOwnershipPath;
     for (ownership.leaves) |leaf| {
-        const resource = resource_at_path(payload.source_type, leaf.path) orelse return error.InvalidOwnershipPath;
-        if (resource.mode != .own or !std.mem.eql(u8, resource.name, leaf.resource) or leaf.drop_import.len == 0) {
+        const source_resource = resource_at_path(payload.source_type, leaf.path) orelse return error.InvalidOwnershipPath;
+        var matched_resource: ?value_plan.ResourceLeaf = null;
+        for (payload.value_plan.resources) |resource| {
+            if (!numeric_path_matches_named_path(payload.source_type, resource.path, leaf.path)) continue;
+            if (matched_resource != null) return error.InvalidOwnershipPath;
+            matched_resource = resource;
+        }
+        const resource = matched_resource orelse return error.InvalidOwnershipPath;
+        if (resource.mode != .own or source_resource.mode != .own or
+            !std.mem.eql(u8, resource.type_name, leaf.resource) or
+            !std.mem.eql(u8, source_resource.name, leaf.resource) or
+            resource.node_index >= payload.value_plan.nodes.len or
+            payload.value_plan.nodes[resource.node_index].offset != leaf.handle_offset or
+            !resource_drop_import_matches(leaf.drop_import, leaf.resource))
+        {
             return error.InvalidOwnershipPath;
         }
         try validate_variant_ownership_guards(payload.source_type, leaf);
@@ -225,16 +374,186 @@ fn validate_measured_payload(payload: MeasuredPayload, ownership: OwnershipTrans
             else => return error.InvalidOwnershipParent,
         }
     }
-    for (payload.value_plan.resources) |resource| {
-        var found = false;
-        for (ownership.leaves) |leaf| {
-            if (std.mem.eql(u8, resource.type_name, leaf.resource)) {
-                found = true;
-                break;
-            }
-        }
-        if (!found) return error.InvalidOwnershipPath;
+}
+
+fn validate_payload_list_allocations(payload: PayloadPlan) ContractError!void {
+    var expected_count: usize = 0;
+    for (payload.value_plan.linear_assets) |asset| {
+        if (asset.kind == .list or asset.kind == .map) expected_count += 1;
     }
+    if (expected_count != payload.list_allocations.len) return error.InvalidListAllocation;
+
+    for (payload.list_allocations, 0..) |allocation, index| {
+        const allocation_type = type_at_path(payload.source_type, allocation.path) orelse return error.InvalidListAllocation;
+        const expected_kind: PayloadAllocationKind = switch (allocation_type.kind()) {
+            .list => .list,
+            .map => .map,
+            else => return error.InvalidListAllocation,
+        };
+        if (allocation.kind != expected_kind or allocation.pointer_offset == allocation.length_offset or
+            allocation.element_byte_size == 0 or allocation.element_alignment == 0 or
+            (allocation.element_alignment & (allocation.element_alignment - 1)) != 0 or
+            allocation.element_stride < allocation.element_byte_size or allocation.element_core_words.len == 0 or
+            allocation.max_items == 0 or allocation.allocation == .none or allocation.free == .none)
+        {
+            return error.InvalidListAllocation;
+        }
+        for (payload.list_allocations[0..index]) |previous| {
+            if (same_path(previous.path, allocation.path)) return error.DuplicateListAllocationPath;
+        }
+
+        var matched_asset = false;
+        for (payload.value_plan.linear_assets) |asset| {
+            if (asset.kind != .list and asset.kind != .map) continue;
+            if (!numeric_path_matches_named_path(payload.source_type, asset.path, allocation.path)) continue;
+            if (matched_asset or !payload_list_allocation_matches_asset(payload, allocation, asset)) {
+                return error.InvalidListAllocation;
+            }
+            matched_asset = true;
+        }
+        if (!matched_asset) return error.InvalidListAllocation;
+    }
+}
+
+fn payload_list_allocation_matches_asset(
+    payload: PayloadPlan,
+    allocation: PayloadListAllocation,
+    asset: value_plan.LinearAsset,
+) bool {
+    const expected_kind: PayloadAllocationKind = switch (asset.kind) {
+        .list => .list,
+        .map => .map,
+        else => return false,
+    };
+    if (allocation.kind != expected_kind or
+        allocation.pointer_offset != (asset.pointer_offset orelse return false) or
+        allocation.length_offset != (asset.length_offset orelse return false) or
+        allocation.element_byte_size != (asset.element_byte_size orelse return false) or
+        allocation.element_alignment != (asset.element_alignment orelse return false) or
+        allocation.element_stride != (asset.element_stride orelse return false) or
+        allocation.allocation != asset.allocation or allocation.free != asset.free or allocation.max_items == 0)
+    {
+        return false;
+    }
+
+    const measured = measured_node_at_index(payload.measured, asset.node_index) orelse return false;
+    const capacity = switch (measured.layout) {
+        .list => |facts| facts.capacity,
+        .byte_list => |facts| facts.capacity,
+        .map => |facts| facts.capacity,
+        else => return false,
+    };
+    return allocation.max_items <= capacity and payload_element_words_match(payload, allocation, asset);
+}
+
+fn payload_element_words_match(
+    payload: PayloadPlan,
+    allocation: PayloadListAllocation,
+    asset: value_plan.LinearAsset,
+) bool {
+    switch (asset.kind) {
+        .list => {
+            const element = value_plan_child_node(payload.value_plan, asset.path, 0) orelse return false;
+            return std.mem.eql(wit_abi_layout.CoreWord, allocation.element_core_words, element.canonical_words);
+        },
+        .map => {
+            const key = value_plan_child_node(payload.value_plan, asset.path, 0) orelse return false;
+            const value = value_plan_child_node(payload.value_plan, asset.path, 1) orelse return false;
+            const expected_length = std.math.add(usize, key.canonical_words.len, value.canonical_words.len) catch return false;
+            if (allocation.element_core_words.len != expected_length) return false;
+            return std.mem.eql(wit_abi_layout.CoreWord, allocation.element_core_words[0..key.canonical_words.len], key.canonical_words) and
+                std.mem.eql(wit_abi_layout.CoreWord, allocation.element_core_words[key.canonical_words.len..], value.canonical_words);
+        },
+        else => return false,
+    }
+}
+
+fn value_plan_child_node(
+    plan: *const value_plan.ValuePlan,
+    parent_path: []const u32,
+    child_index: u32,
+) ?*const value_plan.LayoutNode {
+    var found: ?*const value_plan.LayoutNode = null;
+    for (plan.nodes) |*node| {
+        if (node.path.len != parent_path.len + 1 or
+            !std.mem.startsWith(u32, node.path, parent_path) or
+            node.path[parent_path.len] != child_index) continue;
+        if (found != null) return null;
+        found = node;
+    }
+    return found;
+}
+
+fn measured_node_at_index(
+    measured: marshal_types.MeasuredNode,
+    target_index: u32,
+) ?marshal_types.MeasuredNode {
+    var next_index: usize = 0;
+    return measured_node_at_index_from(measured, target_index, &next_index);
+}
+
+fn measured_node_at_index_from(
+    measured: marshal_types.MeasuredNode,
+    target_index: u32,
+    next_index: *usize,
+) ?marshal_types.MeasuredNode {
+    const current_index = next_index.*;
+    next_index.* += 1;
+    if (current_index == target_index) return measured;
+    for (measured.children) |child| {
+        if (measured_node_at_index_from(child, target_index, next_index)) |found| return found;
+    }
+    return null;
+}
+
+fn numeric_path_matches_named_path(
+    source: *const wit_abi_types.AbiType,
+    numeric_path: []const u32,
+    named_path: []const []const u8,
+) bool {
+    if (numeric_path.len != named_path.len) return false;
+    var current = source;
+    for (numeric_path, named_path) |index, name| {
+        current = switch (current.kind()) {
+            .list => if (index == 0 and std.mem.eql(u8, name, "element"))
+                current.list_element() orelse return false
+            else
+                return false,
+            .map => if (index == 0 and std.mem.eql(u8, name, "key"))
+                current.map_key() orelse return false
+            else if (index == 1 and std.mem.eql(u8, name, "value"))
+                current.map_value() orelse return false
+            else
+                return false,
+            .tuple => blk: {
+                const named_index = std.fmt.parseInt(u32, name, 10) catch return false;
+                if (named_index != index) return false;
+                break :blk current.tuple_element_at(@intCast(index)) orelse return false;
+            },
+            .record => blk: {
+                const field = current.record_field_at(@intCast(index)) orelse return false;
+                if (!std.mem.eql(u8, field.name, name)) return false;
+                break :blk field.value;
+            },
+            .option => if (index == 1 and std.mem.eql(u8, name, "some"))
+                current.option_value() orelse return false
+            else
+                return false,
+            .result => if (index == 0 and std.mem.eql(u8, name, "ok"))
+                current.result_ok() orelse return false
+            else if (index == 1 and std.mem.eql(u8, name, "err"))
+                current.result_err() orelse return false
+            else
+                return false,
+            .variant => blk: {
+                const case = current.variant_case_at(@intCast(index)) orelse return false;
+                if (!std.mem.eql(u8, case.name, name)) return false;
+                break :blk case.payload orelse return false;
+            },
+            .unit, .scalar, .text, .resource => return false,
+        };
+    }
+    return true;
 }
 
 fn validate_measured_source_node(
@@ -316,6 +635,13 @@ fn resource_at_path(source: *const wit_abi_types.AbiType, path: []const []const 
         .name = resource.resource_name() orelse return null,
         .mode = resource.resource_mode() orelse return null,
     };
+}
+
+fn resource_drop_import_matches(actual: []const u8, resource: []const u8) bool {
+    const prefix = "[resource-drop]";
+    return actual.len == prefix.len + resource.len and
+        std.mem.startsWith(u8, actual, prefix) and
+        std.mem.eql(u8, actual[prefix.len..], resource);
 }
 
 fn type_at_path(source: *const wit_abi_types.AbiType, path: []const []const u8) ?*const wit_abi_types.AbiType {
@@ -893,15 +1219,93 @@ pub fn producer_contract_from_shape(
     };
 }
 
-/// Resolve and convert a descriptor in one fail-closed operation. Callers that
-/// already performed shape selection may use `producer_contract_from_shape`
-/// directly to keep the measured shape visible at the adapter boundary.
+/// Convert an admitted producer descriptor through its normalized evidence.
 pub fn producer_contract_from_descriptor(
+    allocator: std.mem.Allocator,
+    descriptor: p3_async_manifest.Descriptor,
+) ContractError!ProducerContract {
+    const view = try producer_descriptor_view(allocator, descriptor);
+    return view.contract;
+}
+
+pub fn producer_descriptor_view(
+    allocator: std.mem.Allocator,
+    descriptor: p3_async_manifest.Descriptor,
+) ContractError!ProducerDescriptorView {
+    if (descriptor.canonical.producer_entry_params.len == 0) return error.UnsupportedProducerContract;
+    const shape = p3_async_manifest.lowering_shape(descriptor) orelse
+        return error.UnsupportedProducerContract;
+    const contract = switch (shape) {
+        .recursive_record_stream_producer => |value| try recursive_contract_from_descriptor(allocator, descriptor, value),
+        else => try producer_contract_from_shape(descriptor, shape),
+    };
+    const descriptor_hash = descriptor.wit_sha256 orelse return error.UnsupportedProducerContract;
+    return .{
+        .descriptor_id = contract.descriptor_id,
+        .descriptor_hash = descriptor_hash,
+        .source = contract.source,
+        .source_binding_required = descriptor.canonical.producer != null or
+            descriptor.canonical.parameterized_owned_record_pair_producer != null,
+        .sink = contract.sink,
+        .input = contract.input,
+        .entry_params = descriptor.canonical.producer_entry_params,
+        .terminal = contract.terminal,
+        .payload = contract.payload,
+        .ownership = contract.ownership,
+        .contract = contract,
+    };
+}
+
+/// Temporary input adapter retained while legacy route emitters migrate to the
+/// generic descriptor view.
+pub fn producer_contract_from_legacy_descriptor(
     descriptor: p3_async_manifest.Descriptor,
 ) ContractError!ProducerContract {
     const shape = p3_async_manifest.lowering_shape(descriptor) orelse
         return error.UnsupportedProducerContract;
+    if (shape == .recursive_record_stream_producer) return error.UnsupportedProducerContract;
     return producer_contract_from_shape(descriptor, shape);
+}
+
+fn recursive_contract_from_descriptor(
+    allocator: std.mem.Allocator,
+    descriptor: p3_async_manifest.Descriptor,
+    shape: p3_async_manifest.RecursiveRecordStreamProducerShape,
+) ContractError!ProducerContract {
+    const canonical = descriptor.canonical.recursive_payload orelse return error.UnsupportedProducerContract;
+    const descriptor_hash = descriptor.wit_sha256 orelse return error.UnsupportedProducerContract;
+    const source_type = allocator.create(wit_abi_types.AbiType) catch return error.OutOfMemory;
+    source_type.* = canonical.source_type.clone(allocator) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return error.UnsupportedProducerContract,
+    };
+    const measured = measured_node_clone.clone_into_arena(allocator, canonical.measured) catch return error.OutOfMemory;
+    const value_plan_storage = allocator.create(value_plan.ValuePlan) catch return error.OutOfMemory;
+    value_plan_storage.* = value_plan.build(allocator, .{
+        .package = descriptor.wit.package,
+        .world = descriptor.wit.world,
+        .member = descriptor.wit.operation,
+        .revision = "p3-async-wit-v1",
+        .schema_hash = descriptor_hash,
+    }, source_type, .lower, measured) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return error.UnsupportedProducerContract,
+    };
+    const normalized = producer_payload_plan.normalize(allocator, .{
+        .descriptor_identity = value_plan_storage.descriptor,
+        .source_type = source_type,
+        .measured = measured,
+        .value_plan = value_plan_storage,
+        .resource_actions = canonical.resource_actions,
+        .allocation_limits = &.{},
+    }) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return error.UnsupportedProducerContract,
+    };
+    return measured_stream_contract(descriptor, shape, normalized.payload, normalized.ownership) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return error.UnsupportedProducerContract,
+    };
 }
 
 fn build_record_contract(
@@ -931,11 +1335,7 @@ fn build_record_contract(
         .payload = .{ .record = layout },
         .ownership = ownership,
         .terminal = terminal_from_stream(producer.terminal, stream),
-        .runtime_count_param = producer.runtime_count_param,
-        .runtime_max = producer.runtime_max,
-        .runtime_mode_param = producer.runtime_mode_param,
-        .batch_count = producer.batch_count,
-        .batch_lengths = producer.batch_lengths orelse &.{},
+        .input = try input_policy_from_producer(producer),
     };
     validate_contract(value) catch return error.UnsupportedProducerContract;
     return value;
@@ -993,7 +1393,7 @@ fn build_list_owned_record_contract(
         .payload = .{ .record = layout },
         .ownership = try ownership_for_list_owned_record(layout),
         .terminal = terminal_from_stream(producer.terminal, stream),
-        .runtime_mode_param = producer.runtime_mode_param,
+        .input = try input_policy_from_producer(producer),
         .list_allocations = &list_owned_record_allocations,
     };
     validate_contract(value) catch return error.UnsupportedProducerContract;
@@ -1050,7 +1450,7 @@ fn build_two_list_owned_record_contract(
         .payload = .{ .record = layout },
         .ownership = .{ .leaves = &two_list_owned_record_ticket_leaves, .parents = &.{} },
         .terminal = terminal_from_stream(producer.terminal, stream),
-        .runtime_mode_param = producer.runtime_mode_param,
+        .input = try input_policy_from_producer(producer),
         .list_allocations = &two_list_owned_record_allocations,
     };
     validate_contract(value) catch return error.UnsupportedProducerContract;
@@ -1087,11 +1487,13 @@ fn build_parameterized_pair_contract(
         .payload = .{ .record = layout },
         .ownership = ownership,
         .terminal = terminal_from_stream(producer.terminal, stream),
-        .runtime_mode_param = producer.runtime_mode_param,
-        .producer_core_params = producer.producer_core_params,
-        .producer_core_results = producer.producer_core_results,
-        .left_seed_param = producer.left_seed_param,
-        .right_seed_param = producer.right_seed_param,
+        .input = .{ .parameterized_pair = .{
+            .mode_parameter = producer.runtime_mode_param,
+            .left_seed_parameter = producer.left_seed_param,
+            .right_seed_parameter = producer.right_seed_param,
+            .producer_core_params = producer.producer_core_params,
+            .producer_core_results = producer.producer_core_results,
+        } },
     };
     validate_contract(value) catch return error.UnsupportedProducerContract;
     return value;
@@ -1115,7 +1517,7 @@ fn build_list_contract(
         list_layout.element_stride == 0 or list_layout.max_items == 0 or
         list_layout.ticket_offset != 0) return error.UnsupportedProducerContract;
     if (kind == .list and (producer.runtime_count_param != null or producer.runtime_max != null or
-        producer.runtime_mode_param != null or producer.batch_count != null or producer.batch_lengths != null))
+        producer.batch_count != null or producer.batch_lengths != null))
         return error.UnsupportedProducerContract;
     if (kind == .dynamic_list and (producer.runtime_count_param == null or producer.runtime_max == null or
         producer.runtime_mode_param != null or producer.batch_count != null or producer.batch_lengths != null))
@@ -1140,11 +1542,7 @@ fn build_list_contract(
             .parents = &list_ticket_parents,
         },
         .terminal = terminal_from_stream(producer.terminal, stream),
-        .runtime_count_param = producer.runtime_count_param,
-        .runtime_max = producer.runtime_max,
-        .runtime_mode_param = producer.runtime_mode_param,
-        .batch_count = producer.batch_count,
-        .batch_lengths = producer.batch_lengths orelse &.{},
+        .input = try input_policy_from_producer(producer),
     };
     validate_contract(value) catch return error.UnsupportedProducerContract;
     return value;
@@ -1186,8 +1584,11 @@ fn build_scalar_list_contract(
         } },
         .ownership = .{ .leaves = &.{}, .parents = &.{} },
         .terminal = terminal_from_stream(producer.terminal, stream),
-        .runtime_count_param = producer.runtime_count_param,
-        .runtime_max = producer.runtime_max,
+        .input = .{ .runtime_count = .{
+            .parameter = producer.runtime_count_param,
+            .maximum = producer.runtime_max,
+            .control_modes = producer.control_modes,
+        } },
     };
     validate_contract(value) catch return error.UnsupportedProducerContract;
     return value;
@@ -1252,7 +1653,7 @@ fn producer_descriptor_matches(
 pub fn measured_stream_contract(
     descriptor: p3_async_manifest.Descriptor,
     shape: p3_async_manifest.RecursiveRecordStreamProducerShape,
-    payload: MeasuredPayload,
+    payload: PayloadPlan,
     ownership: OwnershipTransferPlan,
 ) ContractError!ProducerContract {
     const result = ProducerContract{
@@ -1260,11 +1661,10 @@ pub fn measured_stream_contract(
         .descriptor_hash = descriptor.wit_sha256,
         .source = source_from_producer(shape.producer),
         .sink = sink_from_stream(descriptor, shape.stream, shape.producer.stream_capacity),
-        .payload = .measured,
-        .measured_payload = payload,
+        .payload = .{ .measured = payload },
         .ownership = ownership,
         .terminal = terminal_from_stream(shape.producer.terminal, shape.stream),
-        .runtime_mode_param = shape.producer.runtime_mode_param,
+        .input = try input_policy_from_producer(shape.producer),
     };
     try validate_contract(result);
     return result;
@@ -1453,6 +1853,7 @@ test "producer contract validates a minimal scalar plan" {
         .payload = .{ .scalar = .{ .core_type = "i32", .byte_size = 4, .alignment = 4 } },
         .ownership = .{ .leaves = &.{}, .parents = &.{} },
         .terminal = .{ .close_action = "close", .abort_action = null, .cancel_action = "cancel", .cleanup_order = &.{ .stream, .future, .waitable, .frame } },
+        .input = .{ .none = {} },
     };
     try validate_contract(value);
 }
@@ -1465,7 +1866,7 @@ test "mixed owned record producer normalizes scalar and resource fields" {
         "consume-via-stream",
     ) orelse return error.TestUnexpectedResult;
 
-    const contract = try producer_contract_from_descriptor(descriptor);
+    const contract = try producer_contract_from_legacy_descriptor(descriptor);
     const record = switch (contract.payload) {
         .record => |value| value,
         else => return error.TestUnexpectedResult,

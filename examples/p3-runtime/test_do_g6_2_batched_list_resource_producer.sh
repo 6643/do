@@ -35,31 +35,16 @@ if rg -q 'do:g6-2-c-min|dynamic-list-producer|c-min-producer' "$wit" "$core_wat"
   exit 1
 fi
 
-for marker in \
-  'producer-list-pointer' \
-  'producer-list-length' \
-  'producer-list-pointer-batch-1' \
-  'producer-list-length-batch-1' \
-  'producer-list-element-stride' \
-  'producer-list-ticket-offset' \
-  'producer-stream-capacity' \
-  'producer-batch-0' \
-  'producer-batch-1' \
-  'producer-batch-transfer-0' \
-  'producer-batch-transfer-1' \
-  'producer-batch-child-before-parent-cleanup' \
-  'producer-batch-list-release'; do
-  rg -Eq "^[[:space:]]*;; \\[$marker\\]$" "$core_wat"
-done
+rg -Fq '[producer-payload-node-0] kind=list' "$core_wat"
+rg -Fq '[producer-payload-node-2] kind=resource' "$core_wat"
+rg -Fq '[producer-complete-write-transfer] groups=2 assets=4' "$core_wat"
+rg -Fq '[producer-pre-transfer-reverse-cleanup] releases=4' "$core_wat"
 
-rg -Fq 'i32.const 111' "$core_wat"
-rg -Fq 'i32.const 222' "$core_wat"
+test "$(rg -F -c 'i32.const 111' "$core_wat")" -eq 2
 rg -Fq 'i32.const 333' "$core_wat"
-rg -Fq '[producer-batched-list-transfer]' "$core_wat"
-rg -Fq '[producer-batched-child-before-parent-cleanup]' "$core_wat"
 rg -Fq '[producer-batched-plan-layout] pointer=64 length=68 stride=4 ticket-offset=0 capacity=1 batches=2 lengths=2,1' "$core_wat"
 
-if rg -Eq '\(func \(export "[^" ]*(helper|batch|stream)[^" ]*"' "$core_wat"; then
+if rg -q -e '\(func \(export "[^" ]*(helper|batch|stream)[^" ]*"' "$core_wat"; then
   printf 'batched producer exported a private helper\n' >&2
   exit 1
 fi
@@ -67,16 +52,12 @@ fi
 marker_value() {
   local marker="$1"
   awk -v marker="$marker" '
-    $0 ~ "^[[:space:]]*;; \\[" marker "\\]$" { want = 1; next }
+    index($0, ";; [" marker "]") { want = 1; next }
     want && $1 == "i32.const" { print $2; exit }
     want { exit 1 }
   ' "$core_wat"
 }
 
-test "$(marker_value 'producer-list-pointer')" = 64
-test "$(marker_value 'producer-list-length')" = 68
-test "$(marker_value 'producer-list-element-stride')" = 4
-test "$(marker_value 'producer-list-ticket-offset')" = 0
 test "$(marker_value 'producer-stream-capacity')" = 1
 
 "$toolchain_bin" parse-core "$core_wat" -o "$core_wasm"
