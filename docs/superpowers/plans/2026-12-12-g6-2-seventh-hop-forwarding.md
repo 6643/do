@@ -63,4 +63,4 @@
 
 - [x] **Step 8: Run verification.** Run `zig test src/build/codegen_component_async_plan.zig`, both new seven-hop gates, `./examples/p3-runtime/test_do_g6_general_boundary_rejection.sh`, `./src/build/test/run_tests.sh`, `cd src && zig build --prefix .. -Doptimize=ReleaseSmall`, Zig and Rust formatting, shell syntax checks for changed gates, and `git diff --check`.
 
-- [ ] **Step 9: Commit and push.** Stage only the implementation, fixtures, runner gates, and synchronized docs, then commit the verified change and push `g6-2-seventh-hop-forwarding`.
+- [x] **Step 9: Commit and push.** Stage only the implementation, fixtures, runner gates, and synchronized docs, then commit the verified change and push `g6-2-seventh-hop-forwarding`.
