@@ -11,14 +11,19 @@ expect_unsupported() {
   local fixture="$1"
   local label="$2"
   local stderr_file="$tmp_dir/${label}.stderr"
+  local wat_file="$tmp_dir/${label}.wat"
 
   if DO_LIB_ROOT="$repo_root/lib" "$repo_root/bin/do" build \
     --p3-async-component "$repo_root/examples/p3-runtime/$fixture" \
-    -o "$tmp_dir/${label}.wat" >"$tmp_dir/${label}.stdout" 2>"$stderr_file"; then
+    -o "$wat_file" >"$tmp_dir/${label}.stdout" 2>"$stderr_file"; then
     echo "$label unexpectedly lowered" >&2
     exit 1
   fi
   rg -Fq 'UnsupportedP3AsyncComponent' "$stderr_file"
+  if [[ -e "$wat_file" ]]; then
+    echo "$label wrote WAT before rejecting the unsupported shape" >&2
+    exit 1
+  fi
 }
 
 expect_unsupported stream-probe-guest-producer-eighth-forwarding.do eighth-forwarding

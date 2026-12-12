@@ -1176,10 +1176,9 @@ host/WIT 继续 fail-closed；扩展这些形状须独立设计和验收，不�
   admit exactly seven static helper transfers. The Do/Component gate compares
   against the six-hop WIT snapshot, validates the Component, and keeps helpers
   unexported. Rust/Wasmtime covers pending, ready, sink error, and
-  cancel-after-transfer with `count=0/1/3`, `value=90`, exactly-once cleanup,
-  and an empty `ResourceTable`. Eight hops remain rejected before WAT, as do
-  arbitrary producers, borrowed/list/variant payloads, and general resource
-  lowering.
+  cancel-after-transfer with `count=0/1/3`, `value=90`, and exactly one stream
+  drop per call. Eight hops remain rejected before WAT, as do arbitrary
+  producers, borrowed/list/variant payloads, and general resource lowering.
 - **G6.2 direct owned-record producer**: the private
   `do:g6-2-owned-record-producer@0.1.0` descriptor admits only
   `StreamWriter<ResourceEntry>` with one owned `Ticket` field. The four-byte
