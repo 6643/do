@@ -128,8 +128,8 @@ discriminant、错误字段类型、layout/offset drift、错误 payload tag 均
 
 ### Phase 5: bounded closeout 同步
 
-所有阶段 gates 已通过，并同步 `doc/pending_blocked.md`、`doc/roadmap_status.md`、
-`doc/start_here.md`、`doc/master_plan.md`、`doc/wit/wasi_p3_lowering.md`、
+所有阶段 gates 已通过，并同步 `docs/pending_blocked.md`、`docs/roadmap_status.md`、
+`docs/start_here.md`、`docs/master_plan.md`、`docs/wit/wasi_p3_lowering.md`、
 `examples/p3-runtime/README.md` 与 `CHANGELOG.md`。将此能力记录为 pinned HTTP send
 payload variant coverage，不得描述为 general HTTP/WIT error support。
 

@@ -93,7 +93,7 @@
 ### Task 4: Record evidence and run repository verification
 
 **Files:**
-- Modify: `doc/roadmap_status.md`
+- Modify: `docs/roadmap_status.md`
 - Verify all files from Tasks 1-3.
 
 - [x] Step 1: Add the option-text descriptor, layout, cleanup evidence, tool versions, runtime cases, and remaining scope boundaries to the roadmap.

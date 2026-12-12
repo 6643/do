@@ -41,8 +41,8 @@
 - Modify: `examples/p3-runtime/rust-host-runner/Cargo.toml`
 - Create: `examples/p3-runtime/rust-host-runner/src/bin/http_request_body_producer_write_error.rs`
 - Modify: `examples/p3-runtime/test_rust_http_request_body_producer.sh`
-- Modify: `doc/wit/wasi_p3_lowering.md`
-- Modify: `doc/host_abi_blockers.md`
+- Modify: `docs/wit/wasi_p3_lowering.md`
+- Modify: `docs/host_abi_blockers.md`
 - Modify: `examples/p3-runtime/README.md`
 
 **Interfaces:**

@@ -39,9 +39,9 @@
 - Modify: `examples/p3-runtime/rust-host-runner/src/bin/stream_probe_guest_producer_dynamic.rs`
 - Modify: `src/build/test/test_harness.zig`
 - Modify: `examples/p3-runtime/README.md`
-- Modify: `doc/master_plan.md`
-- Modify: `doc/pending_blocked.md`
-- Modify: `doc/roadmap_status.md`
+- Modify: `docs/master_plan.md`
+- Modify: `docs/pending_blocked.md`
+- Modify: `docs/roadmap_status.md`
 
 **Interfaces:**
 - Consumes: `StreamWriterPlan.analyze(tokens, registry)` and the existing `stream-probe` descriptor.

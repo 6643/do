@@ -9,7 +9,7 @@ const generated_text = @import("codegen_text.zig");
 const marshal = @import("codegen_component_marshal_plan.zig");
 const manifest_route = @import("codegen_component_manifest_route.zig");
 
-const descriptor_manifest_path = "doc/wit/gc_descriptor_manifest.json";
+const descriptor_manifest_path = "docs/wit/gc_descriptor_manifest.json";
 const descriptor_id = "demo:marshal-record-managed-lift/api.read@1.0.0/lift";
 
 fn managed_record_measurement() marshal.MeasuredNode {

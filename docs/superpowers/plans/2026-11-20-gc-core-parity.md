@@ -69,8 +69,8 @@
 ### Task 4: Whole Branch Verification And Status Sync
 
 **Files:**
-- Modify: `doc/roadmap_status.md`
-- Modify: `doc/start_here.md`
+- Modify: `docs/roadmap_status.md`
+- Modify: `docs/start_here.md`
 - Modify: `CHANGELOG.md`
 
 - [x] Run `./src/build/test/run_tests.sh` and record the full result.

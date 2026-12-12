@@ -250,7 +250,7 @@
 
 # 2026-09-13 G6.2 shared emitter/state-IR pilot gate refresh (historical checkpoint):
   classified the private pilot guard and test-oracle ARC references in
-  `doc/gc_arc_inventory.tsv` (`598f2a0`). Fresh pre-cutover/post-cutover scans
+  `docs/gc_arc_inventory.tsv` (`598f2a0`). Fresh pre-cutover/post-cutover scans
   report `rows=55 matches=492 unclassified=0`, with post-cutover
   `normal_route_matches=0` and production dependency closure
   `modules=162 forbidden=0`. The full harness is green at
@@ -1401,7 +1401,7 @@ the migration.
   resource tables. Sixth forwarding, seventh nested level, borrowed/list/variant
   fields, and resource escape remain rejected. Pinned `wasm-tools 1.254.0`
   explicitly rejects a `borrow<ticket>` stream record during Component embed.
-  See `doc/superpowers/plans/2026-08-03-g6-2-bounded-next-phase.md`.
+  See `docs/superpowers/plans/2026-08-03-g6-2-bounded-next-phase.md`.
 
 - 2026-08-03 G6.2 five-level nested owned-resource record checkpoint: the
   private `do:record-resource-stream-nested-five-level@0.1.0` descriptor now
@@ -1411,7 +1411,7 @@ the migration.
   stream drop, one future drop, and an empty resource table. Sixth-level,
   multi-child, mixed scalar/nested, borrow/list/variant, and resource-escape
   shapes remain rejected. See
-  `doc/superpowers/specs/2026-08-03-record-stream-nested-five-level-design.md`.
+  `docs/superpowers/specs/2026-08-03-record-stream-nested-five-level-design.md`.
 
 - 2026-08-03 G6.2 parameterized four-hop forwarding helper producer checkpoint:
   the private `do:stream-probe` producer now admits the exact chain
@@ -1423,7 +1423,7 @@ the migration.
   `value=90`, one host callback, and one stream drop. A fifth forwarding edge,
   general async calls, arbitrary producer expressions, and borrowed/nested/
   variant resource fields remain rejected. See
-  `doc/superpowers/specs/2026-08-03-stream-writer-parameterized-four-hop-design.md`.
+  `docs/superpowers/specs/2026-08-03-stream-writer-parameterized-four-hop-design.md`.
 
 - 2026-08-03 G6.2 four-level nested owned-resource record checkpoint: the
   private `do:record-resource-stream-nested-four-level@0.1.0` descriptor now
@@ -1433,7 +1433,7 @@ the migration.
   stream drop, one future drop, and an empty resource table. Fifth-level,
   multi-child, mixed scalar/nested, borrow/list/variant, and resource-escape
   shapes remain rejected. See
-  `doc/superpowers/specs/2026-08-03-record-stream-nested-four-level-design.md`.
+  `docs/superpowers/specs/2026-08-03-record-stream-nested-four-level-design.md`.
 
 - 2026-08-03 G6.2 parameterized three-hop forwarding helper producer checkpoint:
   the private `do:stream-probe` producer now admits the exact chain
@@ -1550,11 +1550,11 @@ the migration.
 
 - **Host import 统一为 `@host(locator, member, sig)`**: 删除 `@env` / `@wasi_func`（零兼容）。env 写作 `@host("env", "name", sig)`；WASI 写作 `@host("wasi:package/interface@version", "member", sig)`（迁移默认 pin `0.3.0`）。内部 target 仍为 `package/interface/member`。stdlib / fixtures / `grammar.peg` / `spec_rules` §21–23 / `wasi_p3_lowering` / 诊断文案同步。
 
-- Docs: record Wasm ref / host syntax strategy (no implementation) — `externref`→future `@host_ref`; no public `anyref`; no first-class `funcref`; i32 memory pointers never do types. See `doc/design/wasm_ref_host_syntax.md`, `pending_blocked` D10, `wasi_p3_lowering` note, `spec_rules` §21.1 pointer.
+- Docs: record Wasm ref / host syntax strategy (no implementation) — `externref`→future `@host_ref`; no public `anyref`; no first-class `funcref`; i32 memory pointers never do types. See `docs/design/wasm_ref_host_syntax.md`, `pending_blocked` D10, `wasi_p3_lowering` note, `spec_rules` §21.1 pointer.
 
 - G6.3 edge + regression hygiene: collect imported/module-local **payload enums** in codegen (`collectImportedPayloadEnumDecls`) so `@lib` wrappers may use intermediate `total IpSocketAddress = V4(addr)` before host bind; fixture `compile_ok/295`; stdlib tcp/udp bind helpers use intermediate total. `run_tests.sh` falls back to **bun** when `node` is missing; docs: `start_here` plan no longer waits on G6.3.
 
-- **G6.3 sockets scheme B** (create/bind/drop): dual `Ipv4`/`Ipv6` address + payload enum `IpSocketAddress`; resource shells `TcpSocket`/`UdpSocket`; coarse `TcpError`/`UdpError`; stdlib `lib/tcp.do`/`lib/udp.do`/`lib/net.do`; known-table + `wasiLowering` + guest address pack; fixtures `compile_ok/291`–`294`; manifest tool marks sockets create/bind lowerable. Design: `doc/superpowers/specs/2026-07-13-g6-3-sockets-scheme-b-design.md`. Docs: G6.3 closed in `pending_blocked` / start_here / roadmap / wasi_p3_lowering / spec_rules. Non-goals remain: listen/connect, true host smoke (D2), G6.2 async.
+- **G6.3 sockets scheme B** (create/bind/drop): dual `Ipv4`/`Ipv6` address + payload enum `IpSocketAddress`; resource shells `TcpSocket`/`UdpSocket`; coarse `TcpError`/`UdpError`; stdlib `lib/tcp.do`/`lib/udp.do`/`lib/net.do`; known-table + `wasiLowering` + guest address pack; fixtures `compile_ok/291`–`294`; manifest tool marks sockets create/bind lowerable. Design: `docs/superpowers/specs/2026-07-13-g6-3-sockets-scheme-b-design.md`. Docs: G6.3 closed in `pending_blocked` / start_here / roadmap / wasi_p3_lowering / spec_rules. Non-goals remain: listen/connect, true host smoke (D2), G6.2 async.
 
 - Branch-completeness audit (full `src/**/*.zig`, 2199 fns): check depth-split extracts keep full decision matrices (null/false/true fallthrough, error arms, multi-result LHS). Campaign extracts path-equivalent; tri-state `!?bool` call sites use `|handled| return handled`. No incomplete-branch fix required. Empirical: `zig test codegen_api.zig` 69; suite `pass=933 fail=0 skip=3`.
 
@@ -1562,13 +1562,13 @@ the migration.
 
 - Guard-style + mid-layer extract (`src/build`): whole semantic units over peel-off micro-helpers (loop-label two passes, `emitIntrinsicCall` / `emitCoreOpArgs`, param/struct collect). Re-inlined single-call peels that split coherent logic. Aligns with early-return / nameable-boundary rule, not a nest-number quota. Verify: Debug build; `zig test codegen_api.zig` 69 pass; full suite.
 
-- Batch B (worth-splitting one-shot): `gen_collect` → facade + `gen_collect_{util,struct,func,type}`; `sema_util` → facade + `sema_scan`; `sema_func` → facade + `sema_func_{sig,call,lambda,shared}`; `runtime_arc_wat` SSOT for ARC WAT/layout types (`runtime_prelude_wat` re-exports). Mutual peer cycles: none. Deferred: further `gen_storage`/`gen_expr`/`parser`/`imports`/`test_runner` splits (hooks coupling / high risk). Verify: Debug build; `zig test codegen_api.zig` 69 pass; full suite `pass=933 fail=0 skip=3`. Docs: `AGENTS.md`, `doc/start_here.md`.
+- Batch B (worth-splitting one-shot): `gen_collect` → facade + `gen_collect_{util,struct,func,type}`; `sema_util` → facade + `sema_scan`; `sema_func` → facade + `sema_func_{sig,call,lambda,shared}`; `runtime_arc_wat` SSOT for ARC WAT/layout types (`runtime_prelude_wat` re-exports). Mutual peer cycles: none. Deferred: further `gen_storage`/`gen_expr`/`parser`/`imports`/`test_runner` splits (hooks coupling / high risk). Verify: Debug build; `zig test codegen_api.zig` 69 pass; full suite `pass=933 fail=0 skip=3`. Docs: `AGENTS.md`, `docs/start_here.md`.
 
-- Gen A3: extract `codegen_generics.zig` (~56 fns: generic instantiate/bind/prebind, template match, result ABI) from `codegen_pipeline.zig` (~2.7k → ~1.1k orchestration). `codegen_pipeline` re-exports for tests/call-sites; generic uses `gen_expr.collectBodyLocals` (no import of lower). Docs: `AGENTS.md`, `doc/start_here.md`.
+- Gen A3: extract `codegen_generics.zig` (~56 fns: generic instantiate/bind/prebind, template match, result ABI) from `codegen_pipeline.zig` (~2.7k → ~1.1k orchestration). `codegen_pipeline` re-exports for tests/call-sites; generic uses `gen_expr.collectBodyLocals` (no import of lower). Docs: `AGENTS.md`, `docs/start_here.md`.
 
 - Gen A2: extract `gen_expr_collect.zig` (~36 fns: `collectBodyLocals*`, loop locals, multi-result/callback collect helpers) from `gen_expr.zig` (~4.1k → ~3.2k). `gen_expr` re-exports for call-site stability; collect does not import expr. Verify: Debug build; `zig test codegen_api.zig` 69 pass; full suite.
 
-- Gen A1: extract `gen_tuple.zig` (~28 pack helpers: tuple local get/set, leaf load/store/inc/dec, pure-scalar struct pack) from `gen_storage.zig` (~4.5k → ~3.9k). `gen_storage` re-exports for call-site stability; `TupleElementInfo` SSOT in `gen_tuple`. No mutual import with storage. Docs: `AGENTS.md`, `doc/start_here.md`.
+- Gen A1: extract `gen_tuple.zig` (~28 pack helpers: tuple local get/set, leaf load/store/inc/dec, pure-scalar struct pack) from `gen_storage.zig` (~4.5k → ~3.9k). `gen_storage` re-exports for call-site stability; `TupleElementInfo` SSOT in `gen_tuple`. No mutual import with storage. Docs: `AGENTS.md`, `docs/start_here.md`.
 
 - Guard-style flatten (codegen_pipeline/storage): generic callback prebind/bind (`prebindGenericCallbackArg` / `bindGenericCallbackArg`), start-body collect, unmanaged struct result ABI, `callArgMatchesCallbackShape` — early returns + helpers; no semantic change.
 
@@ -1576,7 +1576,7 @@ the migration.
 
 - Gen emit cycle break + lower thin: extend `gen_hooks` for reverse peer edges (`collectBodyLocalsWithMode`, multi-result assign, bare user-func call, union-binding move, union struct payload); `gen_ctrl` / `gen_union_emit` / `gen_struct` no longer import `gen_expr` / each other for those paths. Drop ~473 unused `codegen_pipeline` pub re-exports (~3.0k → ~2.6k). Mutual peer imports among gen emit modules: none. Verify: Debug build; `zig test codegen_api.zig` 69 pass; full suite.
 
-- Sema domain split: extract flat modules from `sema.zig` (~9.5k → ~80-line orchestrator). New: `sema_util` (token/name/scan), `sema_types` (shared shapes), `sema_func`, `sema_struct`, `sema_type`, `sema_import`, `sema_ctrl`. Public API unchanged (`checkProgram` / `takeLastErrorSite` / `ErrorSite` via `sema.zig`). One-way deps; no peer mutual imports. Docs: `AGENTS.md`, `doc/start_here.md`, status notes.
+- Sema domain split: extract flat modules from `sema.zig` (~9.5k → ~80-line orchestrator). New: `sema_util` (token/name/scan), `sema_types` (shared shapes), `sema_func`, `sema_struct`, `sema_type`, `sema_import`, `sema_ctrl`. Public API unchanged (`checkProgram` / `takeLastErrorSite` / `ErrorSite` via `sema.zig`). One-way deps; no peer mutual imports. Docs: `AGENTS.md`, `docs/start_here.md`, status notes.
 
 - Gen domain split complete (Tasks 1–6): vertical extract of `gen_storage` / `gen_struct` / `gen_union_emit` / `gen_expr` / `gen_ctrl` plus `gen_hooks` late-bound callbacks; leaf domains do not import `codegen_pipeline`. `codegen_pipeline` ~19.3k → ~3.0k (orchestration + generic collect + re-exports). Verify: `zig build` Debug OK; `zig test src/build/codegen_api.zig` 69 pass; `./src/build/test/run_tests.sh` pass=933 fail=0 skip=3.
 
@@ -1603,7 +1603,7 @@ the migration.
   - docs: `preopens` lowerable; preferred examples use DirError/FileError/StreamError and `[Tuple<Dir,text>]`
 
 
-本文只记录**最近仍需可追溯**的已完成变更。实时停点见 `doc/start_here.md`; 总规划见 `doc/master_plan.md`。  
+本文只记录**最近仍需可追溯**的已完成变更。实时停点见 `docs/start_here.md`; 总规划见 `docs/master_plan.md`。
 更早条目已从仓库移除, 需要时查 git 历史。
 
 ## 2026-07-12
@@ -1634,7 +1634,7 @@ the migration.
   - fixtures: `compile_ok/273`, `ok/193` (`compiled_must_pass`); 删除旧 `compile_err/339`
   - 文档: `pending_blocked` P1 关闭; README / start_here / master_plan 同步
 
-- 文档: 新增 `doc/pending_blocked.md` — 阻断 (G6)、待处理 (P2 泛型左侧反推 / skip)、延期非目标与硬约束; `start_here` / `roadmap_status` / `master_plan` / README 指向该文件
+- 文档: 新增 `docs/pending_blocked.md` — 阻断 (G6)、待处理 (P2 泛型左侧反推 / skip)、延期非目标与硬约束; `start_here` / `roadmap_status` / `master_plan` / README 指向该文件
 
 - codegen: pure-scalar 具名 struct 作为 Tuple storage **嵌套子槽** (永不拍平)
   - `items [Tuple<Point, u8>]` / `@put` / `@get` / path `@get(items, i, 0)` → `Point`
@@ -1645,7 +1645,7 @@ the migration.
 
 - 规格: Tuple **永不拍平** 硬约束 — 嵌套 Tuple / struct 直接元素保持嵌套类型与 `@get` 路径; 禁止与扁平 Tuple 等同或隐式 coerce (`spec_rules` / `syntax/type` / `memory` / `start_here`)
 
-- 文档: 删除已 drain 的 `doc/todo_non_g6.md`; 后置/可选并入 `start_here` §5–§6 与 `roadmap_status`
+- 文档: 删除已 drain 的 `docs/todo_non_g6.md`; 后置/可选并入 `start_here` §5–§6 与 `roadmap_status`
 
 - codegen: 修复纯标量 struct 在 field 反射循环内 `out = @field_set(...)` 写错 local
   - 根因: 循环 collect 把已有 `struct_locals` 的 reassignment 误收成 `__field_*_` shadow; 写 `$out.n` 而 return 读 shadow

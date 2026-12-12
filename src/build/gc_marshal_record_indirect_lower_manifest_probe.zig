@@ -10,7 +10,7 @@ const marshal = @import("codegen_component_marshal_plan.zig");
 const manifest_route = @import("codegen_component_manifest_route.zig");
 const wit_layout = @import("wit_abi_layout.zig");
 
-const descriptor_manifest_path = "doc/wit/gc_descriptor_manifest.json";
+const descriptor_manifest_path = "docs/wit/gc_descriptor_manifest.json";
 const descriptor_id = "demo:marshal-record-indirect-lower/api.write@1.0.0/lower";
 
 fn make_record_fields() [17]wit_layout.FieldMeasurement {

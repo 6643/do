@@ -128,7 +128,7 @@
 ### Task 62: Revalidate G5c And Publish The Accurate Completion Boundary
 
 **Files:**
-- Modify: this plan and `doc/roadmap_status.md`
+- Modify: this plan and `docs/roadmap_status.md`
 - Verify: residual, inventory, dependency-firewall, equivalence, default-route, and full integration gates
 
 - [x] Run the full G5c residual gate after implementation and confirm zero normal-route ARC matches and zero forbidden production dependencies.

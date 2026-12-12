@@ -194,7 +194,7 @@ world identity, `consume-via-stream`, and the `stream<resource-entry>` payload.
 The existing runner rows supplied runtime counters: ready/pending and all
 single-invocation error/cancel/drop rows created and dropped one resource;
 repeat created/dropped two resources; invalid created/dropped zero. The
-capability inventory command was `git diff --exit-code -- doc/gc_arc_inventory.tsv`
+capability inventory command was `git diff --exit-code -- docs/gc_arc_inventory.tsv`
 and exited 0. No separate diagnostics snapshot exists for this successful
 source; the existing compile fixture expectations and focused tests passed. The
 host runner has no list/frame counters. Consequently list/frame runtime

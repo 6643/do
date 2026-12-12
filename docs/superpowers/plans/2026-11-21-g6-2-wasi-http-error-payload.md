@@ -32,7 +32,7 @@
 - Modify `src/build/codegen_component_wasi_http.zig` to validate and lower the registered payload families.
 - Add focused canonical WIT/Core WAT fixtures under `examples/p3-runtime/` for payload combinations and invalid layouts.
 - Extend the existing Rust/Wasmtime G6.2 gates and `src/build/test/test_harness.zig` for exact values and cleanup.
-- [x] Update `doc/wit/wasi_p3_lowering.md`, `examples/p3-runtime/README.md`, and G6.2 status documents after the corresponding runtime gates passed.
+- [x] Update `docs/wit/wasi_p3_lowering.md`, `examples/p3-runtime/README.md`, and G6.2 status documents after the corresponding runtime gates passed.
 
 ### Task 1: Canonical Payload ABI Inventory
 

@@ -8,7 +8,7 @@
 
 **Tech Stack:** Zig compiler, Do fixtures, pinned WIT mirrors, Core WebAssembly text, `wasm-tools`, Rust component host, Wasmtime.
 
-**Spec:** `doc/superpowers/specs/2026-08-11-d2-filesystem-async-advise-design.md`
+**Spec:** `docs/superpowers/specs/2026-08-11-d2-filesystem-async-advise-design.md`
 
 ## Global Constraints
 
@@ -105,11 +105,11 @@
 ### Task 5: Close Documentation And Regression Gates
 
 **Files:**
-- Modify: `doc/superpowers/specs/2026-08-11-d2-filesystem-async-advise-design.md`
-- Modify: `doc/pending_blocked.md`
-- Modify: `doc/roadmap_status.md`
-- Modify: `doc/start_here.md`
-- Modify: `doc/master_plan.md`
+- Modify: `docs/superpowers/specs/2026-08-11-d2-filesystem-async-advise-design.md`
+- Modify: `docs/pending_blocked.md`
+- Modify: `docs/roadmap_status.md`
+- Modify: `docs/start_here.md`
+- Modify: `docs/master_plan.md`
 - Modify: `examples/p3-runtime/README.md`
 - Modify: `CHANGELOG.md`
 

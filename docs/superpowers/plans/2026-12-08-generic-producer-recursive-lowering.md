@@ -302,8 +302,8 @@ git commit -m "refactor: route Components through generic producer lowering"
 - Modify: `examples/p3-runtime/test_g6_2_list_owned_record_producer_equivalence.sh`
 - Modify: `examples/p3-runtime/test_g6_2_two_list_owned_record_producer_equivalence.sh`
 - Verify: `examples/p3-runtime/test_rust_recursive_producer.sh`
-- Modify: `doc/master_plan.md`
-- Modify: `doc/roadmap_status.md`
+- Modify: `docs/master_plan.md`
+- Modify: `docs/roadmap_status.md`
 - Modify: `docs/superpowers/specs/2026-12-08-generic-producer-recursive-lowering-design.md`
 
 **Interfaces:**
@@ -330,7 +330,7 @@ Run: `./examples/p3-runtime/test_rust_recursive_producer.sh`
 
 Expected: every accepted descriptor reaches the generic production path, all canonical WAT markers appear in generated WAT, all malformed-source diagnostics remain pre-WAT, and canonical/generated host lifecycle observations agree with the recorded ResourceTable state.
 
-- [x] **Step 5: Record only observed route and runtime evidence.** Update `doc/master_plan.md` and `doc/roadmap_status.md` with the unified architecture, verified descriptor count, focused gates, runtime results, pinned tool versions, and remaining borrowed/general-async boundaries. Update the design status from approved to implemented only after the complete gate passes.
+- [x] **Step 5: Record only observed route and runtime evidence.** Update `docs/master_plan.md` and `docs/roadmap_status.md` with the unified architecture, verified descriptor count, focused gates, runtime results, pinned tool versions, and remaining borrowed/general-async boundaries. Update the design status from approved to implemented only after the complete gate passes.
 
 - [x] **Step 6: Run formatting, ReleaseSmall, and complete repository verification.**
 
@@ -353,7 +353,7 @@ Expected: all formatting, ReleaseSmall, compiler/runtime gates, and repository t
 - [ ] **Step 7: Review and commit the complete conformance evidence.**
 
 ```bash
-git add src/build/codegen_component_producer_contract_test.zig src/build/codegen_component_producer_payload_wat_test.zig src/build/codegen_component_producer_emitter_test.zig src/build/codegen_component_producer_state_ir_test.zig src/build/codegen_component_async_shape_test.zig examples/p3-runtime/test_g6_2_general_producer_contract.sh examples/p3-runtime/check_g6_2_producer_wat_markers.py examples/p3-runtime/test_g6_2_owned_record_producer_equivalence.sh examples/p3-runtime/test_g6_2_owned_record_pair_producer_equivalence.sh examples/p3-runtime/test_g6_2_owned_record_pair_parameterized_producer_equivalence.sh examples/p3-runtime/test_g6_2_owned_record_triple_producer_equivalence.sh examples/p3-runtime/test_g6_2_owned_record_nested_producer_equivalence.sh examples/p3-runtime/test_g6_2_mixed_owned_record_producer_equivalence.sh examples/p3-runtime/test_g6_2_list_owned_record_producer_equivalence.sh examples/p3-runtime/test_g6_2_two_list_owned_record_producer_equivalence.sh doc/master_plan.md doc/roadmap_status.md docs/superpowers/specs/2026-12-08-generic-producer-recursive-lowering-design.md docs/superpowers/plans/2026-12-08-generic-producer-recursive-lowering.md
+git add src/build/codegen_component_producer_contract_test.zig src/build/codegen_component_producer_payload_wat_test.zig src/build/codegen_component_producer_emitter_test.zig src/build/codegen_component_producer_state_ir_test.zig src/build/codegen_component_async_shape_test.zig examples/p3-runtime/test_g6_2_general_producer_contract.sh examples/p3-runtime/check_g6_2_producer_wat_markers.py examples/p3-runtime/test_g6_2_owned_record_producer_equivalence.sh examples/p3-runtime/test_g6_2_owned_record_pair_producer_equivalence.sh examples/p3-runtime/test_g6_2_owned_record_pair_parameterized_producer_equivalence.sh examples/p3-runtime/test_g6_2_owned_record_triple_producer_equivalence.sh examples/p3-runtime/test_g6_2_owned_record_nested_producer_equivalence.sh examples/p3-runtime/test_g6_2_mixed_owned_record_producer_equivalence.sh examples/p3-runtime/test_g6_2_list_owned_record_producer_equivalence.sh examples/p3-runtime/test_g6_2_two_list_owned_record_producer_equivalence.sh docs/master_plan.md docs/roadmap_status.md docs/superpowers/specs/2026-12-08-generic-producer-recursive-lowering-design.md docs/superpowers/plans/2026-12-08-generic-producer-recursive-lowering.md
 git commit -m "test: verify generic producer conformance matrix"
 ```
 

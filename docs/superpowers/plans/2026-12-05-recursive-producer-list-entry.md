@@ -87,7 +87,7 @@
 ### Task 4: Record status and verify the full branch
 
 **Files:**
-- Modify: `doc/roadmap_status.md`
+- Modify: `docs/roadmap_status.md`
 - Modify: `docs/superpowers/specs/2026-12-05-recursive-producer-list-entry-design.md`
 - Modify: `docs/superpowers/plans/2026-12-05-recursive-producer-list-entry.md`
 - Verify: focused recursive producer gate, full repository gate, Rust formatting, shell syntax, Python syntax, and `git diff --check`

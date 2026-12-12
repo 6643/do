@@ -29,7 +29,7 @@ adds a bounded tag-and-payload case to the producer route.
   in `src/build/codegen_component_recursive_producer.zig:181`. The selected
   payload contains no resource leaves.
 - Synchronous option marshalling has a separate measured route recorded in
-  `doc/roadmap_status.md:234`.
+  `docs/roadmap_status.md:234`.
 - Do source declarations already use `u32 | nil` in
   `src/build/test/compile_ok/827_component_variant_marshal.do:1`.
 
@@ -142,7 +142,7 @@ cases and require additional conditional ownership accounting.
 - Verify padding is ignored by writing `0xff` to the byte after the tag in
   test-only valid Core WAT, then require `Some(41)` and `None` to reach the
   sink unchanged.
-- Update `doc/roadmap_status.md` with the exact admitted descriptor, measured
+- Update `docs/roadmap_status.md` with the exact admitted descriptor, measured
   facts, tool versions, runtime cases, and remaining shape boundaries.
 
 ## Scope Boundary

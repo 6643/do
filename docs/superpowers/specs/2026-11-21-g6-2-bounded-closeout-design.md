@@ -69,7 +69,7 @@ pinned probe 判定的 bounded 边界，以及需要新语言/ABI/运行时契�
 
 ### Phase 0: 冻结范围与基线
 
-- 逐项复核 `doc/pending_blocked.md` G6.2 行与当前 registry、fixture、gate 的对应关系。
+- 逐项复核 `docs/pending_blocked.md` G6.2 行与当前 registry、fixture、gate 的对应关系。
 - 在当前锁定的 `wasm-tools` / Wasmtime / Zig / Rust 工具链上运行既有 G6.2 route
   gates；保留命令、退出码、WIT hash 和观测计数。
 - 对重复、过时或与 D2/GC 混淆的条目作状态分类；不改变 compiler。
@@ -131,6 +131,6 @@ tag、错误布局及其它 descriptor 仍 fail-closed。该工作完成后再�
 Phase 1 的具体变体清单与 gates 见独立 payload design。按该 bounded descriptor/version
 完成后，继续 Phase 2 和 Phase 3；所有通用能力仍移交后续项目。
 
-权威状态文档为 `doc/pending_blocked.md`、`doc/roadmap_status.md`、
-`doc/start_here.md`、`doc/master_plan.md`；用户指南和 `CHANGELOG.md` 只在实际实现或
+权威状态文档为 `docs/pending_blocked.md`、`docs/roadmap_status.md`、
+`docs/start_here.md`、`docs/master_plan.md`；用户指南和 `CHANGELOG.md` 只在实际实现或
 阶段状态变化后同步。

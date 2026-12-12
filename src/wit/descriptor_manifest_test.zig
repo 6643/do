@@ -137,7 +137,7 @@ test "descriptor manifest decodes an indirect Tuple byte-list measurement" {
 test "repository descriptor manifest parses the indirect Tuple lift" {
     const source = try std.Io.Dir.cwd().readFileAlloc(
         std.testing.io,
-        "../doc/wit/gc_descriptor_manifest.json",
+        "../docs/wit/gc_descriptor_manifest.json",
         std.testing.allocator,
         .limited(1024 * 1024),
     );

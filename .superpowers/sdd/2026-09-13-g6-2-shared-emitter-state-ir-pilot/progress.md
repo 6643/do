@@ -1,4 +1,4 @@
-# SDD ledger — plan: doc/superpowers/plans/2026-09-13-g6-2-shared-emitter-state-ir-pilot.md
+# SDD ledger — plan: docs/superpowers/plans/2026-09-13-g6-2-shared-emitter-state-ir-pilot.md
 
 ## Setup
 
@@ -142,7 +142,7 @@
 ### Inventory classification follow-up (`598f2a0`)
 
 - Commit `598f2a0` adds exact `test_oracle/isolate_test_only` classifications for the
-  G6.2 pilot guard and test fixture references in `doc/gc_arc_inventory.tsv`.
+  G6.2 pilot guard and test fixture references in `docs/gc_arc_inventory.tsv`.
 - Fresh output is recorded in `.tmp/task-6-evidence/round4/arc-inventory-both.log`:
   pre-cutover `rows=55 matches=492 unclassified=0`; post-cutover
   `rows=55 matches=492 unclassified=0 normal_route_matches=0`; production

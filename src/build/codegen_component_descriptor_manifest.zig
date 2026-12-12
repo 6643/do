@@ -848,7 +848,7 @@ test "loaded request owns host boundary facts" {
         std.testing.io,
         std.testing.allocator,
         "..",
-        "doc/wit/gc_descriptor_manifest.json",
+        "docs/wit/gc_descriptor_manifest.json",
         descriptor_id,
         null,
     );
@@ -876,7 +876,7 @@ test "toolchain scalar list manifest descriptor loads without Tuple boundary met
         std.testing.io,
         std.testing.allocator,
         "..",
-        "doc/wit/gc_descriptor_manifest.json",
+        "docs/wit/gc_descriptor_manifest.json",
         "wasi:random/random.get-random-bytes@0.3.0-rc-2025-09-16/lift",
         measured,
         16,
@@ -1030,7 +1030,7 @@ test "loaded request admits the two u32 list lower host boundary" {
         std.testing.io,
         std.testing.allocator,
         "..",
-        "doc/wit/gc_descriptor_manifest.json",
+        "docs/wit/gc_descriptor_manifest.json",
         "demo:marshal-record-two-u32-lists-lower/api.write@1.0.0/lower",
         null,
     );

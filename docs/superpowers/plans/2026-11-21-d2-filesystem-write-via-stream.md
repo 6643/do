@@ -1,7 +1,7 @@
 # D2 `descriptor.write-via-stream` Implementation Plan
 
 Date: 2026-11-21
-Design: `doc/superpowers/specs/2026-11-21-d2-filesystem-write-via-stream-design.md`
+Design: `docs/superpowers/specs/2026-11-21-d2-filesystem-write-via-stream-design.md`
 Execution: native
 
 ## Outcome
@@ -207,10 +207,10 @@ snapshot is already present in the working tree and is the first gate.
 
 **Files:**
 
-- Modify: `doc/pending_blocked.md`
-- Modify: `doc/roadmap_status.md`
-- Modify: `doc/start_here.md`
-- Modify: `doc/master_plan.md`
+- Modify: `docs/pending_blocked.md`
+- Modify: `docs/roadmap_status.md`
+- Modify: `docs/start_here.md`
+- Modify: `docs/master_plan.md`
 - Modify: `CHANGELOG.md`
 
 - [x] Record the new private capability, exact WIT hash, measured Core ABI,

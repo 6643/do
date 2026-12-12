@@ -5,7 +5,7 @@ write-error probe，并完成 Component lowering/validation 与 Rust/Wasmtime li
 验证；该 probe 不开放通用 producer 错误映射。GC 默认 route 同时补充了受限标量 core parity、标量数组
 多值 `@put`、`[i32]` spread `@put`；GC nested field path emitter 改为动态路径存储，
 并通过 12 层合成 WAT/Wasmtime oracle。oracle 不扩大普通 Do 源码 route 的 struct
-producer 准入，也不新增 ARC/GC equivalence row。具体边界见 `doc/start_here.md`。
+producer 准入，也不新增 ARC/GC equivalence row。具体边界见 `docs/start_here.md`。
 
 > 当前仓库状态: v1 子集发布候选已收口; 后续默认只处理发布阻断回归、文档漂移或已确认的 G6 / 运行时决策项。
 
@@ -13,18 +13,18 @@ producer 准入，也不新增 ARC/GC equivalence row。具体边界见 `doc/sta
 
 ## 核心理念
 
-- **GC 内存模型**: 普通 Do 对象、`text`、`[T]`、结构体和异步 frame 由 Wasm GC 按可达性回收；词法块退出不释放普通对象。函数参数默认只读借用，不转移 GC 管理责任。`a = b` 保持逻辑独立值，内部可以共享不可变存储并使用 COW；`@set` 作为赋值值生成新逻辑值，单独作为语句只修改当前作用域中的可变变量，参数不能作为修改目标。外部 resource 仍须显式 close/drop，Future 必须显式 await/cancel。见 `doc/memory.md`。
+- **GC 内存模型**: 普通 Do 对象、`text`、`[T]`、结构体和异步 frame 由 Wasm GC 按可达性回收；词法块退出不释放普通对象。函数参数默认只读借用，不转移 GC 管理责任。`a = b` 保持逻辑独立值，内部可以共享不可变存储并使用 COW；`@set` 作为赋值值生成新逻辑值，单独作为语句只修改当前作用域中的可变变量，参数不能作为修改目标。外部 resource 仍须显式 close/drop，Future 必须显式 await/cancel。见 `docs/memory.md`。
 - **ARC transition 遗留实现**: `runtime_arc_wat.zig`、`runtime_prelude_wat.zig`、`codegen_ownership.zig` 及其 ARC `inc/dec`、object layout、ownership exit plan、last-use move 和 `rc == 1` reuse 内容仅保留为显式 test-only ARC/GC equivalence oracle 与迁移债务；Task 6 已关闭生产路径切换，普通 `do build` 不再回退到 ARC。
 - **静态泛型特化**: 类型采用 `Name<T>`，函数采用 `#` 约束前置行，并支持受约束泛型接口。结构体泛型的无约束类型参数直接写 `#T` 紧贴结构声明。编译时通过 Monomorphization 生成具体代码与唯一 `type_id`。
 - **函数值与重载**: 普通函数名可在有目标 `FuncType` 的上下文中解析为函数值；lambda 只出现在回调槽位。支持约束泛型函数与同名重载；重载只按参数签名决议。
 - **同类型不定参数**: 支持 `rest ...T` 形态的同类型可变参数调用，core 聚合函数可写成 `@add(a, b, c)`，是否可扁平化完全由函数签名决定。
 - **显式数据流**: 成员访问统一使用 `@get/@set(...)` 路径 primitive 和显式路径，控制流保持显式。
-- **大小写语义**: 基础类型小写，类型名与绑定名遵循 `doc/spec_rules.md` 的命名规则。
+- **大小写语义**: 基础类型小写，类型名与绑定名遵循 `docs/spec_rules.md` 的命名规则。
 - **WASM 原生**: 当前生产主路径使用 Wasm GC，普通对象生命周期由 GC 可达性决定。
 - **分配与生命周期**: 词法块只决定局部变量可见性，不决定普通对象的释放时刻；需要确定性终止的外部资源由 API 显式 close/drop 管理。
 - **运行时资源管理**: host resource 使用显式 release/drop 和 ID 关联；不使用 GC finalizer 替代 resource cleanup。
-- **语言规范基线**: 规范入口见 `doc/spec.md`; 语法设计见 `doc/syntax/README.md`; parser PEG 见 `doc/grammar.peg`; 语义、内建判断族、核心库特型与静态约束见 `doc/spec_rules.md`。
-- **WASI / WIT lowering 入口**: 当前 compiler-facing 合同见 `doc/wit/wasi_p3_lowering.md`; 当前已登记 target / record mirror registry 见 `doc/wit/wasi_registry.json`。通用 WIT 翻译命令是 `do wit check/bind`，实现位于 `src/wit/`，上游 Rust/Go 只作为固定版本差分 oracle。
+- **语言规范基线**: 规范入口见 `docs/spec.md`; 语法设计见 `docs/syntax/README.md`; parser PEG 见 `docs/grammar.peg`; 语义、内建判断族、核心库特型与静态约束见 `docs/spec_rules.md`。
+- **WASI / WIT lowering 入口**: 当前 compiler-facing 合同见 `docs/wit/wasi_p3_lowering.md`; 当前已登记 target / record mirror registry 见 `docs/wit/wasi_registry.json`。通用 WIT 翻译命令是 `do wit check/bind`，实现位于 `src/wit/`，上游 Rust/Go 只作为固定版本差分 oracle。
 - **Generated WIT async gate**: 私有 `do:generic-async-runtime-probe@0.1.0` 的 `host.work: async func()` 与 `do:generic-async-scalar-probe@0.1.0` 的 `host.completion: func() -> future<u32>` 已通过 schema 2 manifest 自动发现、Component 组装和 Rust/Wasmtime pending/ready/cancel gate；入口分别为 `bash examples/wit-bindgen-do/test_generated_async_lowering.sh` 与 `bash examples/wit-bindgen-do/test_generated_async_scalar_lowering.sh`。这仍不是通用 WIT async lowering，其他 payload/Stream/resource/参数化 shape 保持拒绝。
 - **程序入口固定**: 源码入口声明固定为 `start() { ... }`，`main` 不是入口函数；构建输出会导出 wasm `_start`。
 - **目录结构**: `src/` 工具链与编译器源码, `lib/` builtin/core 总表与标准库, `bin/do` 唯一二进制。
@@ -32,7 +32,7 @@ producer 准入，也不新增 ARC/GC equivalence row。具体边界见 `doc/sta
 ## 目录结构
 
 ```txt
-doc/            语法, 语义和运行时设计文档
+docs/            语法, 语义和运行时设计文档
 bin/            zig 编译出的 do 编译器二进制
 lib/            do builtin/core 总表与标准库
 src/            工具链与编译器源码 (原 tool/)
@@ -51,10 +51,11 @@ src/lsp/        do lsp diagnostics + formatting + semantic tokens + hover + comp
 
 ## 文档入口
 
-- 当前接手入口: `doc/start_here.md`
-- 总规划: `doc/master_plan.md`
-- 执行状态和验证证据: `doc/roadmap_status.md`
-- **待处理与阻断**: `doc/pending_blocked.md` (G6 / 语言缺口 / deferred / skip)
+- 文档总索引: `docs/README.md`
+- 当前接手入口: `docs/start_here.md`
+- 总规划: `docs/master_plan.md`
+- 执行状态和验证证据: `docs/roadmap_status.md`
+- **待处理与阻断**: `docs/pending_blocked.md` (G6 / 语言缺口 / deferred / skip)
 - 历史变更摘要: `CHANGELOG.md`
 
 ## 当前 v1 子集摘要
@@ -70,7 +71,7 @@ src/lsp/        do lsp diagnostics + formatting + semantic tokens + hover + comp
 
 - 不提供完整 ownership IR、跨函数唯一性证明、escape analysis、基于分析的区域推断或激进 loop/path move; 当前继续使用已验证的 `OwnershipFacts` 子集和保守回退。普通对象生命周期不依赖这些优化分析。
 - 不引入 direct wasm binary emitter; `do build` 和 `do test --compiled` 继续输出 WAT, 执行链路继续通过 `wasm-tools parse`。
-- 不承诺完整 WASI / Component Model 运行时。G6.1 preopen/read-directory、本地 file/dir/CLI smoke、G6.3 socket create/bind/drop 和已登记的 bounded descriptor gates 已验证；通用 filesystem async、external HTTP、一般 producer lease、borrowed/list/variant payload、第九跳 forwarding、branched 或单路径多 owned-leaf nested resource 与通用 resource cancellation 仍受独立 gate 限制。固定 scalar/string consumer、任意有限深度单链 nested-owned-resource consumer、bounded producer、受限 helper-mediated lease、`u64` countdown 与 branch-selected terminal 等形状已验证；异步语言与 ABI 设计以 `doc/async-design.md` 为准。
+- 不承诺完整 WASI / Component Model 运行时。G6.1 preopen/read-directory、本地 file/dir/CLI smoke、G6.3 socket create/bind/drop 和已登记的 bounded descriptor gates 已验证；通用 filesystem async、external HTTP、一般 producer lease、borrowed/list/variant payload、第九跳 forwarding、branched 或单路径多 owned-leaf nested resource 与通用 resource cancellation 仍受独立 gate 限制。固定 scalar/string consumer、任意有限深度单链 nested-owned-resource consumer、bounded producer、受限 helper-mediated lease、`u64` countdown 与 branch-selected terminal 等形状已验证；异步语言与 ABI 设计以 `docs/async-design.md` 为准。
 - 不提供完整自动序列化; JSON 当前只承诺已验证的 struct 字段 stringify/from_json 子集, error/enum/union/复杂 storage 自动支持继续后置。
 - 不重开 get / pkg / push 包管理线。
 - 不把 `do fmt` 扩展成多文件批量、stdin/stdout 自动模式、range/on-type 或完整语法感知 formatter。
@@ -79,16 +80,16 @@ src/lsp/        do lsp diagnostics + formatting + semantic tokens + hover + comp
 
 ## 下一阶段计划
 
-默认推进顺序与接手细则见 `doc/start_here.md` 与 `doc/master_plan.md` §4。摘要:
+默认推进顺序与接手细则见 `docs/start_here.md` 与 `docs/master_plan.md` §4。摘要:
 
 1. **发布候选维护**: `./src/build/test/run_tests.sh`、`./src/build/test/run_release_smoke.sh`、必要时 `RUN_WASM=1 ./src/build/test/run_tests.sh`; 只修阻断发布的回归或文档漂移。
 2. **G6.2 producer/resource 扩展**: 现有 bounded gates 已闭环；当前没有已选定的下一个 exact shape。只有明确具体用例和 producer/resource shape 后，才为它单独建立 design、pinned probe、正反例、Component parity 和 Rust/Wasmtime lifecycle gate。
 3. **D2 通用 host runtime**: 本地 file/dir/CLI/socket smoke 和已登记私有 descriptor gates 已完成；通用 filesystem async 与 external HTTP 各自需要明确 target/design 后再推进。相关 skip 按各自 host 前置条件处理。
 4. **JSON / 序列化扩展**: 以字段反射与已验证 struct JSON 为基础, 再定 error/enum/union/storage 自动序列化边界。
-5. **Ownership 深化**: runtime 边界稳定后再重开完整 ownership IR、跨函数唯一性证明、escape analysis、基于分析的区域推断与更激进 move/reuse。该项是可选编译器优化分析，不改变 GC-first 生命周期契约；当前状态见 `doc/memory.md`。
+5. **Ownership 深化**: runtime 边界稳定后再重开完整 ownership IR、跨函数唯一性证明、escape analysis、基于分析的区域推断与更激进 move/reuse。该项是可选编译器优化分析，不改变 GC-first 生命周期契约；当前状态见 `docs/memory.md`。
 6. **编辑器与格式化增强**: LSP rename/references、import-aware definition、range/on-type formatting、语法感知 formatter — v1 后单独推进。
 7. **后端输出实验**: direct wasm binary emitter 仅作并行评估, 不替换 WAT 主输出与 golden 基线。
-8. **可选 (需单独授权)**: 见 `doc/pending_blocked.md` — 如 codegen 垂直再拆、ownership/JSON/LSP 等 deferred 项。
+8. **可选 (需单独授权)**: 见 `docs/pending_blocked.md` — 如 codegen 垂直再拆、ownership/JSON/LSP 等 deferred 项。
 
 ## 构建
 
@@ -149,18 +150,18 @@ RUN_WASM=1 ./src/build/test/run_tests.sh
 
 ## 开发计划 (Roadmap)
 
-状态口径: `已完成` 表示当前编译器和回归测试已覆盖对应 v1 子集; `暂跳过` 表示当前缺少前置条件或现阶段不作为主目标, 原因记录在 `doc/roadmap_status.md`; `最后处理` 表示明确后置到主线稳定后再单独收口。WASI / Component Model 放到最后单独处理。
+状态口径: `已完成` 表示当前编译器和回归测试已覆盖对应 v1 子集; `暂跳过` 表示当前缺少前置条件或现阶段不作为主目标, 原因记录在 `docs/roadmap_status.md`; `最后处理` 表示明确后置到主线稳定后再单独收口。WASI / Component Model 放到最后单独处理。
 
 ### 已完成
 
-- [x] **规范基线**: `doc/spec.md` 是规范入口；`doc/syntax/` 已按功能拆分语法设计；`doc/grammar.peg` 保留 parser PEG；`doc/spec_rules.md` 保留语义约束、示例标签和 `defer` 规则。
+- [x] **规范基线**: `docs/spec.md` 是规范入口；`docs/syntax/` 已按功能拆分语法设计；`docs/grammar.peg` 保留 parser PEG；`docs/spec_rules.md` 保留语义约束、示例标签和 `defer` 规则。
 - [x] **编译器前端主线**: Parser / Sema 已覆盖当前回归正在使用的 build/test 子集，包括 Struct、Lambda、guard `if`、`loop`、泛型约束、聚合字面量、import / host import 和测试声明；这表示当前回归子集可用，不表示前端语法/语义边界已经全部封顶。
 - [x] **递归与 self-tail TCO 第一版子集**: 已覆盖普通直接递归、互递归、参数侧已知 concrete type 的泛型递归，以及 self-tail scalar / `if/else` / guard / generic / imported lowering；`src/build/test/compile_ok/248_*` 到 `258_*` 继续锁住 `defer`、storage local、managed struct、多返回和 cleanup 相关的不优化边界，且“只靠左侧目标类型反推”的泛型递归仍按 `NoMatchingCall` 后置。
 - [x] **源码层 `Tuple<...>` 第一版子集**: 已覆盖位置构造 `Tuple<T0, T1, ...>{...}`、编译期数字索引 `@get` (含 loop 绑定与 `@get(storage, i, j)` path chaining)、struct field、return/param multi-value ABI、嵌套叶子 ABI、标量与 managed/`text` 叶子及 pure-scalar / managed-struct 直接子槽的 `[Tuple<...>]` storage pack；sema 诊断覆盖 arity / 越界 / 非字面量索引 / 小写 `tuple` 误用；真正非 packable 叶子仍报 `UnsupportedTupleStorageLeaf`。
 - [x] **`defer` 基础语法和前端校验**: 支持 `defer abc()` 和 `defer { ... }`；本地和导入函数调用都会校验 cleanup 调用返回 `nil`。
-- [x] **`defer` 完整控制流与 ARC transition**: `defer` 的 LIFO cleanup、跨 `return/break/continue` lowering、cleanup 块内控制流限制和 ARC transition release 顺序已由 `src/build/test/compile_ok/142_*` 到 `150_*` 及 `src/build/test/err/267_*`、`274_*`、`288_*` 到 `305_*` 覆盖，状态见 `doc/roadmap_status.md`。
+- [x] **`defer` 完整控制流与 ARC transition**: `defer` 的 LIFO cleanup、跨 `return/break/continue` lowering、cleanup 块内控制流限制和 ARC transition release 顺序已由 `src/build/test/compile_ok/142_*` 到 `150_*` 及 `src/build/test/err/267_*`、`274_*`、`288_*` 到 `305_*` 覆盖，状态见 `docs/roadmap_status.md`。
 - [x] **当前运行时实现**: Task 6 已将普通 `do build` 切换为 Wasm GC，ARC 仅保留在显式 test-only equivalence oracle。GC-first 是当前 v1 源码内存契约。
-- [x] **内存分配器 transition 实现**: `doc/memory_layout_structs.md` 记录历史 ARC transition allocator；只作为 test-only oracle 证据，不是当前目标模型的实现。
+- [x] **内存分配器 transition 实现**: `docs/memory_layout_structs.md` 记录历史 ARC transition allocator；只作为 test-only oracle 证据，不是当前目标模型的实现。
 - [x] **ARC / Ownership / FBIP transition 子集**: `src/build/ownership.zig`、`src/build/ownership_facts.zig` 及其死 alias 消除、保守 last-use move、参数 ownership contract、字段读取 move facts 和 managed struct clone/reuse lowering 仍作为显式 test-only oracle 与实现债务保留；完整 ownership IR / 跨函数唯一性证明继续后置。
 - [x] **标准库边界**: 当前稳定公开子集聚焦已验证的纯 do 库与少量已登记 wrapper，包括 JSON 的结构体字段 stringify/from_json、bytes/text/utf8/utf16、hex/base64/url、math/binary/mem/atomic/range/slice/path/fp/list/set/hash_map/hash、md5/sha1/sha256 等基础库；`time.do`、`random.do`、`file.do`、`dir.do`、`io.stream.do` 只承诺已登记 WASI wrapper lowering；`net.do`、`tcp.do`、`udp.do`、`http.client.do` 当前只承诺 shape/check smoke, 真实 host I/O 继续后置；`simd.do` 当前只纳入 std source metadata/check 边界；完整 I/O 执行能力、真实网络 host ABI、通用自动序列化和复杂 resource/variant/future/component 输出继续归入后续阶段。
 - [x] **WAT 代码生成子集**: `do build` / `do test --compiled` 当前可验证的 WAT 输出已覆盖标量、value enum carrier、结构体 flatten、typed GC/root managed values、多返回和基础 `@get/@set/@put`；这不表示完整后端优化或直接 wasm 二进制输出已经完成。
@@ -174,8 +175,8 @@ RUN_WASM=1 ./src/build/test/run_tests.sh
 ### 暂跳过
 
 - [ ] **完整 ownership IR / 跨函数唯一性证明**: 当前 v1 子集走增量 `OwnershipFacts` 和保守回退; 完整 ownership graph、跨函数 data-flow、escape analysis 和更激进的 loop/path move 仍后置。它们属于可选优化, 不改变 GC-first 生命周期契约。
-- [ ] **direct wasm binary emitter**: 已评估但不作为当前主路径引入; 当前继续保留可验证 WAT 文本输出、`wasm-tools parse` 桥接和 WAT golden 回归, 原因见 `doc/roadmap_status.md`。
-- [ ] **生态工具剩余项**: get / pkg / push 等工具链能力暂跳过, 原因见 `doc/roadmap_status.md`。
+- [ ] **direct wasm binary emitter**: 已评估但不作为当前主路径引入; 当前继续保留可验证 WAT 文本输出、`wasm-tools parse` 桥接和 WAT golden 回归, 原因见 `docs/roadmap_status.md`。
+- [ ] **生态工具剩余项**: get / pkg / push 等工具链能力暂跳过, 原因见 `docs/roadmap_status.md`。
 
 ### 最后处理
 

@@ -3,7 +3,7 @@ const generated_text = @import("codegen_text.zig");
 const type_util = @import("type_name.zig");
 
 /// Pure WAT helpers for managed storage (`[T]` / text-backed) object layout access.
-/// Layout contract (must match `doc/memory.md` / `doc/memory_layout_structs.md`):
+/// Layout contract (must match `docs/memory.md` / `docs/memory_layout_structs.md`):
 /// - Object handle is an i32 local; payload via `$__arc_payload`.
 /// - Storage payload header is 8 bytes: `len: u32` @0, `cap: u32` @4, then element data.
 /// - Builtin type ids: `[u8]`-style scalar storage `1`; generic managed storage `65535`.

@@ -8,7 +8,7 @@
 
 **Tech Stack:** Zig 0.16, Do compiler, Wasm GC, Node-based compiled-test runner.
 
-**Spec:** `doc/superpowers/specs/2026-11-20-gc-unbounded-nested-field-path-design.md`
+**Spec:** `docs/superpowers/specs/2026-11-20-gc-unbounded-nested-field-path-design.md`
 
 ## Global Constraints
 
@@ -68,10 +68,10 @@ Expected: both 6-link and 12-link cases pass and malformed paths still reject.
 - Create: `src/build/test/ok/420_unbounded_nested_field_path.compiled_must_pass`
 - Create: `examples/gc-p3-runtime/unbounded-nested-field-path.do`
 - Modify: `src/build/test/check_gc_default_build_gate.sh`
-- Modify: `doc/pending_blocked.md`
-- Modify: `doc/start_here.md`
+- Modify: `docs/pending_blocked.md`
+- Modify: `docs/start_here.md`
 - Modify: `examples/gc-p3-runtime/README.md`
-- Modify: `doc/g5c/evidence/nested_structs.md`
+- Modify: `docs/g5c/evidence/nested_structs.md`
 - Modify: `CHANGELOG.md`
 
 **Interfaces:**

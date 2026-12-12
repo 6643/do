@@ -4,7 +4,7 @@ const descriptor_loader = @import("codegen_component_descriptor_manifest.zig");
 const manifest_route = @import("codegen_component_manifest_route.zig");
 const wit_layout = @import("wit_abi_layout.zig");
 
-const manifest_path = "doc/wit/gc_descriptor_manifest.json";
+const manifest_path = "docs/wit/gc_descriptor_manifest.json";
 const random_descriptor = "wasi:random/random.get-random-bytes@0.3.0-rc-2025-09-16/lift";
 const text_descriptor = "demo:marshal-equivalence/api.send@1.0.0/lower";
 const u32_list_descriptor = "demo:marshal-u32-equivalence/api.send@1.0.0/lower";

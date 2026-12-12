@@ -42,12 +42,12 @@ The following are facts from the current repository state:
   does not roll back host effects in
   `src/build/codegen_component_producer_state_ir.zig`.
 - Runtime audit and lifecycle probe tests already cover the established private
-  routes. Their evidence is recorded in `doc/master_plan.md`,
-  `doc/design/2026-08-03-g6-2-general-resource-ownership.md`, and the focused
+  routes. Their evidence is recorded in `docs/master_plan.md`,
+  `docs/design/2026-08-03-g6-2-general-resource-ownership.md`, and the focused
   `examples/p3-runtime` gates.
 - The current status is `complete_rows=15 pending_rows=0` for the G5c inventory.
   Historical text containing `complete_rows=15 pending_rows=15` is not current
-  status. The current blocked boundary is recorded in `doc/pending_blocked.md`.
+  status. The current blocked boundary is recorded in `docs/pending_blocked.md`.
 - The production memory model is GC-first. Ordinary Do values are not released
   at lexical block exit. Component resources, futures, streams, and external
   handles retain explicit ABI cleanup contracts. This design does not reopen the
@@ -284,7 +284,7 @@ expression after normalization. Missing layout or cleanup facts reject the route
 
 Freeze the current private route inventory, route-specific evidence, pinned tool
 versions, and current rejection boundaries. Mark historical counts as historical
-and make `doc/pending_blocked.md`, `doc/master_plan.md`, `doc/start_here.md`, and
+and make `docs/pending_blocked.md`, `docs/master_plan.md`, `docs/start_here.md`, and
 `CHANGELOG.md` agree on the same status.
 
 Acceptance:
@@ -413,8 +413,8 @@ it does not prove a production provider can generate that payload.
 
 This specification becomes the current G6.2 direction after approval. Existing
 route-specific design documents remain evidence records. The implementation plan
-must update only the current status sections of `doc/pending_blocked.md`,
-`doc/master_plan.md`, `doc/start_here.md`, and `CHANGELOG.md`; historical evidence
+must update only the current status sections of `docs/pending_blocked.md`,
+`docs/master_plan.md`, `docs/start_here.md`, and `CHANGELOG.md`; historical evidence
 must retain its original date and counts.
 
 The next plan will link each implementation task to this document and list the

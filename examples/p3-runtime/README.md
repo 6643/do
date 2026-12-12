@@ -359,7 +359,7 @@ values through pending and ready completion. The Rust host synthesizes pinned
 WIT `ErrorCode` values, so this is an ABI round-trip gate, not evidence that a
 production HTTP provider emits each error. All 15 variants run in both pending
 and ready modes; independent hand-authored canonical WAT coverage is limited to
-representative cases. See `doc/wit/wasi_http_error_payload_evidence.md` for the
+representative cases. See `docs/wit/wasi_http_error_payload_evidence.md` for the
 per-variant coverage and evidence boundaries.
 
 `http-request-empty.do` is the bounded constructor companion. It creates empty

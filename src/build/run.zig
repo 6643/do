@@ -18,7 +18,7 @@ const test_runner = @import("test_runner.zig");
 const GcSyncHostWitRoute = codegen_model.GcSyncHostWitRoute;
 const HostImport = codegen_model.HostImport;
 
-const GC_DESCRIPTOR_MANIFEST = "doc/wit/gc_descriptor_manifest.json";
+const GC_DESCRIPTOR_MANIFEST = "docs/wit/gc_descriptor_manifest.json";
 
 const GcHostRouteLease = struct {
     loaded: codegen_component_descriptor_manifest.LoadedRequest,

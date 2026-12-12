@@ -42,7 +42,7 @@
 - `src/build/codegen_component_producer_payload_wat.zig` will validate the measured option tag and read only the active payload.
 - `examples/p3-runtime/test_rust_recursive_producer.sh` will build, embed, validate, and run the new Component, including a test-only invalid-tag variant.
 - `examples/p3-runtime/rust-host-runner/src/bin/recursive_producer_abi.rs` will provide `Option<u32>` source and stream host implementations and lifecycle assertions.
-- `doc/roadmap_status.md` will record the exact admitted descriptor, measured layout, toolchain evidence, and remaining boundaries.
+- `docs/roadmap_status.md` will record the exact admitted descriptor, measured layout, toolchain evidence, and remaining boundaries.
 
 ---
 
@@ -190,7 +190,7 @@ git commit -m "test: cover recursive option producer lifecycle"
 ### Task 5: Record support boundary and run repository verification
 
 **Files:**
-- Modify: `doc/roadmap_status.md`
+- Modify: `docs/roadmap_status.md`
 - Verify: all files from Tasks 1-4
 
 **Interfaces:**
@@ -221,11 +221,11 @@ Run: `./src/build/test/run_tests.sh`
 
 Run: `git diff --check`
 
-Expected: every command succeeds, the new descriptor WIT snapshots have identical bytes and the recorded SHA-256, and the full test summary is captured in `doc/roadmap_status.md`.
+Expected: every command succeeds, the new descriptor WIT snapshots have identical bytes and the recorded SHA-256, and the full test summary is captured in `docs/roadmap_status.md`.
 
 - [x] **Step 4: Commit the roadmap and verification record.**
 
 ```bash
-git add doc/roadmap_status.md
+git add docs/roadmap_status.md
 git commit -m "docs: record recursive option producer coverage"
 ```

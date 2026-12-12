@@ -755,7 +755,7 @@ test "descriptor loader decodes the manifest-owned managed record layout" {
         std.testing.io,
         std.testing.allocator,
         "..",
-        "doc/wit/gc_descriptor_manifest.json",
+        "docs/wit/gc_descriptor_manifest.json",
         "demo:marshal-record-managed-lower/api.write@1.0.0/lower",
         null,
     );
@@ -778,7 +778,7 @@ test "descriptor loader derives the managed host boundary from WIT" {
         std.testing.io,
         std.testing.allocator,
         "..",
-        "doc/wit/gc_descriptor_manifest.json",
+        "docs/wit/gc_descriptor_manifest.json",
         "demo:marshal-record-managed-lower/api.write@1.0.0/lower",
         tokens,
     );
@@ -792,7 +792,7 @@ test "descriptor loader derives the bounded byte-list host boundary from WIT" {
         std.testing.io,
         std.testing.allocator,
         "..",
-        "doc/wit/gc_descriptor_manifest.json",
+        "docs/wit/gc_descriptor_manifest.json",
         "demo:marshal-record-byte-list-lower/api.write@1.0.0/lower",
         tokens,
     );
@@ -806,7 +806,7 @@ test "descriptor loader derives the bounded u32-list host boundary from WIT" {
         std.testing.io,
         std.testing.allocator,
         "..",
-        "doc/wit/gc_descriptor_manifest.json",
+        "docs/wit/gc_descriptor_manifest.json",
         "demo:marshal-record-u32-list-lower/api.write@1.0.0/lower",
         tokens,
     );
@@ -820,7 +820,7 @@ test "descriptor loader derives the mixed text u32-list host boundary from WIT" 
         std.testing.io,
         std.testing.allocator,
         "..",
-        "doc/wit/gc_descriptor_manifest.json",
+        "docs/wit/gc_descriptor_manifest.json",
         "demo:marshal-record-mixed-text-u32-list-lower/api.write@1.0.0/lower",
         tokens,
     );
@@ -834,7 +834,7 @@ test "descriptor loader derives the mixed text u32-list lift plan" {
         std.testing.io,
         std.testing.allocator,
         "..",
-        "doc/wit/gc_descriptor_manifest.json",
+        "docs/wit/gc_descriptor_manifest.json",
         "demo:marshal-record-mixed-text-u32-list-lift/api.read@1.0.0/lift",
         tokens,
     );
@@ -843,7 +843,7 @@ test "descriptor loader derives the mixed text u32-list lift plan" {
         std.testing.io,
         std.testing.allocator,
         "..",
-        "doc/wit/gc_descriptor_manifest.json",
+        "docs/wit/gc_descriptor_manifest.json",
         "demo:marshal-record-mixed-text-u32-list-lift/api.read@1.0.0/lift",
         null,
     );
@@ -876,7 +876,7 @@ test "descriptor loader derives the mixed text byte-list lift plan" {
         std.testing.io,
         std.testing.allocator,
         "..",
-        "doc/wit/gc_descriptor_manifest.json",
+        "docs/wit/gc_descriptor_manifest.json",
         "demo:marshal-record-mixed-text-byte-list-lift/api.read@1.0.0/lift",
         tokens,
     );
@@ -885,7 +885,7 @@ test "descriptor loader derives the mixed text byte-list lift plan" {
         std.testing.io,
         std.testing.allocator,
         "..",
-        "doc/wit/gc_descriptor_manifest.json",
+        "docs/wit/gc_descriptor_manifest.json",
         "demo:marshal-record-mixed-text-byte-list-lift/api.read@1.0.0/lift",
         null,
     );
@@ -920,7 +920,7 @@ test "descriptor loader derives the mixed text and two u32-list lift plan" {
         std.testing.io,
         std.testing.allocator,
         "..",
-        "doc/wit/gc_descriptor_manifest.json",
+        "docs/wit/gc_descriptor_manifest.json",
         descriptor_id,
         tokens,
     );
@@ -929,7 +929,7 @@ test "descriptor loader derives the mixed text and two u32-list lift plan" {
         std.testing.io,
         std.testing.allocator,
         "..",
-        "doc/wit/gc_descriptor_manifest.json",
+        "docs/wit/gc_descriptor_manifest.json",
         descriptor_id,
         null,
     );

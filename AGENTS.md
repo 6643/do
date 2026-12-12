@@ -50,9 +50,9 @@ This repository contains the `do` language compiler and its regression suite.
 - `src/main.zig`: Single CLI dispatch entrypoint for the `bin/do` tool.
 - `src/build.zig`: Zig build entrypoint. It installs the compiler binary to the repository `bin/` directory.
 - `bin/do`: Built compiler executable.
-- `doc/`: Language syntax, parser grammar, runtime, and memory design references, centered on `doc/spec.md` and `doc/grammar.peg`.
+- `docs/`: Language syntax, parser grammar, runtime, and memory design references, centered on `docs/spec.md` and `docs/grammar.peg`.
 - `src/build/test/`: Current compiler and build-output regression tests and expected diagnostics.
-- `doc/memory.md`: authoritative GC-first lifecycle and current implementation status. `doc/design/2026-08-11-gc-first-memory-decision.md` records the selected source contract and implementation evidence; `doc/design/2026-11-18-lexical-region-memory-decision.md` is superseded and remains historical discussion.
+- `docs/memory.md`: authoritative GC-first lifecycle and current implementation status. `docs/design/2026-08-11-gc-first-memory-decision.md` records the selected source contract and implementation evidence; `docs/design/2026-11-18-lexical-region-memory-decision.md` is superseded and remains historical discussion.
 
 ## Build, Test, and Development Commands
 
@@ -94,4 +94,4 @@ Run `./src/build/test/run_tests.sh` before handing off changes that touch syntax
 
 Recent history uses short imperative or status-style subjects, including `Auto save: YYYY-MM-DD HH:MM:SS` and direct summaries such as `Update README for do language with version note`. Prefer concise subjects that name the changed area.
 
-Pull requests should describe the compiler behavior changed, list updated test cases, and include the exact verification command and result. For parser syntax changes, update `doc/grammar.peg`; for semantic changes, update `doc/spec_rules.md` in the same change.
+Pull requests should describe the compiler behavior changed, list updated test cases, and include the exact verification command and result. For parser syntax changes, update `docs/grammar.peg`; for semantic changes, update `docs/spec_rules.md` in the same change.

@@ -13,7 +13,7 @@ and Future exactly once.
   `writer` result but discards both results.
 - `examples/p3-runtime/test_rust_http_request_body_producer.sh` currently checks
   successful payload writes and HTTP completion only.
-- `doc/host_abi_blockers.md` lists producer error mapping as outside the admitted
+- `docs/host_abi_blockers.md` lists producer error mapping as outside the admitted
   surface.
 - The pinned Component stream is rendezvous-based. The host test can drop its
   body consumer after the first accepted byte, making the next write fail.

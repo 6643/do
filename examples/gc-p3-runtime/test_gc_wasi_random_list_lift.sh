@@ -32,10 +32,10 @@ rg -Fq 'export run: func() -> u32' "$tmp_dir/component.wit"
 
 mutated_root="$tmp_dir/mutated-repository"
 random_relative='src/build/p3_wit/wasi-http-0.3.0-rc-2025-09-16/deps/random/random.wit'
-mkdir -p "$mutated_root/$(dirname "$random_relative")" "$mutated_root/doc/wit"
+mkdir -p "$mutated_root/$(dirname "$random_relative")" "$mutated_root/docs/wit"
 cp "$repo_root/$random_relative" "$mutated_root/$random_relative"
-cp "$repo_root/doc/wit/gc_random_imports.wit" "$mutated_root/doc/wit/gc_random_imports.wit"
-cp "$repo_root/doc/wit/gc_descriptor_manifest.json" "$mutated_root/doc/wit/gc_descriptor_manifest.json"
+cp "$repo_root/docs/wit/gc_random_imports.wit" "$mutated_root/docs/wit/gc_random_imports.wit"
+cp "$repo_root/docs/wit/gc_descriptor_manifest.json" "$mutated_root/docs/wit/gc_descriptor_manifest.json"
 printf '\n' >> "$mutated_root/$random_relative"
 if mutated_output=$("$zig_bin" run "$probe" -- "$tmp_dir/mutated.wat" "$mutated_root" 2>&1); then
   printf 'mutated descriptor source unexpectedly passed the manifest hash gate\n' >&2

@@ -141,15 +141,15 @@ Commit: `test: cover recursive option-list lifecycle`
 ### Task 4: 记录证据并验证完整改动
 
 **Files:**
-- Modify: `doc/roadmap_status.md`
-- Modify: `doc/start_here.md`
+- Modify: `docs/roadmap_status.md`
+- Modify: `docs/start_here.md`
 - Verify: Tasks 1-3 的文件和两份 WIT snapshots
 
 **Interfaces:**
 - Consumes: 已验证的 descriptor, emitted WAT 和 Wasmtime evidence.
 - Produces: 精确记录 verified behavior、fail-closed boundaries、tool versions 和仍待选择的下一个 shape.
 
-- [x] **Step 1: 只记录已观测的 ABI measurement 和 lifecycle results.** 在 `doc/roadmap_status.md` 记录 WIT hash、measured layout、source/sink shape、list capacity、cleanup behavior、runtime cases 和实测 tool versions. 更新 `doc/start_here.md`, 标记该 bounded descriptor 已完成, 并保留继续扩展前先选择 exact shape 的要求.
+- [x] **Step 1: 只记录已观测的 ABI measurement 和 lifecycle results.** 在 `docs/roadmap_status.md` 记录 WIT hash、measured layout、source/sink shape、list capacity、cleanup behavior、runtime cases 和实测 tool versions. 更新 `docs/start_here.md`, 标记该 bounded descriptor 已完成, 并保留继续扩展前先选择 exact shape 的要求.
 
 - [x] **Step 2: 运行 focused formatting 与 snapshot checks.**
 

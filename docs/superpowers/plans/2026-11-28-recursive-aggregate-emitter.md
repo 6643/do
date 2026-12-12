@@ -1361,6 +1361,6 @@ Task 55 validation uses private descriptor `do:recursive-producer@0.1.0` with WI
 - [x] Run `./src/build/test/check_gc_g5c_residual_gate_test.sh` and `./src/build/test/check_gc_g5c_residual_gate.sh`.
 - [x] Run the post-cutover ARC inventory and production dependency-firewall checks. Confirm zero production ARC matches and no forbidden dependency.
 - [x] Verify default-route fixtures, equivalence cases, and every integration case with `./src/build/test/run_tests.sh`.
-- [x] Review the complete diff against the design and all scope rulings. Record validated behavior, unverified behavior, and any remaining risk in this plan and `doc/roadmap_status.md`.
+- [x] Review the complete diff against the design and all scope rulings. Record validated behavior, unverified behavior, and any remaining risk in this plan and `docs/roadmap_status.md`.
 
 Task 56 validation: the G5c residual gate passes with 89 default GC fixtures, ARC inventory `55 rows / 494 matches / 0 unclassified / 0 normal-route matches`, production dependency closure `172 modules / 0 forbidden`, and migration inventory `15 complete / 0 pending`. The default route rejects `--gc-core`, and the residual, equivalence, and integration gates pass. This closes the stated G5c production cutover. Task 55 remains bounded to its single pinned recursive producer descriptor; arbitrary producer shapes and expressions are outside this change.

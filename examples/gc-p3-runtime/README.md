@@ -1117,7 +1117,7 @@ the real compiler with the explicit private target:
 ```
 
 The compiler path is fail-closed and accepts only that descriptor from
-`doc/wit/gc_descriptor_manifest.json`. It emits the same canonical
+`docs/wit/gc_descriptor_manifest.json`. It emits the same canonical
 `(i32, i32, i32)` import and temporary `cabi_realloc` copy/call/free sequence
 as the direct C15-B route. The compiler-output gates are:
 
@@ -1284,7 +1284,7 @@ lowering, ownership syntax, and full G5c cutover remain outside this slice.
 ### Manifest-driven bounded compiler route closeout
 
 The four private synchronous managed-record compiler routes now read their
-`measured_layout` from `doc/wit/gc_descriptor_manifest.json` and derive the
+`measured_layout` from `docs/wit/gc_descriptor_manifest.json` and derive the
 source-level host boundary from the resolved WIT member and Do tokens. The
 explicit `--gc-wit-marshal` routes remain available, while ordinary `@host`
 compilation admits the seven verified C14 lift/lower, C15-B/C15-D lower,
@@ -1547,7 +1547,7 @@ semantic-equivalence, ReleaseSmall, and release smoke pass with pinned
 `complete_rows=15 pending_rows=15` with exit `1`.
 
 The residual capability matrix and design gate are now complete in
-`doc/superpowers/specs/2026-08-26-g5c-residual-capability-matrix.md`: all 15
+`docs/superpowers/specs/2026-08-26-g5c-residual-capability-matrix.md`: all 15
 rows appear exactly once, with one exact candidate and 14 blocked rows. No
 general aggregate/list, async/resource, or ownership syntax is opened by this
 gate.

@@ -10,7 +10,7 @@ const marshal = @import("codegen_component_marshal_plan.zig");
 const descriptor_loader = @import("codegen_component_descriptor_manifest.zig");
 const manifest_route = @import("codegen_component_manifest_route.zig");
 
-const descriptor_manifest_path = "doc/wit/gc_descriptor_manifest.json";
+const descriptor_manifest_path = "docs/wit/gc_descriptor_manifest.json";
 const descriptor_id = "demo:marshal-record-nested-lower-deeper/api.write@1.0.0/lower";
 
 pub fn nested_record_measurement() marshal.MeasuredNode {

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
-inventory_path="${GC_ARC_INVENTORY:-$ROOT/doc/gc_arc_inventory.tsv}"
+inventory_path="${GC_ARC_INVENTORY:-$ROOT/docs/gc_arc_inventory.tsv}"
 mode=pre_cutover
 
 case "${1:-}" in

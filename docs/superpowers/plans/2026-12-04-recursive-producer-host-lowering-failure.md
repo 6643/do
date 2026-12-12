@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-04-recursive-producer-host-lowering-failure-design.md`
 
-**Status records:** `doc/roadmap_status.md` and `docs/superpowers/plans/2026-12-03-recursive-wasi-lowering-completion.md`
+**Status records:** `docs/roadmap_status.md` and `docs/superpowers/plans/2026-12-03-recursive-wasi-lowering-completion.md`
 
 ## Global Constraints
 

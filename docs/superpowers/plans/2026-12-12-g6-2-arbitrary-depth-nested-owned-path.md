@@ -101,13 +101,13 @@
 ### Task 4: Synchronize documentation and run complete verification
 
 **Files:**
-- Modify: `doc/async-design.md`
-- Modify: `doc/design/2026-08-03-g6-2-general-resource-ownership.md`
+- Modify: `docs/async-design.md`
+- Modify: `docs/design/2026-08-03-g6-2-general-resource-ownership.md`
 - Modify: `examples/p3-runtime/README.md`
-- Modify: `doc/host_abi_blockers.md`
-- Modify: `doc/pending_blocked.md`
-- Modify: `doc/roadmap_status.md`
-- Modify: `doc/start_here.md`
+- Modify: `docs/host_abi_blockers.md`
+- Modify: `docs/pending_blocked.md`
+- Modify: `docs/roadmap_status.md`
+- Modify: `docs/start_here.md`
 
 - [x] Replace current six-level compiler-ceiling statements with the measured finite-depth path behavior and tested external-tool boundary. Keep branch, borrowed/list/variant, and general resource shapes blocked.
 - [x] Document the exact deep descriptor, Component gate, and runtime gate in the runtime README.

@@ -41,7 +41,7 @@
 - Modify `src/build/codegen_component_scalar_list_stream_producer.zig`: validate the same lifecycle contract and frame path before emitting its existing canonical template.
 - Modify `src/main.zig`: import the new lifecycle unit test into the compiler test root.
 - Verify `examples/p3-runtime/test_do_g6_2_owned_record_producer.sh`, `test_g6_2_owned_record_producer_equivalence.sh`, `test_rust_g6_2_owned_record_producer.sh`, `test_do_g6_2_scalar_list_producer.sh`, `test_g6_2_scalar_list_producer_abi.sh`, and `test_rust_g6_2_scalar_list_producer.sh`.
-- Modify current status sections in `doc/pending_blocked.md`, `doc/master_plan.md`, `doc/start_here.md`, and `CHANGELOG.md` after all gates pass.
+- Modify current status sections in `docs/pending_blocked.md`, `docs/master_plan.md`, `docs/start_here.md`, and `CHANGELOG.md` after all gates pass.
 
 ### Task 1: Add the pure lifecycle transition contract
 
@@ -285,7 +285,7 @@
 
 - Modify: `src/build/codegen_component_producer_state_ir_test.zig` and `src/build/codegen_component_producer_emitter_test.zig` if any boundary assertions are still missing.
 - Verify: existing negative fixtures for arbitrary producer expressions, shared leases, borrowed async payloads, seventh nesting, and sixth forwarding.
-- Modify current sections only: `doc/pending_blocked.md`, `doc/master_plan.md`, `doc/start_here.md`, `CHANGELOG.md`.
+- Modify current sections only: `docs/pending_blocked.md`, `docs/master_plan.md`, `docs/start_here.md`, `CHANGELOG.md`.
 
 **Interfaces:**
 
@@ -317,7 +317,7 @@
   ```bash
   git diff --check
   rg -n "G6\.2|complete_rows=15 pending_rows=15|generic producer|public own" \
-    doc/pending_blocked.md doc/master_plan.md doc/start_here.md CHANGELOG.md
+    docs/pending_blocked.md docs/master_plan.md docs/start_here.md CHANGELOG.md
   ```
 
   Expected: current sections agree; historical counts remain explicitly historical; no current section says that generic producer/resource lowering is complete.
@@ -327,7 +327,7 @@
   ```bash
   git add src/build/codegen_component_producer_state_ir_test.zig \
     src/build/codegen_component_producer_emitter_test.zig \
-    doc/pending_blocked.md doc/master_plan.md doc/start_here.md CHANGELOG.md
+    docs/pending_blocked.md docs/master_plan.md docs/start_here.md CHANGELOG.md
   git commit -m "Record G6.2 lifecycle foundation boundary"
   ```
 
@@ -389,8 +389,8 @@
   If the task commits were used, verify the branch contains only those commits. Otherwise:
 
   ```bash
-  git add src/build src/main.zig doc/pending_blocked.md doc/master_plan.md \
-    doc/start_here.md CHANGELOG.md
+  git add src/build src/main.zig docs/pending_blocked.md docs/master_plan.md \
+    docs/start_here.md CHANGELOG.md
   git commit -m "Complete G6.2 producer lifecycle foundation"
   ```
 

@@ -1,7 +1,7 @@
 # TypeScript UI State Runtime Demo
 
-This is a small executable reference for the UI model in `doc/ui.md` and
-`doc/ui.do`:
+This is a small executable reference for the UI model in `docs/ui.md` and
+`docs/ui.do`:
 
 - `State` stores a value and its subscribers;
 - `Computed` tracks state reads and caches a derived value;

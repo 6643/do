@@ -182,7 +182,7 @@ function parseArgs(items) {
 
 function defaultRegistryPath() {
   const scriptDir = path.dirname(fileURLToPath(import.meta.url));
-  return path.resolve(scriptDir, "../../../doc/wit/wasi_registry.json");
+  return path.resolve(scriptDir, "../../../docs/wit/wasi_registry.json");
 }
 
 function loadRegistry(filePath) {

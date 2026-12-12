@@ -2283,7 +2283,7 @@ fn run_compile_wasi_expectations(
     defer init.gpa.free(node);
     const script = try join(init.gpa, repo_root, "src/build/test/validate_wasi_bind_manifest.mjs");
     defer init.gpa.free(script);
-    const registry = try join(init.gpa, repo_root, "doc/wit/wasi_registry.json");
+    const registry = try join(init.gpa, repo_root, "docs/wit/wasi_registry.json");
     defer init.gpa.free(registry);
 
     if (has_manifest) {

@@ -38,10 +38,10 @@ rg -q 'array.set \$do_u8' "$tmp_dir/core.wat"
 
 mutated_root="$tmp_dir/mutated-repository"
 record_source_relative='examples/gc-p3-runtime/marshal-record-managed-lift-manifest-source.wit'
-mkdir -p "$mutated_root/examples/gc-p3-runtime" "$mutated_root/doc/wit"
+mkdir -p "$mutated_root/examples/gc-p3-runtime" "$mutated_root/docs/wit"
 cp "$repo_root/$record_source_relative" "$mutated_root/$record_source_relative"
-cp "$repo_root/doc/wit/gc_marshal_record_managed_lift_imports.wit" "$mutated_root/doc/wit/gc_marshal_record_managed_lift_imports.wit"
-cp "$repo_root/doc/wit/gc_descriptor_manifest.json" "$mutated_root/doc/wit/gc_descriptor_manifest.json"
+cp "$repo_root/docs/wit/gc_marshal_record_managed_lift_imports.wit" "$mutated_root/docs/wit/gc_marshal_record_managed_lift_imports.wit"
+cp "$repo_root/docs/wit/gc_descriptor_manifest.json" "$mutated_root/docs/wit/gc_descriptor_manifest.json"
 printf '\n' >> "$mutated_root/$record_source_relative"
 if mutated_output=$($zig_bin run "$probe" -- "$tmp_dir/mutated.wat" "$mutated_root" 2>&1); then
   printf 'mutated descriptor source unexpectedly passed the manifest hash gate\n' >&2

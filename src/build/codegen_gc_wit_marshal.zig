@@ -7,7 +7,7 @@ const nested_lift_deeper_probe = @import("gc_marshal_record_nested_lift_deeper_p
 const nested_lower_deeper_probe = @import("gc_marshal_record_nested_lower_deeper_probe.zig");
 const host_boundary = @import("codegen_gc_wit_host_boundary.zig");
 
-pub const descriptor_manifest_path = "doc/wit/gc_descriptor_manifest.json";
+pub const descriptor_manifest_path = "docs/wit/gc_descriptor_manifest.json";
 pub const record_byte_list_lower_descriptor = host_boundary.record_byte_list_lower_descriptor;
 pub const record_u32_list_lower_descriptor = host_boundary.record_u32_list_lower_descriptor;
 pub const record_two_u32_lists_lower_descriptor = host_boundary.record_two_u32_lists_lower_descriptor;

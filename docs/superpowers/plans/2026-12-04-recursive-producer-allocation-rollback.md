@@ -68,7 +68,7 @@
 ### Task 3: Update evidence, run full gates, and publish
 
 **Files:**
-- Modify: `doc/roadmap_status.md`
+- Modify: `docs/roadmap_status.md`
 - Modify: `docs/superpowers/specs/2026-12-04-recursive-producer-allocation-rollback-design.md`
 - Modify: `docs/superpowers/plans/2026-12-04-recursive-producer-allocation-rollback.md`
 - Verify: `./src/build/test/run_tests.sh`
