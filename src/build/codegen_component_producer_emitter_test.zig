@@ -205,6 +205,18 @@ fn count_text(haystack: []const u8, needle: []const u8) usize {
     return count;
 }
 
+fn count_marker_comments(wat: []const u8, expected: []const u8) usize {
+    var count: usize = 0;
+    var lines = std.mem.splitScalar(u8, wat, '\n');
+    while (lines.next()) |line| {
+        const trimmed = std.mem.trimStart(u8, line, " \t");
+        if (!std.mem.startsWith(u8, trimmed, ";;")) continue;
+        const marker = std.mem.trimStart(u8, trimmed[2..], " \t");
+        if (std.mem.eql(u8, marker, expected)) count += 1;
+    }
+    return count;
+}
+
 test "generic producer emitter derives frame facts from normalized contract" {
     const fixtures = [_][]const u8{
         "examples/p3-runtime/g6-2-scalar-list-producer.do",
@@ -383,6 +395,71 @@ test "generic producer emitter preserves canonical marker multiplicity" {
     try std.testing.expect(std.mem.indexOf(u8, wat, ";; [producer-record-ticket-offset] 0") != null);
     try std.testing.expect(std.mem.indexOf(u8, wat, ";; [producer-ticket-seed] 111") != null);
     try std.testing.expectEqual(@as(usize, 2), count_text(wat, ";; [producer-record-transfer]"));
+}
+
+test "generic producer emitter derives ticket seed marker from output construction" {
+    var context = try GenericProducerContext.init("examples/p3-runtime/g6-2-owned-record-producer.do");
+    defer context.deinit();
+
+    const claimed_markers = [_][]const u8{"[producer-ticket-seed] 999"};
+    context.plan.canonical_markers = &claimed_markers;
+    const arguments = [_]p3_async_manifest.ProducerOutputScalar{
+        .{ .literal = .{ .core_type = "i32", .bits = 333 } },
+    };
+    const source_call = p3_async_manifest.ProducerOutputNode{ .source_call = .{
+        .result_type = "Ticket",
+        .arguments = &arguments,
+    } };
+    const fields = [_]p3_async_manifest.ProducerOutputField{.{ .name = "ticket", .value = &source_call }};
+    context.plan.output_construction = .{ .record = &fields };
+
+    const wat = try emitter.emit_producer_wat(std.testing.allocator, &context.plan);
+    defer std.testing.allocator.free(wat);
+
+    try std.testing.expect(std.mem.indexOf(u8, wat, ";; [producer-ticket-seed] 333") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, ";; [producer-ticket-seed] 111") == null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, ";; [producer-ticket-seed] 999") == null);
+}
+
+test "generic producer emitter derives every canonical marker from producer facts" {
+    const fixtures = [_][]const u8{
+        "examples/p3-runtime/g6-2-owned-record-producer.do",
+        "examples/p3-runtime/g6-2-owned-record-mixed-producer.do",
+        "examples/p3-runtime/g6-2-owned-record-pair-producer.do",
+        "examples/p3-runtime/g6-2-owned-record-triple-producer.do",
+        "examples/p3-runtime/g6-2-owned-record-nested-producer.do",
+        "examples/p3-runtime/g6-2-owned-record-pair-parameterized-producer.do",
+        "examples/p3-runtime/g6-2-owned-record-list-producer.do",
+        "examples/p3-runtime/g6-2-owned-record-two-list-producer.do",
+        "examples/p3-runtime/g6-2-c-min-list-resource-producer.do",
+        "examples/p3-runtime/g6-2-c-min-dynamic-list-resource-producer.do",
+        "examples/p3-runtime/g6-2-scalar-list-producer.do",
+        "examples/p3-runtime/g6-2-batched-list-resource-producer.do",
+        "src/build/test/check/797_recursive_producer.do",
+        "src/build/test/check/800_recursive_producer_list_entry.do",
+        "src/build/test/check/798_recursive_producer_scalar.do",
+        "src/build/test/check/801_recursive_producer_option_u32.do",
+        "src/build/test/check/802_recursive_producer_option_text.do",
+        "src/build/test/check/803_recursive_producer_option_list.do",
+        "src/build/test/check/804_recursive_producer_option_resource.do",
+        "src/build/test/check/799_recursive_producer_tuple_list.do",
+    };
+
+    for (fixtures) |path| {
+        var context = try GenericProducerContext.init(path);
+        defer context.deinit();
+
+        const wat = try emitter.emit_producer_wat(std.testing.allocator, &context.plan);
+        defer std.testing.allocator.free(wat);
+
+        for (context.plan.canonical_markers, 0..) |marker, marker_index| {
+            var required_count: usize = 0;
+            for (context.plan.canonical_markers[0 .. marker_index + 1]) |candidate| {
+                if (std.mem.eql(u8, candidate, marker)) required_count += 1;
+            }
+            try std.testing.expect(count_marker_comments(wat, marker) >= required_count);
+        }
+    }
 }
 
 test "generic producer emitter rejects source result type drift in output construction" {

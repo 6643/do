@@ -7,6 +7,7 @@ const producer_plan = @import("codegen_component_producer_plan.zig");
 const producer_payload_wat = @import("codegen_component_producer_payload_wat.zig");
 const producer_construction = @import("codegen_component_producer_construction.zig");
 const producer_stream_template = @import("codegen_component_producer_stream_template.zig");
+const marshal_types = @import("codegen_component_marshal_types.zig");
 const manifest = @import("p3_async_manifest.zig");
 const wit_abi_types = @import("wit_abi_types.zig");
 
@@ -105,7 +106,13 @@ pub fn emit_producer_wat(
     const stream_types = try render_stream_types(temporary_allocator, plan.stream);
     const entry_core_params = try render_entry_core_params(temporary_allocator, plan.entry_parameters);
     const source_import = try render_source_import(temporary_allocator, plan);
-    const field_markers = try render_payload_markers(temporary_allocator, route, payload.value_plan, plan);
+    const field_markers = try render_payload_markers(
+        temporary_allocator,
+        route,
+        payload.value_plan,
+        plan,
+        lifecycle,
+    );
     const payload_helpers = producer_payload_wat.emit(
         temporary_allocator,
         payload.value_plan,
@@ -185,8 +192,7 @@ pub fn emit_producer_wat(
         .{ .marker = "@MODE_ERROR_CODE_FUNCTION@", .value = mode_error_code_function },
     };
     const rendered = try render_template(temporary_allocator, producer_stream_template.source, &replacements);
-    const with_canonical_markers = try preserve_canonical_markers(temporary_allocator, rendered, plan.canonical_markers);
-    return allocator.dupe(u8, with_canonical_markers) catch return error.OutOfMemory;
+    return allocator.dupe(u8, rendered) catch return error.OutOfMemory;
 }
 
 pub fn emit_producer_component_wit(
@@ -1518,6 +1524,7 @@ fn render_payload_markers(
     route: facts.RouteFrameFacts,
     payload: *const @import("codegen_component_value_plan.zig").ValuePlan,
     plan: *const producer_plan.ProducerPlan,
+    lifecycle: state_ir.LifecycleStateIR,
 ) ProducerEmitError![]u8 {
     var writer: std.Io.Writer.Allocating = .init(allocator);
     defer writer.deinit();
@@ -1535,10 +1542,456 @@ fn render_payload_markers(
             .{ index, @tagName(node.kind), node.offset, node.byte_size, node.alignment },
         ) catch return error.OutOfMemory;
     }
+    const measured = measured_payload(plan.contract) orelse return error.InvalidProducerPlan;
+    const layout_markers = try render_measured_layout_markers(allocator, measured, plan);
+    defer allocator.free(layout_markers);
+    writer.writer.writeAll(layout_markers) catch return error.OutOfMemory;
+    const construction_markers = try render_output_construction_markers(allocator, plan);
+    defer allocator.free(construction_markers);
+    writer.writer.writeAll(construction_markers) catch return error.OutOfMemory;
+    const batch_markers = try render_batch_markers(allocator, plan, lifecycle);
+    defer allocator.free(batch_markers);
+    writer.writer.writeAll(batch_markers) catch return error.OutOfMemory;
+    const input_markers = try render_entry_parameter_markers(allocator, plan);
+    defer allocator.free(input_markers);
+    writer.writer.writeAll(input_markers) catch return error.OutOfMemory;
+    const source_ownership_markers = try render_source_ownership_markers(allocator, route, plan);
+    defer allocator.free(source_ownership_markers);
+    writer.writer.writeAll(source_ownership_markers) catch return error.OutOfMemory;
     const batch_marker = try render_batched_layout_marker(allocator, plan);
     defer allocator.free(batch_marker);
     writer.writer.writeAll(batch_marker) catch return error.OutOfMemory;
     return writer.toOwnedSlice() catch return error.OutOfMemory;
+}
+
+fn render_measured_layout_markers(
+    allocator: std.mem.Allocator,
+    payload: producer_contract.PayloadPlan,
+    plan: *const producer_plan.ProducerPlan,
+) ProducerEmitError![]u8 {
+    var writer: std.Io.Writer.Allocating = .init(allocator);
+    defer writer.deinit();
+    var path: [64][]const u8 = undefined;
+    try append_measured_layout_markers(
+        &writer.writer,
+        payload.source_type,
+        payload.measured,
+        plan,
+        0,
+        &path,
+        0,
+        0,
+    );
+    return writer.toOwnedSlice() catch return error.OutOfMemory;
+}
+
+fn append_measured_layout_markers(
+    out: *std.Io.Writer,
+    abi: *const wit_abi_types.AbiType,
+    measured: marshal_types.MeasuredNode,
+    plan: *const producer_plan.ProducerPlan,
+    base_offset: u32,
+    path: *[64][]const u8,
+    path_len: usize,
+    depth: usize,
+) ProducerEmitError!void {
+    if (depth >= 64) return error.InvalidProducerPlan;
+    switch (abi.shape) {
+        .record => {
+            if (measured.layout != .record) return error.InvalidProducerPlan;
+            const field_count = abi.record_field_count() orelse return error.InvalidProducerPlan;
+            if (measured.children.len != field_count or measured.layout.record.fields.len != field_count) {
+                return error.InvalidProducerPlan;
+            }
+            for (0..field_count) |field_index| {
+                const abi_field = abi.record_field_at(field_index) orelse return error.InvalidProducerPlan;
+                const layout_field = measured.layout.record.fields[field_index];
+                const child = measured.children[field_index];
+                path[path_len] = abi_field.name;
+                const field_path = path[0 .. path_len + 1];
+                const field_offset = std.math.add(u32, base_offset, layout_field.offset) catch return error.InvalidProducerPlan;
+                switch (abi_field.value.shape) {
+                    .list => {
+                        const allocation = find_payload_list_allocation(plan.contract, field_path) orelse
+                            return error.InvalidProducerPlan;
+                        try append_record_list_markers(out, abi_field.name, field_offset, allocation);
+                    },
+                    .resource, .scalar => try append_record_value_offset_markers(
+                        out,
+                        abi_field.name,
+                        field_offset,
+                        field_path,
+                    ),
+                    .record => try append_measured_layout_markers(
+                        out,
+                        abi_field.value,
+                        child,
+                        plan,
+                        field_offset,
+                        path,
+                        path_len + 1,
+                        depth + 1,
+                    ),
+                    else => {},
+                }
+            }
+        },
+        .list => {
+            const allocation = find_payload_list_allocation(plan.contract, path[0..path_len]) orelse return error.InvalidProducerPlan;
+            try append_root_list_markers(out, allocation, plan.contract.ownership.leaves.len != 0);
+        },
+        else => {},
+    }
+}
+
+fn append_record_list_markers(
+    out: *std.Io.Writer,
+    field_name: []const u8,
+    field_offset: u32,
+    allocation: producer_contract.PayloadListAllocation,
+) ProducerEmitError!void {
+    const pointer_offset = std.math.add(u32, field_offset, allocation.pointer_offset) catch return error.InvalidProducerPlan;
+    const length_offset = std.math.add(u32, field_offset, allocation.length_offset) catch return error.InvalidProducerPlan;
+    if (std.mem.eql(u8, field_name, "values")) {
+        try write_layout_marker_value(out, "producer-record-values-pointer-offset", pointer_offset);
+        try write_layout_marker_value(out, "producer-record-values-length-offset", length_offset);
+    }
+    try write_named_layout_marker_value(out, field_name, "pointer-offset", pointer_offset);
+    try write_named_layout_marker_value(out, field_name, "length-offset", length_offset);
+    try write_layout_marker_value(out, "producer-list-stride", allocation.element_stride);
+    try write_layout_marker_value(out, "producer-list-capacity", allocation.max_items);
+}
+
+fn append_root_list_markers(
+    out: *std.Io.Writer,
+    allocation: producer_contract.PayloadListAllocation,
+    has_owned_resources: bool,
+) ProducerEmitError!void {
+    try write_layout_marker(out, "producer-list-pointer");
+    try write_layout_marker(out, "producer-list-length");
+    try write_layout_marker(out, "producer-list-element-stride");
+    try write_layout_marker(out, "producer-list-capacity");
+    try write_layout_marker(out, "producer-stream-item-slot");
+    try write_layout_marker(out, "producer-stream-capacity");
+    if (has_owned_resources) try write_layout_marker(out, "producer-list-ticket-offset");
+    out.print("  ;; [producer-list-layout] pointer={d} length={d} stride={d} capacity={d}\n", .{
+        allocation.pointer_offset,
+        allocation.length_offset,
+        allocation.element_stride,
+        allocation.max_items,
+    }) catch return error.OutOfMemory;
+}
+
+fn render_batch_markers(
+    allocator: std.mem.Allocator,
+    plan: *const producer_plan.ProducerPlan,
+    lifecycle: state_ir.LifecycleStateIR,
+) ProducerEmitError![]u8 {
+    var writer: std.Io.Writer.Allocating = .init(allocator);
+    defer writer.deinit();
+    const construction = plan.output_construction orelse return error.InvalidProducerPlan;
+    const sequence = switch (construction) {
+        .stream_sequence => |value| value,
+        else => return writer.toOwnedSlice() catch return error.OutOfMemory,
+    };
+    if (sequence.writes.len == 0 or sequence.writes.len > 3 or
+        lifecycle.group_count != sequence.writes.len or lifecycle.transfer_count != sequence.writes.len)
+    {
+        return error.InvalidProducerPlan;
+    }
+    for (1..sequence.writes.len) |batch_index| {
+        try write_batch_span_marker(&writer.writer, "pointer", batch_index);
+        try write_batch_span_marker(&writer.writer, "length", batch_index);
+    }
+
+    for (0..sequence.writes.len) |batch_index| {
+        try write_batch_index_marker(&writer.writer, "producer-batch", batch_index);
+    }
+    for (lifecycle.transfer_commit[0..lifecycle.transfer_count]) |transfer| {
+        const batch_index: usize = @intCast(transfer.group_index);
+        try write_batch_index_marker(&writer.writer, "producer-batch-transfer", batch_index);
+        try write_batch_index_marker(&writer.writer, "producer-batch-transfer", batch_index);
+    }
+
+    var has_resource_asset = false;
+    var has_list_asset = false;
+    for (lifecycle.assets[0..lifecycle.asset_count]) |asset| {
+        switch (asset.kind) {
+            .resource => has_resource_asset = true,
+            .list_backing => has_list_asset = true,
+        }
+    }
+    if (has_resource_asset and has_list_asset and cleanup_precedes_list(lifecycle)) {
+        try write_layout_marker(&writer.writer, "producer-batch-child-before-parent-cleanup");
+    }
+    if (has_list_asset) {
+        try write_layout_marker(&writer.writer, "producer-batch-list-release");
+    }
+    return writer.toOwnedSlice() catch return error.OutOfMemory;
+}
+
+fn cleanup_precedes_list(lifecycle: state_ir.LifecycleStateIR) bool {
+    var resource_index: ?usize = null;
+    var list_index: ?usize = null;
+    for (lifecycle.cleanup_order[0..lifecycle.cleanup_count], 0..) |stage, index| {
+        switch (stage) {
+            .resource => resource_index = index,
+            .list => list_index = index,
+            else => {},
+        }
+    }
+    const resource = resource_index orelse return false;
+    const list = list_index orelse return false;
+    return resource < list;
+}
+
+fn write_batch_span_marker(
+    out: *std.Io.Writer,
+    span_kind: []const u8,
+    batch_index: usize,
+) ProducerEmitError!void {
+    out.print("  ;; [producer-list-{s}-batch-{d}]\n", .{ span_kind, batch_index }) catch return error.OutOfMemory;
+}
+
+fn write_batch_index_marker(
+    out: *std.Io.Writer,
+    marker_name: []const u8,
+    batch_index: usize,
+) ProducerEmitError!void {
+    out.print("  ;; [{s}-{d}]\n", .{ marker_name, batch_index }) catch return error.OutOfMemory;
+}
+
+fn append_record_value_offset_markers(
+    out: *std.Io.Writer,
+    field_name: []const u8,
+    offset: u32,
+    path: []const []const u8,
+) ProducerEmitError!void {
+    if (std.mem.eql(u8, field_name, "ticket")) {
+        if (path.len == 1) {
+            try write_layout_marker_value(out, "producer-record-ticket-offset", offset);
+            try write_layout_marker_value(out, "producer-ticket-offset", offset);
+        } else {
+            try write_layout_marker_value(out, "producer-nested-ticket-offset", offset);
+            try write_layout_marker_path(out, "producer-nested-path", path);
+        }
+        return;
+    }
+    if (std.mem.eql(u8, field_name, "left") or
+        std.mem.eql(u8, field_name, "middle") or
+        std.mem.eql(u8, field_name, "right") or
+        std.mem.eql(u8, field_name, "code"))
+    {
+        try write_record_layout_marker_value(out, field_name, offset);
+    }
+}
+
+fn find_payload_list_allocation(
+    contract: producer_contract.ProducerContract,
+    path: []const []const u8,
+) ?producer_contract.PayloadListAllocation {
+    const payload = measured_payload(contract) orelse return null;
+    for (payload.list_allocations) |allocation| {
+        if (same_path(allocation.path, path)) return allocation;
+    }
+    return null;
+}
+
+fn same_path(left: []const []const u8, right: []const []const u8) bool {
+    if (left.len != right.len) return false;
+    for (left, right) |left_part, right_part| {
+        if (!std.mem.eql(u8, left_part, right_part)) return false;
+    }
+    return true;
+}
+
+fn render_output_construction_markers(
+    allocator: std.mem.Allocator,
+    plan: *const producer_plan.ProducerPlan,
+) ProducerEmitError![]u8 {
+    var writer: std.Io.Writer.Allocating = .init(allocator);
+    defer writer.deinit();
+    const construction = plan.output_construction orelse return error.InvalidProducerPlan;
+    var path: [64][]const u8 = undefined;
+    try append_output_construction_markers(&writer.writer, construction, &path, 0);
+    return writer.toOwnedSlice() catch return error.OutOfMemory;
+}
+
+fn append_output_construction_markers(
+    out: *std.Io.Writer,
+    node: manifest.ProducerOutputNode,
+    path: *[64][]const u8,
+    depth: usize,
+) ProducerEmitError!void {
+    if (depth >= path.len) return error.InvalidProducerPlan;
+    switch (node) {
+        .source_call => |call| {
+            const marker = source_seed_marker(path[0..depth]) orelse return;
+            for (call.arguments) |argument| try append_source_seed_expression_markers(out, argument, marker, 0);
+        },
+        .record => |fields| {
+            for (fields) |field| {
+                path[depth] = field.name;
+                try append_output_construction_markers(out, field.value.*, path, depth + 1);
+            }
+        },
+        .tuple => |elements| {
+            for (elements) |element| {
+                path[depth] = "tuple-element";
+                try append_output_construction_markers(out, element.*, path, depth + 1);
+            }
+        },
+        .variant => |variant| {
+            path[depth] = variant.case_name;
+            if (variant.payload) |payload| try append_output_construction_markers(out, payload.*, path, depth + 1);
+        },
+        .list => |list| {
+            path[depth] = "element";
+            try append_output_construction_markers(out, list.element.*, path, depth + 1);
+        },
+        .stream_sequence => |sequence| {
+            for (sequence.writes) |write| {
+                path[depth] = "batch";
+                try append_output_construction_markers(out, write.*, path, depth + 1);
+            }
+        },
+        .scalar => {},
+    }
+}
+
+fn source_seed_marker(path: []const []const u8) ?[]const u8 {
+    if (path.len == 0) return null;
+    const field_name = path[path.len - 1];
+    if (std.mem.eql(u8, field_name, "ticket")) return "producer-ticket-seed";
+    if (std.mem.eql(u8, field_name, "left")) return "producer-left-ticket-seed";
+    if (std.mem.eql(u8, field_name, "middle")) return "producer-middle-ticket-seed";
+    if (std.mem.eql(u8, field_name, "right")) return "producer-right-ticket-seed";
+    return null;
+}
+
+fn append_source_seed_expression_markers(
+    out: *std.Io.Writer,
+    expression: manifest.ProducerOutputScalar,
+    marker: []const u8,
+    depth: usize,
+) ProducerEmitError!void {
+    if (depth >= 64) return error.InvalidProducerPlan;
+    switch (expression) {
+        .literal => |literal| out.print("  ;; [{s}] {d}\n", .{ marker, literal.bits }) catch return error.OutOfMemory,
+        .parameter => out.print("  ;; [{s}-param]\n", .{marker}) catch return error.OutOfMemory,
+        .conditional => |conditional| {
+            try append_source_seed_expression_markers(out, conditional.when_true.*, marker, depth + 1);
+            try append_source_seed_expression_markers(out, conditional.when_false.*, marker, depth + 1);
+        },
+        else => {},
+    }
+}
+
+fn render_entry_parameter_markers(
+    allocator: std.mem.Allocator,
+    plan: *const producer_plan.ProducerPlan,
+) ProducerEmitError![]u8 {
+    var writer: std.Io.Writer.Allocating = .init(allocator);
+    defer writer.deinit();
+    var has_mode = false;
+    var seed_count: usize = 0;
+    for (plan.entry_parameters) |parameter| {
+        if (parameter.role == .mode) has_mode = true;
+        if (producer_entry_role_name(parameter.role) != null) seed_count += 1;
+    }
+    if (has_mode) try write_layout_marker(&writer.writer, "producer-input-mode");
+    if (seed_count != 0) {
+        writer.writer.writeAll("  ;; [producer-seed-order] ") catch return error.OutOfMemory;
+        var first = true;
+        for (plan.entry_parameters) |parameter| {
+            const role_name = producer_entry_role_name(parameter.role) orelse continue;
+            if (!first) writer.writer.writeAll(" then ") catch return error.OutOfMemory;
+            writer.writer.writeAll(role_name) catch return error.OutOfMemory;
+            first = false;
+        }
+        writer.writer.writeByte('\n') catch return error.OutOfMemory;
+        writer.writer.print("  ;; [producer-input-word-count] {d}\n", .{plan.entry_parameters.len}) catch
+            return error.OutOfMemory;
+    }
+    return writer.toOwnedSlice() catch return error.OutOfMemory;
+}
+
+fn producer_entry_role_name(role: manifest.ProducerEntryRole) ?[]const u8 {
+    return switch (role) {
+        .mode => null,
+        .count => null,
+        .left_seed => "left",
+        .middle_seed => "middle",
+        .right_seed => "right",
+    };
+}
+
+fn render_source_ownership_markers(
+    allocator: std.mem.Allocator,
+    route: facts.RouteFrameFacts,
+    plan: *const producer_plan.ProducerPlan,
+) ProducerEmitError![]u8 {
+    var writer: std.Io.Writer.Allocating = .init(allocator);
+    defer writer.deinit();
+    writer.writer.writeAll("  ;; [producer-source-signature] (") catch return error.OutOfMemory;
+    for (plan.contract.source.core_params, 0..) |parameter, index| {
+        if (index != 0) writer.writer.writeAll(", ") catch return error.OutOfMemory;
+        if (!valid_core_type(parameter)) return error.InvalidProducerPlan;
+        writer.writer.writeAll(parameter) catch return error.OutOfMemory;
+    }
+    writer.writer.writeAll(") -> (") catch return error.OutOfMemory;
+    for (plan.contract.source.core_results, 0..) |result, index| {
+        if (index != 0) writer.writer.writeAll(", ") catch return error.OutOfMemory;
+        if (!valid_core_type(result)) return error.InvalidProducerPlan;
+        writer.writer.writeAll(result) catch return error.OutOfMemory;
+    }
+    writer.writer.writeAll(")\n") catch return error.OutOfMemory;
+    for (route.ownership) |ownership| {
+        if (ownership.encoding != .mask) continue;
+        writer.writer.print(
+            "  ;; [producer-ownership-mask] guest={d} transferred={d}\n",
+            .{ ownership.guest_value, ownership.transferred_value },
+        ) catch return error.OutOfMemory;
+    }
+    return writer.toOwnedSlice() catch return error.OutOfMemory;
+}
+
+fn write_layout_marker(out: *std.Io.Writer, name: []const u8) ProducerEmitError!void {
+    out.print("  ;; [{s}]\n", .{name}) catch return error.OutOfMemory;
+}
+
+fn write_layout_marker_value(out: *std.Io.Writer, name: []const u8, value: u32) ProducerEmitError!void {
+    out.print("  ;; [{s}] {d}\n", .{ name, value }) catch return error.OutOfMemory;
+}
+
+fn write_named_layout_marker_value(
+    out: *std.Io.Writer,
+    field_name: []const u8,
+    suffix: []const u8,
+    value: u32,
+) ProducerEmitError!void {
+    out.print("  ;; [producer-{s}-{s}] {d}\n", .{ field_name, suffix, value }) catch return error.OutOfMemory;
+}
+
+fn write_record_layout_marker_value(
+    out: *std.Io.Writer,
+    field_name: []const u8,
+    value: u32,
+) ProducerEmitError!void {
+    out.print("  ;; [producer-record-{s}-offset] {d}\n", .{ field_name, value }) catch return error.OutOfMemory;
+}
+
+fn write_layout_marker_path(
+    out: *std.Io.Writer,
+    name: []const u8,
+    path: []const []const u8,
+) ProducerEmitError!void {
+    out.print("  ;; [{s}] ", .{name}) catch return error.OutOfMemory;
+    for (path, 0..) |part, index| {
+        if (index != 0) out.writeByte('.') catch return error.OutOfMemory;
+        out.writeAll(part) catch return error.OutOfMemory;
+    }
+    out.writeByte('\n') catch return error.OutOfMemory;
 }
 
 fn render_batched_layout_marker(
@@ -1605,33 +2058,6 @@ fn render_template(
     writer.writer.writeAll(template[cursor..]) catch return error.OutOfMemory;
     for (seen) |was_seen| if (!was_seen) return error.InvalidProducerPlan;
     return writer.toOwnedSlice() catch return error.OutOfMemory;
-}
-
-fn preserve_canonical_markers(
-    allocator: std.mem.Allocator,
-    rendered: []const u8,
-    markers: []const []const u8,
-) ProducerEmitError![]u8 {
-    var writer: std.Io.Writer.Allocating = .init(allocator);
-    defer writer.deinit();
-    writer.writer.writeAll(rendered) catch return error.OutOfMemory;
-
-    for (markers, 0..) |marker, index| {
-        const required_count = count_marker(markers[0 .. index + 1], marker);
-        const rendered_count = count_text(rendered, marker);
-        if (required_count > rendered_count) {
-            writer.writer.print("\n  ;; {s}\n", .{marker}) catch return error.OutOfMemory;
-        }
-    }
-    return writer.toOwnedSlice() catch return error.OutOfMemory;
-}
-
-fn count_marker(markers: []const []const u8, expected: []const u8) usize {
-    var count: usize = 0;
-    for (markers) |marker| if (std.mem.eql(u8, marker, expected)) {
-        count += 1;
-    };
-    return count;
 }
 
 fn count_text(text: []const u8, expected: []const u8) usize {
