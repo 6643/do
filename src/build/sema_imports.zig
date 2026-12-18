@@ -11,6 +11,7 @@ const p3_async_manifest = @import("p3_async_manifest.zig");
 const p3_filesystem_wit_manifest = @import("p3_filesystem_wit_manifest.zig");
 const resource_abi_registry = @import("resource_abi_registry.zig");
 const codegen_component_recursive_producer = @import("codegen_component_recursive_producer.zig");
+const codegen_core_imports = @import("codegen_core_imports.zig");
 
 const compact_token_range_equals = sema_tokens.compact_token_range_equals;
 const contains_name = sema_tokens.contains_name;
@@ -69,6 +70,16 @@ pub fn check_host_imports(allocator: std.mem.Allocator, tokens: []const lexer.To
         }
         if (depth_brace != 0) continue;
         if (!is_top_level_decl_head(tokens, i)) continue;
+        if (codegen_core_imports.is_import_decl_start(tokens, i)) {
+            const alias = public_func_name(tokens[i].lexeme);
+            if (!is_valid_import_name(alias) or !is_lower_ident_name(alias)) return mark_error_at(tokens, i, error.InvalidImportDecl);
+            const line_end = find_line_end_idx(tokens, i);
+            codegen_core_imports.validate_import_decl(tokens, i, line_end) catch return mark_error_at(tokens, i, error.InvalidImportDecl);
+            if (contains_name(seen_aliases.items, alias)) return mark_error_at(tokens, i, error.DuplicateHostImportAlias);
+            try seen_aliases.append(allocator, alias);
+            i = (parse_import_decl_end(tokens, i) orelse i + 1) - 1;
+            continue;
+        }
         if (!is_host_import_decl_start(tokens, i)) continue;
         try validate_host_import_decl(tokens, i, &resource_registry);
         const alias = public_func_name(tokens[i].lexeme);
@@ -1300,6 +1311,10 @@ pub fn check_local_imports(tokens: []const lexer.Token) !void {
 
         const eq_idx = top_level_line_assign_idx(tokens, i) orelse return mark_error_at(tokens, i, error.InvalidImportDecl);
         const at_idx = eq_idx + 1;
+        if (codegen_core_imports.is_import_decl_start(tokens, i)) {
+            i = (parse_import_decl_end(tokens, i) orelse i + 1) - 1;
+            continue;
+        }
         if (is_host_import_line(tokens, at_idx)) {
             i = (parse_import_decl_end(tokens, i) orelse i + 1) - 1;
             continue;

@@ -5,9 +5,6 @@
 const std = @import("std");
 
 pub const AdapterError = error{
-    InvalidToolSpec,
-    VersionMismatch,
-    HashMismatch,
     CapabilityMissing,
     InvalidOperationArgs,
     InvalidFeatureProfile,
@@ -44,56 +41,47 @@ fn feature_list(profile: FeatureProfile) ?[]const u8 {
 pub const ToolSpec = struct {
     name: []const u8,
     path: []const u8,
-    version: []const u8,
-    sha256: []const u8,
     capabilities: []const []const u8,
 };
 
-pub const RustWasmtimeLock = struct {
-    version: []const u8,
-    target_version: []const u8,
-    status: []const u8,
-};
-
-pub const ToolchainLock = struct {
-    schema: u32,
+pub const Toolchain = struct {
     wasm_tools: ToolSpec,
     wasmtime: ToolSpec,
-    zig: ToolSpec,
-    rustc: ToolSpec,
-    cargo: ToolSpec,
-    rust_wasmtime: RustWasmtimeLock,
 };
 
-pub const ParsedLock = struct {
-    value: ToolchainLock,
-    parsed: std.json.Parsed(ToolchainLock),
-    source: []u8,
-    allocator: std.mem.Allocator,
-
-    pub fn deinit(self: *ParsedLock) void {
-        self.parsed.deinit();
-        self.allocator.free(self.source);
-        self.* = undefined;
-    }
+const wasm_tools_capabilities = &[_][]const u8{
+    "parse-core",
+    "strip-core",
+    "validate-core",
+    "embed-component",
+    "embed-component-template",
+    "new-component",
+    "validate-component",
+    "component-wit",
+    "component-targets",
+    "print-component",
 };
 
-pub fn load_lock(
-    allocator: std.mem.Allocator,
-    io: std.Io,
-    path: []const u8,
-) !ParsedLock {
-    const source = try std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(1024 * 1024));
-    var parsed = std.json.parseFromSlice(ToolchainLock, allocator, source, .{}) catch {
-        allocator.free(source);
-        return error.InvalidToolSpec;
+const wasmtime_capabilities = &[_][]const u8{
+    "run-wasmtime",
+    "compile-core-gc",
+    "invoke-core-gc",
+    "run-core-gc",
+};
+
+pub fn current_toolchain(wasm_tools_path: []const u8, wasmtime_path: []const u8) Toolchain {
+    return .{
+        .wasm_tools = .{
+            .name = "wasm-tools",
+            .path = wasm_tools_path,
+            .capabilities = wasm_tools_capabilities,
+        },
+        .wasmtime = .{
+            .name = "wasmtime",
+            .path = wasmtime_path,
+            .capabilities = wasmtime_capabilities,
+        },
     };
-    if (parsed.value.schema != 1) {
-        parsed.deinit();
-        allocator.free(source);
-        return error.InvalidToolSpec;
-    }
-    return .{ .value = parsed.value, .parsed = parsed, .source = source, .allocator = allocator };
 }
 
 pub const Operation = enum {
@@ -140,6 +128,9 @@ pub const InvokeCoreGcArgs = struct {
 
 pub const RunCoreGcArgs = struct {
     module: []const u8,
+    allow_precompiled: bool = false,
+    preopened_dir: ?[]const u8 = null,
+    arguments: []const []const u8 = &.{},
 };
 
 pub const EmbedComponentArgs = struct {
@@ -215,14 +206,6 @@ pub const CommandResult = struct {
         self.* = undefined;
     }
 };
-
-pub fn validate_identity(spec: ToolSpec, actual_version: []const u8, actual_sha256: []const u8) AdapterError!void {
-    if (spec.name.len == 0 or spec.path.len == 0 or (spec.sha256.len != 0 and spec.sha256.len != 64)) {
-        return error.InvalidToolSpec;
-    }
-    if (spec.version.len != 0 and !std.mem.eql(u8, spec.version, actual_version)) return error.VersionMismatch;
-    if (spec.sha256.len != 0 and !std.mem.eql(u8, spec.sha256, actual_sha256)) return error.HashMismatch;
-}
 
 pub fn require_capability(spec: ToolSpec, capability: []const u8) AdapterError!void {
     for (spec.capabilities) |candidate| {
@@ -301,7 +284,13 @@ pub fn build_argv(
             try append_arg(allocator, &out, "run");
             try append_arg(allocator, &out, "-W");
             try append_arg(allocator, &out, "gc=y");
+            if (value.allow_precompiled) try append_arg(allocator, &out, "--allow-precompiled");
+            if (value.preopened_dir) |directory| {
+                try append_arg(allocator, &out, "--dir");
+                try append_arg(allocator, &out, directory);
+            }
             try append_arg(allocator, &out, value.module);
+            for (value.arguments) |argument| try append_arg(allocator, &out, argument);
         },
         .embed_component => |value| {
             try append_arg(allocator, &out, "component");
@@ -416,51 +405,44 @@ pub fn run_command(
     };
 }
 
-pub fn executable_sha256(io: std.Io, path: []const u8) ![64]u8 {
-    const source = try std.Io.Dir.cwd().readFileAlloc(io, path, std.heap.page_allocator, .limited(256 * 1024 * 1024));
-    defer std.heap.page_allocator.free(source);
-    var digest: [std.crypto.hash.sha2.Sha256.digest_length]u8 = undefined;
-    std.crypto.hash.sha2.Sha256.hash(source, &digest, .{});
-    var encoded: [64]u8 = undefined;
-    const digits = "0123456789abcdef";
-    for (digest, 0..) |byte, index| {
-        encoded[index * 2] = digits[byte >> 4];
-        encoded[index * 2 + 1] = digits[byte & 0x0f];
-    }
-    return encoded;
-}
-
-pub fn verify_tool(allocator: std.mem.Allocator, io: std.Io, spec: ToolSpec) !void {
+pub fn verify_tool(allocator: std.mem.Allocator, io: std.Io, spec: ToolSpec) ![]u8 {
     const version_argv = [_][]const u8{"--version"};
     var version_result = try run_command(allocator, io, spec.path, &version_argv);
     defer version_result.deinit(allocator);
     if (version_result.exit_code != 0) return error.CommandFailed;
     const actual_version = std.mem.trim(u8, version_result.stdout, " \t\r\n");
-    if (spec.sha256.len == 0) {
-        try validate_identity(spec, actual_version, "");
-        return;
-    }
-    const actual_hash = try executable_sha256(io, spec.path);
-    try validate_identity(spec, actual_version, &actual_hash);
+    if (actual_version.len == 0) return error.CommandFailed;
+    return try allocator.dupe(u8, actual_version);
 }
 
 pub fn run_operation(
     allocator: std.mem.Allocator,
     io: std.Io,
-    lock: *const ToolchainLock,
+    tools: *const Toolchain,
     operation: Operation,
     args: OperationArgs,
 ) !CommandResult {
     const spec = switch (operation) {
-        .parse_core, .strip_core, .validate_core, .embed_component, .embed_component_template, .new_component, .validate_component, .component_wit, .component_targets, .print_component => lock.wasm_tools,
-        .compile_core_gc, .invoke_core_gc, .run_core_gc, .run_wasmtime => lock.wasmtime,
+        .parse_core, .strip_core, .validate_core, .embed_component, .embed_component_template, .new_component, .validate_component, .component_wit, .component_targets, .print_component => tools.wasm_tools,
+        .compile_core_gc, .invoke_core_gc, .run_core_gc, .run_wasmtime => tools.wasmtime,
         .probe => return error.InvalidOperationArgs,
     };
-    try verify_tool(allocator, io, spec);
+    const version = try verify_tool(allocator, io, spec);
+    allocator.free(version);
     if (operation_capability(operation)) |capability| try require_capability(spec, capability);
     const operation_argv = try build_argv(allocator, operation, args);
     defer free_argv(allocator, operation_argv);
     return run_command(allocator, io, spec.path, operation_argv);
+}
+
+test "current toolchain uses configured commands and fixed operation capabilities" {
+    const tools = current_toolchain("/opt/wasm tools", "/opt/wasmtime");
+
+    try std.testing.expectEqualStrings("/opt/wasm tools", tools.wasm_tools.path);
+    try std.testing.expectEqualStrings("/opt/wasmtime", tools.wasmtime.path);
+    try require_capability(tools.wasm_tools, "parse-core");
+    try require_capability(tools.wasmtime, "run-wasmtime");
+    try std.testing.expectError(error.CapabilityMissing, require_capability(tools.wasm_tools, "run-wasmtime"));
 }
 
 test "toolchain operation capability mapping is stable" {

@@ -688,6 +688,12 @@ pub fn is_builtin_call_name(name: []const u8) bool {
         "min",
         "max",
         "copysign",
+        "linear_memory_size_pages",
+        "linear_memory_grow",
+        "linear_memory_load_u8",
+        "linear_memory_store_u8",
+        "linear_memory_load_u32",
+        "linear_memory_store_u32",
     };
     for (names) |it| {
         if (std.mem.eql(u8, it, name)) return true;

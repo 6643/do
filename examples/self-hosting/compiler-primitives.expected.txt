@@ -1,0 +1,5 @@
+test "token records grow through parallel source span arrays" ... ok
+test "nested expression nodes emit deterministic text iteratively" ... ok
+test "tail-recursive parser consumes and balances nested delimiters" ... ok
+test "diagnostic retains code span and expected token" ... ok
+ok: 4 passed; 0 failed

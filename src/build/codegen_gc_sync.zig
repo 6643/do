@@ -34,6 +34,7 @@ const gc_layout = @import("codegen_gc_layout.zig");
 const gc_representation = @import("codegen_gc_representation.zig");
 const codegen_imports = @import("codegen_imports.zig");
 const codegen_host_imports = @import("codegen_host_imports.zig");
+const codegen_core_imports = @import("codegen_core_imports.zig");
 const marshal_plan = @import("codegen_component_marshal_plan.zig");
 const marshal_module = @import("codegen_component_marshal_module.zig");
 const marshal_wat = @import("codegen_component_marshal_wat.zig");
@@ -56,6 +57,7 @@ const StringDataContext = codegen_context.StringDataContext;
 const ImportedAliasContext = codegen_model.ImportedAliasContext;
 const GcSyncHostWitRoute = codegen_model.GcSyncHostWitRoute;
 const HostImport = codegen_model.HostImport;
+const CoreImport = codegen_core_imports.CoreImport;
 const TestDecl = test_runner.TestDecl;
 
 const tok_eq = codegen_tokens.tok_eq;
@@ -165,6 +167,64 @@ fn memory_load_width(name: []const u8) ?usize {
     if (std.mem.eql(u8, name, "load_u32_le") or std.mem.eql(u8, name, "load_i32_le")) return 4;
     if (std.mem.eql(u8, name, "load_u64_le") or std.mem.eql(u8, name, "load_i64_le")) return 8;
     return null;
+}
+
+fn linear_memory_intrinsic_call(tokens: []const lexer.Token, start_idx: usize, end_idx: usize) ?CallShape {
+    if (start_idx + 2 >= end_idx or !tok_eq(tokens[start_idx], "@") or
+        tokens[start_idx + 1].kind != .ident or !tok_eq(tokens[start_idx + 2], "(")) return null;
+    if (!codegen_names.is_linear_memory_intrinsic_name(tokens[start_idx + 1].lexeme)) return null;
+    const close_idx = find_matching_in_range(tokens, start_idx + 2, "(", ")", end_idx) catch return null;
+    if (close_idx + 1 != end_idx) return null;
+    return .{ .name_idx = start_idx + 1, .open_idx = start_idx + 2, .close_idx = close_idx };
+}
+
+fn tokens_use_linear_memory_intrinsic(tokens: []const lexer.Token) bool {
+    for (tokens, 0..) |token, index| {
+        if (!tok_eq(token, "@") or index + 2 >= tokens.len or tokens[index + 1].kind != .ident) continue;
+        if (!codegen_names.is_linear_memory_intrinsic_name(tokens[index + 1].lexeme)) continue;
+        if (tok_eq(tokens[index + 2], "(")) return true;
+    }
+    return false;
+}
+
+fn tokens_use_linear_memory_grow(tokens: []const lexer.Token) bool {
+    for (tokens, 0..) |token, index| {
+        if (!tok_eq(token, "@") or index + 2 >= tokens.len or tokens[index + 1].kind != .ident) continue;
+        if (!std.mem.eql(u8, tokens[index + 1].lexeme, "linear_memory_grow")) continue;
+        if (tok_eq(tokens[index + 2], "(")) return true;
+    }
+    return false;
+}
+
+fn program_uses_linear_memory_intrinsic(entry_tokens: []const lexer.Token, module_graph: ?*const imports.ModuleGraph) bool {
+    if (tokens_use_linear_memory_intrinsic(entry_tokens)) return true;
+    if (module_graph) |graph| for (graph.modules) |module| {
+        if (tokens_use_linear_memory_intrinsic(module.tokens)) return true;
+    };
+    return false;
+}
+
+fn program_uses_linear_memory_grow(entry_tokens: []const lexer.Token, module_graph: ?*const imports.ModuleGraph) bool {
+    if (tokens_use_linear_memory_grow(entry_tokens)) return true;
+    if (module_graph) |graph| for (graph.modules) |module| {
+        if (tokens_use_linear_memory_grow(module.tokens)) return true;
+    };
+    return false;
+}
+
+fn emit_linear_memory_grow_helper(allocator: std.mem.Allocator, out: *std.ArrayList(u8)) !void {
+    try generated_text.append_block(allocator, out, 2,
+        \\(func $__core_linear_memory_grow (param $pages i32) (result i32 i32) (local $old_pages i32)
+        \\  local.get $pages
+        \\  memory.grow 0
+        \\  local.set $old_pages
+        \\  local.get $old_pages
+        \\  local.get $old_pages
+        \\  i32.const -1
+        \\  i32.ne
+        \\)
+    );
+    try out.append(allocator, '\n');
 }
 
 const GenericNestedFieldPath = struct {
@@ -929,6 +989,36 @@ const BodyEmitter = struct {
         return "nil";
     }
 
+    fn emit_gc_core_import_call(
+        self: *BodyEmitter,
+        core_import: CoreImport,
+        shape: CallShape,
+        expected: ?[]const u8,
+    ) anyerror![]const u8 {
+        var arg_idx = shape.open_idx + 1;
+        var param_idx: usize = 0;
+        while (arg_idx < shape.close_idx) {
+            if (param_idx >= core_import.params.len) return error.GcSyncArityMismatch;
+            const arg_end = find_arg_end(self.tokens, arg_idx, shape.close_idx);
+            if (arg_end <= arg_idx) return error.GcSyncArityMismatch;
+            const actual_ty = try self.emit_expr(arg_idx, arg_end, core_import.params[param_idx]);
+            if (!std.mem.eql(u8, actual_ty, core_import.params[param_idx])) return error.GcSyncTypeMismatch;
+            param_idx += 1;
+            arg_idx = arg_end;
+            if (arg_idx < shape.close_idx and tok_eq(self.tokens[arg_idx], ",")) arg_idx += 1;
+        }
+        if (param_idx != core_import.params.len) return error.GcSyncArityMismatch;
+
+        if (core_import.result) |result| {
+            try ensure_compatible(expected, result);
+            try self.append_fmt("    call ${[name]s}\n", .{ .name = core_import.wasm_alias });
+            return result;
+        }
+        if (expected) |wanted| if (!std.mem.eql(u8, wanted, "nil")) return error.GcSyncTypeMismatch;
+        try self.append_fmt("    call ${[name]s}\n", .{ .name = core_import.wasm_alias });
+        return "nil";
+    }
+
     fn emit_inline_scalar_record_value(self: *BodyEmitter, start_idx: usize, end_idx: usize, expected: []const u8) anyerror![]const u8 {
         const range = trim_parens(self.tokens, start_idx, end_idx);
         if (range.end == range.start + 1 and self.tokens[range.start].kind == .ident) {
@@ -977,6 +1067,9 @@ const BodyEmitter = struct {
 
     fn emit_call_expr(self: *BodyEmitter, shape: CallShape, expected: ?[]const u8) anyerror![]const u8 {
         const name = self.tokens[shape.name_idx].lexeme;
+        if (codegen_core_imports.find_core_import_for_tokens(self.ctx.core_imports, self.tokens, name)) |core_import| {
+            return self.emit_gc_core_import_call(core_import, shape, expected);
+        }
         if (self.gc_host_route) |route| {
             if (std.mem.eql(u8, name, route.host_import.source_alias)) {
                 return self.emit_gc_host_call(route, shape, expected);
@@ -1034,6 +1127,14 @@ const BodyEmitter = struct {
     fn emit_multi_result_return(self: *BodyEmitter, start_idx: usize, end_idx: usize) anyerror!void {
         if (self.result_tys.len <= 1) return error.UnsupportedGcSyncResult;
         const range = trim_parens(self.tokens, start_idx, end_idx);
+        if (linear_memory_intrinsic_call(self.tokens, range.start, range.end)) |core_shape| {
+            if (!std.mem.eql(u8, self.tokens[core_shape.name_idx].lexeme, "linear_memory_grow") or
+                self.result_tys.len != 2 or !std.mem.eql(u8, self.result_tys[0], "usize") or
+                !std.mem.eql(u8, self.result_tys[1], "bool")) return error.UnsupportedGcSyncResult;
+            try self.emit_linear_memory_grow_call(core_shape);
+            try self.append_static("    return\n");
+            return;
+        }
         if (self.parse_call(range.start, range.end)) |shape| {
             const func = self.find_func(self.tokens[shape.name_idx].lexeme, null) orelse return error.UnsupportedGcSyncCall;
             if (func.is_async or func.contains_await or func.results.len != self.result_tys.len or func.result_items.len != func.results.len) return error.UnsupportedGcSyncResult;
@@ -1083,6 +1184,11 @@ const BodyEmitter = struct {
         const eq_idx = find_top_level_token(self.tokens, start_idx, end_idx, "=") orelse return error.UnsupportedGcSyncStatement;
         if (find_top_level_token(self.tokens, start_idx, eq_idx, ",") == null) return error.UnsupportedGcSyncStatement;
         const range = trim_parens(self.tokens, eq_idx + 1, end_idx);
+        if (linear_memory_intrinsic_call(self.tokens, range.start, range.end)) |core_shape| {
+            if (!std.mem.eql(u8, self.tokens[core_shape.name_idx].lexeme, "linear_memory_grow")) return error.UnsupportedGcSyncResult;
+            try self.emit_linear_memory_grow_assignment(start_idx, eq_idx, core_shape);
+            return;
+        }
         const shape = self.parse_call(range.start, range.end) orelse return error.UnsupportedGcSyncStatement;
         const func = self.find_func(self.tokens[shape.name_idx].lexeme, null) orelse return error.UnsupportedGcSyncCall;
         if (func.is_async or func.contains_await or func.results.len <= 1 or func.result_items.len != func.results.len) return error.UnsupportedGcSyncResult;
@@ -1128,6 +1234,43 @@ const BodyEmitter = struct {
             set_idx -= 1;
             try self.append_fmt("    local.set ${[name]s}\n", .{ .name = lhs_names.items[set_idx] });
         }
+    }
+
+    fn emit_linear_memory_grow_call(self: *BodyEmitter, shape: CallShape) anyerror!void {
+        const arg_start = shape.open_idx + 1;
+        const arg_end = find_arg_end(self.tokens, arg_start, shape.close_idx);
+        if (arg_end != shape.close_idx or arg_end <= arg_start) return error.GcSyncArityMismatch;
+        const actual_ty = try self.emit_expr(arg_start, arg_end, "usize");
+        if (!std.mem.eql(u8, actual_ty, "usize")) return error.GcSyncTypeMismatch;
+        try self.append_static("    call $__core_linear_memory_grow\n");
+    }
+
+    fn emit_linear_memory_grow_assignment(
+        self: *BodyEmitter,
+        lhs_start: usize,
+        eq_idx: usize,
+        shape: CallShape,
+    ) anyerror!void {
+        const result_tys = [_][]const u8{ "usize", "bool" };
+        var lhs_names = std.ArrayList([]const u8).empty;
+        defer lhs_names.deinit(self.allocator);
+
+        var current_lhs = lhs_start;
+        for (result_tys) |result_ty| {
+            const lhs_end = find_arg_end(self.tokens, current_lhs, eq_idx);
+            if (lhs_end != current_lhs + 1 or self.tokens[current_lhs].kind != .ident) return error.UnsupportedGcSyncStatement;
+            const local_name = find_local_name(self.locals.locals.items, self.tokens[current_lhs].lexeme) orelse return error.UnknownGcSyncLocal;
+            const local_ty = find_local_type(self.locals.locals.items, self.tokens[current_lhs].lexeme) orelse return error.UnknownGcSyncLocal;
+            try BodyEmitter.ensure_compatible(result_ty, local_ty);
+            try lhs_names.append(self.allocator, local_name);
+            current_lhs = lhs_end;
+            if (current_lhs < eq_idx and tok_eq(self.tokens[current_lhs], ",")) current_lhs += 1;
+        }
+        if (current_lhs != eq_idx) return error.GcSyncArityMismatch;
+
+        try self.emit_linear_memory_grow_call(shape);
+        try self.append_fmt("    local.set ${[name]s}\n", .{ .name = lhs_names.items[1] });
+        try self.append_fmt("    local.set ${[name]s}\n", .{ .name = lhs_names.items[0] });
     }
 
     fn emit_payload_union_ctor(self: *BodyEmitter, start_idx: usize, end_idx: usize, expected: ?[]const u8) anyerror!?[]const u8 {
@@ -1584,6 +1727,64 @@ const BodyEmitter = struct {
             try self.append_static("    i32.const 16\n    i32.shl\n    i32.const 16\n    i32.shr_s\n");
         }
         return result_ty;
+    }
+
+    fn emit_linear_memory_intrinsic_expr(
+        self: *BodyEmitter,
+        start_idx: usize,
+        end_idx: usize,
+        expected: ?[]const u8,
+    ) anyerror!?[]const u8 {
+        const shape = linear_memory_intrinsic_call(self.tokens, start_idx, end_idx) orelse return null;
+        const name = self.tokens[shape.name_idx].lexeme;
+        if (std.mem.eql(u8, name, "linear_memory_grow")) return error.UnsupportedGcSyncResult;
+
+        const result_ty = codegen_names.linear_memory_intrinsic_result_type(name) orelse return error.UnsupportedGcSyncExpression;
+        try ensure_compatible(expected, result_ty);
+        const first_arg = shape.open_idx + 1;
+
+        if (std.mem.eql(u8, name, "linear_memory_size_pages")) {
+            if (first_arg != shape.close_idx) return error.GcSyncArityMismatch;
+            try self.append_static("    memory.size 0\n");
+            return result_ty;
+        }
+
+        if (std.mem.eql(u8, name, "linear_memory_load_u8") or
+            std.mem.eql(u8, name, "linear_memory_load_u32"))
+        {
+            const arg_end = find_arg_end(self.tokens, first_arg, shape.close_idx);
+            if (arg_end != shape.close_idx or arg_end <= first_arg) return error.GcSyncArityMismatch;
+            const address_ty = try self.emit_expr(first_arg, arg_end, "usize");
+            if (!std.mem.eql(u8, address_ty, "usize")) return error.GcSyncTypeMismatch;
+            try self.append_static(if (std.mem.eql(u8, name, "linear_memory_load_u8"))
+                "    i32.load8_u\n"
+            else
+                "    i32.load\n");
+            return result_ty;
+        }
+
+        if (std.mem.eql(u8, name, "linear_memory_store_u8") or
+            std.mem.eql(u8, name, "linear_memory_store_u32"))
+        {
+            const address_end = find_arg_end(self.tokens, first_arg, shape.close_idx);
+            if (address_end >= shape.close_idx or !tok_eq(self.tokens[address_end], ",")) return error.GcSyncArityMismatch;
+            const value_start = address_end + 1;
+            const value_end = find_arg_end(self.tokens, value_start, shape.close_idx);
+            if (value_end != shape.close_idx or value_end <= value_start) return error.GcSyncArityMismatch;
+
+            const address_ty = try self.emit_expr(first_arg, address_end, "usize");
+            if (!std.mem.eql(u8, address_ty, "usize")) return error.GcSyncTypeMismatch;
+            const value_ty = if (std.mem.eql(u8, name, "linear_memory_store_u8")) "u8" else "u32";
+            const actual_value_ty = try self.emit_expr(value_start, value_end, value_ty);
+            if (!std.mem.eql(u8, actual_value_ty, value_ty)) return error.GcSyncTypeMismatch;
+            try self.append_static(if (std.mem.eql(u8, name, "linear_memory_store_u8"))
+                "    i32.store8\n"
+            else
+                "    i32.store\n");
+            return "nil";
+        }
+
+        return error.UnsupportedGcSyncExpression;
     }
 
     fn emit_get_tuple_expr(self: *BodyEmitter, start_idx: usize, end_idx: usize, expected: ?[]const u8) anyerror!?[]const u8 {
@@ -3344,6 +3545,7 @@ const BodyEmitter = struct {
         if (try self.emit_field_get_reflection_expr(range.start, range.end, expected)) |field_ty| return field_ty;
         if (try self.emit_len_expr(range.start, range.end, expected)) |length_ty| return length_ty;
         if (try self.emit_memory_load_expr(range.start, range.end, expected)) |load_ty| return load_ty;
+        if (try self.emit_linear_memory_intrinsic_expr(range.start, range.end, expected)) |memory_ty| return memory_ty;
         if (try self.emit_is_expr(range.start, range.end, expected)) |is_ty| return is_ty;
         if (try self.emit_eq_expr(range.start, range.end, expected)) |comparison_ty| return comparison_ty;
         if (try self.emit_put_scalar_list_expr(range.start, range.end, expected)) |list_ty| return list_ty;
@@ -5059,7 +5261,10 @@ fn emit_gc_wat_for_supported_program_with_tests(
         // production builds still fail closed at this boundary.
         const root = if (test_decls.len == 0) codegen_imports.ReachabilityRoot.start else codegen_imports.ReachabilityRoot.tests;
         if (try codegen_imports.graph_has_reachable_host_or_wit_binding(allocator, tokens, graph, root) and
-            gc_host_route == null and test_decls.len == 0) return error.UnsupportedGcSyncModuleGraph;
+            gc_host_route == null and test_decls.len == 0)
+        {
+            return error.UnsupportedGcSyncModuleGraph;
+        }
     }
     if (gc_host_route != null and !tokens_have_host_func_binding(tokens)) return error.UnsupportedGcSyncModuleGraph;
 
@@ -5258,6 +5463,29 @@ fn emit_gc_wat_for_supported_program_with_tests(
     }
     if (resource_names.items.len != 0) return error.UnsupportedGcSyncAggregate;
 
+    const has_linear_memory_intrinsic = program_uses_linear_memory_intrinsic(tokens, module_graph);
+    const has_linear_memory_grow = program_uses_linear_memory_grow(tokens, module_graph);
+
+    var reachable_core_import_modules = std.ArrayList([]const lexer.Token).empty;
+    defer reachable_core_import_modules.deinit(allocator);
+    for (functions.items) |func| {
+        if (module_tokens_equal(func.tokens, tokens)) continue;
+        try reachable_core_import_modules.append(allocator, func.tokens);
+    }
+
+    var core_imports = std.ArrayList(CoreImport).empty;
+    defer {
+        codegen_core_imports.free_core_imports(allocator, core_imports.items);
+        core_imports.deinit(allocator);
+    }
+    try codegen_core_imports.collect_for_program(
+        allocator,
+        tokens,
+        module_graph,
+        reachable_core_import_modules.items,
+        &core_imports,
+    );
+
     var env_host_imports = std.ArrayList(HostImport).empty;
     defer {
         codegen_host_imports.free_host_imports(allocator, env_host_imports.items);
@@ -5293,6 +5521,7 @@ fn emit_gc_wat_for_supported_program_with_tests(
                 env_host_imports.items
         else
             env_host_imports.items,
+        .core_imports = core_imports.items,
         .wasi_imports = &.{},
         .string_data = &string_data,
         .entry_tokens = tokens,
@@ -5306,6 +5535,8 @@ fn emit_gc_wat_for_supported_program_with_tests(
     try out.appendSlice(allocator, "(module\n");
     try append_fmt(allocator, &out, "  ;; gc-sync source_len={[source_len]d} token_count={[token_count]d}\n", .{ .source_len = program.source_len, .token_count = program.token_count });
     if (env_host_imports.items.len != 0) try wat_component_metadata.emit_host_imports(allocator, &out, env_host_imports.items);
+    try codegen_core_imports.emit_imports(allocator, &out, core_imports.items);
+    if (has_linear_memory_intrinsic) try out.appendSlice(allocator, "  (memory (export \"memory\") 0)\n");
     const has_tuple_text_bytes = has_gc_sync_tuple_text_bytes(functions.items) or test_decls.len != 0;
     var scalar_arrays = has_gc_sync_scalar_arrays(tokens, functions.items, gc_layouts.items);
     if (test_decls.len != 0) scalar_arrays = @splat(true);
@@ -5313,6 +5544,7 @@ fn emit_gc_wat_for_supported_program_with_tests(
     if (gc_host_route) |route| try emit_gc_host_support_declarations(allocator, &out, route);
     try runtime_gc_prelude.emit_gc_sync_helpers(allocator, &out);
     if (gc_host_route) |route| try emit_gc_host_support_functions(allocator, &out, route);
+    if (has_linear_memory_grow) try emit_linear_memory_grow_helper(allocator, &out);
     for (functions.items) |func| {
         if (!func.is_generic_template) {
             try emit_func(allocator, &out, func, functions.items, base_ctx, gc_structs, gc_layouts.items, payload_unions.items, managed_arrays.items, scalar_arrays, gc_host_route, allow_text_len);

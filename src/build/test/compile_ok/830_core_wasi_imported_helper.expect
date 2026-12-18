@@ -1,0 +1,2 @@
+count=1 (import "wasi_snapshot_preview1" "fd_write"
+call $__core_fd_write

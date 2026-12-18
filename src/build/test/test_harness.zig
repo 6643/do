@@ -2255,7 +2255,6 @@ fn run_compile_wasi_expectations(
 ) !void {
     const repo_root = init.environ_map.get("DO_HARNESS_REPO_ROOT") orelse return error.MissingHarnessEnvironment;
     const toolchain_bin = init.environ_map.get("DO_HARNESS_TOOLCHAIN_BIN") orelse return error.MissingHarnessEnvironment;
-    const lock_path = init.environ_map.get("DO_TOOLCHAIN_LOCK") orelse return error.MissingHarnessEnvironment;
 
     const sidecars = [_][]const u8{
         ".wasi_bind.expect",
@@ -2287,7 +2286,7 @@ fn run_compile_wasi_expectations(
     defer init.gpa.free(registry);
 
     if (has_manifest) {
-        var result = try run_wasi_manifest_mode(init, repo_root, node, script, registry, lock_path, toolchain_bin, wat, null, null);
+        var result = try run_wasi_manifest_mode(init, repo_root, node, script, registry, toolchain_bin, wat, null, null);
         defer result.deinit(init.gpa);
         try expect_success(init, &result);
     }
@@ -2296,7 +2295,7 @@ fn run_compile_wasi_expectations(
     defer init.gpa.free(component_plan_expect);
     const has_component_plan = try file_exists(init.io, component_plan_expect);
     if (has_component_plan) {
-        var result = try run_wasi_manifest_mode(init, repo_root, node, script, registry, lock_path, toolchain_bin, wat, "--component-plan", null);
+        var result = try run_wasi_manifest_mode(init, repo_root, node, script, registry, toolchain_bin, wat, "--component-plan", null);
         defer result.deinit(init.gpa);
         try expect_success(init, &result);
         try assert_expected_lines(init, component_plan_expect, result.stdout);
@@ -2309,7 +2308,7 @@ fn run_compile_wasi_expectations(
     defer init.gpa.free(wit_dir_expect);
     const has_wit_dir = try file_exists(init.io, wit_dir_expect);
     if (has_wit) {
-        var result = try run_wasi_manifest_mode(init, repo_root, node, script, registry, lock_path, toolchain_bin, wat, "--wit", null);
+        var result = try run_wasi_manifest_mode(init, repo_root, node, script, registry, toolchain_bin, wat, "--wit", null);
         defer result.deinit(init.gpa);
         try expect_success(init, &result);
         try assert_expected_lines(init, wit_expect, result.stdout);
@@ -2326,7 +2325,7 @@ fn run_compile_wasi_expectations(
     if (has_wit_dir) {
         const wit_dir = try fixture_output_path(init.gpa, temp_path, fixture, ".wasi.wit-dir");
         defer init.gpa.free(wit_dir);
-        var result = try run_wasi_manifest_mode(init, repo_root, node, script, registry, lock_path, toolchain_bin, wat, "--wit-dir", wit_dir);
+        var result = try run_wasi_manifest_mode(init, repo_root, node, script, registry, toolchain_bin, wat, "--wit-dir", wit_dir);
         defer result.deinit(init.gpa);
         try expect_success(init, &result);
         const wit_dir_output = try collect_wit_dir_output(init, toolchain_bin, wit_dir, temp_path, fixture);
@@ -2337,7 +2336,7 @@ fn run_compile_wasi_expectations(
     const core_imports_expect = try replace_extension(init.gpa, fixture, ".core_imports.expect");
     defer init.gpa.free(core_imports_expect);
     if (try file_exists(init.io, core_imports_expect)) {
-        var result = try run_wasi_manifest_mode(init, repo_root, node, script, registry, lock_path, toolchain_bin, wat, "--core-imports", null);
+        var result = try run_wasi_manifest_mode(init, repo_root, node, script, registry, toolchain_bin, wat, "--core-imports", null);
         defer result.deinit(init.gpa);
         try expect_success(init, &result);
         try assert_expected_lines(init, core_imports_expect, result.stdout);
@@ -2346,7 +2345,7 @@ fn run_compile_wasi_expectations(
     const core_shims_expect = try replace_extension(init.gpa, fixture, ".core_shims.expect");
     defer init.gpa.free(core_shims_expect);
     if (try file_exists(init.io, core_shims_expect)) {
-        var result = try run_wasi_manifest_mode(init, repo_root, node, script, registry, lock_path, toolchain_bin, wat, "--core-shims", null);
+        var result = try run_wasi_manifest_mode(init, repo_root, node, script, registry, toolchain_bin, wat, "--core-shims", null);
         defer result.deinit(init.gpa);
         try expect_success(init, &result);
         try assert_expected_lines(init, core_shims_expect, result.stdout);
@@ -2359,7 +2358,7 @@ fn run_compile_wasi_expectations(
     if (has_component_input) {
         const component_input_dir = try fixture_output_path(init.gpa, temp_path, fixture, ".wasi.component-input");
         defer init.gpa.free(component_input_dir);
-        var result = try run_wasi_manifest_mode(init, repo_root, node, script, registry, lock_path, toolchain_bin, wat, "--component-input-dir", component_input_dir);
+        var result = try run_wasi_manifest_mode(init, repo_root, node, script, registry, toolchain_bin, wat, "--component-input-dir", component_input_dir);
         defer result.deinit(init.gpa);
         try expect_success(init, &result);
 
@@ -2382,7 +2381,7 @@ fn run_compile_wasi_expectations(
 
         const tool_component = try fixture_output_path(init.gpa, temp_path, fixture, ".wasi.input.tool.component.wasm");
         defer init.gpa.free(tool_component);
-        var generated = try run_wasi_manifest_mode(init, repo_root, node, script, registry, lock_path, toolchain_bin, wat, "--component-wasm", tool_component);
+        var generated = try run_wasi_manifest_mode(init, repo_root, node, script, registry, toolchain_bin, wat, "--component-wasm", tool_component);
         defer generated.deinit(init.gpa);
         try expect_success(init, &generated);
         try expect_file(init.io, tool_component);
@@ -2406,7 +2405,7 @@ fn run_compile_wasi_expectations(
             defer init.gpa.free(input_root);
             const input_wit = try join(init.gpa, input_root, "wit");
             defer init.gpa.free(input_wit);
-            var wit_result = try run_wasi_manifest_mode(init, repo_root, node, script, registry, lock_path, toolchain_bin, component_core, "--wit-dir", input_wit);
+            var wit_result = try run_wasi_manifest_mode(init, repo_root, node, script, registry, toolchain_bin, component_core, "--wit-dir", input_wit);
             defer wit_result.deinit(init.gpa);
             try expect_success(init, &wit_result);
             const embedded = try fixture_output_path(init.gpa, temp_path, fixture, ".wasi.component-core.embedded.wasm");
@@ -2426,7 +2425,6 @@ fn run_wasi_manifest_mode(
     node: []const u8,
     script: []const u8,
     registry: []const u8,
-    lock_path: []const u8,
     toolchain_bin: []const u8,
     wat: []const u8,
     mode: ?[]const u8,
@@ -2445,7 +2443,6 @@ fn run_wasi_manifest_mode(
     try argv.append(init.gpa, wat);
     const env = [_]process.EnvVar{
         .{ .name = "DO_TOOLCHAIN_BIN", .value = toolchain_bin },
-        .{ .name = "DO_TOOLCHAIN_LOCK", .value = lock_path },
     };
     return process.run_checked(init.gpa, init.io, .{
         .argv = argv.items,
@@ -2744,8 +2741,10 @@ fn run_assembly_validation(
     defer probe.deinit(init.gpa);
     try expect_success(init, &probe);
     try process.assert_stdout_contains(probe, "\"schema\":1");
-    try process.assert_stdout_contains(probe, "\"wasm_tools\":{\"path\":\"wasm-tools\",\"version\":\"\",\"sha256\":\"\"}");
-    try process.assert_stdout_contains(probe, "\"wasmtime\":{\"path\":\"wasmtime\",\"version\":\"\",\"sha256\":\"\"}");
+    try process.assert_stdout_contains(probe, "\"resolution\":\"environment-or-PATH\"");
+    try process.assert_stdout_contains(probe, "\"wasm_tools\":{\"path\":");
+    try process.assert_stdout_contains(probe, "\"wasmtime\":{\"path\":");
+    try process.assert_stdout_contains(probe, "\"version\":\"");
 }
 
 fn run_wit_snapshot_validation(

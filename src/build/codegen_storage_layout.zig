@@ -648,6 +648,9 @@ pub fn infer_expr_type(
         if (std.mem.eql(u8, call_name, "get")) {
             return infer_get_call_type(tokens, call_head.args_start, call_head.args_end, locals, ctx);
         }
+        if (codegen_names.is_linear_memory_intrinsic_name(call_name)) {
+            return codegen_names.linear_memory_intrinsic_result_type(call_name);
+        }
         if (is_memory_load_name(call_name)) return memory_load_result_type(call_name);
         if (is_numeric_core_func_name(call_name)) {
             return infer_first_arg_type_or_default_s32(tokens, call_head.args_start, call_head.args_end, locals, ctx);

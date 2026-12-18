@@ -5,23 +5,20 @@ pub fn main(init: std.process.Init) !void {
     const args = try init.minimal.args.toSlice(init.arena.allocator());
     if (args.len < 2) return usage(init.io, 2);
 
-    const lock_path = init.environ_map.get("DO_TOOLCHAIN_LOCK") orelse "toolchain/toolchain.lock.json";
+    const tools = toolchain.current_toolchain(
+        init.environ_map.get("WASM_TOOLS_BIN") orelse "wasm-tools",
+        init.environ_map.get("WASMTIME_BIN") orelse "wasmtime",
+    );
     if (std.mem.eql(u8, args[1], "probe")) {
         if (args.len != 2) return usage(init.io, 2);
-        return probe(init, lock_path);
+        return probe(init, &tools);
     }
-
-    var lock = toolchain.load_lock(init.gpa, init.io, lock_path) catch |err| {
-        try print_error(init.io, "load lock", err);
-        std.process.exit(1);
-    };
-    defer lock.deinit();
 
     const parsed = parse_operation(args[1..]) catch |err| {
         try print_error(init.io, "operation arguments", err);
         std.process.exit(2);
     };
-    var result = toolchain.run_operation(init.gpa, init.io, &lock.value, parsed.operation, parsed.args) catch |err| {
+    var result = toolchain.run_operation(init.gpa, init.io, &tools, parsed.operation, parsed.args) catch |err| {
         try print_error(init.io, "toolchain operation", err);
         std.process.exit(1);
     };
@@ -60,8 +57,32 @@ fn parse_operation(args: []const []const u8) !ParsedOperation {
         return .{ .operation = .invoke_core_gc, .args = .{ .invoke_core_gc = .{ .module = args[1], .export_name = args[3] } } };
     }
     if (std.mem.eql(u8, name, "run-core-gc")) {
-        if (args.len != 2) return error.InvalidOperationArgs;
-        return .{ .operation = .run_core_gc, .args = .{ .run_core_gc = .{ .module = args[1] } } };
+        if (args.len < 2) return error.InvalidOperationArgs;
+        var allow_precompiled = false;
+        var preopened_dir: ?[]const u8 = null;
+        var next_arg: usize = 2;
+        if (next_arg < args.len and std.mem.eql(u8, args[next_arg], "--allow-precompiled")) {
+            allow_precompiled = true;
+            next_arg += 1;
+        }
+        if (next_arg < args.len and std.mem.eql(u8, args[next_arg], "--dir")) {
+            if (next_arg + 1 >= args.len) return error.InvalidOperationArgs;
+            preopened_dir = args[next_arg + 1];
+            next_arg += 2;
+        }
+
+        var guest_arguments: []const []const u8 = &.{};
+        if (next_arg < args.len) {
+            if (!std.mem.eql(u8, args[next_arg], "--")) return error.InvalidOperationArgs;
+            guest_arguments = args[next_arg + 1 ..];
+        }
+
+        return .{ .operation = .run_core_gc, .args = .{ .run_core_gc = .{
+            .module = args[1],
+            .allow_precompiled = allow_precompiled,
+            .preopened_dir = preopened_dir,
+            .arguments = guest_arguments,
+        } } };
     }
     if (std.mem.eql(u8, name, "embed-component")) {
         if (args.len != 6 and args.len != 8) return error.InvalidOperationArgs;
@@ -141,45 +162,36 @@ fn parse_operation(args: []const []const u8) !ParsedOperation {
     return error.InvalidOperationArgs;
 }
 
-fn probe(init: std.process.Init, lock_path: []const u8) !void {
-    var lock = toolchain.load_lock(init.gpa, init.io, lock_path) catch |err| {
-        try print_error(init.io, "load lock", err);
-        std.process.exit(1);
-    };
-    defer lock.deinit();
-    toolchain.verify_tool(init.gpa, init.io, lock.value.wasm_tools) catch |err| {
+fn probe(init: std.process.Init, tools: *const toolchain.Toolchain) !void {
+    const wasm_tools_version = toolchain.verify_tool(init.gpa, init.io, tools.wasm_tools) catch |err| {
         try print_error(init.io, "verify wasm-tools", err);
         std.process.exit(1);
     };
-    toolchain.verify_tool(init.gpa, init.io, lock.value.wasmtime) catch |err| {
+    defer init.gpa.free(wasm_tools_version);
+    const wasmtime_version = toolchain.verify_tool(init.gpa, init.io, tools.wasmtime) catch |err| {
         try print_error(init.io, "verify wasmtime", err);
         std.process.exit(1);
     };
+    defer init.gpa.free(wasmtime_version);
 
     var buffer: [4096]u8 = undefined;
     var out = std.Io.File.stdout().writer(init.io, &buffer);
-    try out.interface.print(
-        "{{\"schema\":{d},\"wasm_tools\":{{\"path\":\"{s}\",\"version\":\"{s}\",\"sha256\":\"{s}\"}},\"wasmtime\":{{\"path\":\"{s}\",\"version\":\"{s}\",\"sha256\":\"{s}\"}},\"rust_wasmtime\":{{\"version\":\"{s}\",\"target_version\":\"{s}\",\"status\":\"{s}\"}}}}\n",
-        .{
-            lock.value.schema,
-            lock.value.wasm_tools.path,
-            lock.value.wasm_tools.version,
-            lock.value.wasm_tools.sha256,
-            lock.value.wasmtime.path,
-            lock.value.wasmtime.version,
-            lock.value.wasmtime.sha256,
-            lock.value.rust_wasmtime.version,
-            lock.value.rust_wasmtime.target_version,
-            lock.value.rust_wasmtime.status,
-        },
-    );
+    try out.interface.writeAll("{\"schema\":1,\"resolution\":\"environment-or-PATH\",\"wasm_tools\":{\"path\":");
+    try std.json.Stringify.value(tools.wasm_tools.path, .{}, &out.interface);
+    try out.interface.writeAll(",\"version\":");
+    try std.json.Stringify.value(wasm_tools_version, .{}, &out.interface);
+    try out.interface.writeAll("},\"wasmtime\":{\"path\":");
+    try std.json.Stringify.value(tools.wasmtime.path, .{}, &out.interface);
+    try out.interface.writeAll(",\"version\":");
+    try std.json.Stringify.value(wasmtime_version, .{}, &out.interface);
+    try out.interface.writeAll("}}\n");
     try out.interface.flush();
 }
 
 fn usage(io: std.Io, code: u8) !void {
     var buffer: [1024]u8 = undefined;
     var out = std.Io.File.stderr().writer(io, &buffer);
-    try out.interface.writeAll("usage: do-toolchain probe | parse-core <input> -o <output> | strip-core <input> -o <output> | validate-core <wasm> | compile-core-gc <input> -o <output> | invoke-core-gc <module> --export <name> | run-core-gc <module> | embed-component <wit> <core> <world> [--features <none|component-async|component-map|component-async-map|core-gc-async>] -o <output> | embed-component-template <wit> <world> [--features <none|component-async|component-map|component-async-map|core-gc-async>] | new-component <embedded> -o <output> | validate-component <component> [--features <none|component-async|component-map|component-async-map|core-gc-async>] | component-wit <component> [--world <world>] | component-targets <wit> <component> --world <world> | print-component <component> | run-wasmtime <component> [-- <args...>]\n");
+    try out.interface.writeAll("usage: do-toolchain probe | parse-core <input> -o <output> | strip-core <input> -o <output> | validate-core <wasm> | compile-core-gc <input> -o <output> | invoke-core-gc <module> --export <name> | run-core-gc <module> [--allow-precompiled] [--dir <host-dir>::<guest-dir>] [-- <guest-args...>] | embed-component <wit> <core> <world> [--features <none|component-async|component-map|component-async-map|core-gc-async>] -o <output> | embed-component-template <wit> <world> [--features <none|component-async|component-map|component-async-map|core-gc-async>] | new-component <embedded> -o <output> | validate-component <component> [--features <none|component-async|component-map|component-async-map|core-gc-async>] | component-wit <component> [--world <world>] | component-targets <wit> <component> --world <world> | print-component <component> | run-wasmtime <component> [-- <args...>]\n");
     try out.interface.flush();
     std.process.exit(code);
 }
@@ -343,4 +355,67 @@ test "toolchain CLI parses component target arguments" {
     try std.testing.expectEqualStrings("interface.wit", parsed.args.component_targets.wit);
     try std.testing.expectEqualStrings("component.wasm", parsed.args.component_targets.component);
     try std.testing.expectEqualStrings("probe", parsed.args.component_targets.world);
+}
+
+test "toolchain CLI parses a preopen and guest arguments for a core GC run" {
+    const parsed = try parse_operation(&.{
+        "run-core-gc",
+        "compiler.cwasm",
+        "--allow-precompiled",
+        "--dir",
+        "/tmp/compiler workspace::/workspace",
+        "--",
+        "source.do",
+        "result.wat",
+    });
+
+    try std.testing.expectEqual(toolchain.Operation.run_core_gc, parsed.operation);
+    try std.testing.expectEqualStrings("compiler.cwasm", parsed.args.run_core_gc.module);
+    try std.testing.expect(parsed.args.run_core_gc.allow_precompiled);
+    try std.testing.expectEqualStrings(
+        "/tmp/compiler workspace::/workspace",
+        parsed.args.run_core_gc.preopened_dir.?,
+    );
+    try std.testing.expectEqual(@as(usize, 2), parsed.args.run_core_gc.arguments.len);
+    try std.testing.expectEqualStrings("source.do", parsed.args.run_core_gc.arguments[0]);
+    try std.testing.expectEqualStrings("result.wat", parsed.args.run_core_gc.arguments[1]);
+}
+
+test "toolchain CLI rejects repeated preopens for a core GC run" {
+    try std.testing.expectError(
+        error.InvalidOperationArgs,
+        parse_operation(&.{
+            "run-core-gc",
+            "compiler.wasm",
+            "--dir",
+            "/tmp/one::/one",
+            "--dir",
+            "/tmp/two::/two",
+        }),
+    );
+}
+
+test "toolchain CLI rejects repeated precompiled opt-in for a core GC run" {
+    try std.testing.expectError(
+        error.InvalidOperationArgs,
+        parse_operation(&.{
+            "run-core-gc",
+            "compiler.cwasm",
+            "--allow-precompiled",
+            "--allow-precompiled",
+        }),
+    );
+}
+
+test "toolchain CLI rejects runner options after unmarked guest arguments" {
+    try std.testing.expectError(
+        error.InvalidOperationArgs,
+        parse_operation(&.{
+            "run-core-gc",
+            "compiler.wasm",
+            "source.do",
+            "--dir",
+            "/tmp/work::/workspace",
+        }),
+    );
 }

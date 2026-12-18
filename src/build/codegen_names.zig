@@ -141,6 +141,24 @@ pub fn is_memory_load_name(name: []const u8) bool {
         std.mem.eql(u8, name, "load_i64_le");
 }
 
+pub fn is_linear_memory_intrinsic_name(name: []const u8) bool {
+    return std.mem.eql(u8, name, "linear_memory_size_pages") or
+        std.mem.eql(u8, name, "linear_memory_grow") or
+        std.mem.eql(u8, name, "linear_memory_load_u8") or
+        std.mem.eql(u8, name, "linear_memory_store_u8") or
+        std.mem.eql(u8, name, "linear_memory_load_u32") or
+        std.mem.eql(u8, name, "linear_memory_store_u32");
+}
+
+pub fn linear_memory_intrinsic_result_type(name: []const u8) ?[]const u8 {
+    if (std.mem.eql(u8, name, "linear_memory_size_pages")) return "usize";
+    if (std.mem.eql(u8, name, "linear_memory_load_u8")) return "u8";
+    if (std.mem.eql(u8, name, "linear_memory_store_u8")) return "nil";
+    if (std.mem.eql(u8, name, "linear_memory_load_u32")) return "u32";
+    if (std.mem.eql(u8, name, "linear_memory_store_u32")) return "nil";
+    return null;
+}
+
 pub fn is_core_wasm_call_name(name: []const u8) bool {
     return std.mem.eql(u8, name, "is") or
         std.mem.eql(u8, name, "as") or
@@ -159,6 +177,7 @@ pub fn is_core_wasm_call_name(name: []const u8) bool {
         std.mem.eql(u8, name, "len") or
         std.mem.eql(u8, name, "put") or
         is_memory_load_name(name) or
+        is_linear_memory_intrinsic_name(name) or
         is_bitwise_core_func_name(name) or
         is_count_bits_core_func_name(name) or
         is_float_unary_core_func_name(name) or

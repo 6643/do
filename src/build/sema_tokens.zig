@@ -695,6 +695,7 @@ pub fn is_modern_import_assign(tokens: []const lexer.Token, idx: usize) bool {
     return std.mem.eql(u8, tokens[at_idx + 1].lexeme, "lib") or
         std.mem.eql(u8, tokens[at_idx + 1].lexeme, "host_func") or
         std.mem.eql(u8, tokens[at_idx + 1].lexeme, "host_async_func") or
+        std.mem.eql(u8, tokens[at_idx + 1].lexeme, "core_import") or
         // Keep removed spellings visible to semantic validation so they fail
         // as import declarations instead of being reinterpreted as values.
         std.mem.eql(u8, tokens[at_idx + 1].lexeme, "host") or
@@ -1292,6 +1293,8 @@ pub fn is_builtin_special_or_core_name(name: []const u8) bool {
         "clz",         "ctz",               "popcnt",      "abs",         "neg",
         "sqrt",        "ceil",              "floor",       "trunc",       "nearest",
         "min",         "max",               "copysign",
+        "linear_memory_size_pages", "linear_memory_grow", "linear_memory_load_u8",
+        "linear_memory_store_u8",   "linear_memory_load_u32", "linear_memory_store_u32",
     };
     for (names) |it| {
         if (std.mem.eql(u8, it, name)) return true;

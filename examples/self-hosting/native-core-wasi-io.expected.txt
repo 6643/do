@@ -1,0 +1,1 @@
+[PASS] Core WASI Preview 1 AOT workspace read/write, arguments, and boundary gate

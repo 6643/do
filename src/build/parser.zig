@@ -494,6 +494,7 @@ fn is_import_call_head(tokens: []const lexer.Token, at_idx: usize, line_end: usi
     return std.mem.eql(u8, name, "lib") or
         std.mem.eql(u8, name, "host_func") or
         std.mem.eql(u8, name, "host_async_func") or
+        std.mem.eql(u8, name, "core_import") or
         // Removed spellings remain parseable as import-shaped declarations so
         // sema can issue the canonical invalid-import diagnostic.
         std.mem.eql(u8, name, "host") or
@@ -1960,6 +1961,23 @@ fn call_open_paren_idx(tokens: []const lexer.Token, name_idx: usize, limit_idx: 
 
 fn validate_builtin_call_arity(tokens: []const lexer.Token, name_idx: usize, argc: usize) !void {
     const name = tokens[name_idx].lexeme;
+    if (std.mem.eql(u8, name, "linear_memory_size_pages")) {
+        if (argc == 0) return;
+        return mark_error_at(tokens, name_idx, error.InvalidCallArgList);
+    }
+    if (std.mem.eql(u8, name, "linear_memory_grow") or
+        std.mem.eql(u8, name, "linear_memory_load_u8") or
+        std.mem.eql(u8, name, "linear_memory_load_u32"))
+    {
+        if (argc == 1) return;
+        return mark_error_at(tokens, name_idx, error.InvalidCallArgList);
+    }
+    if (std.mem.eql(u8, name, "linear_memory_store_u8") or
+        std.mem.eql(u8, name, "linear_memory_store_u32"))
+    {
+        if (argc == 2) return;
+        return mark_error_at(tokens, name_idx, error.InvalidCallArgList);
+    }
     if (std.mem.eql(u8, name, "async") or
         std.mem.eql(u8, name, "await") or
         std.mem.eql(u8, name, "not") or
@@ -2679,6 +2697,12 @@ fn is_builtin_call_name(name: []const u8) bool {
         "min",
         "max",
         "copysign",
+        "linear_memory_size_pages",
+        "linear_memory_grow",
+        "linear_memory_load_u8",
+        "linear_memory_store_u8",
+        "linear_memory_load_u32",
+        "linear_memory_store_u32",
     };
     for (builtin_names) |it| {
         if (std.mem.eql(u8, it, name)) return true;

@@ -7,6 +7,7 @@ const type_util = @import("type_name.zig");
 const codegen_tokens = @import("codegen_tokens.zig");
 const codegen_union_layout = @import("codegen_union_layout.zig");
 const codegen_wasi_registry = @import("codegen_wasi_registry.zig");
+const codegen_core_imports = @import("codegen_core_imports.zig");
 const async_model = @import("codegen_async_model.zig");
 const model = @import("codegen_model.zig");
 const constants = @import("codegen_constants.zig");
@@ -16,6 +17,7 @@ const free_union_layout = codegen_union_layout.free_union_layout;
 const UnionLayout = codegen_union_layout.UnionLayout;
 const union_layouts_equal = codegen_union_layout.union_layouts_equal;
 const WasiHostImport = codegen_wasi_registry.WasiHostImport;
+const CoreImport = codegen_core_imports.CoreImport;
 const Local = model.Local;
 const StructLocal = model.StructLocal;
 const StorageLocal = model.StorageLocal;
@@ -430,6 +432,7 @@ pub const CodegenContext = struct {
     payload_enums: []const PayloadEnumDecl = &.{},
     struct_layouts: []const StructLayout,
     host_imports: []const HostImport,
+    core_imports: []const CoreImport = &.{},
     wasi_imports: []const WasiHostImport,
     string_data: *const StringDataContext,
     entry_tokens: []const lexer.Token,

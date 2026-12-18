@@ -1,0 +1,7 @@
+(memory (export "memory") 0)
+memory.size 0
+memory.grow 0
+i32.load8_u
+i32.store8
+i32.load
+i32.store

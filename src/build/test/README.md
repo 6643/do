@@ -33,7 +33,7 @@
 - `run`: 期望 `do run <input.do>` 成功执行的黑盒 smoke 用例; Zig harness 会逐个运行这些用例, 若存在同名 `.stdout.expect` 则逐行对比 stdout, 并要求 stderr 为空。
 - `fmt`: 期望 `do fmt <input.do>` 成功输出格式化结果的用例; Zig harness 会逐个运行这些用例, 若存在同名 `.expect` 则逐行对比 stdout, 并要求 stderr 为空。每个 `fmt` 用例还会复跑一次输出以校验 idempotence, 对同一输入执行 `do fmt --check` 校验格式化命中与 mismatch 诊断, 并用临时文件执行 `do fmt --write` 校验原地写回内容和幂等。
 - `lsp/*.json`: JSON-RPC smoke fixtures, 由 `run_lsp_case.mjs` 执行。每个 fixture 会向 `bin/do lsp` 发送 framed LSP messages, 并检查 initialize response、publishDiagnostics、formatting response、semantic tokens response、hover response、completion response、definition response、workspace index response 或诊断清空输出。fixture 可用 `workspace.files` 创建临时 workspace 文件, 并在 messages/expect 中使用 `{{workspaceUri}}` 占位。
-- `run_wasm_smoke.sh`: 底层 WAT -> `bin/do-toolchain parse-core` -> Node 执行桥接验证脚本, 只在 `RUN_WASM=1 ./src/build/test/run_tests.sh` 或手动调用时执行; 它保留为桥接链路 smoke, 不替代产品命令 `do run` 回归。工具身份由 `toolchain/toolchain.lock.json` 锁定。
+- `run_wasm_smoke.sh`: 底层 WAT -> `bin/do-toolchain parse-core` -> Node 执行桥接验证脚本, 只在 `RUN_WASM=1 ./src/build/test/run_tests.sh` 或手动调用时执行; 它保留为桥接链路 smoke, 不替代产品命令 `do run` 回归。wasm-tools 和 Wasmtime 由 `WASM_TOOLS_BIN` / `WASMTIME_BIN` 覆盖, 默认从 `PATH` 解析。
 - `run_wasm_case.mjs`: `run_wasm_smoke.sh` 的 Node 执行 helper, 只负责执行已 parse 的 wasm 文件并回传 stdout/stderr/exit 状态。
 - `run_release_smoke.sh`: 发布前最小 smoke 脚本, 先构建 ReleaseSmall 编译器, 再复用稳定 fixture 覆盖 `do build`、`do test`、`do test --compiled`、`do check`、`do fmt`、`do run` 和 `do lsp`。该脚本依赖 `zig`、`bin/do-toolchain` 和 `node`, 不替代完整 `run_tests.sh`。
 - `run_tests.sh`: 薄启动入口, 只进入 `src` 并执行 `zig build test --summary all`; compiler/WIT/Component/Rust/GC/structural 编排由 Zig harness 负责.

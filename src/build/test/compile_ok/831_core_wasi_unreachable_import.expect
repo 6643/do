@@ -1,0 +1,2 @@
+;; backend=gc
+count=0 (import "wasi_snapshot_preview1"

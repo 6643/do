@@ -142,6 +142,14 @@
 // @set(xs [T], i usize, value T) -> [T]
 // @put(xs [T], value T, rest ...T) -> [T]
 
+// Core linear-memory primitives. Addresses and page counts use wasm32 usize.
+// @linear_memory_size_pages() -> usize
+// @linear_memory_grow(pages usize) -> usize, bool
+// @linear_memory_load_u8(address usize) -> u8
+// @linear_memory_store_u8(address usize, value u8) -> nil
+// @linear_memory_load_u32(address usize) -> u32
+// @linear_memory_store_u32(address usize, value u32) -> nil
+
 // Structure field primitives
 // @get(value T, .name) -> U
 // @set(value T, .name, value U) -> T
