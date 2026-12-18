@@ -22,6 +22,7 @@
 ### Task 1: Add and measure the pinned ABI probe
 
 **Files:**
+
 - Create: `examples/p3-runtime/wit/wasi-filesystem-open-at.wit`
 - Create: `examples/p3-runtime/wit/wasi-filesystem-open-at-cancel.wit`
 - Create: `examples/p3-runtime/test_d2_wasi_filesystem_open_at_abi.sh`
@@ -29,6 +30,7 @@
 - Create: `examples/p3-runtime/wasi-filesystem-open-at-cancel.core.wat`
 
 **Interfaces:**
+
 - Consumes the pinned filesystem WIT and current `wasm-tools`.
 - Produces the measured indirect two-argument method, two-word task-return, result-area layout, and validated regular/cancel Core templates.
 
@@ -84,6 +86,7 @@
 ### Task 2: Add manifest, planner, and admission tests before production lowering
 
 **Files:**
+
 - Modify: `src/build/p3_async_registry.json`
 - Modify: `src/build/p3_async_manifest.zig`
 - Modify: `src/build/sema_imports.zig`
@@ -93,6 +96,7 @@
 - Create: `src/build/test/compile_err/541` through `549` open-at negative fixtures and matching `.expect` files
 
 **Interfaces:**
+
 - Consumes the measured registry ABI row from Task 1.
 - Produces a method-specific `Target.wasi_filesystem_open_at` and a planner
   contract that rejects all unregistered or non-linear source shapes.
@@ -148,6 +152,7 @@
 ### Task 3: Implement the fixed compiler WIT/Core emitter
 
 **Files:**
+
 - Create: `src/build/codegen_component_wasi_filesystem_open_at.zig`
 - Create: `src/build/wasi_filesystem_open_at_component_template.wat`
 - Modify: `src/build/codegen_component_async.zig`
@@ -155,6 +160,7 @@
 - Modify: `src/build/test/compile_ok/540...expect` and negative expectations as diagnostics stabilize
 
 **Interfaces:**
+
 - Consumes `FilesystemOpenAtShape` and the names returned by its planner.
 - Produces validated fixed WIT/Core output with one path copy, one direct await,
   exactly-once parent/child cleanup, and no public ownership syntax.
@@ -200,11 +206,13 @@
 ### Task 4: Add the Rust/Wasmtime ownership and cancellation oracle
 
 **Files:**
+
 - Create: `examples/p3-runtime/rust-host-runner/src/bin/wasi_filesystem_open_at.rs`
 - Create: `examples/p3-runtime/test_rust_wasi_filesystem_open_at.sh`
 - Modify: `examples/p3-runtime/rust-host-runner/Cargo.toml`
 
 **Interfaces:**
+
 - Consumes the regular/cancel WIT and Core probe worlds plus generated Do
   Component output.
 - Produces counter-checked ready, pending, error, cancel, early-drop, and
@@ -244,6 +252,7 @@
 ### Task 5: Documentation, full verification, and delivery
 
 **Files:**
+
 - Modify: `docs/host_abi_blockers.md`
 - Modify: `docs/pending_blocked.md`
 - Modify: `docs/roadmap_status.md`

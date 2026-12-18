@@ -28,7 +28,7 @@ descriptors through ordinary default GC/WIT host calls.
 - [x] Map the C15-D and C16-D locators to their existing descriptor ids.
 - [x] Add a unit test for both mappings and an unknown-locator miss.
 - [x] Confirm no descriptor-id or measured-layout logic is duplicated in the
-  default path.
+      default path.
 
 ### Task 2: Add default host and equivalence gates
 
@@ -39,11 +39,11 @@ descriptors through ordinary default GC/WIT host calls.
 
 - [x] Build both fixtures without `--gc-wit-marshal`.
 - [x] Assert canonical signatures, `;; gc-sync`, no `__arc_`, no GC reference
-  at the imports, and lower call-before-free ordering.
+      at the imports, and lower call-before-free ordering.
 - [x] Assemble and validate both Components with the pinned toolchain.
 - [x] Run the existing C15-D/C16-D Rust/Wasmtime host adapters.
 - [x] Compare default GC Components to the checked-in linear references and
-  require `2/2` cleanup for C15-D and `17/17` for C16-D.
+      require `2/2` cleanup for C15-D and `17/17` for C16-D.
 
 ### Task 3: Update fail-closed negative gates
 
@@ -51,7 +51,7 @@ descriptors through ordinary default GC/WIT host calls.
 
 - [x] Keep async and locator mismatch rejection before WAT with no artifact.
 - [x] Change only the default-fixture assertions from ARC fallback to the
-  manifest-backed GC route.
+      manifest-backed GC route.
 - [x] Keep explicit opt-in host/equivalence gates and the residual baseline.
 
 ### Task 4: Wire the promotion into regression coverage
@@ -60,7 +60,7 @@ descriptors through ordinary default GC/WIT host calls.
 `src/build/test/run_release_smoke.sh` or its wiring test, and documentation.
 
 - [x] Invoke the combined default multi gate from the residual baseline or its
-  static wiring test.
+      static wiring test.
 - [x] Record the new default boundary and rollback table in the current docs.
 - [x] Do not mark the migration inventory complete.
 
@@ -68,13 +68,13 @@ descriptors through ordinary default GC/WIT host calls.
 
 - [x] Run `git diff --check` and shell syntax checks.
 - [x] Run the two default multi gates and four existing C15-D/C16-D compiler
-  gates.
+      gates.
 - [x] Run `cd src && zig test main.zig` and `./src/build/test/run_tests.sh`.
 - [x] Run `cd src && zig build -Doptimize=ReleaseSmall` and release smoke.
 - [x] Run the residual baseline and inventory check, retaining the expected
-  inventory exit 1 and `complete_rows=15 pending_rows=15`.
+      inventory exit 1 and `complete_rows=15 pending_rows=15`.
 - [x] If any promotion gate fails, remove only the two admission rows and
-  document the failed evidence; do not alter existing route behavior.
+      document the failed evidence; do not alter existing route behavior.
 
 ## Completion Gate
 

@@ -22,6 +22,7 @@
 ### Task 1: Add the pinned nested WIT descriptor and route-level tests
 
 **Files:**
+
 - Create: `examples/gc-p3-runtime/marshal-record-nested-lift-manifest-source.wit`
 - Create: `docs/wit/gc_marshal_record_nested_lift_imports.wit`
 - Modify: `docs/wit/gc_descriptor_manifest.json`
@@ -29,6 +30,7 @@
 - Test: `src/build/codegen_component_manifest_route_test.zig`
 
 **Interfaces:**
+
 - Consumes: `descriptor_manifest.load_request`, `marshal_registry.build_sync_value_plan_from_wit_source`.
 - Produces: descriptor id `demo:marshal-record-nested-host/api.read@1.0.0/lift` and a measured nested `MarshalNode` accepted by the private route.
 
@@ -78,12 +80,14 @@ Expected: PASS for valid binding and all negative cases.
 ### Task 2: Extend measured record-lift emission recursively
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_module.zig`
 - Modify: `src/build/codegen_component_marshal_wat.zig`
 - Modify: `src/build/codegen_component_marshal_ops.zig` only if the memory-plan assertion needs a bounded nested-record flag
 - Test: unit tests in the two modified Zig modules
 
 **Interfaces:**
+
 - Consumes: `SyncValuePlan.root`, each child `MarshalNode.measured`, and `MeasuredNode` offsets from Task 1.
 - Produces: Core WAT containing `(type $do_header (struct ...))`, `(type $do_record (struct ...))`, a canonical `(param i32)` import, and a `marshal` function returning `(ref null $do_record)`.
 
@@ -112,6 +116,7 @@ Expected: focused tests pass and the full unit suite reports `536/536` or the cu
 ### Task 3: Add the GC probe and linear-memory reference artifacts
 
 **Files:**
+
 - Create: `src/build/gc_marshal_record_nested_lift_probe.zig`
 - Create: `src/gc_marshal_record_nested_lift_probe_main.zig`
 - Create: `examples/gc-p3-runtime/marshal-record-nested-lift-arc.core.wat`
@@ -119,6 +124,7 @@ Expected: focused tests pass and the full unit suite reports `536/536` or the cu
 - Test: `examples/gc-p3-runtime/test_gc_marshal_record_nested_lift_manifest_host.sh` (created in Task 4)
 
 **Interfaces:**
+
 - Consumes: Task 1 descriptor id and Task 2 recursive emitter.
 - Produces: `emit_nested_record_lift_module(io, allocator, repository_root) ![]u8` and a flat linear-memory component reference under the same WIT world.
 
@@ -146,6 +152,7 @@ Run `wasm-tools parse` on the generated GC output and the checked-in ARC referen
 ### Task 4: Add host and ARC/GC equivalence gates
 
 **Files:**
+
 - Create: `examples/gc-p3-runtime/test_gc_marshal_record_nested_lift_manifest_host.sh`
 - Create: `examples/gc-p3-runtime/test_gc_marshal_record_nested_lift_manifest_equivalence.sh`
 - Create or modify: `examples/p3-runtime/rust-host-runner/src/bin/gc_marshal_record_nested_host_equivalence.rs`
@@ -153,6 +160,7 @@ Run `wasm-tools parse` on the generated GC output and the checked-in ARC referen
 - Test: both new Bash gates
 
 **Interfaces:**
+
 - Consumes: Task 3 GC/ARC Core WAT and WIT assembly artifacts.
 - Produces: host output `nested-sum=37` and equivalence output `GC/ARC manifest nested scalar record lift equivalence passed sums=37/37`.
 
@@ -185,6 +193,7 @@ Expected: both pass with `37` and `37/37`.
 ### Task 5: Synchronize evidence and run release-level verification
 
 **Files:**
+
 - Modify: `docs/roadmap_status.md`
 - Modify: `docs/start_here.md`
 - Modify: `CHANGELOG.md`
@@ -192,6 +201,7 @@ Expected: both pass with `37` and `37/37`.
 - Test: `src/build/test/run_tests.sh`
 
 **Interfaces:**
+
 - Consumes: all green gates from Tasks 1-4.
 - Produces: auditable C10 evidence while `host_wit_marshalling` and G5c cutover remain pending.
 

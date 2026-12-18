@@ -63,14 +63,14 @@ ticket slots -> list allocation -> stream/future child
 
 ## 组件职责
 
-| 组件 | 责任 |
-| --- | --- |
-| WIT/WAT probe | 独立测量 producer input stream/list canonical ABI |
-| `p3_async_registry` | 保存私有 descriptor、签名、布局和 cleanup facts |
-| `OwnershipPlan` | 统一记录 owner、transfer、in-flight、terminal 状态 |
-| `PayloadLayout` | 统一记录 list words、stride、owned slots、realloc/drop |
-| `AsyncFramePlan` | 统一记录 frame slots、callback 和 child-first cleanup |
-| Zig compiler | source admission、plan 构造和 WAT emission |
+| 组件                 | 责任                                                     |
+| -------------------- | -------------------------------------------------------- |
+| WIT/WAT probe        | 独立测量 producer input stream/list canonical ABI        |
+| `p3_async_registry`  | 保存私有 descriptor、签名、布局和 cleanup facts          |
+| `OwnershipPlan`      | 统一记录 owner、transfer、in-flight、terminal 状态       |
+| `PayloadLayout`      | 统一记录 list words、stride、owned slots、realloc/drop   |
+| `AsyncFramePlan`     | 统一记录 frame slots、callback 和 child-first cleanup    |
+| Zig compiler         | source admission、plan 构造和 WAT emission               |
 | Rust/Wasmtime runner | pending/ready/error/cancel、drop 和 `ResourceTable` 观察 |
 
 ## 边界

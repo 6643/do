@@ -22,6 +22,7 @@
 ### Task 1: Freeze The Combined Stream/HTTP ABI
 
 **Files:**
+
 - Create: `examples/p3-runtime/wit/http-request-body-producer-probe.wit`
 - Create: `examples/p3-runtime/test_do_http_request_body_producer_abi.sh`
 - Test: `src/build/p3_async_manifest.zig`
@@ -34,6 +35,7 @@
 ### Task 2: Add The Bounded Producer Source Contract
 
 **Files:**
+
 - Create: `examples/p3-runtime/http-request-body-producer.do`
 - Modify: `src/build/codegen_component_wasi_http.zig`
 - Modify: `src/build/codegen_component_async.zig`
@@ -47,6 +49,7 @@
 ### Task 3: Emit Producer/HTTP Ownership Transitions
 
 **Files:**
+
 - Modify: `src/build/codegen_component_wasi_http.zig`
 - Modify: `src/build/codegen_component_async_plan.zig`
 
@@ -58,6 +61,7 @@
 ### Task 4: Verify Host Backpressure And Cleanup
 
 **Files:**
+
 - Create: `examples/p3-runtime/rust-host-runner/src/bin/http_request_body_producer.rs`
 - Create: `examples/p3-runtime/test_rust_http_request_body_producer.sh`
 - Modify: `examples/p3-runtime/rust-host-runner/Cargo.toml`
@@ -69,6 +73,7 @@
 ### Task 5: Documentation And Regression Closure
 
 **Files:**
+
 - Modify: `docs/host_abi_blockers.md`
 - Modify: `docs/wit/wasi_p3_lowering.md`
 - Modify: `examples/p3-runtime/README.md`

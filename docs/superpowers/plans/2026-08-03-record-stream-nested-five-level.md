@@ -29,10 +29,10 @@ call lowering is introduced.
 `src/build/codegen_component_record_stream.zig`
 
 - [x] Add a five-level parser/registry shape test and a sixth-level rejection
-  test.
+      test.
 - [x] Add a five-level emitter WIT/decode/release assertion and run the focused
-  tests before production changes; the new acceptance test must fail at the
-  current depth ceiling.
+      tests before production changes; the new acceptance test must fail at the
+      current depth ceiling.
 
 ### Task 2: Manifest and registry implementation
 
@@ -40,10 +40,10 @@ call lowering is introduced.
 
 - [x] Change only `max_nested_container_depth` from `4` to `5`.
 - [x] Add `do:record-resource-stream-nested-five-level@0.1.0` with the exact
-  `inner -> deep -> deeper -> deepest -> ultra -> own<ticket>` source metadata,
-  canonical `ticket` slot at offset zero, and one resource drop import.
+      `inner -> deep -> deeper -> deepest -> ultra -> own<ticket>` source metadata,
+      canonical `ticket` slot at offset zero, and one resource drop import.
 - [x] Run the parser and manifest tests, confirming sixth-level and malformed
-  child metadata still reject.
+      child metadata still reject.
 
 ### Task 3: Component and runtime fixtures
 
@@ -55,9 +55,9 @@ Rust probe runner variant files.
 
 - [x] Mirror the four-level fixture with the additional `ultra-entry` record.
 - [x] Assert generated WIT, Core imports/layout, Component validation, and no
-  helper export drift.
+      helper export drift.
 - [x] Run pending/ready/error modes and require two resource drops, one stream
-  drop, one future drop, and `table-empty=true`.
+      drop, one future drop, and `table-empty=true`.
 
 ### Task 4: Documentation and full verification
 
@@ -66,7 +66,7 @@ Rust probe runner variant files.
 `docs/async-design.md`
 
 - [x] Record the accepted five-level boundary and retain sixth-level/general
-  resource exclusions.
+      resource exclusions.
 - [x] Run focused Zig tests, the two Component/Rust gates, default and WASM
-  regression, ReleaseSmall smoke, targeted Rustfmt, shell syntax, and diff
-  checks.
+      regression, ReleaseSmall smoke, targeted Rustfmt, shell syntax, and diff
+      checks.

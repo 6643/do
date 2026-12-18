@@ -28,11 +28,13 @@ wasm-tools, Rust 2024, Wasmtime component bindgen.
 ### Task 1: Make the ready-response leak observable
 
 **Files:**
+
 - Modify: `examples/p3-runtime/rust-host-runner/src/bin/http_payload_cancel.rs`
 - Modify: `examples/p3-runtime/test_rust_http_payload_cancellation.sh`
 - Test: `examples/p3-runtime/test_rust_http_payload_cancellation.sh`
 
 **Interfaces:**
+
 - Consumes: a component path and a mode: `pending`, `ready-ok`, or
   `ready-dns-timeout`.
 - Produces: counters for request consumption, host future drops, response
@@ -82,10 +84,12 @@ compiler resource drop.
 ### Task 2: Decode and discard the admitted immediate result arms
 
 **Files:**
+
 - Modify: `src/build/codegen_component_wasi_http.zig`
 - Test: `src/build/codegen_component_wasi_http.zig`
 
 **Interfaces:**
+
 - Consumes: `[async-lower]send(request, result_area) -> subtask_or_returned`.
 - Produces: an immediate branch that releases `Ok(response)`, accepts only
   `Err(DnsTimeout)`, and traps for every other error tag.
@@ -142,12 +146,14 @@ resource-cancellation shape stays green.
 ### Task 3: Record the bounded ABI result and run the regression suite
 
 **Files:**
+
 - Modify: `docs/superpowers/specs/2026-08-04-g6-2-http-payload-cancel-immediate-terminal-design.md`
 - Modify: `docs/pending_blocked.md`
 - Modify: `docs/roadmap_status.md`
 - Test: `src/build/test/run_tests.sh`
 
 **Interfaces:**
+
 - Consumes: successful runtime counters for pending and immediate `Ok`.
 - Produces: a documented boundary that admits only `Ok(response)` and
   `Err(DnsTimeout)`; payload-bearing `Err` remains blocked by its own probe.
@@ -179,6 +185,7 @@ failed or unavailable `ready-dns-timeout` control unchecked and document why.
 ### Task 4: Close Runtime Evidence Gaps Found in Review
 
 **Files:**
+
 - Modify: `examples/p3-runtime/rust-host-runner/src/bin/http_payload_cancel.rs`
 - Modify: `examples/p3-runtime/test_rust_http_payload_cancellation.sh`
 - Modify: `src/build/codegen_component_wasi_http.zig`
@@ -186,6 +193,7 @@ failed or unavailable `ready-dns-timeout` control unchecked and document why.
 - Test: `examples/p3-runtime/test_rust_http_payload_cancellation.sh`
 
 **Interfaces:**
+
 - Consumes: the three admitted modes and the pinned `DNS-error` tag `1`.
 - Produces: ready-host lifecycle counters, a runtime payload-error trap gate,
   and an ordered pending cancel/drop emitter assertion.

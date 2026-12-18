@@ -31,26 +31,26 @@
 
 ## 2. 规则索引
 
-| 主题 | 详细规则 | 速查 / 示例 |
-| --- | --- | --- |
-| 分层模型 | `docs/spec_rules.md` 第 1 章 | `docs/grammar.peg`, `docs/memory.md`, `docs/design/2026-08-11-gc-first-memory-decision.md`, `docs/memory_layout_structs.md` |
-| 词法、命名、保留名 | `docs/spec_rules.md` 第 2 章 | `docs/grammar.peg`, `docs/syntax/README.md` |
-| 模块、导入、可见性 | `docs/spec_rules.md` 第 3 章 | `docs/syntax/module.md` |
-| Host ABI / `@host_func` / `@host_async_func` / WIT lowering | `docs/spec_rules.md` 第 3, 13-14 章 | `docs/wit/wasi_p3_lowering.md`, `docs/wit/wasi_registry.json` |
-| 类型、结构体、union、enum、error | `docs/spec_rules.md` 第 4 章 | `docs/syntax/type.md`, `docs/syntax/struct.md`, `docs/syntax/union.md`, `docs/syntax/enum.md`, `docs/syntax/error.md` |
-| 表达式、字面量、定型 | `docs/spec_rules.md` 第 5 章 | `docs/syntax/expression.md`, `docs/spec_examples.md` |
-| 绑定、赋值、作用域 | `docs/spec_rules.md` 第 6 章 | `docs/spec_examples.md` |
-| 函数、调用、重载、返回 | `docs/spec_rules.md` 第 7 章 | `docs/syntax/function.md` |
-| 泛型与接口约束 | `docs/spec_rules.md` 第 8 章 | `docs/syntax/generic.md` |
-| 判断族、类型收窄、core 数值函数 | `docs/spec_rules.md` 第 9-10 章 | `docs/syntax/builtin.md` |
-| `@get/@set` 路径 primitive | `docs/spec_rules.md` 第 11 章 | `docs/syntax/expression.md`, `docs/syntax/builtin.md` |
-| 控制流、`defer`、loop | `docs/spec_rules.md` 第 12 章 | `docs/syntax/control.md`, `docs/syntax/loop.md` |
-| 编译期、入口、运行时边界 | `docs/spec_rules.md` 第 13 章 | `docs/syntax/entry-test.md`, `docs/memory.md`, `docs/design/2026-08-11-gc-first-memory-decision.md` |
-| 标准库边界 | `docs/spec_rules.md` 第 14 章 | `lib/*.do`, `docs/roadmap_status.md` |
-| 测试声明模型 | `docs/spec_rules.md` 第 15 章 | `docs/syntax/entry-test.md`, `src/build/test/README.md` |
-| PEG 主文法说明 | `docs/spec_rules.md` 第 16 章 | `docs/grammar.peg` |
-| 诊断与测试约定 | `docs/spec_rules.md` 第 17 章 | `src/build/test/README.md` |
-| 非目标 | `docs/spec_rules.md` 第 18 章 | `docs/roadmap_status.md` |
+| 主题                                                        | 详细规则                            | 速查 / 示例                                                                                                                 |
+| ----------------------------------------------------------- | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| 分层模型                                                    | `docs/spec_rules.md` 第 1 章        | `docs/grammar.peg`, `docs/memory.md`, `docs/design/2026-08-11-gc-first-memory-decision.md`, `docs/memory_layout_structs.md` |
+| 词法、命名、保留名                                          | `docs/spec_rules.md` 第 2 章        | `docs/grammar.peg`, `docs/syntax/README.md`                                                                                 |
+| 模块、导入、可见性                                          | `docs/spec_rules.md` 第 3 章        | `docs/syntax/module.md`                                                                                                     |
+| Host ABI / `@host_func` / `@host_async_func` / WIT lowering | `docs/spec_rules.md` 第 3, 13-14 章 | `docs/wit/wasi_p3_lowering.md`, `docs/wit/wasi_registry.json`                                                               |
+| 类型、结构体、union、enum、error                            | `docs/spec_rules.md` 第 4 章        | `docs/syntax/type.md`, `docs/syntax/struct.md`, `docs/syntax/union.md`, `docs/syntax/enum.md`, `docs/syntax/error.md`       |
+| 表达式、字面量、定型                                        | `docs/spec_rules.md` 第 5 章        | `docs/syntax/expression.md`, `docs/spec_examples.md`                                                                        |
+| 绑定、赋值、作用域                                          | `docs/spec_rules.md` 第 6 章        | `docs/spec_examples.md`                                                                                                     |
+| 函数、调用、重载、返回                                      | `docs/spec_rules.md` 第 7 章        | `docs/syntax/function.md`                                                                                                   |
+| 泛型与接口约束                                              | `docs/spec_rules.md` 第 8 章        | `docs/syntax/generic.md`                                                                                                    |
+| 判断族、类型收窄、core 数值函数                             | `docs/spec_rules.md` 第 9-10 章     | `docs/syntax/builtin.md`                                                                                                    |
+| `@get/@set` 路径 primitive                                  | `docs/spec_rules.md` 第 11 章       | `docs/syntax/expression.md`, `docs/syntax/builtin.md`                                                                       |
+| 控制流、`defer`、loop                                       | `docs/spec_rules.md` 第 12 章       | `docs/syntax/control.md`, `docs/syntax/loop.md`                                                                             |
+| 编译期、入口、运行时边界                                    | `docs/spec_rules.md` 第 13 章       | `docs/syntax/entry-test.md`, `docs/memory.md`, `docs/design/2026-08-11-gc-first-memory-decision.md`                         |
+| 标准库边界                                                  | `docs/spec_rules.md` 第 14 章       | `lib/*.do`, `docs/roadmap_status.md`                                                                                        |
+| 测试声明模型                                                | `docs/spec_rules.md` 第 15 章       | `docs/syntax/entry-test.md`, `src/build/test/README.md`                                                                     |
+| PEG 主文法说明                                              | `docs/spec_rules.md` 第 16 章       | `docs/grammar.peg`                                                                                                          |
+| 诊断与测试约定                                              | `docs/spec_rules.md` 第 17 章       | `src/build/test/README.md`                                                                                                  |
+| 非目标                                                      | `docs/spec_rules.md` 第 18 章       | `docs/roadmap_status.md`                                                                                                    |
 
 ## 3. v1 核心边界摘要
 

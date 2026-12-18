@@ -97,6 +97,7 @@ start() {
 ```
 
 规则:
+
 - 形式 `TypeName = Case (| Case)*`, 其中 `Case = Ident | Ident(TypeExpr)`
 - 与 `Name error = …` (error enum) 和 `Name i32 = Red(0) | …` (value enum) 区分
 - 不允许混用 `Red(0)` 常量括号与 `Text([u8])` 类型括号

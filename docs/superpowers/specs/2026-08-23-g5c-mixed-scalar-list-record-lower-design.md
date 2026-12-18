@@ -53,12 +53,12 @@ measured. It does not add syntax or change the public ownership model.
 
 The WIT record uses the following measured root layout:
 
-| Field | Offset | Size | Alignment |
-| --- | ---: | ---: | ---: |
-| `code` | 0 | 4 | 4 |
-| `label.ptr` / `label.len` | 4 / 8 | 8 | 4 |
-| `payload.ptr` / `payload.len` | 12 / 16 | 8 | 4 |
-| record total | 0 | 20 | 4 |
+| Field                         |  Offset | Size | Alignment |
+| ----------------------------- | ------: | ---: | --------: |
+| `code`                        |       0 |    4 |         4 |
+| `label.ptr` / `label.len`     |   4 / 8 |    8 |         4 |
+| `payload.ptr` / `payload.len` | 12 / 16 |    8 |         4 |
+| record total                  |       0 |   20 |         4 |
 
 The text child has pointer offset `0`, length offset `4`, byte size `8`,
 alignment `4`, and `cabi_realloc` allocation/free actions.

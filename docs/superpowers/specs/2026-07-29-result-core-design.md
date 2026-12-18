@@ -50,11 +50,11 @@ branches.
 
 Examples:
 
-| WIT | do |
-| --- | --- |
-| `result<list<u8>, error-code>` | `[u8] | FileError` |
+| WIT                              | do    |
+| -------------------------------- | ----- |
+| `result<list<u8>, error-code>`   | `[u8] | FileError` |
 | `result<descriptor, error-code>` | `File | FileError` |
-| `result<_, error-code>` | `nil | FileError` |
+| `result<_, error-code>`          | `nil  | FileError` |
 
 Host imports should use `T | E` when the two source payload types differ. The
 compiler verifies both arms against the pinned WIT result shape instead of

@@ -4,7 +4,6 @@ set -euo pipefail
 repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 cd "$repo_root"
 toolchain_bin=${DO_TOOLCHAIN_BIN:-$repo_root/bin/do-toolchain}
-export DO_TOOLCHAIN_LOCK="${DO_TOOLCHAIN_LOCK:-$repo_root/toolchain/toolchain.lock.json}"
 do_bin=${DO_BIN:-$repo_root/bin/do}
 zig_bin=${ZIG_BIN:-zig}
 cargo_bin=${CARGO_BIN:-cargo}

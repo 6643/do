@@ -3,7 +3,6 @@ set -euo pipefail
 
 repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 toolchain_bin="$repo_root/bin/do-toolchain"
-export DO_TOOLCHAIN_LOCK="$repo_root/toolchain/toolchain.lock.json"
 wit_file="$repo_root/examples/p3-runtime/wit/cli-stream-stdout.wit"
 registry="$repo_root/src/build/p3_async_registry.json"
 expected_hash="03ff93468efa2d4d3e58e441b924e3ee984d4d8b8080ca45646c92a14609acc4"

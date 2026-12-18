@@ -23,11 +23,13 @@
 ### Task 1: Freeze the baseline and write RED admission tests
 
 **Files:**
+
 - Read: `src/build/codegen_pipeline.zig`
 - Read: `docs/superpowers/specs/2026-08-25-g5c-scalar-control-flow-design.md`
 - Test: `src/build/codegen_pipeline.zig`
 
 **Interfaces:**
+
 - Consumes: `emit_default_wat_for_source`, `try_emit_default_gc_sync`, and the existing scalar-leaf tests.
 - Produces: failing tests that prove the desired control-flow slice is currently not admitted, without changing existing negative expectations.
 
@@ -105,10 +107,12 @@ continue to pass; a parser or syntax failure is not an acceptable RED result.
 ### Task 2: Implement the scalar-control-flow admission predicate
 
 **Files:**
+
 - Modify: `src/build/codegen_pipeline.zig` near `gc_sync_scalar_leaf_header`, `gc_sync_scalar_leaf_body`, and `try_emit_default_gc_sync`
 - Test: `src/build/codegen_pipeline.zig`
 
 **Interfaces:**
+
 - Consumes: token helpers `find_stmt_end`, `find_top_level_block_open`, `find_matching_in_range`, scalar header validation, and the existing `BodyEmitter` behavior.
 - Produces: `gc_sync_scalar_control_flow_expr(tokens, start_idx, end_idx) bool`, `gc_sync_scalar_control_flow_body(tokens, start_idx, end_idx) bool`, `tokens_have_gc_sync_scalar_control_flow_candidate(tokens) bool`, and a route-specific candidate flag used by `try_emit_default_gc_sync`.
 
@@ -166,12 +170,14 @@ pass; WAT contains no `__arc_` marker for the positive cases.
 ### Task 3: Lock negative routing and add the real fixture gate
 
 **Files:**
+
 - Create: `examples/gc-p3-runtime/scalar-control-flow.do`
 - Create: `examples/gc-p3-runtime/test_do_gc_scalar_control_flow.sh`
 - Modify: `src/build/test/check_gc_default_build_gate.sh`
 - Test: existing scalar negative tests in `src/build/codegen_pipeline.zig` and `src/build/test/compile_err/16_imported_func_missing_helper_no_global_fallback.do`
 
 **Interfaces:**
+
 - Consumes: the new admission predicate and default `do build` route.
 - Produces: one reproducible positive fixture and a no-ARC/wasm-tools gate; existing loop, `defer`, recursion, host/WIT, and imported-module rejection remains locked.
 
@@ -250,11 +256,13 @@ new route.
 ### Task 4: Synchronize documentation without changing migration status
 
 **Files:**
+
 - Modify: `docs/start_here.md`
 - Modify: `docs/roadmap_status.md`
 - Modify: `examples/gc-p3-runtime/README.md`
 
 **Interfaces:**
+
 - Consumes: the verified fixture/gate output from Tasks 2 and 3.
 - Produces: one consistent current-state description of the scalar-control-flow boundary.
 
@@ -288,6 +296,7 @@ rg -n "scalar-control-flow|branch_join|guard_join|complete_rows=15 pending_rows=
 ### Task 5: Run the phase-wide verification and hand off the next slice
 
 **Files:**
+
 - Read/verify: `src/build/test/run_tests.sh`
 - Read/verify: `src/build/test/run_release_smoke.sh`
 - Read/verify: `src/build/test/check_gc_default_build_gate.sh`
@@ -296,6 +305,7 @@ rg -n "scalar-control-flow|branch_join|guard_join|complete_rows=15 pending_rows=
 - Read/verify: `src/build/test/check_gc_migration_inventory.sh`
 
 **Interfaces:**
+
 - Consumes: all code, fixture, gate, and documentation changes above.
 - Produces: a verified handoff with the intentional pending inventory visible.
 

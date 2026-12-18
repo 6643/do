@@ -1,4 +1,3 @@
-
 # G6.2 List-Owned-Record Producer Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (- [ ]) syntax for tracking.
@@ -7,7 +6,7 @@
 
 **Architecture:** Keep the existing GC-first runtime and immutable ProducerContract. Add a distinct manifest shape and a dedicated emitter that accepts only the exact sentinel adapter in the design spec. Extend the internal contract with measured list-backing allocation facts so list release is explicit, while keeping all existing descriptor-specific routes unchanged.
 
-**Tech Stack:** Zig 0.16.0, Do lexer/sema/codegen, current-only wasm-tools and Wasmtime from toolchain/toolchain.lock.json, Rust/Cargo 1.97.1, WIT/Core-WAT Component probes, and the existing Bash regression harness.
+**Tech Stack:** Zig 0.16.0, Do lexer/sema/codegen, current-only wasm-tools and Wasmtime resolved through the adapter, Rust/Cargo 1.97.1, WIT/Core-WAT Component probes, and the existing Bash regression harness.
 
 **Spec:** docs/superpowers/specs/2026-09-10-g6-2-list-owned-record-producer-design.md
 
@@ -51,7 +50,7 @@ mark historical RED steps as rerun.
 
 ## Execution Order
 
-~~~mermaid
+```mermaid
 flowchart TD
     A[RED adapter and contract tests] --> B[Canonical WIT/WAT probe]
     B --> C[Manifest schema and pinned row]
@@ -61,11 +60,12 @@ flowchart TD
     F --> G[Component and Rust/Wasmtime lifecycle parity]
     G --> H[Full regression and documentation]
     H --> I[Push main]
-~~~
+```
 
 ### Task 1: Add RED adapter, boundary fixtures, and contract tests
 
 **Files:**
+
 - Create examples/p3-runtime/g6-2-owned-record-list-producer.do
 - Create src/build/test/check/771_g6_2_list_owned_record_producer_component.do
 - Create src/build/test/compile_ok/771_g6_2_list_owned_record_producer_component.do
@@ -74,6 +74,7 @@ flowchart TD
 - Create src/build/codegen_component_list_owned_record_stream_producer_test.zig
 
 **Interfaces:**
+
 - The positive adapter contains two host bindings, one Ticket resource, one ListEntry { .values [u32] .ticket Ticket }, one ProducerError, the sentinel produce(mode u32) -> Result<nil, ProducerError>, and empty start().
 - Before the manifest row exists, the positive build fails with UnknownP3AsyncHostDescriptor during the existing semantic import gate and emits no WAT. After the exact row is registered, the same adapter reaches component admission and must fail with UnsupportedP3AsyncComponent until the dedicated route is implemented.
 - Each negative changes one fact: missing/reordered/extra field, wrong list type, borrowed/non-resource ticket, wrong marker/source/body, nested payload, wrong stream shape, or extra binding. Before manifest registration each negative observes UnknownP3AsyncHostDescriptor; after registration each must reach UnsupportedP3AsyncComponent and emit no WAT.
@@ -81,7 +82,7 @@ flowchart TD
 
 - [ ] Step 1: Write the exact positive adapter and check fixture.
 
-~~~do
+```do
 make_ticket = @host_func("do:g6-2-owned-record-list-producer/source@0.1.0", "make-ticket", (u32) -> Ticket)
 consume = @host_async_func("do:g6-2-owned-record-list-producer@0.1.0", "consume-via-stream", (StreamWriter<ListEntry>) -> Result<nil, ProducerError>)
 Ticket = @wasi_resource("do:g6-2-owned-record-list-producer/source/ticket", { .id i64 })
@@ -94,7 +95,7 @@ produce(mode u32) -> Result<nil, ProducerError> {
     return Ok()
 }
 start() {}
-~~~
+```
 
 - [ ] Step 2: Add the ten negative fixtures and stable expectations.
 
@@ -102,28 +103,28 @@ start() {}
 
 - [ ] Step 3: Write the RED shell gates.
 
-~~~bash
+```bash
 TMPDIR="$PWD/.tmp/do-tmp" DO_LIB_ROOT="$PWD/lib" \
   ./bin/do build --p3-async-component \
   examples/p3-runtime/g6-2-owned-record-list-producer.do \
   -o "$PWD/.tmp/do-tmp/g6-2-list-before-admission.wat"
-~~~
+```
 
-  The command must fail before creating the output. The positive shell gate must assert that failure and the negative gate must compile all ten fixtures with no WAT output.
+The command must fail before creating the output. The positive shell gate must assert that failure and the negative gate must compile all ten fixtures with no WAT output.
 
 - [ ] Step 4: Run RED and fix only fixture/test mistakes.
 
-~~~bash
+```bash
 (cd src && zig test build/codegen_component_list_owned_record_stream_producer_test.zig)
 bash examples/p3-runtime/test_do_g6_2_list_owned_record_producer.sh
 bash examples/p3-runtime/test_do_g6_2_list_owned_record_producer_negative.sh
-~~~
+```
 
-  Expected result: the Zig test fails because the plan module does not exist, and the adapter gates fail closed with UnknownP3AsyncHostDescriptor until the manifest row is introduced.
+Expected result: the Zig test fails because the plan module does not exist, and the adapter gates fail closed with UnknownP3AsyncHostDescriptor until the manifest row is introduced.
 
 - [ ] Step 5: Commit only RED artifacts.
 
-~~~bash
+```bash
 git diff --check
 git add examples/p3-runtime/g6-2-owned-record-list-producer.do \
   examples/p3-runtime/test_do_g6_2_list_owned_record_producer.sh \
@@ -142,11 +143,12 @@ git add examples/p3-runtime/g6-2-owned-record-list-producer.do \
   src/build/test/compile_err/780_g6_2_list_owned_record_producer_* \
   src/build/test/compile_err/781_g6_2_list_owned_record_producer_*
 git commit -m "Add RED tests for list-owned-record producer"
-~~~
+```
 
 ### Task 2: Add the canonical WIT/Core-WAT probe and Rust ABI runner
 
 **Files:**
+
 - Create examples/p3-runtime/wit/g6-2-owned-record-list-producer.wit
 - Create examples/p3-runtime/g6-2-owned-record-list-producer-canonical.wat
 - Create examples/p3-runtime/test_g6_2_list_owned_record_producer_abi.sh
@@ -154,6 +156,7 @@ git commit -m "Add RED tests for list-owned-record producer"
 - Modify examples/p3-runtime/rust-host-runner/Cargo.toml
 
 **Interfaces:**
+
 - WIT is the exact text in the spec and ends with one final newline.
 - Canonical WAT contains markers [producer-record-byte-size] 12, [producer-record-alignment] 4, [producer-record-values-pointer-offset] 0, [producer-record-values-length-offset] 4, [producer-record-ticket-offset] 8, [producer-list-stride] 4, [producer-list-capacity] 3, [producer-record-transfer], [producer-list-release-exactly-once], and [producer-resource-drop-exactly-once].
 - The Rust runner derives ListEntry { values: Vec<u32>, ticket: Resource<Ticket> }, uses a fresh Store per mode, observes ordered (values, seed) payloads, and asserts an empty ResourceTable after every terminal path.
@@ -172,11 +175,11 @@ git commit -m "Add RED tests for list-owned-record producer"
 
 - [ ] Step 4: Write and run the current-toolchain ABI gate.
 
-~~~bash
+```bash
 TMPDIR="$PWD/.tmp/do-tmp" bash examples/p3-runtime/test_g6_2_list_owned_record_producer_abi.sh
-~~~
+```
 
-  The gate runs bin/do-toolchain probe, sha256sum for WIT, current parse-core, embed-component --features component-async, new-component, and validate-component. It then runs all ten Rust modes. Any layout mismatch, Component rejection, GC reference, duplicate cleanup, or non-empty table stops promotion.
+The gate runs bin/do-toolchain probe, sha256sum for WIT, current parse-core, embed-component --features component-async, new-component, and validate-component. It then runs all ten Rust modes. Any layout mismatch, Component rejection, GC reference, duplicate cleanup, or non-empty table stops promotion.
 
 - [ ] Step 5: Record the measured hash and commit the probe only.
 
@@ -185,11 +188,13 @@ TMPDIR="$PWD/.tmp/do-tmp" bash examples/p3-runtime/test_g6_2_list_owned_record_p
 ### Task 3: Add the manifest schema and exact pinned descriptor
 
 **Files:**
+
 - Modify src/build/p3_async_manifest.zig
 - Modify src/build/p3_async_registry.json
 - Modify src/build/codegen_component_list_owned_record_stream_producer_test.zig
 
 **Interfaces:**
+
 - Add LoweringShape.record_resource_list_owned_record_stream_producer carrying ListOwnedRecordStreamProducerShape.
 - Add RecordListLayout { pointer_offset: u32, length_offset: u32, element_stride: u32, max_items: u32 } and parse it from JSON key record_list_layout.
 - The exact validator accepts only the package, world, effect, WIT hash, stream<list-entry>, record layout 12/4 with values:i32@0 and ticket:i32@8 plus list offsets/length at 0/4, capacity 3, source (i32)->(i32), resource drop [resource-drop]ticket, and the existing stream operation imports.
@@ -209,31 +214,33 @@ TMPDIR="$PWD/.tmp/do-tmp" bash examples/p3-runtime/test_g6_2_list_owned_record_p
 
 - [ ] Step 4: Run focused manifest tests.
 
-~~~bash
+```bash
 (cd src && zig test build/p3_async_manifest.zig --test-filter 'list-owned-record producer')
-~~~
+```
 
-  Expected: the new exact row is selected, the old list-resource row is still selected by its own locator/effect, and every drift mutation returns no shape.
+Expected: the new exact row is selected, the old list-resource row is still selected by its own locator/effect, and every drift mutation returns no shape.
 
 - [ ] Step 5: Commit the manifest row and parser.
 
-~~~bash
+```bash
 git diff --check
 git add src/build/p3_async_manifest.zig src/build/p3_async_registry.json \
   src/build/codegen_component_list_owned_record_stream_producer_test.zig
 git commit -m "Register list-owned-record producer shape"
-~~~
+```
 
 ### Task 4: Extend the immutable producer contract with list allocation facts
 
 **Files:**
+
 - Modify src/build/codegen_component_producer_contract.zig
 - Modify src/build/codegen_component_list_owned_record_stream_producer_test.zig
 
 **Interfaces:**
+
 - Add ListAllocation:
 
-~~~zig
+```zig
 pub const ListAllocation = struct {
     path: []const []const u8,
     element_core_type: []const u8,
@@ -243,7 +250,7 @@ pub const ListAllocation = struct {
     max_items: u32,
     release_import: []const u8,
 };
-~~~
+```
 
 - Add list_allocations: []const ListAllocation = &.{} to ProducerContract.
 - validate_contract must reject an empty path/type/import, pointer/length collision, zero stride/capacity, duplicate allocation paths, or an allocation path that is also an ownership leaf. Offset 0 is valid for a pointer field.
@@ -255,11 +262,11 @@ pub const ListAllocation = struct {
 
 - [ ] Step 2: Run the focused test to establish the missing contract behavior.
 
-~~~bash
+```bash
 (cd src && zig test build/codegen_component_list_owned_record_stream_producer_test.zig)
-~~~
+```
 
-  Expected: failure because ListAllocation and the new conversion branch do not yet exist.
+Expected: failure because ListAllocation and the new conversion branch do not yet exist.
 
 - [ ] Step 3: Implement the minimal list allocation model and validator.
 
@@ -267,29 +274,31 @@ pub const ListAllocation = struct {
 
 - [ ] Step 4: Run contract and existing producer tests.
 
-~~~bash
+```bash
 (cd src && zig test build/codegen_component_producer_contract.zig)
 (cd src && zig test build/codegen_component_list_owned_record_stream_producer_test.zig)
-~~~
+```
 
 - [ ] Step 5: Commit the contract extension.
 
-~~~bash
+```bash
 git diff --check
 git add src/build/codegen_component_producer_contract.zig \
   src/build/codegen_component_list_owned_record_stream_producer_test.zig
 git commit -m "Model list allocation in producer contract"
-~~~
+```
 
 ### Task 5: Implement the exact plan, WAT template, and target dispatch
 
 **Files:**
+
 - Create src/build/codegen_component_list_owned_record_stream_producer.zig
 - Create src/build/list_owned_record_stream_producer_template.wat
 - Modify src/build/codegen_component_async.zig
 - Modify src/build/codegen_component_list_owned_record_stream_producer_test.zig
 
 **Interfaces:**
+
 - Define ListOwnedRecordStreamProducerPlan with descriptor, binding names, type names, measured RecordLayout, RecordListLayout, ProducerCanonical, and normalized ProducerContract.
 - ListOwnedRecordStreamProducerPlan.analyze(tokens, registry) !ListOwnedRecordStreamProducerPlan accepts only the exact adapter topology and exact new descriptor.
 - emit_component_wat(allocator, plan) ![]u8 returns the embedded template only after validating the contract, layout, list allocation, and absence of __arc_.
@@ -302,11 +311,11 @@ git commit -m "Model list allocation in producer contract"
 
 - [ ] Step 2: Run RED focused tests.
 
-~~~bash
+```bash
 (cd src && zig test build/codegen_component_list_owned_record_stream_producer_test.zig)
-~~~
+```
 
-  Expected: failure because the plan/emitter module and target case are absent.
+Expected: failure because the plan/emitter module and target case are absent.
 
 - [ ] Step 3: Implement the exact analyzer and normalized plan.
 
@@ -318,7 +327,7 @@ git commit -m "Model list allocation in producer contract"
 
 - [ ] Step 5: Wire target selection and run focused generation tests.
 
-~~~bash
+```bash
 (cd src && zig build test)
 TMPDIR="$PWD/.tmp/do-tmp" DO_LIB_ROOT="$PWD/lib" ./bin/do build \
   --p3-async-component \
@@ -327,9 +336,9 @@ TMPDIR="$PWD/.tmp/do-tmp" DO_LIB_ROOT="$PWD/lib" ./bin/do build \
   -o "$PWD/.tmp/do-tmp/g6-2-list-generated.wat"
 cmp "$PWD/.tmp/do-tmp/g6-2-list-generated.wit" \
   examples/p3-runtime/wit/g6-2-owned-record-list-producer.wit
-~~~
+```
 
-  Expected: focused tests pass, generated WIT is byte-identical, WAT markers match the canonical template, and generated WAT has no __arc_.
+Expected: focused tests pass, generated WIT is byte-identical, WAT markers match the canonical template, and generated WAT has no __arc_.
 
 - [ ] Step 6: Register the focused test in the full test root.
 
@@ -337,7 +346,7 @@ cmp "$PWD/.tmp/do-tmp/g6-2-list-generated.wit" \
 
 - [ ] Step 7: Commit the adapter and dispatch.
 
-~~~bash
+```bash
 git diff --check
 git add src/build/codegen_component_list_owned_record_stream_producer.zig \
   src/build/list_owned_record_stream_producer_template.wat \
@@ -345,17 +354,19 @@ git add src/build/codegen_component_list_owned_record_stream_producer.zig \
   src/build/codegen_component_list_owned_record_stream_producer_test.zig \
   src/main.zig
 git commit -m "Implement list-owned-record producer lowering"
-~~~
+```
 
 ### Task 6: Close positive and negative compiler admission gates
 
 **Files:**
+
 - Modify examples/p3-runtime/test_do_g6_2_list_owned_record_producer.sh
 - Modify examples/p3-runtime/test_do_g6_2_list_owned_record_producer_negative.sh
 - Modify src/build/test/compile_ok/771_g6_2_list_owned_record_producer_component.expect
 - Modify src/build/test/compile_err/772 through 781 expectations only if actual stable diagnostics differ
 
 **Interfaces:**
+
 - Positive compile output contains the new sink module, all record/list markers, [producer-record-transfer], [producer-list-release-exactly-once], and [producer-resource-drop-exactly-once].
 - Negative inputs fail before WAT with UnsupportedP3AsyncComponent; no old producer route matches them.
 - Generated WIT hash equals the Task 2 measured hash.
@@ -366,17 +377,17 @@ git commit -m "Implement list-owned-record producer lowering"
 
 - [ ] Step 2: Run the positive gate.
 
-~~~bash
+```bash
 TMPDIR="$PWD/.tmp/do-tmp" bash examples/p3-runtime/test_do_g6_2_list_owned_record_producer.sh
-~~~
+```
 
 - [ ] Step 3: Run every negative fixture through the harness.
 
-~~~bash
+```bash
 ./src/build/test/run_tests.sh
-~~~
+```
 
-  The ten new negatives must pass while all prior fixtures retain their existing diagnostics and output counts.
+The ten new negatives must pass while all prior fixtures retain their existing diagnostics and output counts.
 
 - [ ] Step 4: Run current Component validation on generated output.
 
@@ -384,7 +395,7 @@ TMPDIR="$PWD/.tmp/do-tmp" bash examples/p3-runtime/test_do_g6_2_list_owned_recor
 
 - [ ] Step 5: Commit compiler admission tests.
 
-~~~bash
+```bash
 git diff --check
 git add examples/p3-runtime/test_do_g6_2_list_owned_record_producer.sh \
   examples/p3-runtime/test_do_g6_2_list_owned_record_producer_negative.sh \
@@ -400,16 +411,18 @@ git add examples/p3-runtime/test_do_g6_2_list_owned_record_producer.sh \
   src/build/test/compile_err/780_g6_2_list_owned_record_producer_* \
   src/build/test/compile_err/781_g6_2_list_owned_record_producer_*
 git commit -m "Gate list-owned-record producer admission"
-~~~
+```
 
 ### Task 7: Prove generated/canonical Component and Rust/Wasmtime lifecycle equivalence
 
 **Files:**
+
 - Modify examples/p3-runtime/rust-host-runner/src/bin/g6_2_list_owned_record_producer.rs only for shared assertions
 - Modify examples/p3-runtime/test_rust_g6_2_list_owned_record_producer.sh
 - Modify examples/p3-runtime/test_g6_2_list_owned_record_producer_equivalence.sh
 
 **Interfaces:**
+
 - The lifecycle script runs the generated component through all ten modes and checks ordered values/seeds, exactly-once ticket cleanup, list-release marker, pending/cancel behavior, and table-empty=true.
 - The equivalence script assembles canonical and generated Components with the current toolchain, runs the same Rust binary against both, and compares each mode's complete output byte-for-byte.
 
@@ -419,49 +432,51 @@ git commit -m "Gate list-owned-record producer admission"
 
 - [ ] Step 2: Run generated Rust/Wasmtime lifecycle.
 
-~~~bash
+```bash
 TMPDIR="$PWD/.tmp/do-tmp" bash examples/p3-runtime/test_rust_g6_2_list_owned_record_producer.sh
-~~~
+```
 
 - [ ] Step 3: Run canonical/generated parity.
 
-~~~bash
+```bash
 TMPDIR="$PWD/.tmp/do-tmp" bash examples/p3-runtime/test_g6_2_list_owned_record_producer_equivalence.sh
-~~~
+```
 
-  Expected: ten mode outputs are identical; canonical and generated WIT are byte-identical; generated WAT has no ARC symbols; Component validation is green; every ResourceTable is empty.
+Expected: ten mode outputs are identical; canonical and generated WIT are byte-identical; generated WAT has no ARC symbols; Component validation is green; every ResourceTable is empty.
 
 - [ ] Step 4: Commit lifecycle and parity gates.
 
-~~~bash
+```bash
 git diff --check
 git add examples/p3-runtime/rust-host-runner/src/bin/g6_2_list_owned_record_producer.rs \
   examples/p3-runtime/test_rust_g6_2_list_owned_record_producer.sh \
   examples/p3-runtime/test_g6_2_list_owned_record_producer_equivalence.sh
 git commit -m "Verify list-owned-record lifecycle parity"
-~~~
+```
 
 ### Task 8: Run the full gate, update status, and push main
 
 **Files:**
+
 - Modify only after green verification: docs/roadmap_status.md, docs/pending_blocked.md, docs/start_here.md, README.md, CHANGELOG.md
 
 **Interfaces:**
+
 - Documentation records the exact descriptor, measured WIT hash, record/list layout, mode matrix, cleanup counts, current toolchain, and unchanged non-goals.
 - GC inventory remains complete_rows=15 pending_rows=15 with expected exit code 1; this private Component route does not close an ARC/GC inventory row.
 
 - [ ] Step 1: Run focused and full verification.
 
-~~~bash
+```bash
 TMPDIR="$PWD/.tmp/do-tmp" ./src/build/test/run_tests.sh
 (cd src && zig test main.zig)
 TMPDIR="$PWD/.tmp/do-tmp" bash examples/p3-runtime/test_g6_2_list_owned_record_producer_abi.sh
 TMPDIR="$PWD/.tmp/do-tmp" bash examples/p3-runtime/test_do_g6_2_list_owned_record_producer_negative.sh
 TMPDIR="$PWD/.tmp/do-tmp" bash examples/p3-runtime/test_rust_g6_2_list_owned_record_producer.sh
 TMPDIR="$PWD/.tmp/do-tmp" bash examples/p3-runtime/test_g6_2_list_owned_record_producer_equivalence.sh
-~~~
+```
 
-  Expected baseline remains 14/14 steps; 53/53 tests, zig test main.zig retains the pre-task count plus only the new focused unit tests, and the inventory command retains its deliberate exit 1.
+Expected baseline remains 14/14 steps; 53/53 tests, zig test main.zig retains the pre-task count plus only the new focused unit tests, and the inventory command retains its deliberate exit 1.
 
 - [ ] Step 2: Update status documents from actual output.
 
@@ -469,28 +484,28 @@ TMPDIR="$PWD/.tmp/do-tmp" bash examples/p3-runtime/test_g6_2_list_owned_record_p
 
 - [ ] Step 3: Run documentation and repository checks.
 
-~~~bash
+```bash
 git diff --check
 rg -n "TODO|TBD|implement later|Similar to Task" docs/superpowers/specs/2026-09-10-g6-2-list-owned-record-producer-design.md docs/superpowers/plans/2026-09-10-g6-2-list-owned-record-producer.md
 git status --short --branch
-~~~
+```
 
 - [ ] Step 4: Commit the verified status update.
 
-~~~bash
+```bash
 git add docs/roadmap_status.md docs/pending_blocked.md docs/start_here.md README.md CHANGELOG.md
 git commit -m "Close list-owned-record producer evidence"
-~~~
+```
 
 - [ ] Step 5: Push all task commits to main and verify remote parity.
 
-~~~bash
+```bash
 git push origin main
 git status --short --branch
 git log -1 --oneline
-~~~
+```
 
-  Delivery requires a clean worktree and main...origin/main with no ahead/behind difference. If any gate fails, retain the failure evidence, leave the route private/pending, and do not push a false completion claim.
+Delivery requires a clean worktree and main...origin/main with no ahead/behind difference. If any gate fails, retain the failure evidence, leave the route private/pending, and do not push a false completion claim.
 
 ## Plan Self-Review
 

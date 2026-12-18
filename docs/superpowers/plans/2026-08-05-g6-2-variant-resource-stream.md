@@ -20,6 +20,7 @@
 ### Task 1: Add the Red Source and Compiler Boundary Fixtures
 
 **Files:**
+
 - Create: `examples/p3-runtime/variant-resource-stream.do`
 - Create: `examples/p3-runtime/test_do_variant_resource_stream_lowering.sh`
 - Create: `src/build/test/compile_ok/414_variant_resource_stream_component.do`
@@ -27,6 +28,7 @@
 - Create: `src/build/test/compile_err/414_variant_resource_stream_unknown_descriptor.expect`
 
 **Interfaces:**
+
 - Consumes: existing `variant-resource-stream-canonical.wit` and `variant_resource_stream_abi.rs`.
 - Produces: a source form that must be rejected before registry admission and a stable positive fixture for the new target.
 
@@ -67,11 +69,13 @@ Expected before implementation: source validation recognizes the private signatu
 ### Task 2: Extend the Manifest with a Measured Variant Shape
 
 **Files:**
+
 - Modify: `src/build/p3_async_registry.json`
 - Modify: `src/build/p3_async_manifest.zig`
 - Test: `src/build/p3_async_manifest.zig`
 
 **Interfaces:**
+
 - Consumes: the exact imports and markers from `examples/p3-runtime/variant-resource-stream-canonical.wat`.
 - Produces: `lowering_shape(descriptor) == .variant_resource_stream_reader` with explicit event layout and cleanup imports.
 
@@ -93,12 +97,12 @@ Use this registry identity and result shape:
     "completion": "result-area",
     "stream": {
       "element": "event",
-      "read": {"core_params": ["i32", "i32", "i32"], "core_results": ["i32"]},
-      "drop_readable": {"core_params": ["i32"], "core_results": []}
+      "read": { "core_params": ["i32", "i32", "i32"], "core_results": ["i32"] },
+      "drop_readable": { "core_params": ["i32"], "core_results": [] }
     },
     "future": {
-      "read": {"core_params": ["i32", "i32"], "core_results": ["i32"]},
-      "drop_readable": {"core_params": ["i32"], "core_results": []}
+      "read": { "core_params": ["i32", "i32"], "core_results": ["i32"] },
+      "drop_readable": { "core_params": ["i32"], "core_results": [] }
     },
     "event_layout": {
       "tag_offset": 0,
@@ -106,9 +110,9 @@ Use this registry identity and result shape:
       "byte_size": 8,
       "alignment": 4,
       "variants": [
-        {"name": "ticket", "tag": 0, "payload": "own<ticket>"},
-        {"name": "idle", "tag": 1, "payload": null},
-        {"name": "failed", "tag": 2, "payload": "error-code"}
+        { "name": "ticket", "tag": 0, "payload": "own<ticket>" },
+        { "name": "idle", "tag": 1, "payload": null },
+        { "name": "failed", "tag": 2, "payload": "error-code" }
       ]
     }
   }
@@ -134,6 +138,7 @@ Expected: all manifest tests pass and drifted descriptors return the existing in
 ### Task 3: Add Sema Admission and Target Dispatch
 
 **Files:**
+
 - Modify: `src/build/sema_imports.zig`
 - Modify: `src/build/codegen_component_async.zig`
 - Create/modify: `src/build/test/check/414_variant_resource_stream_component.do`
@@ -141,6 +146,7 @@ Expected: all manifest tests pass and drifted descriptors return the existing in
 - Test: `src/build/test/check/415_variant_resource_stream_unknown.expect`
 
 **Interfaces:**
+
 - Consumes: `.variant_resource_stream_reader` from Task 2.
 - Produces: only the exact `@host_func` signature admits the target; unknown locator, wrong union element, wrong completion type, or wrong ownership shape remains rejected.
 
@@ -164,11 +170,13 @@ Expected: the positive fixture selects `Target.variant_resource_stream`; the unk
 ### Task 4: Implement the Descriptor-Specific Emitter
 
 **Files:**
+
 - Create: `src/build/codegen_component_variant_resource_stream.zig`
 - Modify: `src/build/codegen_component_async.zig`
 - Test: `src/build/codegen_component_variant_resource_stream.zig`
 
 **Interfaces:**
+
 - Consumes: `VariantResourceStreamShape`, parsed source tokens, and the canonical WAT behavior.
 - Produces: `emit_component_wat` and `emit_component_wit` with the private package/world and measured event layout.
 
@@ -202,12 +210,14 @@ cd src && zig test build/codegen_component_variant_resource_stream.zig
 ### Task 5: Green Do/Component/Rust Gate
 
 **Files:**
+
 - Modify: `examples/p3-runtime/test_do_variant_resource_stream_lowering.sh`
 - Modify: `examples/p3-runtime/rust-host-runner/Cargo.toml` only if a new binary name is required
 - Preserve: `examples/p3-runtime/test_variant_resource_stream_abi.sh`
 - Test: generated Component and Rust/Wasmtime matrix
 
 **Interfaces:**
+
 - Consumes: Task 4 generated WAT/WIT and Task 2 manifest.
 - Produces: compiler-generated Component evidence equivalent to the canonical probe.
 

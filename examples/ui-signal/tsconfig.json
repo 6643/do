@@ -1,12 +1,12 @@
 {
-    "compilerOptions": {
-        "lib": ["ES2022", "DOM"],
-        "module": "NodeNext",
-        "moduleResolution": "NodeNext",
-        "noEmit": true,
-        "skipLibCheck": true,
-        "strict": true,
-        "target": "ES2022"
-    },
-    "include": ["runtime.ts", "host-runtime.ts", "counter-do.ts", "deep-do.ts", "demo.ts"]
+  "compilerOptions": {
+    "lib": ["ES2022", "DOM"],
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "noEmit": true,
+    "skipLibCheck": true,
+    "strict": true,
+    "target": "ES2022"
+  },
+  "include": ["runtime.ts", "host-runtime.ts", "counter-do.ts", "deep-do.ts", "demo.ts"]
 }

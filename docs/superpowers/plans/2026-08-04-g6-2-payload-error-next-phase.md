@@ -32,6 +32,7 @@ boundary and is tracked as a separate follow-up.
 ### Task 1: Reproduce and freeze the ABI gate
 
 **Files:**
+
 - Verify: `examples/p3-runtime/test_http_payload_error_abi.sh`
 - Verify: `examples/p3-runtime/http-payload-error-canonical.wat`
 - Verify: `examples/p3-runtime/http-payload-error-host-lowered.wat`
@@ -48,12 +49,14 @@ boundary and is tracked as a separate follow-up.
 ### Task 2: Add descriptor-first nested payload metadata
 
 **Files:**
+
 - Modify: `src/build/p3_async_manifest.zig`
 - Test: `src/build/p3_async_manifest.zig`
 - Modify: `src/build/codegen_component_async_plan.zig`
 - Test: `src/build/codegen_component_async_plan.zig`
 
 **Interfaces:**
+
 - Consumes: the exact canonical discriminants, offsets, byte sizes, and completion words from Task 1.
 - Produces: a validated `ErrorVariantPayload` attached to the HTTP send descriptor and carried by the async plan.
 
@@ -70,6 +73,7 @@ boundary and is tracked as a separate follow-up.
 ### Task 3: Admit `internal-error(option<string>)`
 
 **Files:**
+
 - Modify: `src/build/codegen_component_wasi_http.zig`
 - Test: `src/build/codegen_component_wasi_http.zig`
 - Create or modify: `examples/p3-runtime/test_do_http_payload_error_lowering.sh`
@@ -77,6 +81,7 @@ boundary and is tracked as a separate follow-up.
 - Modify: `examples/p3-runtime/rust-host-runner/src/bin/http_payload_error_abi.rs`
 
 **Interfaces:**
+
 - Consumes: the descriptor and plan metadata from Task 2.
 - Produces: compiler-generated canonical task-return words preserving both `None` and `Some("x")`.
 
@@ -93,6 +98,7 @@ boundary and is tracked as a separate follow-up.
 ### Task 4: Admit `DNS-error(DNS-error-payload)`
 
 **Files:**
+
 - Modify: `src/build/p3_async_manifest.zig`
 - Modify: `src/build/codegen_component_async_plan.zig`
 - Modify: `src/build/codegen_component_wasi_http.zig`
@@ -102,6 +108,7 @@ boundary and is tracked as a separate follow-up.
 - Use: `examples/p3-runtime/test_http_payload_error_abi.sh` (combined Rust/Wasmtime matrix)
 
 **Interfaces:**
+
 - Consumes: the optional-string lowering and exact DNS record layout from Tasks 2-3.
 - Produces: exact `rcode` and `info-code` payload lowering, with all other payload tags still rejected.
 
@@ -116,6 +123,7 @@ boundary and is tracked as a separate follow-up.
 ### Task 5: Release gate and evidence synchronization
 
 **Files:**
+
 - Modify only after green verification: `docs/host_abi_blockers.md`
 - Modify only after green verification: `docs/roadmap_status.md`
 - Modify only after green verification: `docs/start_here.md`

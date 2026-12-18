@@ -161,15 +161,15 @@ stateDiagram-v2
 
 The states mean:
 
-| State | Meaning | Allowed effect |
-| --- | --- | --- |
-| `Init` | Frame and ownership slots have been initialized | acquire or call |
-| `Calling` | Host operation or producer callback is being started | complete, become pending, or fail |
-| `Pending` | A future, stream, subtask, or waitable remains live | poll, cancel, or drop |
-| `Ready` | A result or completion is available | decode and commit, or fail validation |
-| `Error` | The operation ended with a typed or mapped error | release owned values and terminate |
+| State       | Meaning                                                          | Allowed effect                             |
+| ----------- | ---------------------------------------------------------------- | ------------------------------------------ |
+| `Init`      | Frame and ownership slots have been initialized                  | acquire or call                            |
+| `Calling`   | Host operation or producer callback is being started             | complete, become pending, or fail          |
+| `Pending`   | A future, stream, subtask, or waitable remains live              | poll, cancel, or drop                      |
+| `Ready`     | A result or completion is available                              | decode and commit, or fail validation      |
+| `Error`     | The operation ended with a typed or mapped error                 | release owned values and terminate         |
 | `Cancelled` | Cancellation was requested and acknowledged by the private route | release live component state and terminate |
-| `Dropped` | All cleanup actions for this frame are complete | no further use |
+| `Dropped`   | All cleanup actions for this frame are complete                  | no further use                             |
 
 `Dropped` is a lifecycle terminal state, not a statement that an arbitrary host
 side effect was undone. Unknown nonzero status values fail closed before they can
@@ -382,15 +382,15 @@ contract change.
 
 Every new shape must provide all of the following before admission:
 
-| Layer | Required evidence |
-| --- | --- |
-| Source | positive fixture and source matcher/registry contract |
-| Sema | invalid transfer, reuse, branch/loop, and missing-fact diagnostics |
-| Core ABI | parameter/result layout, offsets, alignment, and bounds |
-| Component | pinned WIT hash, embed/new/validate result, canonical parity |
-| Runtime | ready, pending, error, cancel, early drop, and repeat |
-| Cleanup | exact resource/future/stream/subtask drops and empty table where applicable |
-| Docs | status, boundary, tool versions, and known limits |
+| Layer     | Required evidence                                                           |
+| --------- | --------------------------------------------------------------------------- |
+| Source    | positive fixture and source matcher/registry contract                       |
+| Sema      | invalid transfer, reuse, branch/loop, and missing-fact diagnostics          |
+| Core ABI  | parameter/result layout, offsets, alignment, and bounds                     |
+| Component | pinned WIT hash, embed/new/validate result, canonical parity                |
+| Runtime   | ready, pending, error, cancel, early drop, and repeat                       |
+| Cleanup   | exact resource/future/stream/subtask drops and empty table where applicable |
+| Docs      | status, boundary, tool versions, and known limits                           |
 
 If a layer cannot observe a fact, the phase records it as unknown and does not
 promote the shape. A host-side synthetic payload test may prove ABI decoding, but
@@ -420,4 +420,3 @@ must retain its original date and counts.
 The next plan will link each implementation task to this document and list the
 exact source, test, and documentation files it changes. No implementation begins
 until this design is approved.
-

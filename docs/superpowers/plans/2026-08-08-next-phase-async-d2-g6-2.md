@@ -21,19 +21,20 @@
 
 ## Plan Map
 
-| Order | Track | Deliverable | Gate |
-| --- | --- | --- | --- |
-| 1 | Baseline | Reproducible green starting point and synchronized stop conditions | Full Zig/Do/Wasm/release checks |
-| 2 | A: async-call | One `u32` guest argument carried by a root-owned helper frame | Pinned Component plus ready/pending/cancel runtime matrix |
-| 3 | B: D2 filesystem | Private `descriptor.get-flags` method slice, if canonical ABI is accepted | ABI, compiler, and local Wasmtime cleanup gates |
-| 4 | C: G6.2 boundary | Re-run borrow/producer capability evidence and select the next shape only by a new design | No-go or a separately authorized positive design |
-| 5 | Closeout | Status/docs/regression handoff | All selected gates green, or exact no-go recorded |
+| Order | Track            | Deliverable                                                                               | Gate                                                      |
+| ----- | ---------------- | ----------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| 1     | Baseline         | Reproducible green starting point and synchronized stop conditions                        | Full Zig/Do/Wasm/release checks                           |
+| 2     | A: async-call    | One `u32` guest argument carried by a root-owned helper frame                             | Pinned Component plus ready/pending/cancel runtime matrix |
+| 3     | B: D2 filesystem | Private `descriptor.get-flags` method slice, if canonical ABI is accepted                 | ABI, compiler, and local Wasmtime cleanup gates           |
+| 4     | C: G6.2 boundary | Re-run borrow/producer capability evidence and select the next shape only by a new design | No-go or a separately authorized positive design          |
+| 5     | Closeout         | Status/docs/regression handoff                                                            | All selected gates green, or exact no-go recorded         |
 
 Track A is the recommended implementation order. Track B may run after Task 1 because it is method-specific and does not depend on public ownership syntax. Track C must not widen codegen merely because A or B passes.
 
 ### Task 1: Freeze the baseline and inventory the remaining boundaries
 
 **Files:**
+
 - Verify: `docs/start_here.md`
 - Verify: `docs/roadmap_status.md`
 - Verify: `docs/pending_blocked.md`
@@ -41,6 +42,7 @@ Track A is the recommended implementation order. Track B may run after Task 1 be
 - Modify: the four files above only after fresh command output
 
 **Interfaces:**
+
 - Consumes the pushed `main` commit `8ad3824` and the current pinned-tool versions.
 - Produces a dated baseline with no stale claim that private D2 or bounded G6.2 slices are generic.
 
@@ -84,6 +86,7 @@ and public ownership syntax remain closed.
 ### Task 2: Probe the next root-owned async-call shape (Track A)
 
 **Files:**
+
 - Create: `docs/superpowers/specs/2026-08-08-async-call-scalar-argument-design.md`
 - Create: `examples/p3-runtime/async-call-scalar-argument-probe.wat`
 - Create: `examples/p3-runtime/test_async_call_scalar_argument_probe.sh`
@@ -91,6 +94,7 @@ and public ownership syntax remain closed.
 - Verify: `examples/p3-runtime/assemble_wasmtime_p3_legacy.sh`
 
 **Interfaces:**
+
 - Reuse the registered package `do:generic-async-call-probe@0.1.0`.
 - Host import: `work: async func()`.
 - Export: `run: async func()`.
@@ -144,6 +148,7 @@ allows Task 3.
 ### Task 3: Implement the bounded scalar-argument async-call adapter (Track A)
 
 **Files:**
+
 - Modify: `src/build/codegen_component_async_call_plan.zig`
 - Modify: `src/build/codegen_component_async_call.zig`
 - Modify: `src/build/codegen_component_async.zig`
@@ -161,6 +166,7 @@ allows Task 3.
 - Create or modify: `examples/p3-runtime/rust-host-runner/src/bin/async_call_scalar_argument.rs`
 
 **Interfaces:**
+
 - Extend `GuestAsyncCallPlan` with one validated scalar argument slot and its
   constant source value; retain the existing root/helper/host descriptor facts.
 - Keep `emit_component_wat` and `emit_component_wit` under the existing
@@ -209,6 +215,7 @@ targets must remain unchanged.
 ### Task 4: Probe one D2 filesystem method without generic lowering (Track B)
 
 **Files:**
+
 - Create: `docs/superpowers/specs/2026-08-08-d2-filesystem-async-get-flags-design.md`
 - Create: `examples/p3-runtime/wit/wasi-filesystem-get-flags.wit`
 - Create: `examples/p3-runtime/wasi-filesystem-get-flags.core.wat`
@@ -219,6 +226,7 @@ targets must remain unchanged.
 - Verify: `src/build/p3_wit/wasi-http-0.3.0-rc-2025-09-16/deps/filesystem/types.wit`
 
 **Interfaces:**
+
 - Pinned member: `wasi:filesystem/types@0.3.0-rc-2025-09-16` /
   `descriptor.get-flags`.
 - Shape: `(descriptor) -> result<descriptor-flags, error-code>`.
@@ -246,6 +254,7 @@ cleanup failure is a no-go; do not add a registry row.
 ### Task 5: Promote `descriptor.get-flags` only if Task 4 is green
 
 **Files:**
+
 - Modify: `src/build/p3_async_manifest.zig`
 - Modify: `src/build/p3_async_registry.json`
 - Modify: `src/build/sema_imports.zig`
@@ -261,6 +270,7 @@ cleanup failure is a no-go; do not add a registry row.
 - Create: `src/build/test/compile_err/474_wasi_filesystem_get_flags_borrowed_payload.expect`
 
 **Interfaces:**
+
 - Add one private descriptor with fixed upstream hash, method, result layout,
   and cleanup metadata. Keep `get-type` and `sync` registry entries unchanged.
 - Add one isolated emitter/dispatcher branch. Ordinary `do build` and every
@@ -298,6 +308,7 @@ future cleanup; cancellation has one pending-future drop and zero completion.
 ### Task 6: Re-evaluate G6.2 residual capability without widening codegen (Track C)
 
 **Files:**
+
 - Verify: `examples/p3-runtime/test_borrow_capability_matrix.sh`
 - Verify: `examples/p3-runtime/test_do_g6_general_boundary_rejection.sh`
 - Verify: `examples/p3-runtime/test_do_borrowed_resource_rejection.sh`
@@ -305,6 +316,7 @@ future cleanup; cancellation has one pending-future drop and zero completion.
 - Modify: `docs/pending_blocked.md` only with fresh evidence
 
 **Interfaces:**
+
 - Consumes current `wasm-tools 1.255.0` and the existing private producer
   descriptors.
 - Produces either an explicit no-go, or a new named positive-design request.
@@ -347,6 +359,7 @@ syntax or generic producer lowering is authorized.
 ### Task 7: Close the phase with status and full verification
 
 **Files:**
+
 - Modify: `docs/start_here.md`
 - Modify: `docs/roadmap_status.md`
 - Modify: `docs/master_plan.md`
@@ -355,6 +368,7 @@ syntax or generic producer lowering is authorized.
 - Modify: `CHANGELOG.md`
 
 **Interfaces:**
+
 - Consumes all green results or explicit no-go evidence from Tasks 1-6.
 - Produces a truthful next handoff; no generic capability claim may be added
   from a private descriptor gate.

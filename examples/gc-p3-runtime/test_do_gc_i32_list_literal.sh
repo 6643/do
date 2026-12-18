@@ -3,7 +3,6 @@ set -euo pipefail
 
 repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 toolchain_bin=${DO_TOOLCHAIN_BIN:-$repo_root/bin/do-toolchain}
-export DO_TOOLCHAIN_LOCK="${DO_TOOLCHAIN_LOCK:-$repo_root/toolchain/toolchain.lock.json}"
 fixture="$repo_root/examples/gc-p3-runtime/i32-list-literal.do"
 tmp_dir=$(mktemp -d "${TMPDIR:-/tmp}/do-gc-i32-list.XXXXXX")
 trap 'rm -rf -- "$tmp_dir"' EXIT

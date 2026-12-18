@@ -3,7 +3,6 @@ set -euo pipefail
 
 repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 toolchain_bin="$repo_root/bin/do-toolchain"
-export DO_TOOLCHAIN_LOCK="$repo_root/toolchain/toolchain.lock.json"
 tmp_dir=$(mktemp -d "${TMPDIR:-/tmp}/do-p3-loop-countdown-pre-guard.XXXXXX")
 core_path="$tmp_dir/loop-countdown-pre-guard.wat"
 core_wasm="$tmp_dir/loop-countdown-pre-guard.core.wasm"

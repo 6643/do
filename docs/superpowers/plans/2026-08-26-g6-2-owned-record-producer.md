@@ -56,6 +56,7 @@ general async lowering is introduced.
 ### Task 1: Pin WIT and build the hand-authored canonical lifecycle oracle
 
 **Files:**
+
 - Create: `examples/p3-runtime/wit/g6-2-owned-record-producer.wit`
 - Create: `examples/p3-runtime/g6-2-owned-record-producer-canonical.wat`
 - Create: `examples/p3-runtime/test_g6_2_owned_record_producer_abi.sh`
@@ -64,6 +65,7 @@ general async lowering is introduced.
 - Modify: `examples/p3-runtime/rust-host-runner/Cargo.toml`
 
 **Interfaces:**
+
 - Consumes the exact WIT contract, canonical operation table, mode table, and
   cleanup state machine from the spec.
 - Produces a component artifact that can be loaded by both the canonical ABI
@@ -222,11 +224,13 @@ general async lowering is introduced.
 ### Task 2: Add the manifest shape and hash-pinned registry row
 
 **Files:**
+
 - Modify: `src/build/p3_async_manifest.zig:LoweringShape`, shape declarations,
   `lowering_shape`, descriptor parser, and descriptor validation tests
 - Modify: `src/build/p3_async_registry.json` (one descriptor row)
 
 **Interfaces:**
+
 - Consumes the canonical WIT hash and ABI facts proven by Task 1.
 - Produces `OwnedRecordStreamProducerShape` with `element`, `stream_index`,
   `method`, `stream`, `record_layout`, and `producer` fields for the emitter.
@@ -338,12 +342,14 @@ general async lowering is introduced.
 ### Task 3: Implement the isolated exact Do analyzer and emitter
 
 **Files:**
+
 - Create: `src/build/codegen_component_owned_record_stream_producer.zig`
 - Create: `src/build/owned_record_stream_producer_template.wat`
 - Modify: `src/build/codegen_component_async.zig`
 - Modify: `src/build/sema_imports.zig`
 
 **Interfaces:**
+
 - Consumes `OwnedRecordStreamProducerShape` from Task 2 and the exact Do
   source form in the spec.
 - Produces `OwnedRecordStreamProducerPlan.analyze(tokens, registry)`,
@@ -426,6 +432,7 @@ general async lowering is introduced.
 ### Task 4: Lock the Do source boundary with positive and negative fixtures
 
 **Files:**
+
 - Create: `examples/p3-runtime/g6-2-owned-record-producer.do`
 - Create: `src/build/test/compile_ok/691_g6_2_owned_record_producer_component.do`
 - Create: `src/build/test/compile_ok/691_g6_2_owned_record_producer_component.expect`
@@ -449,6 +456,7 @@ general async lowering is introduced.
 - Create: `src/build/test/compile_err/699_g6_2_owned_record_producer_wrong_result.expect`
 
 **Interfaces:**
+
 - Consumes the analyzer and emitter from Task 3.
 - Produces regression contracts that reject descriptor drift before WAT and
   accept exactly one positive source.
@@ -508,12 +516,14 @@ general async lowering is introduced.
 ### Task 5: Verify generated Component and all Rust/Wasmtime lifecycle paths
 
 **Files:**
+
 - Create: `examples/p3-runtime/test_do_g6_2_owned_record_producer.sh`
 - Create: `examples/p3-runtime/test_rust_g6_2_owned_record_producer.sh`
 - Modify: `examples/p3-runtime/rust-host-runner/src/bin/g6_2_owned_record_producer_abi.rs`
   only if generated Component output needs a named export adapter
 
 **Interfaces:**
+
 - Consumes the positive Do source, private emitter, pinned WIT, and Task 1
   Rust oracle.
 - Produces a generated Component that passes Core parse, WIT embed, Component
@@ -572,6 +582,7 @@ general async lowering is introduced.
 ### Task 6: Prove GC/ARC equivalence, update documentation, and run promotion gates
 
 **Files:**
+
 - Create: `examples/p3-runtime/test_g6_2_owned_record_producer_equivalence.sh`
 - Modify: `examples/p3-runtime/README.md`
 - Modify: `docs/roadmap_status.md`
@@ -583,6 +594,7 @@ general async lowering is introduced.
   measured row, preserving all existing rows and counts
 
 **Interfaces:**
+
 - Consumes all green artifacts and runtime counters from Tasks 1–5.
 - Produces a promoted private G6.2 row with explicit residual boundaries and
   a clean full-regression/release evidence record.

@@ -7,7 +7,6 @@ DO_BIN="${DO_BIN:-$ROOT/bin/do}"
 WASMTIME_BIN="${WASMTIME_BIN:-$(command -v wasmtime || true)}"
 NODE_BIN="${NODE_BIN:-$(command -v node || true)}"
 TOOLCHAIN_BIN="$ROOT/bin/do-toolchain"
-export DO_TOOLCHAIN_LOCK="$ROOT/toolchain/toolchain.lock.json"
 TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/do-gc-equivalence.XXXXXX")"
 trap 'rm -rf -- "$TMP_DIR"' EXIT
 

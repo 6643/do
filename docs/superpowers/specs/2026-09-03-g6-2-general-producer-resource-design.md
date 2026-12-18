@@ -18,21 +18,21 @@ WIT producer/resource 能力。
 ## 2. 当前证据与边界
 
 当前 active toolchain 是 `wasm-tools 1.258.0`、Wasmtime `48.0.1`、Zig `0.16.0`、
-Rust/Cargo `1.97.1`，由 `toolchain/toolchain.lock.json` 锁定。历史
+Rust/Cargo `1.97.1` 是当时记录的工具版本。历史
 `wasm-tools 1.255.0` 只作为 dated probe 证据，不能作为当前 adapter 版本。
 
 已验证的私有形状包括：
 
-| 能力 | 当前状态 | 证据结论 |
-| --- | --- | --- |
-| direct/pair/triple owned record producer | verified | 固定 record layout、presence mask、转移前后 exactly-once drop 已闭环 |
-| nested owned-record producer | verified | `outer.inner.ticket` 的递归路径、转移和清理已闭环；最大当前证据深度仍为六层 consumer |
-| scalar/list、dynamic、batched list producer | verified | 只接受注册 descriptor 和固定容量/长度，任意 list producer 仍拒绝 |
-| 参数化 producer 与 helper forwarding | verified | typed 参数、受限重排和六跳边界已锁定；第七跳仍拒绝 |
-| variant resource stream | probe-only | canonical ABI 可测，但没有 compiler admission |
-| `stream<record { ticket: borrow<ticket> }>` / `future<borrow<ticket>>` | rejected | pinned Component toolchain 在 embed 阶段拒绝，不能由 Do 包装绕过 |
-| 任意 producer expression | rejected | 当前源码 matcher 只接受已登记 topology；表达式、别名和逃逸规则未收敛 |
-| map | exact sync route only | `map<u32,u32>` lower/lift 已闭环，async copy 和 Stream buffer 仍阻断，不并入本设计 |
+| 能力                                                                   | 当前状态              | 证据结论                                                                             |
+| ---------------------------------------------------------------------- | --------------------- | ------------------------------------------------------------------------------------ |
+| direct/pair/triple owned record producer                               | verified              | 固定 record layout、presence mask、转移前后 exactly-once drop 已闭环                 |
+| nested owned-record producer                                           | verified              | `outer.inner.ticket` 的递归路径、转移和清理已闭环；最大当前证据深度仍为六层 consumer |
+| scalar/list、dynamic、batched list producer                            | verified              | 只接受注册 descriptor 和固定容量/长度，任意 list producer 仍拒绝                     |
+| 参数化 producer 与 helper forwarding                                   | verified              | typed 参数、受限重排和六跳边界已锁定；第七跳仍拒绝                                   |
+| variant resource stream                                                | probe-only            | canonical ABI 可测，但没有 compiler admission                                        |
+| `stream<record { ticket: borrow<ticket> }>` / `future<borrow<ticket>>` | rejected              | pinned Component toolchain 在 embed 阶段拒绝，不能由 Do 包装绕过                     |
+| 任意 producer expression                                               | rejected              | 当前源码 matcher 只接受已登记 topology；表达式、别名和逃逸规则未收敛                 |
+| map                                                                    | exact sync route only | `map<u32,u32>` lower/lift 已闭环，async copy 和 Stream buffer 仍阻断，不并入本设计   |
 
 当前 GC inventory 仍为 `complete_rows=15 pending_rows=15`、预期退出码 `1`。G6.2
 Component 生命周期证据不自动关闭 GC/ARC semantic-equivalence row；`runtime_arc_wat.zig`
@@ -206,15 +206,15 @@ transfer/finalize 或在语义分析阶段拒绝。
 
 设计门必须先重跑现有独立 evidence，不把已存在的 green route 直接合并成“通用支持”：
 
-| Gate | 方法 | 退出条件 |
-| --- | --- | --- |
-| toolchain identity | `bin/do-toolchain probe` | 版本、hash、capability 与 lock 完全一致 |
-| canonical capability | 现有 direct/pair/triple/nested/list/variant/borrow probes | 每个 shape 的接受或拒绝结果与记录一致 |
-| contract unit tests | 新增 normalized plan tests | layout、path、bit、terminal order 全部确定，无隐式默认 |
-| source boundary | 每类一个正例和一个单事实负例 | 负例在 WAT 前返回既定诊断，不降级到 ARC route |
-| generated parity | canonical WIT/WAT 与 generated WIT/WAT | 仅允许声明的 Component identity 差异 |
-| lifecycle | Rust/Wasmtime ten-mode matrix | cleanup counters、ordered payload、`table-empty=true` 全部一致 |
-| regression | `./src/build/test/run_tests.sh`、`zig test main.zig`、ReleaseSmall | 既有 route、GC inventory 和 skip 数不漂移 |
+| Gate                 | 方法                                                               | 退出条件                                                                    |
+| -------------------- | ------------------------------------------------------------------ | --------------------------------------------------------------------------- |
+| toolchain resolution | `bin/do-toolchain probe`                                           | 配置路径或 PATH 解析到工具且版本探测成功；typed operation gate 验证所需命令 |
+| canonical capability | 现有 direct/pair/triple/nested/list/variant/borrow probes          | 每个 shape 的接受或拒绝结果与记录一致                                       |
+| contract unit tests  | 新增 normalized plan tests                                         | layout、path、bit、terminal order 全部确定，无隐式默认                      |
+| source boundary      | 每类一个正例和一个单事实负例                                       | 负例在 WAT 前返回既定诊断，不降级到 ARC route                               |
+| generated parity     | canonical WIT/WAT 与 generated WIT/WAT                             | 仅允许声明的 Component identity 差异                                        |
+| lifecycle            | Rust/Wasmtime ten-mode matrix                                      | cleanup counters、ordered payload、`table-empty=true` 全部一致              |
+| regression           | `./src/build/test/run_tests.sh`、`zig test main.zig`、ReleaseSmall | 既有 route、GC inventory 和 skip 数不漂移                                   |
 
 任何 probe 在 `wasm-tools` 阶段失败，或任何 borrowed async shape 被接受，都是阻断，
 不能通过增加 Do 侧包装、扩大深度常量或重用邻近 descriptor 绕过。

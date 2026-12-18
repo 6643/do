@@ -26,11 +26,11 @@ record containing a list or resource can be lowered.
 
 ## Rationale and rejected alternatives
 
-| Option | Decision | Reason |
-| --- | --- | --- |
-| A. Fixed `list<u32>` plus `own<ticket>` record | **Selected** | Combines an already measured scalar-list payload with one owned leaf and tests that list storage cleanup is independent from resource transfer. |
-| B. Reverse the fields (`own<ticket>` then `list<u32>`) | Deferred | It is a small layout permutation with little new semantic coverage; it can be admitted only as a separately measured shape later. |
-| C. Variant, nested record, or arbitrary producer expression | Deferred | These require tag-dependent cleanup, recursive ownership plans, or expression/alias/async escape analysis and would combine separate blockers. |
+| Option                                                      | Decision     | Reason                                                                                                                                          |
+| ----------------------------------------------------------- | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| A. Fixed `list<u32>` plus `own<ticket>` record              | **Selected** | Combines an already measured scalar-list payload with one owned leaf and tests that list storage cleanup is independent from resource transfer. |
+| B. Reverse the fields (`own<ticket>` then `list<u32>`)      | Deferred     | It is a small layout permutation with little new semantic coverage; it can be admitted only as a separately measured shape later.               |
+| C. Variant, nested record, or arbitrary producer expression | Deferred     | These require tag-dependent cleanup, recursive ownership plans, or expression/alias/async escape analysis and would combine separate blockers.  |
 
 The existing direct, pair, triple, nested, scalar-list, batched-list, and mixed
 scalar/owned routes remain unchanged. The private synchronous and asynchronous
@@ -120,15 +120,15 @@ world owned-record-list-producer {
 
 The contract identifiers are fixed:
 
-| Item | Exact value |
-| --- | --- |
-| package | `do:g6-2-owned-record-list-producer@0.1.0` |
-| source instance | `do:g6-2-owned-record-list-producer/source@0.1.0` |
-| sink instance | `do:g6-2-owned-record-list-producer/sink@0.1.0` |
-| world | `owned-record-list-producer` |
-| source member | `make-ticket` |
-| sink member | `consume-via-stream` |
-| export member | `produce` |
+| Item              | Exact value                                         |
+| ----------------- | --------------------------------------------------- |
+| package           | `do:g6-2-owned-record-list-producer@0.1.0`          |
+| source instance   | `do:g6-2-owned-record-list-producer/source@0.1.0`   |
+| sink instance     | `do:g6-2-owned-record-list-producer/sink@0.1.0`     |
+| world             | `owned-record-list-producer`                        |
+| source member     | `make-ticket`                                       |
+| sink member       | `consume-via-stream`                                |
+| export member     | `produce`                                           |
 | descriptor effect | `record-resource-list-owned-record-stream-producer` |
 
 ## Exact Do adapter shape
@@ -163,25 +163,25 @@ below. These values are the required target; if the pinned toolchain measures a
 different value, promotion stops and the design is revised rather than
 silently adapting the emitter.
 
-| Property | Required measured value |
-| --- | --- |
-| stream element | `list-entry` |
-| record alignment | 4 bytes |
-| record byte size | 12 bytes |
-| `values.ptr` core field | `i32` at offset 0 |
-| `values.len` core field | `i32` at offset 4 |
-| `ticket` core field | `i32` at offset 8 |
-| list element type | `u32` |
-| list element stride | 4 bytes |
-| list capacity | 3 |
-| source ownership path | `ticket` |
-| source field ownership | `own` only for `ticket`; `values` is unowned |
-| resource | `ticket` |
-| resource drop import | `[resource-drop]ticket` |
-| stream capacity | 1 |
-| source core signature | `(i32) -> (i32)` |
-| producer input words | `(i32 mode)` |
-| canonical boundary | no Wasm GC reference type |
+| Property                | Required measured value                      |
+| ----------------------- | -------------------------------------------- |
+| stream element          | `list-entry`                                 |
+| record alignment        | 4 bytes                                      |
+| record byte size        | 12 bytes                                     |
+| `values.ptr` core field | `i32` at offset 0                            |
+| `values.len` core field | `i32` at offset 4                            |
+| `ticket` core field     | `i32` at offset 8                            |
+| list element type       | `u32`                                        |
+| list element stride     | 4 bytes                                      |
+| list capacity           | 3                                            |
+| source ownership path   | `ticket`                                     |
+| source field ownership  | `own` only for `ticket`; `values` is unowned |
+| resource                | `ticket`                                     |
+| resource drop import    | `[resource-drop]ticket`                      |
+| stream capacity         | 1                                            |
+| source core signature   | `(i32) -> (i32)`                             |
+| producer input words    | `(i32 mode)`                                 |
+| canonical boundary      | no Wasm GC reference type                    |
 
 The record slot is linear memory. The list backing allocation is a separate
 linear span whose pointer and length are written into the record slot. The
@@ -194,17 +194,17 @@ sentinel.
 The mode table is part of the private template and is not a general list
 constructor. It covers all admitted lengths and terminal paths:
 
-| Mode | Values | Ticket seed | Terminal behavior | Sink observation |
-| ---: | --- | ---: | --- | --- |
-| `0` | `[]` | `111` | ready | `([], 111)` |
-| `1` | `[11, 22]` | `222` | pending then ready | `([11,22], 222)` |
-| `2` | `[12]` | `333` | sink returns `Err(pipe)` after read | `([12], 333)` |
-| `3` | `[13, 14, 15]` | `444` | cancel before transfer | `[]` |
-| `4` | `[16]` | `555` | transfer then remain pending and cancel | `([16], 555)` |
-| `5` | `[17, 18]` | `666` | early drop before transfer | `[]` |
-| `6` | `[19, 20, 21]` | `777` | transfer then early drop | `([19,20,21], 777)` |
-| `7` | `[22, 23]` | `888` | ready twice | `([22,23],888)` twice |
-| `255` | none | none | reject before setup | `[]` |
+|  Mode | Values         | Ticket seed | Terminal behavior                       | Sink observation      |
+| ----: | -------------- | ----------: | --------------------------------------- | --------------------- |
+|   `0` | `[]`           |       `111` | ready                                   | `([], 111)`           |
+|   `1` | `[11, 22]`     |       `222` | pending then ready                      | `([11,22], 222)`      |
+|   `2` | `[12]`         |       `333` | sink returns `Err(pipe)` after read     | `([12], 333)`         |
+|   `3` | `[13, 14, 15]` |       `444` | cancel before transfer                  | `[]`                  |
+|   `4` | `[16]`         |       `555` | transfer then remain pending and cancel | `([16], 555)`         |
+|   `5` | `[17, 18]`     |       `666` | early drop before transfer              | `[]`                  |
+|   `6` | `[19, 20, 21]` |       `777` | transfer then early drop                | `([19,20,21], 777)`   |
+|   `7` | `[22, 23]`     |       `888` | ready twice                             | `([22,23],888)` twice |
+| `255` | none           |        none | reject before setup                     | `[]`                  |
 
 Every valid invocation creates one ticket, allocates one list backing span,
 releases that span exactly once, and performs one ticket cleanup exactly once.
@@ -320,8 +320,9 @@ their own exact descriptors.
 
 Promotion is allowed only after all independent gates pass:
 
-1. `bin/do-toolchain probe` matches the current versions, hashes, and
-   capabilities in `toolchain/toolchain.lock.json`.
+1. `bin/do-toolchain probe` resolves the configured commands and verifies that
+   their version probes succeed. The typed adapter enforces operation
+   capabilities.
 2. The canonical WIT hash and canonical WAT layout markers match the measured
    record, list, source signature, and no-GC-reference boundary.
 3. The manifest parser and matcher accept only this exact descriptor and reject

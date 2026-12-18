@@ -42,15 +42,15 @@ nonempty `Some`, and for `InternalError` as either `None` or a nonempty `Some`;
 The existing private cancellation template passes result area `[64, 128)` to
 `[async-lower]send`. The registered `DNS-error` layout is:
 
-| Result-area offset | Meaning |
-| --- | --- |
-| `0` | `result` discriminant: `1` for `Err` |
-| `8` | `error-code` discriminant: `1` for `DNS-error` |
-| `16` | `rcode` option discriminant: `1` for `Some` |
-| `20` | `rcode` UTF-8 data pointer |
-| `24` | `rcode` byte length |
-| `28` | `info-code` option discriminant |
-| `30` | `info-code` value when present |
+| Result-area offset | Meaning                                        |
+| ------------------ | ---------------------------------------------- |
+| `0`                | `result` discriminant: `1` for `Err`           |
+| `8`                | `error-code` discriminant: `1` for `DNS-error` |
+| `16`               | `rcode` option discriminant: `1` for `Some`    |
+| `20`               | `rcode` UTF-8 data pointer                     |
+| `24`               | `rcode` byte length                            |
+| `28`               | `info-code` option discriminant                |
+| `30`               | `info-code` value when present                 |
 
 For `Some("EAI")`, the ABI call sequence must be exactly:
 

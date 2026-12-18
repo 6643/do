@@ -18,23 +18,23 @@
 以下列表以仓库内 pinned 官方 WIT 为准
 (`src/build/p3_wit/wasi-http-0.3.0-rc-2025-09-16/types.wit`)：
 
-| Variant | WIT payload | 当前状态 |
-| --- | --- | --- |
-| `DNS-error` | `DNS-error-payload { rcode: option<string>, info-code: option<u16> }` | 已登记；须回归验证 |
-| `TLS-alert-received` | `TLS-alert-received-payload { alert-id: option<u8>, alert-message: option<string> }` | 新增 |
-| `HTTP-request-body-size` | `option<u64>` | 新增 |
-| `HTTP-request-header-section-size` | `option<u32>` | 新增 |
-| `HTTP-request-header-size` | `option<field-size-payload>` | 新增 |
-| `HTTP-request-trailer-section-size` | `option<u32>` | 新增 |
-| `HTTP-request-trailer-size` | `field-size-payload` | 新增 |
-| `HTTP-response-header-section-size` | `option<u32>` | 新增 |
-| `HTTP-response-header-size` | `field-size-payload` | 新增 |
-| `HTTP-response-body-size` | `option<u64>` | 新增 |
-| `HTTP-response-trailer-section-size` | `option<u32>` | 新增 |
-| `HTTP-response-trailer-size` | `field-size-payload` | 新增 |
-| `HTTP-response-transfer-coding` | `option<string>` | 新增 |
-| `HTTP-response-content-coding` | `option<string>` | 新增 |
-| `internal-error` | `option<string>` | 已登记；须回归验证 |
+| Variant                              | WIT payload                                                                          | 当前状态           |
+| ------------------------------------ | ------------------------------------------------------------------------------------ | ------------------ |
+| `DNS-error`                          | `DNS-error-payload { rcode: option<string>, info-code: option<u16> }`                | 已登记；须回归验证 |
+| `TLS-alert-received`                 | `TLS-alert-received-payload { alert-id: option<u8>, alert-message: option<string> }` | 新增               |
+| `HTTP-request-body-size`             | `option<u64>`                                                                        | 新增               |
+| `HTTP-request-header-section-size`   | `option<u32>`                                                                        | 新增               |
+| `HTTP-request-header-size`           | `option<field-size-payload>`                                                         | 新增               |
+| `HTTP-request-trailer-section-size`  | `option<u32>`                                                                        | 新增               |
+| `HTTP-request-trailer-size`          | `field-size-payload`                                                                 | 新增               |
+| `HTTP-response-header-section-size`  | `option<u32>`                                                                        | 新增               |
+| `HTTP-response-header-size`          | `field-size-payload`                                                                 | 新增               |
+| `HTTP-response-body-size`            | `option<u64>`                                                                        | 新增               |
+| `HTTP-response-trailer-section-size` | `option<u32>`                                                                        | 新增               |
+| `HTTP-response-trailer-size`         | `field-size-payload`                                                                 | 新增               |
+| `HTTP-response-transfer-coding`      | `option<string>`                                                                     | 新增               |
+| `HTTP-response-content-coding`       | `option<string>`                                                                     | 新增               |
+| `internal-error`                     | `option<string>`                                                                     | 已登记；须回归验证 |
 
 `field-size-payload` 是 `{ field-name: option<string>, field-size: option<u32> }`。
 

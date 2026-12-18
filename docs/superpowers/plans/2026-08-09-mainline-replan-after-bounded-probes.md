@@ -38,12 +38,14 @@ Execution order:
 ### Task 1: Freeze the M1 design and red boundaries
 
 **Files:**
+
 - Create: `docs/superpowers/specs/2026-08-09-async-host-scalar-argument-promotion-design.md`
 - Verify: `docs/roadmap_status.md:49-67` as the probe evidence source.
 - Verify: `examples/p3-runtime/wit/async-call-arg-probe.wit`
 - Verify: `examples/p3-runtime/async-call-arg-probe-canonical.wat`
 
 **Interfaces:**
+
 - Consumes: the existing probe WIT hash and canonical frame facts.
 - Produces: an exact source-shape contract for the compiler promotion and stable rejection names for every out-of-scope topology.
 
@@ -90,6 +92,7 @@ Execution order:
 ### Task 2: Add the private registry and CLI target
 
 **Files:**
+
 - Modify: `src/build/p3_async_registry.json`
 - Modify: `src/build/p3_async_manifest.zig`
 - Modify: `src/build/cli.zig`
@@ -102,6 +105,7 @@ Execution order:
 - Test: `src/build/cli.zig`
 
 **Interfaces:**
+
 - Consumes: the exact private WIT package `do:async-call-arg-probe@0.1.0` and member `host.work`.
 - Produces: `EmitOptions.p3_async_host_arg_component`, CLI parsing, WIT sidecar selection, and a registry descriptor that rejects signature or hash drift.
 
@@ -155,6 +159,7 @@ Execution order:
 ### Task 3: Implement strict source analysis and root-frame lowering
 
 **Files:**
+
 - Create: `src/build/codegen_component_async_host_arg_plan.zig`
 - Create: `src/build/codegen_component_async_host_arg.zig`
 - Create: `src/build/codegen_component_async_host_arg_plan_test.zig`
@@ -163,6 +168,7 @@ Execution order:
 - Modify: `src/build/codegen_api.zig`
 
 **Interfaces:**
+
 - Consumes: the registry descriptor and existing lexer/token helpers.
 - Produces: `AsyncHostScalarArgPlan`, `emit_component_wit`, and `emit_component_wat` for the exact source shape.
 
@@ -228,6 +234,7 @@ Execution order:
 ### Task 4: Add compiler fixtures and generated runtime gates
 
 **Files:**
+
 - Create: `src/build/test/check/490_async_host_scalar_argument_component.do`
 - Create: `src/build/test/compile_ok/490_async_host_scalar_argument_component.do`
 - Create: `src/build/test/compile_err/490_async_host_scalar_argument_unregistered.do`
@@ -250,6 +257,7 @@ Execution order:
 - Create: `examples/p3-runtime/test_do_async_host_scalar_argument.sh`
 
 **Interfaces:**
+
 - Consumes: the new private target and existing probe WIT.
 - Produces: compiler acceptance and fail-closed coverage before WAT.
 
@@ -294,11 +302,13 @@ Execution order:
 ### Task 5: Run the Rust/Wasmtime promotion gate
 
 **Files:**
+
 - Verify: `examples/p3-runtime/rust-host-runner/src/bin/async_call_arg_probe.rs`
 - Verify: `examples/p3-runtime/test_async_call_arg_probe.sh`
 - Create: `examples/p3-runtime/test_rust_async_host_scalar_argument.sh`
 
 **Interfaces:**
+
 - Consumes: the compiler-generated Component from Task 4.
 - Produces: ready/pending/cancel runtime evidence for the promoted compiler path.
 
@@ -335,6 +345,7 @@ Execution order:
 ### Task 6: Close M1 and update the mainline handoff
 
 **Files:**
+
 - Modify: `docs/roadmap_status.md`
 - Modify: `docs/start_here.md`
 - Modify: `docs/master_plan.md`
@@ -343,6 +354,7 @@ Execution order:
 - Modify: `README.md` only if the new private opt-in target is documented there
 
 **Interfaces:**
+
 - Consumes: all green M1 compiler and runtime evidence.
 - Produces: a status record that distinguishes probe completion from compiler promotion and preserves all remaining no-go boundaries.
 

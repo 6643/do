@@ -35,6 +35,7 @@
 ### Task 1: Pin WIT and establish the ABI oracle
 
 **Files:**
+
 - Create: `examples/p3-runtime/wit/g6-2-owned-record-pair-producer.wit`
 - Create: `examples/p3-runtime/g6-2-owned-record-pair-producer-canonical.wat`
 - Create: `examples/p3-runtime/test_g6_2_owned_record_pair_producer_abi.sh`
@@ -42,6 +43,7 @@
 - Modify: `examples/p3-runtime/rust-host-runner/Cargo.toml`
 
 **Interfaces:**
+
 - The WIT file is the exact source in the spec: package `do:g6-2-owned-record-pair-producer@0.1.0`, `ticket`, `resource-pair { left: own<ticket>, right: own<ticket> }`, source `make-ticket`, sink `consume-via-stream`, and world `owned-record-pair-producer`.
 - The ABI script must invoke `wasm-tools parse`, `component embed`, `component new --skip-validation`, and `validate` with `cm-async,cm-more-async-builtins`, then assert the pinned hash and canonical markers.
 - The Rust oracle accepts `<component> <mode>`, records received seeds, callback/poll/cancel/drop counts, ticket creation/drop counts, and `ResourceTable` emptiness, and emits stable `key=value` lines consumed by shell gates.
@@ -77,6 +79,7 @@
 ### Task 2: Register the descriptor and exact semantic admission
 
 **Files:**
+
 - Modify: `src/build/p3_async_manifest.zig`
 - Modify: `src/build/p3_async_registry.json`
 - Modify: `src/build/sema_imports.zig`
@@ -84,6 +87,7 @@
 - Test: unit tests in `src/build/p3_async_manifest.zig`, `src/build/sema_imports.zig`, and `src/build/codegen_component_async.zig`
 
 **Interfaces:**
+
 - Add `record_resource_pair_stream_producer: OwnedRecordPairStreamProducerShape` to `LoweringShape`.
 - The shape carries the canonical stream, record layout, and producer facts needed by the isolated emitter; it must not reuse a generic “any owned record” predicate.
 - `p3_async_signature_matches` dispatches the new shape to a dedicated exact signature matcher and returns the existing `UnsupportedP3AsyncComponent` boundary on mismatch.
@@ -115,6 +119,7 @@
 ### Task 3: Implement the isolated pair emitter and Do fixtures
 
 **Files:**
+
 - Create: `src/build/codegen_component_owned_record_pair_stream_producer.zig`
 - Create: `src/build/owned_record_pair_stream_producer_template.wat`
 - Create: `examples/p3-runtime/g6-2-owned-record-pair-producer.do`
@@ -123,6 +128,7 @@
 - Modify: `src/build/codegen_component_async.zig`
 
 **Interfaces:**
+
 - `OwnedRecordPairStreamProducerPlan.analyze(tokens, registry)` returns the exact plan or `UnsupportedP3OwnedRecordPairStreamProducer`.
 - `emit_component_wat_for_tokens` returns only the pinned pair template after internal layout checks and rejects ARC markers.
 - `emit_component_wit_for_tokens` returns byte-identical pinned WIT.
@@ -153,12 +159,14 @@
 ### Task 4: Add generated lifecycle and canonical-equivalence gates
 
 **Files:**
+
 - Create: `examples/p3-runtime/test_rust_g6_2_owned_record_pair_producer.sh`
 - Create: `examples/p3-runtime/test_g6_2_owned_record_pair_producer_equivalence.sh`
 - Create: `examples/p3-runtime/rust-host-runner/src/bin/g6_2_owned_record_pair_producer.rs` if the Cargo bin wrapper is needed
 - Modify: `examples/p3-runtime/README.md` only for a concise gate entry after green verification
 
 **Interfaces:**
+
 - The generated gate compiles the positive Do source, assembles/validates the Component, and runs all ten oracle modes.
 - The equivalence gate assembles both canonical and generated Core-WAT/Components and diffs normalized oracle output for every mode; it remains separate from the ARC/GC semantic-equivalence row count.
 
@@ -187,10 +195,12 @@
 ### Task 5: Full verification, inventory, and documentation closure
 
 **Files:**
+
 - Modify: `docs/roadmap_status.md`, `docs/pending_blocked.md`, `docs/master_plan.md`, `docs/start_here.md`, `CHANGELOG.md`, and `examples/p3-runtime/README.md` only after all gates pass
 - Modify: `src/build/test/check_gc_semantic_equivalence.sh` only if the existing independent row registry requires a pair row; do not alter its established `complete_rows=15 pending_rows=15` result for this independent Component gate
 
 **Interfaces:**
+
 - Documentation must state that the pair descriptor is private and bounded, list the ABI and lifecycle evidence, and keep generic producer/borrowed/list/variant/general async/GC cutover entries pending.
 - The migration inventory remains deliberately `complete_rows=15 pending_rows=15` with exit `1`; this new independent gate is not an ARC/GC equivalence row.
 

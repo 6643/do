@@ -23,28 +23,30 @@
 
 ## File map
 
-| Path | Responsibility |
-|------|----------------|
-| `src/build/sema.zig` | known table `do_result`/`do_params`; accept union/resource in host sig compare |
-| `src/build/codegen_api.zig` | lower `host()` into `Ok\|Err` locals; statement discard; arg `Dir` → id |
-| `src/build/imports.zig` | host binding type surface if needed |
-| `src/build/diag.zig` | messages mention `Ok\|Err` / `nil\|i32` |
-| `lib/dir.do`, `lib/file.do`, `lib/io.stream.do` | host sigs + thin wrappers |
-| `src/build/test/compile_ok/279_*.do` … | new TDD fixtures |
-| `src/build/test/compile_ok/100_*.do` etc. | migrate or dual-accept |
-| `docs/spec_rules.md`, `docs/wit/wasi_p3_lowering.md`, `docs/grammar.peg` | document surface |
+| Path                                                                     | Responsibility                                                                 |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------ |
+| `src/build/sema.zig`                                                     | known table `do_result`/`do_params`; accept union/resource in host sig compare |
+| `src/build/codegen_api.zig`                                              | lower `host()` into `Ok\|Err` locals; statement discard; arg `Dir` → id        |
+| `src/build/imports.zig`                                                  | host binding type surface if needed                                            |
+| `src/build/diag.zig`                                                     | messages mention `Ok\|Err` / `nil\|i32`                                        |
+| `lib/dir.do`, `lib/file.do`, `lib/io.stream.do`                          | host sigs + thin wrappers                                                      |
+| `src/build/test/compile_ok/279_*.do` …                                   | new TDD fixtures                                                               |
+| `src/build/test/compile_ok/100_*.do` etc.                                | migrate or dual-accept                                                         |
+| `docs/spec_rules.md`, `docs/wit/wasi_p3_lowering.md`, `docs/grammar.peg` | document surface                                                               |
 
 ---
 
 ### Task 1: TDD — unit fallible host as `nil | i32` (statement + bind)
 
 **Files:**
+
 - Create: `src/build/test/compile_ok/279_wasi_union_unit_result_nil_i32.do`
 - Create: `src/build/test/compile_ok/279_wasi_union_unit_result_nil_i32.expect`
 - Modify (later steps): `src/build/sema.zig` known table + sig compare; `src/build/codegen_api.zig` if call lower needs union
 - Test: build fixture; suite case 279
 
 **Interfaces:**
+
 - Consumes: existing unit result-area lower (`descriptor.sync`)
 - Produces: host sig `(i32) -> nil | i32` accepted; statement call + `s nil | i32 = host(...)` both work
 
@@ -117,12 +119,14 @@ git commit -m "feat: accept nil|i32 wasi host result for unit fallible"
 ### Task 2: TDD — payload fallible `i32 | i32` then `Dir | i32` open-at
 
 **Files:**
+
 - Create: `src/build/test/compile_ok/280_wasi_union_open_dir_i32.do` + `.expect`
 - Create: `src/build/test/compile_ok/281_wasi_union_open_dir_resource.do` + `.expect` (Dir param + Dir|i32 result)
 - Modify: `sema.zig` known `open-at` do_result; `codegen_api.zig` descriptor+status → `Dir|i32` or `i32|i32` union
 
 **Interfaces:**
-- Consumes: existing `emitWasiResultDescriptor*` 
+
+- Consumes: existing `emitWasiResultDescriptor*`
 - Produces: `-> i32 | i32` (descriptor sugar + status as union) and `-> Dir | i32` with `Dir` param
 
 - [ ] **Step 1: Fixture 280 (no resource yet)**
@@ -178,11 +182,13 @@ git commit -m "feat: Dir|i32 wasi open-at host union result and Dir param"
 ### Task 3: TDD — write path `u64 | i32` and read tuple payload as do types
 
 **Files:**
+
 - Create: `src/build/test/compile_ok/282_wasi_union_write_u64_i32.do` + expect
 - Modify: known write entry `do_result = "u64|i32"`; codegen filesize multi → union assign
 - Optional: read `Tuple<[u8],bool> | i32` if Tuple-in-union is ready; else keep transitional `result<tuple<…>>` for read only and document defer
 
 **Interfaces:**
+
 - Consumes: `emitWasiResultFilesize*`
 - Produces: `s u64 | i32 = host_write(...)`
 
@@ -210,11 +216,13 @@ git commit -m "feat: u64|i32 wasi write host union result"
 ### Task 4: Stdlib migration (dir + file hosts)
 
 **Files:**
+
 - Modify: `lib/dir.do`, `lib/file.do`, `lib/io.stream.do`
 - Modify: wrappers to use `r Ok|i32` + `@is` instead of multi-lhs where Task 1–3 enable
 - Test: existing `124_*`, `125_*`, `103_*`, `275_*` compile_ok imports
 
 **Interfaces:**
+
 - Public functions unchanged.
 - Private hosts use new sigs.
 
@@ -257,6 +265,7 @@ git commit -m "refactor(stdlib): wasi hosts use Ok|Err and Dir params"
 ### Task 5: Migrate core wasi result fixtures off WIT `result<>` where lowerable
 
 **Files:**
+
 - Modify: `100_wasi_result_unit_statement_lower.do` → `nil | i32` (keep behavior)
 - Modify: `101`/`102` write fixtures → `u64 | i32` if Task 3 done
 - Modify: expects for wasi-bind result strings (WIT form may remain in manifest comments)
@@ -274,12 +283,14 @@ git commit -m "test: migrate wasi result fixtures to Ok|Err do unions"
 ### Task 6: Docs + dual-accept policy
 
 **Files:**
+
 - Modify: `docs/spec_rules.md` §21/§23
 - Modify: `docs/wit/wasi_p3_lowering.md` Declarative host surface
 - Modify: `docs/grammar.peg` if HostImport result type needs union production note
 - Modify: `CHANGELOG.md` brief
 
 **Content to state:**
+
 - Preferred: `Ok | Err`, `T | nil`, resource/record names in `@host`
 - Forbidden: multi-return as WASI result model
 - Transition: `result<…>` still accepted for known targets
@@ -308,16 +319,16 @@ git commit -m "docs: WASI host signatures use do Ok|Err and T|nil"
 
 ## Spec coverage
 
-| Spec item | Task |
-|-----------|------|
-| `nil \| i32` unit result | 1, 5 |
-| `Dir \| i32` / payload unions | 2, 3 |
-| Resource params | 2, 4 |
-| No wasi_result wrappers | all |
-| Stdlib migration | 4 |
-| Fixture migration | 5 |
-| Docs | 6 |
-| Regression green | 7 |
+| Spec item                                  | Task                                              |
+| ------------------------------------------ | ------------------------------------------------- |
+| `nil \| i32` unit result                   | 1, 5                                              |
+| `Dir \| i32` / payload unions              | 2, 3                                              |
+| Resource params                            | 2, 4                                              |
+| No wasi_result wrappers                    | all                                               |
+| Stdlib migration                           | 4                                                 |
+| Fixture migration                          | 5                                                 |
+| Docs                                       | 6                                                 |
+| Regression green                           | 7                                                 |
 | Structures via Tuple/record not wasi_tuple | 6 (docs); Tuple-in-sig as follow-up if not in 2–3 |
 
 ## Out of scope / follow-ups
@@ -334,7 +345,7 @@ git commit -m "docs: WASI host signatures use do Ok|Err and T|nil"
 Plan saved to `docs/superpowers/plans/2026-07-12-wasi-do-union-binding.md`.
 
 **1. Subagent-Driven (recommended)** — fresh subagent per task + review  
-**2. Inline Execution** — this session with executing-plans  
+**2. Inline Execution** — this session with executing-plans
 
 Which approach?
 

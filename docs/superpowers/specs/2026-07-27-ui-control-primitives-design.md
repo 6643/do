@@ -43,7 +43,9 @@ boundary.
 `Context` is the only lifecycle handle visible to a do-facing function:
 
 ```js
-{ id: scopeId }
+{
+  id: scopeId;
+}
 ```
 
 It is frozen and contains no State, Derived, Effect, metadata, or child map.
@@ -66,11 +68,11 @@ or parent lookups on that Context return `undefined`.
 
 ## Semantic Mapping
 
-| Primitive | Svelte 5 reference | Solid 2 reference | Runtime contract |
-| --- | --- | --- | --- |
-| `ui_each` | keyed `{#each items as item (item.id)}` | `<For each={items}>` | keyed child Scope reconciliation |
-| `_ui_show` | `{#if}` / `{:else}` | `<Show when={...} fallback={...}>` | one active branch Scope |
-| `ui_ref` | `bind:this` | `ref` | Context-addressed, Scope-record-owned string-keyed DOM reference |
+| Primitive  | Svelte 5 reference                      | Solid 2 reference                  | Runtime contract                                                 |
+| ---------- | --------------------------------------- | ---------------------------------- | ---------------------------------------------------------------- |
+| `ui_each`  | keyed `{#each items as item (item.id)}` | `<For each={items}>`               | keyed child Scope reconciliation                                 |
+| `_ui_show` | `{#if}` / `{:else}`                     | `<Show when={...} fallback={...}>` | one active branch Scope                                          |
+| `ui_ref`   | `bind:this`                             | `ref`                              | Context-addressed, Scope-record-owned string-keyed DOM reference |
 
 Both reference frameworks support fine-grained updates. The distinction here
 is where the bookkeeping lives: the `do` functions provide stable names and
@@ -101,10 +103,10 @@ app Scope
 The runtime API remains the same:
 
 ```js
-runtime.getState(orderContext, "customer.name", initialName)
-runtime.setState(orderContext, "customer.name", nextName)
-runtime.getState(lineContext, "quantity", initialQuantity)
-runtime.setState(lineContext, "quantity", nextQuantity)
+runtime.getState(orderContext, "customer.name", initialName);
+runtime.setState(orderContext, "customer.name", nextName);
+runtime.getState(lineContext, "quantity", initialQuantity);
+runtime.setState(lineContext, "quantity", nextQuantity);
 ```
 
 A binding that reads `customer.name` does not subscribe to `shipping.city` or
@@ -140,12 +142,12 @@ ui_ref(button_node, ctx, "increment_button")
 The runtime API is:
 
 ```js
-runtime.each(context, listNode, itemsFunction, keyFunction, renderFunction)
-runtime.show(context, branchNode, conditionFunction, thenFunction, elseFunction)
-runtime.ref(context, node, refKey)
-runtime.getRef(context, refKey)
-runtime.getEachItem(context)
-runtime.getEachIndex(context)
+runtime.each(context, listNode, itemsFunction, keyFunction, renderFunction);
+runtime.show(context, branchNode, conditionFunction, thenFunction, elseFunction);
+runtime.ref(context, node, refKey);
+runtime.getRef(context, refKey);
+runtime.getEachItem(context);
+runtime.getEachIndex(context);
 ```
 
 `runtime.each` and `runtime.show` return an Effect-like binding resource.

@@ -121,14 +121,14 @@ planner both match.
 The Rust/Wasmtime runner uses one temporary directory and a host state with a
 `ResourceTable`, copied paths, counters, and exactly-once drop assertions:
 
-| Mode | Required observation |
-| --- | --- |
-| ready | existing file returns `Ok(File)` and the parent is dropped once |
-| pending | non-ASCII path survives one delayed wake and returns `Ok(File)` |
-| error | missing path returns `Err(no-entry)` with no child descriptor |
-| cancel | test-only subtask cancellation has no completion and one pending future drop |
+| Mode       | Required observation                                                          |
+| ---------- | ----------------------------------------------------------------------------- |
+| ready      | existing file returns `Ok(File)` and the parent is dropped once               |
+| pending    | non-ASCII path survives one delayed wake and returns `Ok(File)`               |
+| error      | missing path returns `Err(no-entry)` with no child descriptor                 |
+| cancel     | test-only subtask cancellation has no completion and one pending future drop  |
 | early-drop | whole-Store disposal drops the pending future; table status is not applicable |
-| repeat | two independent opens complete and child/parent drops are exactly once |
+| repeat     | two independent opens complete and child/parent drops are exactly once        |
 
 The regular generated Component covers ready, pending, error, and repeat. A
 hand-authored cancel Component covers explicit cancel and Store-disposal

@@ -20,17 +20,18 @@
 
 ## Plan Map
 
-| Order | Task | Deliverable |
-| --- | --- | --- |
-| 1 | Release-candidate baseline audit | Fresh regression counts and corrected documentation, if drift exists |
-| 2 | G6.2 next-shape decision and pinned probe | One design/probe result, or an explicit no-go with recovery conditions |
-| 3 | D2 real-host matrix maintenance | Revalidated TCP/UDP and existing local-resource smoke gates |
-| 4 | Conditional G6.2 implementation | A single bounded lowering slice only after Task 2 is green and approved |
-| 5 | Phase closeout | Full matrix, roadmap update, and residual-risk record |
+| Order | Task                                      | Deliverable                                                             |
+| ----- | ----------------------------------------- | ----------------------------------------------------------------------- |
+| 1     | Release-candidate baseline audit          | Fresh regression counts and corrected documentation, if drift exists    |
+| 2     | G6.2 next-shape decision and pinned probe | One design/probe result, or an explicit no-go with recovery conditions  |
+| 3     | D2 real-host matrix maintenance           | Revalidated TCP/UDP and existing local-resource smoke gates             |
+| 4     | Conditional G6.2 implementation           | A single bounded lowering slice only after Task 2 is green and approved |
+| 5     | Phase closeout                            | Full matrix, roadmap update, and residual-risk record                   |
 
 ### Task 1: Establish the release-candidate baseline
 
 **Files:**
+
 - Inspect/modify: `docs/start_here.md`
 - Inspect/modify: `docs/roadmap_status.md`
 - Inspect/modify: `docs/master_plan.md`
@@ -39,6 +40,7 @@
 - Inspect: `examples/p3-runtime/d2-real-host-matrix.md`
 
 **Interfaces:**
+
 - Consumes the current compiler, fixture, and real-host gates.
 - Produces one reproducible baseline; documentation changes are limited to facts observed in this task.
 
@@ -78,6 +80,7 @@
 ### Task 2: Select and probe one new G6.2 shape
 
 **Files:**
+
 - Create only on a green candidate gate: `docs/superpowers/specs/2026-08-05-g6-2-next-shape-design.md`
 - Create only on a green candidate gate: `examples/p3-runtime/wit/g6-2-next-shape.wit`
 - Create only on a green candidate gate: `examples/p3-runtime/g6-2-next-shape.core.wat`
@@ -95,6 +98,7 @@
 For the current no-go branch, reuse `examples/p3-runtime/test_do_g6_general_boundary_rejection.sh`, `examples/p3-runtime/test_do_borrowed_resource_rejection.sh`, and `src/build/p3_async_manifest.zig`; do not create the candidate files above.
 
 **Interfaces:**
+
 - Consumes the registered descriptor conventions, existing `Result` source policy, and cleanup invariants.
 - Produces either a fully specified private shape or a no-go record. It does not modify the compiler registry or emitter by itself.
 
@@ -158,6 +162,7 @@ For the current no-go branch, reuse `examples/p3-runtime/test_do_g6_general_boun
 ### Task 3: Maintain the D2 real-host matrix
 
 **Files:**
+
 - Inspect/modify: `examples/p3-runtime/test_do_wasi_sockets_create_bind_drop.sh`
 - Inspect/modify: `examples/p3-runtime/test_rust_wasi_sockets_real.sh`
 - Inspect/modify: existing local filesystem and CLI smoke scripts referenced by `examples/p3-runtime/d2-real-host-matrix.md`
@@ -165,6 +170,7 @@ For the current no-go branch, reuse `examples/p3-runtime/test_do_g6_general_boun
 - Modify: `docs/pending_blocked.md` only if a gate regresses or a new residual is confirmed
 
 **Interfaces:**
+
 - Consumes compiler-generated Components already admitted by the current registry.
 - Produces deterministic local-host evidence without changing the language or adding network access.
 
@@ -203,6 +209,7 @@ For the current no-go branch, reuse `examples/p3-runtime/test_do_g6_general_boun
 ### Task 4: Implement the selected G6.2 shape only after the gate is green
 
 **Files:**
+
 - Modify: `src/build/codegen_wasi_registry.zig`
 - Modify: the one component emitter selected by the design: `src/build/codegen_component_async.zig`, `src/build/codegen_component_resource_async.zig`, `src/build/codegen_component_stream_writer.zig`, or `src/build/codegen_component_variant_resource_stream.zig`
 - Modify: `src/build/test/compile_ok/415_g6_2_next_shape.do`
@@ -213,6 +220,7 @@ For the current no-go branch, reuse `examples/p3-runtime/test_do_g6_general_boun
 - Modify: `docs/host_abi_blockers.md` with the measured ABI and cleanup proof
 
 **Interfaces:**
+
 - Consumes the approved descriptor, pinned layout, and negative boundaries from Task 2.
 - Produces one bounded compiler lowering with no changes to public type syntax or unrelated async paths.
 
@@ -239,6 +247,7 @@ For the current no-go branch, reuse `examples/p3-runtime/test_do_g6_general_boun
 ### Task 5: Close the phase with full verification and route updates
 
 **Files:**
+
 - Modify: `docs/start_here.md`
 - Modify: `docs/roadmap_status.md`
 - Modify: `docs/master_plan.md`
@@ -247,6 +256,7 @@ For the current no-go branch, reuse `examples/p3-runtime/test_do_g6_general_boun
 - Modify: `CHANGELOG.md`
 
 **Interfaces:**
+
 - Consumes all green results from Tasks 1-4, or the explicit no-go result from Task 2.
 - Produces the next checked-in handoff state with no overclaiming.
 

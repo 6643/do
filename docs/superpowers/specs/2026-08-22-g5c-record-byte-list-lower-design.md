@@ -47,12 +47,12 @@ demo:marshal-record-byte-list-lower/api.write@1.0.0/lower
 
 The measured record layout is fixed:
 
-| Field | Offset | Size | Alignment |
-| --- | ---: | ---: | ---: |
-| `code` | 0 | 4 | 4 |
-| `payload.ptr` | 4 | 4 | 4 |
-| `payload.len` | 8 | 4 | 4 |
-| record total | 0 | 12 | 4 |
+| Field         | Offset | Size | Alignment |
+| ------------- | -----: | ---: | --------: |
+| `code`        |      0 |    4 |         4 |
+| `payload.ptr` |      4 |    4 |         4 |
+| `payload.len` |      8 |    4 |         4 |
+| record total  |      0 |   12 |         4 |
 
 The `list<u8>` child layout is pointer offset `0`, length offset `4`, element
 size `1`, stride `1`, element alignment `1`, `cabi_realloc` allocation/free,

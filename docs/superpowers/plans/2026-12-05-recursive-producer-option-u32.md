@@ -49,9 +49,11 @@
 ### Task 1: Parse recursive option source types
 
 **Files:**
+
 - Modify: `src/build/p3_async_manifest.zig`
 
 **Interfaces:**
+
 - Consumes: Recursive payload JSON with `{"kind":"option","value":{"kind":"scalar","scalar":"u32"}}`.
 - Produces: `parse_recursive_payload_type` returns a validated `wit_abi_types.AbiType` of kind `.option` with one `u32` child.
 
@@ -81,6 +83,7 @@ git commit -m "feat: parse recursive option payload types"
 ### Task 2: Register and admit the measured option producer
 
 **Files:**
+
 - Create: `src/build/recursive_producer_option_u32.wit`
 - Create: `examples/p3-runtime/wit/recursive-producer-option-u32.wit`
 - Create: `src/build/test/check/801_recursive_producer_option_u32.do`
@@ -89,6 +92,7 @@ git commit -m "feat: parse recursive option payload types"
 - Test: `src/build/codegen_component_recursive_producer.zig`
 
 **Interfaces:**
+
 - Consumes: Task 1 option source-type parser.
 - Produces: `analyze` admits only the registered option descriptor, source result `u32 | nil`, sink element `u32 | nil`, one source call, and zero resource leaves.
 
@@ -120,10 +124,12 @@ git commit -m "feat: admit recursive option u32 producer"
 ### Task 3: Emit measured option tag dispatch
 
 **Files:**
+
 - Modify: `src/build/codegen_component_producer_payload_wat.zig`
 - Test: `src/build/codegen_component_recursive_producer.zig`
 
 **Interfaces:**
+
 - Consumes: Task 2 `ValuePlan` and measured option tree.
 - Produces: `emit` generates an option validator that accepts only tags `0` and `1`, reads the `u32` payload only for tag `1`, and traps on any other tag.
 
@@ -153,10 +159,12 @@ git commit -m "feat: lower recursive option u32 payloads"
 ### Task 4: Verify Component lifecycle and invalid tags
 
 **Files:**
+
 - Modify: `examples/p3-runtime/test_rust_recursive_producer.sh`
 - Modify: `examples/p3-runtime/rust-host-runner/src/bin/recursive_producer_abi.rs`
 
 **Interfaces:**
+
 - Consumes: Task 3 generated Core WAT and the pinned option WIT package.
 - Produces: A Wasmtime gate for `None`, `Some(41)`, stale-payload reuse, invalid tags, and all ten lifecycle modes.
 
@@ -190,10 +198,12 @@ git commit -m "test: cover recursive option producer lifecycle"
 ### Task 5: Record support boundary and run repository verification
 
 **Files:**
+
 - Modify: `docs/roadmap_status.md`
 - Verify: all files from Tasks 1-4
 
 **Interfaces:**
+
 - Consumes: Passing analyzer, generated-WAT, Component validation, and Rust/Wasmtime evidence from prior tasks.
 - Produces: A roadmap entry naming only the hash-pinned root `option<u32>` producer and its measured lifecycle evidence.
 

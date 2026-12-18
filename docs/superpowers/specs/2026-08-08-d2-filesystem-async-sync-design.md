@@ -143,12 +143,12 @@ The Rust host uses a temporary local regular file, one Component and one
 Wasmtime Store per mode, and an opaque descriptor carrying its `PathBuf`. The
 matrix covers:
 
-| Mode | Required observation |
-| --- | --- |
-| `ready` | one sync call, immediate unit success |
-| `pending` | one pending poll, one external wake, one completion, unit success |
-| `error` | explicit `io` or `no-entry`, never an implicit success |
-| `cancel` | pending child cancellation, no duplicate completion, exact cleanup |
+| Mode      | Required observation                                               |
+| --------- | ------------------------------------------------------------------ |
+| `ready`   | one sync call, immediate unit success                              |
+| `pending` | one pending poll, one external wake, one completion, unit success  |
+| `error`   | explicit `io` or `no-entry`, never an implicit success             |
+| `cancel`  | pending child cancellation, no duplicate completion, exact cleanup |
 
 Every mode ends with one descriptor drop and `table-empty=true`. Cancellation
 ends the guest task/future and does not undo a host sync already issued.

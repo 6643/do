@@ -53,23 +53,23 @@ Wasmtime `47.0.2`, Bash gates, and the existing `do` regression harness.
 
 ## File Map
 
-| Path | Responsibility |
-| --- | --- |
-| `src/build/p3_async_manifest.zig` | Parse, validate, expose, and test the exact triple descriptor shape. |
-| `src/build/p3_async_registry.json` | Store the hash-pinned canonical descriptor and ABI facts. |
-| `src/build/owned_record_triple_stream_producer_template.wat` | Checked-in compiler template, byte-identical to the measured canonical WAT. |
-| `src/build/codegen_component_owned_record_triple_stream_producer.zig` | Triple source matcher, internal layout checks, WAT/WIT emission, and unit tests. |
-| `src/build/codegen_component_async.zig` | Target enum, classification, dispatch, and dispatch tests. |
-| `src/build/test/compile_ok/712_g6_2_owned_record_triple_component.do` | Positive compiler fixture. |
-| `src/build/test/compile_ok/712_g6_2_owned_record_triple_component.expect` | Positive fixture build flag and stable output markers. |
-| `src/build/test/compile_err/712_g6_2_triple_wrong_arity.do` through `724_g6_2_triple_old_descriptor.do` | One-contract-fact-per-file fail-closed source mutations. |
-| `src/build/test/compile_err/*.expect` for the above | Stable diagnostic assertions. |
-| `examples/p3-runtime/g6-2-owned-record-triple-producer.do` | Compiler source consumed by the black-box Component gates. |
-| `examples/p3-runtime/test_do_g6_2_owned_record_triple_producer.sh` | Positive Do/WIT/WAT/Component admission gate. |
-| `examples/p3-runtime/test_do_g6_2_owned_record_triple_producer_negative.sh` | Negative source-shape and descriptor gate. |
-| `examples/p3-runtime/test_rust_g6_2_owned_record_triple_producer.sh` | Generated Component Rust/Wasmtime lifecycle gate. |
-| `examples/p3-runtime/test_g6_2_owned_record_triple_producer_equivalence.sh` | Canonical/generated WAT and ten-mode observation parity. |
-| `docs/start_here.md`, `docs/roadmap_status.md`, `docs/pending_blocked.md`, `docs/master_plan.md`, `examples/p3-runtime/README.md`, `CHANGELOG.md` | Record private compiler admission and preserve remaining blockers. |
+| Path                                                                                                                                              | Responsibility                                                                   |
+| ------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `src/build/p3_async_manifest.zig`                                                                                                                 | Parse, validate, expose, and test the exact triple descriptor shape.             |
+| `src/build/p3_async_registry.json`                                                                                                                | Store the hash-pinned canonical descriptor and ABI facts.                        |
+| `src/build/owned_record_triple_stream_producer_template.wat`                                                                                      | Checked-in compiler template, byte-identical to the measured canonical WAT.      |
+| `src/build/codegen_component_owned_record_triple_stream_producer.zig`                                                                             | Triple source matcher, internal layout checks, WAT/WIT emission, and unit tests. |
+| `src/build/codegen_component_async.zig`                                                                                                           | Target enum, classification, dispatch, and dispatch tests.                       |
+| `src/build/test/compile_ok/712_g6_2_owned_record_triple_component.do`                                                                             | Positive compiler fixture.                                                       |
+| `src/build/test/compile_ok/712_g6_2_owned_record_triple_component.expect`                                                                         | Positive fixture build flag and stable output markers.                           |
+| `src/build/test/compile_err/712_g6_2_triple_wrong_arity.do` through `724_g6_2_triple_old_descriptor.do`                                           | One-contract-fact-per-file fail-closed source mutations.                         |
+| `src/build/test/compile_err/*.expect` for the above                                                                                               | Stable diagnostic assertions.                                                    |
+| `examples/p3-runtime/g6-2-owned-record-triple-producer.do`                                                                                        | Compiler source consumed by the black-box Component gates.                       |
+| `examples/p3-runtime/test_do_g6_2_owned_record_triple_producer.sh`                                                                                | Positive Do/WIT/WAT/Component admission gate.                                    |
+| `examples/p3-runtime/test_do_g6_2_owned_record_triple_producer_negative.sh`                                                                       | Negative source-shape and descriptor gate.                                       |
+| `examples/p3-runtime/test_rust_g6_2_owned_record_triple_producer.sh`                                                                              | Generated Component Rust/Wasmtime lifecycle gate.                                |
+| `examples/p3-runtime/test_g6_2_owned_record_triple_producer_equivalence.sh`                                                                       | Canonical/generated WAT and ten-mode observation parity.                         |
+| `docs/start_here.md`, `docs/roadmap_status.md`, `docs/pending_blocked.md`, `docs/master_plan.md`, `examples/p3-runtime/README.md`, `CHANGELOG.md` | Record private compiler admission and preserve remaining blockers.               |
 
 ### Task 1: Add the hash-pinned manifest descriptor
 
@@ -118,14 +118,35 @@ Wasmtime `47.0.2`, Bash gates, and the existing `do` regression harness.
         "name": "resource-triple",
         "byte_size": 12,
         "fields": [
-          {"name": "left", "core_type": "i32", "offset": 0},
-          {"name": "middle", "core_type": "i32", "offset": 4},
-          {"name": "right", "core_type": "i32", "offset": 8}
+          { "name": "left", "core_type": "i32", "offset": 0 },
+          { "name": "middle", "core_type": "i32", "offset": 4 },
+          { "name": "right", "core_type": "i32", "offset": 8 }
         ],
         "source_fields": [
-          {"name": "left", "source_type": "ticket", "storage": ["left"], "ownership": "own", "resource": "ticket", "drop_import": "[resource-drop]ticket"},
-          {"name": "middle", "source_type": "ticket", "storage": ["middle"], "ownership": "own", "resource": "ticket", "drop_import": "[resource-drop]ticket"},
-          {"name": "right", "source_type": "ticket", "storage": ["right"], "ownership": "own", "resource": "ticket", "drop_import": "[resource-drop]ticket"}
+          {
+            "name": "left",
+            "source_type": "ticket",
+            "storage": ["left"],
+            "ownership": "own",
+            "resource": "ticket",
+            "drop_import": "[resource-drop]ticket"
+          },
+          {
+            "name": "middle",
+            "source_type": "ticket",
+            "storage": ["middle"],
+            "ownership": "own",
+            "resource": "ticket",
+            "drop_import": "[resource-drop]ticket"
+          },
+          {
+            "name": "right",
+            "source_type": "ticket",
+            "storage": ["right"],
+            "ownership": "own",
+            "resource": "ticket",
+            "drop_import": "[resource-drop]ticket"
+          }
         ]
       },
       "producer": {
@@ -140,13 +161,41 @@ Wasmtime `47.0.2`, Bash gates, and the existing `do` regression harness.
       },
       "stream": {
         "element": "resource-triple",
-        "new": {"import_name": "[stream-new-0]consume-via-stream", "core_params": [], "core_results": ["i64"]},
-        "cancel_read": {"import_name": "[stream-cancel-read-0]consume-via-stream", "core_params": ["i32"], "core_results": ["i32"]},
-        "cancel_write": {"import_name": "[stream-cancel-write-0]consume-via-stream", "core_params": ["i32"], "core_results": ["i32"]},
-        "drop_readable": {"import_name": "[stream-drop-readable-0]consume-via-stream", "core_params": ["i32"], "core_results": []},
-        "drop_writable": {"import_name": "[stream-drop-writable-0]consume-via-stream", "core_params": ["i32"], "core_results": []},
-        "read": {"import_name": "[async-lower][stream-read-0]consume-via-stream", "core_params": ["i32", "i32", "i32"], "core_results": ["i32"]},
-        "write": {"import_name": "[async-lower][stream-write-0]consume-via-stream", "core_params": ["i32", "i32", "i32"], "core_results": ["i32"]}
+        "new": {
+          "import_name": "[stream-new-0]consume-via-stream",
+          "core_params": [],
+          "core_results": ["i64"]
+        },
+        "cancel_read": {
+          "import_name": "[stream-cancel-read-0]consume-via-stream",
+          "core_params": ["i32"],
+          "core_results": ["i32"]
+        },
+        "cancel_write": {
+          "import_name": "[stream-cancel-write-0]consume-via-stream",
+          "core_params": ["i32"],
+          "core_results": ["i32"]
+        },
+        "drop_readable": {
+          "import_name": "[stream-drop-readable-0]consume-via-stream",
+          "core_params": ["i32"],
+          "core_results": []
+        },
+        "drop_writable": {
+          "import_name": "[stream-drop-writable-0]consume-via-stream",
+          "core_params": ["i32"],
+          "core_results": []
+        },
+        "read": {
+          "import_name": "[async-lower][stream-read-0]consume-via-stream",
+          "core_params": ["i32", "i32", "i32"],
+          "core_results": ["i32"]
+        },
+        "write": {
+          "import_name": "[async-lower][stream-write-0]consume-via-stream",
+          "core_params": ["i32", "i32", "i32"],
+          "core_results": ["i32"]
+        }
       }
     },
     "wit": {
@@ -403,21 +452,21 @@ Task 2. Shape mutations must fail before WAT; the wrong marker must report
   Each file starts from the positive source and changes exactly the indicated
   fragment:
 
-  | File | Exact mutation | Expected diagnostic |
-  | --- | --- | --- |
-  | `712_g6_2_triple_wrong_arity` | Remove `right_seed u32` from `produce`. | `UnsupportedP3AsyncComponent` |
-  | `713_g6_2_triple_seed_order` | Change the parameter order to `right_seed u32, middle_seed u32`. | `UnsupportedP3AsyncComponent` |
-  | `714_g6_2_triple_non_u32_seed` | Change `middle_seed u32` to `middle_seed u64`. | `UnsupportedP3AsyncComponent` |
-  | `715_g6_2_triple_renamed_source` | Change `make_ticket` to `make`. | `UnsupportedP3AsyncComponent` |
-  | `716_g6_2_triple_renamed_sink` | Change `consume` to `consume_stream`. | `UnsupportedP3AsyncComponent` |
-  | `717_g6_2_triple_borrowed_field` | Change `.middle Ticket` to `.middle borrow<Ticket>`. | `UnsupportedP3AsyncComponent` |
-  | `718_g6_2_triple_extra_field` | Add `.extra Ticket` after `.right Ticket`. | `UnsupportedP3AsyncComponent` |
-  | `719_g6_2_triple_reordered_field` | Swap `.middle Ticket` and `.right Ticket`. | `UnsupportedP3AsyncComponent` |
-  | `720_g6_2_triple_wrong_marker` | Change `@host_async_func` on `consume` to `@host_func`. | `InvalidImportDecl` |
-  | `721_g6_2_triple_wrong_result` | Change `Result<nil, ProducerError>` on `produce` to `Result<u32, ProducerError>`. | `UnsupportedP3AsyncComponent` |
-  | `722_g6_2_triple_async_intrinsic` | Replace the `return Ok()` body with `pending Future<Ticket> = @async(make_ticket(left_seed)); _ = @await(pending); return Ok()`. | `UnsupportedP3AsyncComponent` |
-  | `723_g6_2_triple_unregistered_descriptor` | Change the sink locator to `do:g6-2-owned-record-triple-unknown@0.1.0`. | `UnknownP3AsyncHostDescriptor` |
-  | `724_g6_2_triple_old_descriptor` | Change the sink locator to `do:g6-2-owned-record-pair-producer@0.1.0`. | `UnsupportedP3AsyncComponent` |
+  | File                                      | Exact mutation                                                                                                                   | Expected diagnostic            |
+  | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
+  | `712_g6_2_triple_wrong_arity`             | Remove `right_seed u32` from `produce`.                                                                                          | `UnsupportedP3AsyncComponent`  |
+  | `713_g6_2_triple_seed_order`              | Change the parameter order to `right_seed u32, middle_seed u32`.                                                                 | `UnsupportedP3AsyncComponent`  |
+  | `714_g6_2_triple_non_u32_seed`            | Change `middle_seed u32` to `middle_seed u64`.                                                                                   | `UnsupportedP3AsyncComponent`  |
+  | `715_g6_2_triple_renamed_source`          | Change `make_ticket` to `make`.                                                                                                  | `UnsupportedP3AsyncComponent`  |
+  | `716_g6_2_triple_renamed_sink`            | Change `consume` to `consume_stream`.                                                                                            | `UnsupportedP3AsyncComponent`  |
+  | `717_g6_2_triple_borrowed_field`          | Change `.middle Ticket` to `.middle borrow<Ticket>`.                                                                             | `UnsupportedP3AsyncComponent`  |
+  | `718_g6_2_triple_extra_field`             | Add `.extra Ticket` after `.right Ticket`.                                                                                       | `UnsupportedP3AsyncComponent`  |
+  | `719_g6_2_triple_reordered_field`         | Swap `.middle Ticket` and `.right Ticket`.                                                                                       | `UnsupportedP3AsyncComponent`  |
+  | `720_g6_2_triple_wrong_marker`            | Change `@host_async_func` on `consume` to `@host_func`.                                                                          | `InvalidImportDecl`            |
+  | `721_g6_2_triple_wrong_result`            | Change `Result<nil, ProducerError>` on `produce` to `Result<u32, ProducerError>`.                                                | `UnsupportedP3AsyncComponent`  |
+  | `722_g6_2_triple_async_intrinsic`         | Replace the `return Ok()` body with `pending Future<Ticket> = @async(make_ticket(left_seed)); _ = @await(pending); return Ok()`. | `UnsupportedP3AsyncComponent`  |
+  | `723_g6_2_triple_unregistered_descriptor` | Change the sink locator to `do:g6-2-owned-record-triple-unknown@0.1.0`.                                                          | `UnknownP3AsyncHostDescriptor` |
+  | `724_g6_2_triple_old_descriptor`          | Change the sink locator to `do:g6-2-owned-record-pair-producer@0.1.0`.                                                           | `UnsupportedP3AsyncComponent`  |
 
 - [ ] **Step 3: Add stable compile expectations.**
 
@@ -505,18 +554,18 @@ stable observations, not only process exit status.
   Invoke the generated component with the existing ABI runner using these
   rows, preserving the exact expected seed order and result:
 
-  | Mode | `(left,middle,right)` | Received | Result |
-  | --- | --- | --- | --- |
-  | `ready` | `(111,222,333)` | `[111,222,333]` | `Ok(())` |
-  | `pending` | `(0,4294967295,1)` | `[0,4294967295,1]` | `Ok(())` |
-  | `sink-error-before` | `(444,555,666)` | `[]` | `Err(Pipe)` |
-  | `sink-error-after` | `(777,888,999)` | `[777,888,999]` | `Err(Pipe)` |
-  | `cancel-before-transfer` | `(1001,1002,1003)` | `[]` | `Err(Pipe)` |
-  | `cancel-after-transfer` | `(2001,2002,2003)` | `[2001,2002,2003]` | `Err(Pipe)` |
-  | `early-drop-before-transfer` | `(3001,3002,3003)` | `[]` | `Err(Pipe)` |
-  | `early-drop-after-transfer` | `(4001,4002,4003)` | `[4001,4002,4003]` | `Err(Pipe)` |
-  | `repeat` | `(111,222,333)` then `(444,555,666)` | `[111,222,333,444,555,666]` | `Ok(())` |
-  | `invalid` | `(9,10,11)` | `[]` | `Err(InvalidMode)` |
+  | Mode                         | `(left,middle,right)`                | Received                    | Result             |
+  | ---------------------------- | ------------------------------------ | --------------------------- | ------------------ |
+  | `ready`                      | `(111,222,333)`                      | `[111,222,333]`             | `Ok(())`           |
+  | `pending`                    | `(0,4294967295,1)`                   | `[0,4294967295,1]`          | `Ok(())`           |
+  | `sink-error-before`          | `(444,555,666)`                      | `[]`                        | `Err(Pipe)`        |
+  | `sink-error-after`           | `(777,888,999)`                      | `[777,888,999]`             | `Err(Pipe)`        |
+  | `cancel-before-transfer`     | `(1001,1002,1003)`                   | `[]`                        | `Err(Pipe)`        |
+  | `cancel-after-transfer`      | `(2001,2002,2003)`                   | `[2001,2002,2003]`          | `Err(Pipe)`        |
+  | `early-drop-before-transfer` | `(3001,3002,3003)`                   | `[]`                        | `Err(Pipe)`        |
+  | `early-drop-after-transfer`  | `(4001,4002,4003)`                   | `[4001,4002,4003]`          | `Err(Pipe)`        |
+  | `repeat`                     | `(111,222,333)` then `(444,555,666)` | `[111,222,333,444,555,666]` | `Ok(())`           |
+  | `invalid`                    | `(9,10,11)`                          | `[]`                        | `Err(InvalidMode)` |
 
   For each valid single invocation require `resource-created=3`,
   `resource-drops=3`, one host callback, one stream drop, one future drop, and

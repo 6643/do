@@ -15,7 +15,6 @@ component_path="$tmp_dir/stream-mirror.component.wasm"
 runner_dir="$repo_root/examples/p3-runtime/rust-host-runner"
 cargo_target_dir=${CARGO_TARGET_DIR:-"$repo_root/.tmp/do-tmp/cargo-target"}
 toolchain_bin="${DO_TOOLCHAIN_BIN:-$repo_root/bin/do-toolchain}"
-export DO_TOOLCHAIN_LOCK="${DO_TOOLCHAIN_LOCK:-$repo_root/toolchain/toolchain.lock.json}"
 test -x "$toolchain_bin"
 
 DO_LIB_ROOT="$repo_root/lib" "$repo_root/bin/do" build --p3-async-component \

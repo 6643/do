@@ -11,9 +11,9 @@ only as whole-Store disposal.
 
 Measure one private, method-specific async WASI filesystem operation:
 
-~~~wit
+```wit
 descriptor.stat: async func() -> result<descriptor-stat, error-code>
-~~~
+```
 
 The operation observes an existing descriptor and returns a record. It does not
 perform a filesystem mutation. This slice is intentionally larger than the
@@ -89,10 +89,10 @@ reordered enum/record fields, or a different package/version.
 The ABI gate runs the current tool before admitting either hand-authored Core
 template:
 
-~~~bash
+```bash
 WASM_TOOLS_EXPECT_VERSION='wasm-tools 1.255.0 (76e20611d 2026-07-30)' \
   bash examples/p3-runtime/test_d2_wasi_filesystem_stat_abi.sh
-~~~
+```
 
 The dummy Core metadata from `wasm-tools 1.255.0` is:
 
@@ -105,7 +105,7 @@ The dummy Core metadata from `wasm-tools 1.255.0` is:
 
 The task-return flat order is fixed as follows:
 
-~~~text
+```text
 result-tag,
 descriptor-type,
 link-count,
@@ -113,10 +113,9 @@ size,
 access-presence, access-seconds, access-nanoseconds,
 modification-presence, modification-seconds, modification-nanoseconds,
 change-presence, change-seconds, change-nanoseconds
-~~~
+```
 
-The method context/result-area pointer is the hand-authored frame address plus
-8. The canonical result area is not a flat `i32` tuple: its result tag is a
+The method context/result-area pointer is the hand-authored frame address plus 8. The canonical result area is not a flat `i32` tuple: its result tag is a
 `u8` at `frame+8`, and the aligned payload starts at `frame+16`. The enum
 discriminants in the payload are `u8` values (`regular-file=6`; `no-entry=19`).
 The three option presence bits are also `u8`; their datetime payloads are
@@ -126,14 +125,14 @@ success result, all three option payloads are returned.
 
 The probe frame is deliberately explicit and stable:
 
-~~~text
+```text
 0 waitable:i32, 4 descriptor:i32,
 8 result-tag:u8, 16 descriptor-type:u8, 24 link-count:u64, 32 size:u64,
 40/48/56 access option (presence:u8, seconds:u64, nanoseconds:u32),
 64/72/80 modification option,
 88/96/104 change option,
 112 status:i32, 116 callback-subtask-handle:i32.
-~~~
+```
 
 The frame allocation is 128 bytes. `status` stores the method readiness code;
 the callback's second argument is the real subtask handle and is saved at
@@ -154,7 +153,7 @@ path.
 Only after the ABI and runtime gates are green, the private compiler target may
 admit this exact source shape:
 
-~~~do
+```do
 stat_descriptor = @host_async_func("wasi:filesystem/types@0.3.0-rc-2025-09-16", "descriptor.stat", (Dir) -> DescriptorStat | StatError)
 Datetime = @wasi_record("clocks/wall-clock/datetime", { seconds i64, nanoseconds u32 })
 DescriptorStat = @wasi_record("filesystem/types/descriptor-stat", { .type i32, link_count u64, size u64, data_access_timestamp option<Datetime>, data_modification_timestamp option<Datetime>, status_change_timestamp option<Datetime> })
@@ -167,7 +166,7 @@ run(file Dir) -> DescriptorStat | StatError {
 }
 
 start() {}
-~~~
+```
 
 The field names/types/order above are fixed. If the measured WIT record cannot
 map to this Do record without widening generic record/option lowering, the
@@ -185,14 +184,14 @@ declaration.
 The Rust/Wasmtime runner uses a temporary regular file below
 DO_D2_FILESYSTEM_ROOT and one Component/Store per mode.
 
-| Mode | Host behavior | Required observation |
-| --- | --- | --- |
-| ready | immediate stat | regular-file record, all expected scalar fields |
-| pending | one pending poll then one external wake | one completion and exact record decode |
-| error | invalid/closed descriptor path | Err(no-entry), no fabricated payload |
-| cancel | pending future followed by test-only subtask cancel | no completion, pending future dropped once |
+| Mode       | Host behavior                                              | Required observation                                                                  |
+| ---------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| ready      | immediate stat                                             | regular-file record, all expected scalar fields                                       |
+| pending    | one pending poll then one external wake                    | one completion and exact record decode                                                |
+| error      | invalid/closed descriptor path                             | Err(no-entry), no fabricated payload                                                  |
+| cancel     | pending future followed by test-only subtask cancel        | no completion, pending future dropped once                                            |
 | early-drop | abandon a live call, then dispose the whole Wasmtime Store | one pending future drop; `table-empty` and Component resource-drop are not applicable |
-| repeat | two sequential stats over known files | independent result cleanup and no stale fields |
+| repeat     | two sequential stats over known files                      | independent result cleanup and no stale fields                                        |
 
 Every terminal/cancel/repeat row must report host-calls, completion-polls,
 external-wakes, completions, future-drops, pending-future-drops,
@@ -204,7 +203,7 @@ table-empty=true. The early-drop row reports `result=store-discarded` and
 
 Fresh gates on 2026-08-10 used only:
 
-~~~text
+```text
 wasm-tools 1.255.0 (76e20611d 2026-07-30)
 sha256=6e431ad26863c697cc30733aae69cbd9248f83811d9e63e4eb01061fc2ece013
 mode=ready result=Ok descriptor-type=regular-file link-count=1 size=4096 access=Some(100,1) modification=Some(101,2) change=Some(102,3) host-calls=1 completion-polls=1 external-wakes=0 completions=1 future-drops=1 pending-future-drops=0 descriptor-drops=1 table-empty=true
@@ -213,16 +212,16 @@ mode=error result=Err(no-entry) options=none host-calls=1 completion-polls=1 ext
 mode=cancel result=cancelled host-calls=1 completion-polls=1 external-wakes=0 completions=0 future-drops=1 pending-future-drops=1 descriptor-drops=1 table-empty=true
 mode=early-drop result=store-discarded host-calls=1 completion-polls=2 external-wakes=0 completions=0 future-drops=1 pending-future-drops=1 descriptor-drops=0 table-empty=not-applicable
 mode=repeat results=Ok,Ok host-calls=2 completion-polls=2 external-wakes=0 completions=2 future-drops=2 pending-future-drops=0 descriptor-drops=2 table-empty=true
-~~~
+```
 
 ## Compiler Promotion Evidence
 
 The exact Do slice is admitted only through
 `--p3-wasi-filesystem-stat-component`:
 
-~~~bash
+```bash
 bash examples/p3-runtime/test_do_wasi_filesystem_stat.sh
-~~~
+```
 
 The default build of fixture `498` fails with `AsyncLoweringUnavailable` and
 does not write WAT. The opt-in generated Core WAT is byte-identical to the

@@ -22,11 +22,13 @@
 ### Task 1: Parse and validate descriptor manifest records
 
 **Files:**
+
 - Create: `src/wit/descriptor_manifest.zig`
 - Modify: `src/main.zig`
 - Test: `src/wit/descriptor_manifest_test.zig`
 
 **Interfaces:**
+
 - Produces: `Manifest`, `Descriptor`, `parse`, `find_descriptor`.
 - Errors: malformed schema, path traversal, duplicate id, invalid hash, and unknown id.
 
@@ -38,11 +40,13 @@
 ### Task 2: Resolve source files and verify provenance
 
 **Files:**
+
 - Create: `src/build/codegen_component_descriptor_manifest.zig`
 - Modify: `src/build/codegen_component_marshal_route.zig`
 - Test: `src/build/codegen_gc_plans_test.zig`
 
 **Interfaces:**
+
 - Consumes: `descriptor_manifest.Descriptor`, repository root, and measured layout.
 - Produces: an owned `marshal_route.Request` with source bytes and resolved descriptor identity.
 
@@ -54,6 +58,7 @@
 ### Task 3: Migrate the A gate to the manifest
 
 **Files:**
+
 - Create: `docs/wit/gc_descriptor_manifest.json`
 - Modify: `src/build/gc_wasi_random_probe.zig`
 - Modify: `examples/gc-p3-runtime/test_gc_wasi_random_list_lift.sh`
@@ -67,6 +72,7 @@
 ### Task 4: Add drift and residual documentation gates
 
 **Files:**
+
 - Modify: `src/build/test/check_gc_g5c_residual_gate.sh`
 - Modify: `docs/roadmap_status.md`
 - Modify: `docs/host_abi_blockers.md`

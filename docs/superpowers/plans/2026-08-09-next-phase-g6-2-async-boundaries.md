@@ -22,18 +22,19 @@
 
 ## Order And Gates
 
-| Order | Task | Deliverable | Stop condition |
-| --- | --- | --- | --- |
-| 1 | Baseline | Reproducible current counts and tool versions | Any baseline regression blocks feature work |
-| 2 | Borrow refresh | Current capability matrix and exact rejection evidence | Rejection remains recorded; no ownership promotion |
-| 3 | G6.2 scalar-list probe | Independent ABI/runtime evidence for `stream<list<u32>>` | Green probe authorizes a later promotion plan; red probe is a no-go |
-| 4 | General async design | Explicit frame, payload, multi-await, and cancellation promotion contract | No compiler widening in this phase |
-| 5 | D2 boundary design | Per-method ABI/host gate matrix for general filesystem async | No generic filesystem or external HTTP lowering |
-| 6 | Closeout | Truthful roadmap/status and full regression evidence | Only green artifacts are marked complete |
+| Order | Task                   | Deliverable                                                               | Stop condition                                                      |
+| ----- | ---------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| 1     | Baseline               | Reproducible current counts and tool versions                             | Any baseline regression blocks feature work                         |
+| 2     | Borrow refresh         | Current capability matrix and exact rejection evidence                    | Rejection remains recorded; no ownership promotion                  |
+| 3     | G6.2 scalar-list probe | Independent ABI/runtime evidence for `stream<list<u32>>`                  | Green probe authorizes a later promotion plan; red probe is a no-go |
+| 4     | General async design   | Explicit frame, payload, multi-await, and cancellation promotion contract | No compiler widening in this phase                                  |
+| 5     | D2 boundary design     | Per-method ABI/host gate matrix for general filesystem async              | No generic filesystem or external HTTP lowering                     |
+| 6     | Closeout               | Truthful roadmap/status and full regression evidence                      | Only green artifacts are marked complete                            |
 
 ### Task 1: Freeze the baseline and remaining boundaries
 
 **Files:**
+
 - Verify: `docs/start_here.md`
 - Verify: `docs/roadmap_status.md`
 - Verify: `docs/pending_blocked.md`
@@ -41,6 +42,7 @@
 - Verify: `docs/master_plan.md`
 
 **Interfaces:**
+
 - Consumes: the current local `main` baseline at `6274960`, current pinned tools,
   and the existing bounded async/G6.2 gates. The three local commits after
   `cb2aa40` are already recorded baseline/status updates, not feature work for
@@ -114,6 +116,7 @@ commit is required for Task 1.
 ### Task 2: Refresh the pinned borrow and ownership capability matrix
 
 **Files:**
+
 - Create: `docs/superpowers/specs/2026-08-09-borrow-capability-refresh-design.md`
 - Verify: `examples/p3-runtime/test_borrow_capability_matrix.sh`
 - Verify: `examples/p3-runtime/test_list_borrow_canonical_abi.sh`
@@ -121,6 +124,7 @@ commit is required for Task 1.
 - Modify: `docs/pending_blocked.md` only when fresh output differs
 
 **Interfaces:**
+
 - Consumes: `WASM_TOOLS_EXPECT_VERSION=1.255.0`, the existing borrowed-list
   canonical probe, and the owned-future canonical probe.
 - Produces: a dated matrix with exact accepted/rejected WIT rows, tool hashes,
@@ -182,6 +186,7 @@ syntax are part of this task.
 ### Task 3: Probe a bounded pure-scalar list producer
 
 **Files:**
+
 - Create: `docs/superpowers/specs/2026-08-09-g6-2-scalar-list-producer-design.md`
 - Create: `examples/p3-runtime/wit/g6-2-scalar-list-producer.wit`
 - Create: `examples/p3-runtime/g6-2-scalar-list-producer-canonical.wat`
@@ -189,6 +194,7 @@ syntax are part of this task.
 - Create: `examples/p3-runtime/rust-host-runner/src/bin/g6_2_scalar_list_producer_abi.rs`
 
 **Interfaces:**
+
 - Consumes: the current capacity-one stream producer protocol and the fresh
   toolchain matrix from Task 2.
 - Produces: an independent ABI/runtime probe for one bounded
@@ -280,6 +286,7 @@ compiler lowering. It does not itself promote `stream<list<u32>>` into Do.
 ### Task 4: Close the general async-call promotion design
 
 **Files:**
+
 - Create: `docs/superpowers/specs/2026-08-09-general-async-call-promotion-design.md`
 - Verify: `docs/superpowers/specs/2026-08-07-general-async-call-lowering-design.md`
 - Verify: `src/build/codegen_component_async_call_plan.zig`
@@ -288,6 +295,7 @@ compiler lowering. It does not itself promote `stream<list<u32>>` into Do.
 - Verify: `examples/p3-runtime/test_rust_async_call_component.sh`
 
 **Interfaces:**
+
 - Consumes: the current unit, scalar-argument, inline-scalar, and owned-future
   bounded contracts.
 - Produces: a promotion contract for arbitrary producer expressions, multiple
@@ -350,6 +358,7 @@ Do not modify `codegen_component_async_call*` in this task.
 ### Task 5: Define the D2 general filesystem/HTTP gate
 
 **Files:**
+
 - Create: `docs/superpowers/specs/2026-08-09-d2-general-filesystem-async-boundary-design.md`
 - Modify: `docs/host_abi_blockers.md`
 - Modify: `docs/pending_blocked.md`
@@ -359,6 +368,7 @@ Do not modify `codegen_component_async_call*` in this task.
 - Verify: `examples/p3-runtime/test_d2_wasi_filesystem_get_flags_abi.sh`
 
 **Interfaces:**
+
 - Consumes: the three closed private filesystem method probes and the pinned
   upstream filesystem WIT hash.
 - Produces: a method-by-method recovery matrix for `read`, `write`, `stat`,
@@ -413,6 +423,7 @@ git commit -m "docs: define D2 general async recovery gates"
 ### Task 6: Close out the phase and hand off promotion work
 
 **Files:**
+
 - Modify: `docs/start_here.md`
 - Modify: `docs/roadmap_status.md`
 - Modify: `docs/pending_blocked.md`
@@ -421,6 +432,7 @@ git commit -m "docs: define D2 general async recovery gates"
 - Modify: `CHANGELOG.md`
 
 **Interfaces:**
+
 - Consumes: the baseline, capability refresh, scalar-list probe result, async
   promotion design, and D2 boundary design.
 - Produces: truthful status with each green evidence slice named separately and

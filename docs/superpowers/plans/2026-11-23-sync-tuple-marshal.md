@@ -82,4 +82,3 @@ cd src && zig build test
 ./src/build/test/run_tests.sh
 cd src && zig build --prefix .. -Doptimize=ReleaseSmall
 ```
-

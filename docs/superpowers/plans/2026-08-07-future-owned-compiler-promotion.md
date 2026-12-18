@@ -83,7 +83,7 @@ Existing runtime evidence reused without changing its semantics:
 In src/build/p3_async_manifest.zig, add a JSON fixture containing the exact
 descriptor from the design and assert:
 
-~~~zig
+```zig
 const descriptor = registry.find(
     "do:future-owned-canonical/source@0.1.0",
     "read",
@@ -97,7 +97,7 @@ switch (shape) {
     },
     else => return error.TestExpectedEqual,
 }
-~~~
+```
 
 Also add malformed cases for payload_offset=16, missing presence_offset, and a
 different [resource-drop] name; each must return error.InvalidP3AsyncManifest
@@ -107,9 +107,9 @@ or a null lowering shape before codegen.
 
 Run from src/build:
 
-~~~bash
+```bash
 zig test p3_async_manifest.zig
-~~~
+```
 
 Expected: the new test does not compile because the JSON field and lowering
 shape do not exist yet.
@@ -120,7 +120,7 @@ Add FutureOwnedCanonical beside the other canonical records, add the optional
 field to Canonical, parse and free it in parse_canonical/free_canonical, and
 add this exact branch before the existing generic effect == "async" branches:
 
-~~~zig
+```zig
 if (std.mem.eql(u8, descriptor.effect, "future-owned-resource")) {
     const owned = descriptor.canonical.future_owned orelse return null;
     if (descriptor.params.len != 0 or
@@ -132,15 +132,15 @@ if (std.mem.eql(u8, descriptor.effect, "future-owned-resource")) {
         !std.mem.eql(u8, owned.drop_import, "[resource-drop]ticket")) return null;
     return .{ .future_owned_resource = owned };
 }
-~~~
+```
 
 Keep all existing descriptor branches unchanged.
 
 - [x] **Step 4: Run the focused test and verify it passes.**
 
-~~~bash
+```bash
 zig test p3_async_manifest.zig
-~~~
+```
 
 Expected: existing manifest tests and the new positive/malformed tests pass.
 
@@ -152,10 +152,10 @@ change existing SHA or descriptor fields.
 
 - [x] **Step 6: Re-run the manifest suite and check formatting.**
 
-~~~bash
+```bash
 zig test p3_async_manifest.zig
 git diff --check
-~~~
+```
 
 Expected: all manifest tests pass and no whitespace errors are reported.
 
@@ -173,7 +173,7 @@ Expected: all manifest tests pass and no whitespace errors are reported.
 
 Extend src/build/cli.zig tests with:
 
-~~~zig
+```zig
 test "parse_build accepts the private owned future component target" {
     const args = [_][]const u8{
         "build", "app.do", "--p3-owned-future-component",
@@ -191,13 +191,13 @@ test "parse_build rejects owned future target combinations" {
     };
     try std.testing.expectError(error.UnexpectedCliArg, parse_build(&args));
 }
-~~~
+```
 
 - [x] **Step 2: Run the CLI test and verify it fails.**
 
-~~~bash
+```bash
 zig test cli.zig
-~~~
+```
 
 Expected: the new field is missing and the acceptance test fails to compile.
 
@@ -211,7 +211,7 @@ dispatch. Update src/main.zig usage text.
 
 The new dispatch must be a distinct branch:
 
-~~~zig
+```zig
 if (options.p3_owned_future_component) {
     var plan = codegen_component_future_owned_plan.analyze(allocator, tokens) catch |err| {
         return err;
@@ -219,7 +219,7 @@ if (options.p3_owned_future_component) {
     defer plan.deinit(allocator);
     return codegen_component_future_owned.emit_component_wat(allocator, plan);
 }
-~~~
+```
 
 It must not call the v1, async-call, or v2 emitters.
 
@@ -227,25 +227,25 @@ It must not call the v1, async-call, or v2 emitters.
 
 Add these exact mappings in src/build/diag.zig:
 
-~~~zig
+```zig
 error.UnsupportedP3OwnedFutureComponent =>
     "此 P3 Component 目标只支持 private Future<Ticket> -> future<own<ticket>> 源码形态",
-~~~
+```
 
 and the hint:
 
-~~~zig
+```zig
 error.UnsupportedP3OwnedFutureComponent =>
     "仅使用已注册的 Future<Ticket>、单次 @await 与 --p3-owned-future-component；own/borrow/ref 不是 Do 源码语法",
-~~~
+```
 
 - [x] **Step 5: Run parser/pipeline tests.**
 
-~~~bash
+```bash
 zig test cli.zig
 zig test codegen_pipeline.zig
 git diff --check
-~~~
+```
 
 Expected: the new target tests pass and existing target-isolation tests remain
 green.
@@ -265,7 +265,7 @@ green.
 In src/build/codegen_component_future_owned_plan_test.zig, define the positive
 source exactly as follows:
 
-~~~do
+```do
 read = @host("do:future-owned-canonical/source@0.1.0", "read", () -> Future<Ticket>)
 Ticket = @wasi_resource("do:future-owned-canonical/source/ticket", { .id i64 })
 run(mode u32) -> nil {
@@ -273,7 +273,7 @@ run(mode u32) -> nil {
     ticket Ticket = @await(pending)
 }
 start() {}
-~~~
+```
 
 Assert that the plan records the root name, mode parameter, descriptor, future
 local, await state, and the three private frame offsets. Add one test for each
@@ -282,9 +282,9 @@ declaration, two awaits, branch, helper function, and async run.
 
 - [x] **Step 2: Run the analyzer tests and verify they fail.**
 
-~~~bash
+```bash
 zig test codegen_component_future_owned_plan_test.zig
-~~~
+```
 
 Expected: the module and FutureOwnedPlan symbols are missing.
 
@@ -302,7 +302,7 @@ failure.
 
 - [x] **Step 4: Run analyzer tests and compile-error fixtures.**
 
-~~~bash
+```bash
 zig test codegen_component_future_owned_plan_test.zig
 for source in \
   src/build/test/compile_err/444_future_owned_component_unregistered.do \
@@ -318,7 +318,7 @@ for source in \
   grep -Fq UnsupportedP3OwnedFutureComponent "$stderr"
   rm -f "$stderr"
 done
-~~~
+```
 
 Expected: all positive/negative analyzer assertions pass and each target build
 matches UnsupportedP3OwnedFutureComponent. These fixtures are not ordinary
@@ -337,7 +337,7 @@ do check cases because the rejection belongs to the opt-in build target.
 In src/build/codegen_component_future_owned_test.zig, assert that emitted WAT
 contains these markers and imports:
 
-~~~text
+```text
 [future-owned-payload]
 [future-owned-ticket-present]
 [future-owned-transfer]
@@ -345,7 +345,7 @@ contains these markers and imports:
 [future-owned-cancel]
 [task-return]run
 [resource-drop]ticket
-~~~
+```
 
 Also assert that it does not contain [task-return]helper,
 [async-lift]helper, future<borrow<, or a public own<T> token in Do
@@ -353,9 +353,9 @@ source-derived output. Assert the WIT emitter equals the pinned snapshot.
 
 - [x] **Step 2: Run the emitter tests and verify they fail.**
 
-~~~bash
+```bash
 zig test codegen_component_future_owned_test.zig
-~~~
+```
 
 Expected: the emitter module is missing.
 
@@ -363,7 +363,7 @@ Expected: the emitter module is missing.
 
 Emit exactly:
 
-~~~wit
+```wit
 package do:future-owned-canonical@0.1.0;
 
 interface source {
@@ -379,7 +379,7 @@ world future-owned-canonical {
   import source;
   export probe;
 }
-~~~
+```
 
 Keep this string in the new module and expose
 emit_component_wit(allocator) through codegen_pipeline.zig.
@@ -401,10 +401,10 @@ change their admission rules.
 
 - [x] **Step 5: Run emitter tests and parse the output.**
 
-~~~bash
+```bash
 zig test codegen_component_future_owned_test.zig
 test -x "$(command -v wasm-tools)"
-~~~
+```
 
 Expected: unit tests pass; the WAT parses after the focused gate in Task 5
 assembles it into a Component.
@@ -427,14 +427,14 @@ examples/p3-runtime/future-owned-component.wit.
 
 test_do_future_owned_component.sh must:
 
-~~~bash
+```bash
 "$do_bin" build "$source" --p3-owned-future-component \
   --p3-wit-output "$wit" -o "$core_wat"
 cmp "$wit_snapshot" "$wit"
 grep -Fq '[future-owned-transfer]' "$core_wat"
 grep -Fq '[future-owned-ticket-present]' "$core_wat"
 if grep -Fq '[task-return]helper' "$core_wat"; then exit 1; fi
-~~~
+```
 
 Then run wasm-tools 1.255.0 parse. For Component assembly, pass the existing
 pinned legacy wasm-tools 1.254.0 binary through the same helper used by the
@@ -444,10 +444,10 @@ with the 1.255.0 capability probe. Validate the assembled component with
 
 - [x] **Step 3: Run the gate and verify it fails before implementation.**
 
-~~~bash
+```bash
 WASM_TOOLS_EXPECT_VERSION=1.255.0 \
   bash examples/p3-runtime/test_do_future_owned_component.sh
-~~~
+```
 
 Expected: the binary rejects the new flag because Task 2/4 is incomplete.
 
@@ -460,10 +460,10 @@ successful WAT without any [future-owned-*] markers. Compile with
 
 - [x] **Step 5: Run the completed assembly gate.**
 
-~~~bash
+```bash
 WASM_TOOLS_EXPECT_VERSION=1.255.0 \
   bash examples/p3-runtime/test_do_future_owned_component.sh
-~~~
+```
 
 Expected: sidecar comparison, WAT parse, Component assembly, validation, and
 target isolation all pass.
@@ -481,20 +481,20 @@ target isolation all pass.
 Create examples/p3-runtime/test_rust_future_owned_component.sh that invokes the
 existing runner for ready, pending, and cancel and checks:
 
-~~~text
+```text
 mode=ready ... future-drops=1 ... resource-created=1 resource-drops=1 table-empty=true
 mode=pending ... polls=2 ... future-drops=1 ... resource-drops=1 table-empty=true
 mode=cancel ... cancel-calls=1 ... pending-future-drops=1 resource-created=0 resource-drops=0 table-empty=true
-~~~
+```
 
 The runner must continue to exercise representation 0; do not use a nonzero
 handle sentinel.
 
 - [x] **Step 2: Run the runtime gate before wiring the compiler output.**
 
-~~~bash
+```bash
 bash examples/p3-runtime/test_future_owned_canonical_abi.sh
-~~~
+```
 
 Expected: the existing hand-written runtime evidence remains green.
 
@@ -503,9 +503,9 @@ Expected: the existing hand-written runtime evidence remains green.
 The compiler gate must pass its concrete component path to the wrapper in the
 same temporary directory:
 
-~~~bash
+```bash
 bash examples/p3-runtime/test_rust_future_owned_component.sh "$component_path"
-~~~
+```
 
 The combined gate must pass ready, pending, and cancel with one source call,
 one future drop, exactly-once resource drop when created, zero resource drop
@@ -522,21 +522,21 @@ on cancellation, and an empty resource table.
 
 Populate the three files listed in the File Map with one invalid change each:
 
-~~~do
+```do
 // 444: use an unregistered locator
 read = @host("do:future-owned-canonical/source@0.1.0", "missing", () -> Future<Ticket>)
-~~~
+```
 
-~~~do
+```do
 // 445: change the payload to a copied scalar
 read = @host("do:future-owned-canonical/source@0.1.0", "read", () -> Future<i32>)
-~~~
+```
 
-~~~do
+```do
 // 446: add a second future/await sequence to run
 second Future<Ticket> = read()
 second_ticket Ticket = @await(second)
-~~~
+```
 
 Each .expect contains UnsupportedP3OwnedFutureComponent and no unstable
 line-specific text.
@@ -551,7 +551,7 @@ pending.
 
 - [x] **Step 3: Run the complete verification set.**
 
-~~~bash
+```bash
 cd src && zig build -Doptimize=ReleaseSmall
 zig test build/cli.zig
 zig test build/p3_async_manifest.zig
@@ -563,17 +563,17 @@ WASM_TOOLS_EXPECT_VERSION=1.255.0 \
 bash examples/p3-runtime/test_future_owned_canonical_abi.sh
 ./src/build/test/run_tests.sh
 git diff --check
-~~~
+```
 
 Expected: every focused gate and the full regression pass; any pre-existing
 Cargo formatting drift is reported separately and is not silently changed.
 
 - [x] **Step 4: Inspect scope before delivery.**
 
-~~~bash
+```bash
 git diff --stat
 git status --short
-~~~
+```
 
 Confirm the diff contains only the new private target, its tests/gates, and the
 status documents attributable to this plan. Do not commit or push until the user

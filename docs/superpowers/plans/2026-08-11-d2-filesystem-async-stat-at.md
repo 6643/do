@@ -22,6 +22,7 @@
 ### Task 1: Pin the stat-at ABI probe
 
 **Files:**
+
 - Create: `examples/p3-runtime/wit/wasi-filesystem-stat-at.wit`
 - Create: `examples/p3-runtime/wit/wasi-filesystem-stat-at-cancel.wit`
 - Create: `examples/p3-runtime/test_d2_wasi_filesystem_stat_at_abi.sh`
@@ -29,6 +30,7 @@
 - Create: `examples/p3-runtime/wasi-filesystem-stat-at-cancel.core.wat`
 
 **Interfaces:**
+
 - Consumes the pinned upstream `filesystem/types.wit` and current `wasm-tools`.
 - Produces the measured five-i32 method import, thirteen-value task-return,
   canonical record result area, path frame offsets, WIT mirror hashes, and
@@ -75,6 +77,7 @@
 ### Task 2: Add registry and sema admission tests
 
 **Files:**
+
 - Modify: `src/build/p3_async_registry.json`
 - Modify: `src/build/p3_async_manifest.zig`
 - Modify: `src/build/sema_imports.zig`
@@ -100,6 +103,7 @@
 - Create: `src/build/test/compile_err/539_wasi_filesystem_stat_at_async_root.expect`
 
 **Interfaces:**
+
 - Consumes the ABI registry shape from Task 1 and existing stat/hash-at source
   validation helpers.
 - Produces a `filesystem_stat_at` lowering shape and fail-closed sema admission
@@ -141,6 +145,7 @@
 ### Task 3: Add the stat-at planner, emitter, and dispatcher
 
 **Files:**
+
 - Create: `src/build/codegen_component_wasi_filesystem_stat_at.zig`
 - Create: `src/build/wasi_filesystem_stat_at_component_template.wat`
 - Modify: `src/build/codegen_component_async.zig`
@@ -148,6 +153,7 @@
   new target-specific error is required
 
 **Interfaces:**
+
 - Consumes `FilesystemStatAtShape`, the positive fixture, and Core/WIT mirrors.
 - Produces `Target.wasi_filesystem_stat_at`, `StatAtPlan.analyze`, and WIT/Core
   output for `--p3-async-component`.
@@ -188,6 +194,7 @@
 ### Task 4: Add generated Component and Rust/Wasmtime runtime gates
 
 **Files:**
+
 - Create: `examples/p3-runtime/test_rust_wasi_filesystem_stat_at.sh`
 - Create: `examples/p3-runtime/rust-host-runner/src/bin/wasi_filesystem_stat_at.rs`
 - Create: `examples/p3-runtime/wit/wasi-filesystem-stat-at.wit` generated/runtime
@@ -196,6 +203,7 @@
   target is not auto-discovered
 
 **Interfaces:**
+
 - Consumes the Task 1 Core/WIT contract and Task 3 generated fixture output.
 - Produces ready, pending, error, cancel, Store-disposal early-drop, and repeat
   observations with owned UTF-8 path copies and exactly-once cleanup.
@@ -229,6 +237,7 @@
 ### Task 5: Update status and release evidence
 
 **Files:**
+
 - Modify: `docs/host_abi_blockers.md`
 - Modify: `docs/pending_blocked.md`
 - Modify: `docs/master_plan.md`
@@ -254,4 +263,3 @@
   git add src/build examples/p3-runtime docs/superpowers doc
   git commit -m "Promote descriptor.stat-at async filesystem slice"
   ```
-

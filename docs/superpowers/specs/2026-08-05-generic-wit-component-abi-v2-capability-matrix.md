@@ -15,16 +15,16 @@ pending boundary record.
 
 ## Results
 
-| Shape | Minimal WIT value | Pinned result |
-| --- | --- | --- |
-| direct borrow | `borrow-value: func(ticket: borrow<ticket>) -> u32` | `component embed` and `component new` accepted |
-| borrowed record | `record entry { ticket: borrow<ticket> }` | `component embed` and `component new` accepted |
-| borrowed variant | `variant maybe-ticket { ticket(borrow<ticket>), none }` | `component embed` and `component new` accepted |
-| borrowed list | `list<borrow<ticket>>` | `component embed` and `component new` accepted |
-| owned future | `future<own<ticket>>` | `component embed` and `component new` accepted |
-| owned stream record | `stream<record { ticket: own<ticket> }>` | `component embed` and `component new` accepted |
-| borrowed stream record | `stream<record { ticket: borrow<ticket> }>` | rejected during `component embed` |
-| borrowed future | `future<borrow<ticket>>` | rejected during `component embed` |
+| Shape                  | Minimal WIT value                                       | Pinned result                                  |
+| ---------------------- | ------------------------------------------------------- | ---------------------------------------------- |
+| direct borrow          | `borrow-value: func(ticket: borrow<ticket>) -> u32`     | `component embed` and `component new` accepted |
+| borrowed record        | `record entry { ticket: borrow<ticket> }`               | `component embed` and `component new` accepted |
+| borrowed variant       | `variant maybe-ticket { ticket(borrow<ticket>), none }` | `component embed` and `component new` accepted |
+| borrowed list          | `list<borrow<ticket>>`                                  | `component embed` and `component new` accepted |
+| owned future           | `future<own<ticket>>`                                   | `component embed` and `component new` accepted |
+| owned stream record    | `stream<record { ticket: own<ticket> }>`                | `component embed` and `component new` accepted |
+| borrowed stream record | `stream<record { ticket: borrow<ticket> }>`             | rejected during `component embed`              |
+| borrowed future        | `future<borrow<ticket>>`                                | rejected during `component embed`              |
 
 The two rejected shapes must contain the exact diagnostic:
 

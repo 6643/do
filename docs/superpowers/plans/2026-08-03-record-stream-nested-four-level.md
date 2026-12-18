@@ -10,7 +10,7 @@
 - [x] Add fourth-level positive parser, registry, and emitter tests.
 - [x] Raise the recursive admission ceiling to four container levels.
 - [x] Keep the fifth-level rejection, multi-child, mixed-shape, and borrow
-  validation tests.
+      validation tests.
 
 ### 2. Component and runtime gates
 
@@ -23,7 +23,7 @@
 
 - [x] Synchronize the G6.2 blocker and roadmap entry.
 - [x] Run focused tests, full default/WASM regression, ReleaseSmall smoke,
-  targeted formatting, shell syntax, and diff checks.
+      targeted formatting, shell syntax, and diff checks.
 - [ ] Full `cargo fmt --check` remains noisy because unrelated pre-existing
-  dirty Rust files in the shared worktree use a different formatter version;
-  the changed `record_resource_stream_probe.rs` passes `rustfmt --check`.
+      dirty Rust files in the shared worktree use a different formatter version;
+      the changed `record_resource_stream_probe.rs` passes `rustfmt --check`.

@@ -23,10 +23,12 @@
 ### Task 1: CLI descriptor option and conflict contract
 
 **Files:**
+
 - Modify: `src/build/cli.zig` (`Args`, `parse_build`, parser tests)
 - Test: `src/build/cli.zig` unit tests
 
 **Interfaces:**
+
 - Produces `Args.gc_wit_marshal_descriptor: ?[]const u8`.
 - Accepts `--gc-wit-marshal <descriptor-id>` exactly once.
 - Uses `MissingGcWitMarshalDescriptor` for a missing value and `DuplicateGcWitMarshal` for a second occurrence.
@@ -40,11 +42,13 @@
 ### Task 2: Build dispatch for the explicit route
 
 **Files:**
+
 - Create: `src/build/codegen_gc_wit_marshal.zig`
 - Modify: `src/build/run.zig` (`run`, `compile_program_wat`, `compile_program_wat_parts` or a dedicated dispatch helper)
 - Test: `src/build/codegen_gc_wit_marshal.zig` and `src/build/run.zig` unit tests
 
 **Interfaces:**
+
 - `codegen_gc_wit_marshal.emit_module(io, allocator, repository_root, descriptor_id) ![]u8` calls `codegen_component_manifest_route.emit_sync_marshal_module_from_manifest_with_options` with `docs/wit/gc_descriptor_manifest.json`, the pinned descriptor, the C15-B measured layout, `canonical_u64_arg = null`, and `emit_realloc_counters = true`.
 - `run` selects this emitter only when `parsed_cli.gc_wit_marshal_descriptor` is non-null; otherwise it calls the existing `compile_program_wat` path with the same arguments as before.
 - The adapter appends the existing C15-B `run` export that constructs `{code: 7, label: "hello"}` and calls `$marshal`, so the CLI output is executable by the existing host gate.
@@ -59,11 +63,13 @@
 ### Task 3: Admission and fail-closed descriptor checks
 
 **Files:**
+
 - Modify: `src/build/codegen_gc_wit_marshal.zig` only if adapter-level id admission is needed
 - Test: `src/build/codegen_component_manifest_route_test.zig`, adapter tests
 - Data: `docs/wit/gc_descriptor_manifest.json` and the existing C15-B WIT source files remain the source of truth
 
 **Interfaces:**
+
 - The adapter accepts only `demo:marshal-record-managed-lower/api.write@1.0.0/lower`; any other id returns the manifest loader's named error before output allocation is returned.
 - Existing loader validation remains authoritative for repository-relative paths, source SHA-256, package/world/interface/member/direction/signature, canonical import, and measured layout.
 
@@ -75,10 +81,12 @@
 ### Task 4: Generated WAT and wasm-tools gate
 
 **Files:**
+
 - Create: `examples/gc-p3-runtime/test_gc_marshal_record_managed_lower_compiler_host.sh`
 - Test: generated WAT and checked-in expected fragments
 
 **Interfaces:**
+
 - The command under test is `tmp_wat="$(mktemp)" && ./bin/do build src/build/test/compile_ok/01_start_entry_valid.do --gc-wit-marshal demo:marshal-record-managed-lower/api.write@1.0.0/lower -o "$tmp_wat"`.
 - The output must contain the versioned import, canonical `(i32 i32 i32)`, no `(ref` in the canonical import type, one `$cabi_realloc` allocation and one post-call free, and the `run` export.
 
@@ -90,10 +98,12 @@
 ### Task 5: Real host and ARC/GC equivalence gate
 
 **Files:**
+
 - Create: `examples/gc-p3-runtime/test_gc_marshal_record_managed_lower_compiler_equivalence.sh`
 - Reuse: `examples/p3-runtime/rust-host-runner/src/bin/gc_marshal_record_managed_lower_host_equivalence.rs`
 
 **Interfaces:**
+
 - The gate starts with `do build`, not the direct Zig probe emitter.
 - Host observations remain `code=7`, `label=hello`, `write-calls=1`, `allocations=1`, `frees=1`.
 - The ARC/GC comparison remains `allocations=1/1`, `frees=1/1`, `write-calls=1/1`.
@@ -106,10 +116,12 @@
 ### Task 6: Documentation and full verification
 
 **Files:**
+
 - Modify: `docs/roadmap_status.md`, `docs/start_here.md`, `docs/host_abi_blockers.md`, `docs/pending_blocked.md`, `examples/gc-p3-runtime/README.md`, `CHANGELOG.md`
 - Modify: the plan file checkbox state
 
 **Interfaces:**
+
 - Documentation states that `--gc-wit-marshal` is private and explicit, supports one descriptor, and does not change default `@host` or close G5c.
 - The migration inventory remains pending for general managed record lowering/default host/WIT routing.
 

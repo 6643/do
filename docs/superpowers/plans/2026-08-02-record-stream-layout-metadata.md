@@ -22,11 +22,13 @@
 ### Task 1: Parse And Validate Record Layout Facts
 
 **Files:**
+
 - Modify: `src/build/p3_async_manifest.zig`
 - Modify: `src/build/p3_async_registry.json`
 - Test: `src/build/p3_async_manifest.zig`
 
 **Interfaces:**
+
 - Consumes: the existing `Canonical` JSON object and `record-stream-reader` descriptor validation.
 - Produces: `Canonical.record_layout: ?RecordLayout`, `RecordLayout.field_offset(name) ?u32`, and a lowerable pinned descriptor only when the layout is valid.
 
@@ -69,10 +71,12 @@ Expected: valid layout assertions and malformed-layout rejection pass.
 ### Task 2: Consume Layout Facts In The Bounded Emitter
 
 **Files:**
+
 - Modify: `src/build/codegen_component_wasi_filesystem_read_directory.zig`
 - Test: `src/build/codegen_component_wasi_filesystem_read_directory.zig`
 
 **Interfaces:**
+
 - Consumes: `RecordStreamReaderShape` and `RecordLayout.field_offset` from Task 1.
 - Produces: WAT with registry-derived directory-entry field offsets and the same single reusable stream-read call site.
 
@@ -115,6 +119,7 @@ Expected: all focused tests and both pending/ready runtime modes pass.
 ### Task 3: Record The Narrow Boundary And Regression Closure
 
 **Files:**
+
 - Modify: `docs/host_abi_blockers.md`
 - Modify: `docs/roadmap_status.md`
 - Modify: `docs/pending_blocked.md`

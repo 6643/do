@@ -24,11 +24,13 @@
 ### Task 1: Add the WIT resolved-member boundary
 
 **Files:**
+
 - Create: `src/wit/marshal_registry.zig`
 - Modify: `src/wit/tests.zig`
 - Test: `src/wit/tests.zig`
 
 **Interfaces:**
+
 - Consumes: `model.BindingModel`, `model.InterfaceDecl`, `model.FunctionDecl`.
 - Produces: `ResolvedValueMember`, `find_value_member(binding, interface_name, member_name)` and a stable `descriptor_hash` view.
 
@@ -59,11 +61,13 @@
 ### Task 2: Convert bounded WIT types into ABI types
 
 **Files:**
+
 - Create: `src/build/codegen_component_marshal_registry.zig`
 - Modify: `src/build/codegen_gc_plans_test.zig`
 - Test: `src/build/codegen_gc_plans_test.zig`
 
 **Interfaces:**
+
 - Consumes: `wit.marshal_registry.ResolvedValueMember` and `wit.model` declarations.
 - Produces: `resolve_member_abi_type(allocator, member)`, returning an owned `wit_abi_types.AbiType` or a named capability error.
 
@@ -94,11 +98,13 @@
 ### Task 3: Bind the resolved descriptor to the measured marshal plan
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_plan.zig`
 - Modify: `src/build/codegen_component_marshal_registry.zig`
 - Modify: `src/build/codegen_gc_plans_test.zig`
 
 **Interfaces:**
+
 - Consumes: WIT source text and caller-provided measured `MeasuredNode` facts.
 - Produces: `build_sync_value_plan_from_wit_source(allocator, source, world_name, interface_name, member_name, direction, measured)` returning an owned `SyncValuePlan`.
 
@@ -129,6 +135,7 @@
 ### Task 4: Record the gate and verify the unchanged residual route
 
 **Files:**
+
 - Modify: `docs/host_abi_blockers.md`
 - Modify: `docs/roadmap_status.md`
 - Test: existing full harness and G5c residual gate

@@ -15,8 +15,8 @@ if (!validatorPath || !tmpDir) {
 fs.mkdirSync(tmpDir, { recursive: true });
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
-const toolchainBin = process.env.DO_TOOLCHAIN_BIN || path.resolve(scriptDir, "../../../bin/do-toolchain");
-const toolchainLock = process.env.DO_TOOLCHAIN_LOCK || path.resolve(scriptDir, "../../../toolchain/toolchain.lock.json");
+const toolchainBin =
+  process.env.DO_TOOLCHAIN_BIN || path.resolve(scriptDir, "../../../bin/do-toolchain");
 
 const registryPath = path.join(tmpDir, "wasi_registry.json");
 fs.writeFileSync(
@@ -119,9 +119,13 @@ fs.writeFileSync(
   ].join("\n"),
 );
 
-const jsonResult = spawnSync(process.execPath, [validatorPath, "--registry", registryPath, "--json", okWatPath], {
-  encoding: "utf8",
-});
+const jsonResult = spawnSync(
+  process.execPath,
+  [validatorPath, "--registry", registryPath, "--json", okWatPath],
+  {
+    encoding: "utf8",
+  },
+);
 assert.equal(jsonResult.status, 0, jsonResult.stderr);
 
 const parsed = JSON.parse(jsonResult.stdout);
@@ -302,7 +306,10 @@ assert.deepEqual(parsed.bindings, [
   },
 ]);
 
-const moduleScopedAliasWatPath = path.join(tmpDir, "wasi_bind_manifest_tool_module_scoped_alias.wat");
+const moduleScopedAliasWatPath = path.join(
+  tmpDir,
+  "wasi_bind_manifest_tool_module_scoped_alias.wat",
+);
 fs.writeFileSync(
   moduleScopedAliasWatPath,
   [
@@ -312,9 +319,13 @@ fs.writeFileSync(
   ].join("\n"),
 );
 
-const moduleScopedAliasResult = spawnSync(process.execPath, [validatorPath, "--registry", registryPath, "--json", moduleScopedAliasWatPath], {
-  encoding: "utf8",
-});
+const moduleScopedAliasResult = spawnSync(
+  process.execPath,
+  [validatorPath, "--registry", registryPath, "--json", moduleScopedAliasWatPath],
+  {
+    encoding: "utf8",
+  },
+);
 assert.equal(moduleScopedAliasResult.status, 0, moduleScopedAliasResult.stderr);
 const moduleScopedAliasParsed = JSON.parse(moduleScopedAliasResult.stdout);
 assert.deepEqual(
@@ -326,7 +337,10 @@ assert.deepEqual(
   ["random/random/get-random-u64", "clocks/system-clock/now"],
 );
 
-const duplicateIdentityWatPath = path.join(tmpDir, "wasi_bind_manifest_tool_duplicate_identity.wat");
+const duplicateIdentityWatPath = path.join(
+  tmpDir,
+  "wasi_bind_manifest_tool_duplicate_identity.wat",
+);
 fs.writeFileSync(
   duplicateIdentityWatPath,
   [
@@ -336,13 +350,20 @@ fs.writeFileSync(
   ].join("\n"),
 );
 
-const duplicateIdentityResult = spawnSync(process.execPath, [validatorPath, "--registry", registryPath, "--json", duplicateIdentityWatPath], {
-  encoding: "utf8",
-});
+const duplicateIdentityResult = spawnSync(
+  process.execPath,
+  [validatorPath, "--registry", registryPath, "--json", duplicateIdentityWatPath],
+  {
+    encoding: "utf8",
+  },
+);
 assert.notEqual(duplicateIdentityResult.status, 0, "duplicate source+alias should fail");
 assert.match(duplicateIdentityResult.stderr, /duplicate wasi binding identity: entry\/host_now/);
 
-const defaultRegistryReadDirWatPath = path.join(tmpDir, "wasi_bind_manifest_tool_default_read_dir.wat");
+const defaultRegistryReadDirWatPath = path.join(
+  tmpDir,
+  "wasi_bind_manifest_tool_default_read_dir.wat",
+);
 fs.writeFileSync(
   defaultRegistryReadDirWatPath,
   [
@@ -351,9 +372,13 @@ fs.writeFileSync(
   ].join("\n"),
 );
 
-const defaultRegistryReadDirResult = spawnSync(process.execPath, [validatorPath, "--json", defaultRegistryReadDirWatPath], {
-  encoding: "utf8",
-});
+const defaultRegistryReadDirResult = spawnSync(
+  process.execPath,
+  [validatorPath, "--json", defaultRegistryReadDirWatPath],
+  {
+    encoding: "utf8",
+  },
+);
 assert.equal(defaultRegistryReadDirResult.status, 0, defaultRegistryReadDirResult.stderr);
 assert.deepEqual(JSON.parse(defaultRegistryReadDirResult.stdout).bindings, [
   {
@@ -378,13 +403,23 @@ assert.deepEqual(JSON.parse(defaultRegistryReadDirResult.stdout).bindings, [
   },
 ]);
 
-const readDirPlanResult = spawnSync(process.execPath, [validatorPath, "--component-plan", defaultRegistryReadDirWatPath], {
-  encoding: "utf8",
-});
+const readDirPlanResult = spawnSync(
+  process.execPath,
+  [validatorPath, "--component-plan", defaultRegistryReadDirWatPath],
+  {
+    encoding: "utf8",
+  },
+);
 assert.notEqual(readDirPlanResult.status, 0, "read-directory should not be lowerable yet");
-assert.match(readDirPlanResult.stderr, /cannot build component plan for unsupported binding: entry\/host_dir_read/);
+assert.match(
+  readDirPlanResult.stderr,
+  /cannot build component plan for unsupported binding: entry\/host_dir_read/,
+);
 
-const defaultRegistryPreopensWatPath = path.join(tmpDir, "wasi_bind_manifest_tool_default_preopens.wat");
+const defaultRegistryPreopensWatPath = path.join(
+  tmpDir,
+  "wasi_bind_manifest_tool_default_preopens.wat",
+);
 fs.writeFileSync(
   defaultRegistryPreopensWatPath,
   [
@@ -393,9 +428,13 @@ fs.writeFileSync(
   ].join("\n"),
 );
 
-const defaultRegistryPreopensResult = spawnSync(process.execPath, [validatorPath, "--json", defaultRegistryPreopensWatPath], {
-  encoding: "utf8",
-});
+const defaultRegistryPreopensResult = spawnSync(
+  process.execPath,
+  [validatorPath, "--json", defaultRegistryPreopensWatPath],
+  {
+    encoding: "utf8",
+  },
+);
 assert.equal(defaultRegistryPreopensResult.status, 0, defaultRegistryPreopensResult.stderr);
 const preopensJson = JSON.parse(defaultRegistryPreopensResult.stdout).bindings;
 assert.equal(preopensJson.length, 1);
@@ -406,9 +445,13 @@ assert.ok(preopensJson[0].shim.lowering);
 assert.equal(preopensJson[0].shim.lowering.do_result.kind, "list");
 assert.equal(preopensJson[0].shim.lowering.do_result.elem, "tuple<descriptor,string>");
 
-const preopensPlanResult = spawnSync(process.execPath, [validatorPath, "--component-plan", defaultRegistryPreopensWatPath], {
-  encoding: "utf8",
-});
+const preopensPlanResult = spawnSync(
+  process.execPath,
+  [validatorPath, "--component-plan", defaultRegistryPreopensWatPath],
+  {
+    encoding: "utf8",
+  },
+);
 assert.equal(preopensPlanResult.status, 0, preopensPlanResult.stderr);
 const preopensPlan = JSON.parse(preopensPlanResult.stdout);
 assert.equal(preopensPlan.imports.length, 1);
@@ -418,7 +461,10 @@ assert.equal(preopensPlan.shims[0].kind, "list-preopen-result");
 assert.deepEqual(preopensPlan.shims[0].lowering.core_import.params, ["i32"]);
 assert.deepEqual(preopensPlan.shims[0].lowering.core_import.results, []);
 
-const defaultRegistrySocketsWatPath = path.join(tmpDir, "wasi_bind_manifest_tool_default_sockets.wat");
+const defaultRegistrySocketsWatPath = path.join(
+  tmpDir,
+  "wasi_bind_manifest_tool_default_sockets.wat",
+);
 fs.writeFileSync(
   defaultRegistrySocketsWatPath,
   [
@@ -430,9 +476,13 @@ fs.writeFileSync(
   ].join("\n"),
 );
 
-const defaultRegistrySocketsResult = spawnSync(process.execPath, [validatorPath, "--json", defaultRegistrySocketsWatPath], {
-  encoding: "utf8",
-});
+const defaultRegistrySocketsResult = spawnSync(
+  process.execPath,
+  [validatorPath, "--json", defaultRegistrySocketsWatPath],
+  {
+    encoding: "utf8",
+  },
+);
 assert.equal(defaultRegistrySocketsResult.status, 0, defaultRegistrySocketsResult.stderr);
 const socketsBindings = JSON.parse(defaultRegistrySocketsResult.stdout).bindings;
 assert.deepEqual(
@@ -473,9 +523,13 @@ const socketsBind = socketsBindings.find((b) => b.target === "sockets/types/tcp-
 assert.deepEqual(socketsBind.shim.lowering.core_import.params, ["i32", "i32", "i32"]);
 assert.equal(socketsBind.shim.lowering.core_import.name, "[method]tcp-socket.bind");
 
-const socketsPlanResult = spawnSync(process.execPath, [validatorPath, "--component-plan", defaultRegistrySocketsWatPath], {
-  encoding: "utf8",
-});
+const socketsPlanResult = spawnSync(
+  process.execPath,
+  [validatorPath, "--component-plan", defaultRegistrySocketsWatPath],
+  {
+    encoding: "utf8",
+  },
+);
 // Component-plan WIT emitter for sockets resources may still be incomplete;
 // JSON shim kind above is the G6.3 lowerable gate. Plan may fail on WIT emit.
 if (socketsPlanResult.status === 0) {
@@ -498,9 +552,13 @@ fs.writeFileSync(
   ].join("\n"),
 );
 
-const defaultRegistryHttpResult = spawnSync(process.execPath, [validatorPath, "--json", defaultRegistryHttpWatPath], {
-  encoding: "utf8",
-});
+const defaultRegistryHttpResult = spawnSync(
+  process.execPath,
+  [validatorPath, "--json", defaultRegistryHttpWatPath],
+  {
+    encoding: "utf8",
+  },
+);
 assert.equal(defaultRegistryHttpResult.status, 0, defaultRegistryHttpResult.stderr);
 assert.deepEqual(
   JSON.parse(defaultRegistryHttpResult.stdout).bindings.map((binding) => ({
@@ -517,11 +575,18 @@ assert.deepEqual(
   ],
 );
 
-const httpPlanResult = spawnSync(process.execPath, [validatorPath, "--component-plan", defaultRegistryHttpWatPath], {
-  encoding: "utf8",
-});
+const httpPlanResult = spawnSync(
+  process.execPath,
+  [validatorPath, "--component-plan", defaultRegistryHttpWatPath],
+  {
+    encoding: "utf8",
+  },
+);
 assert.notEqual(httpPlanResult.status, 0, "http client should not be lowerable yet");
-assert.match(httpPlanResult.stderr, /cannot build component plan for unsupported binding: entry\/host_http_send/);
+assert.match(
+  httpPlanResult.stderr,
+  /cannot build component plan for unsupported binding: entry\/host_http_send/,
+);
 
 const mixedComponentPlanResult = spawnSync(
   process.execPath,
@@ -564,12 +629,14 @@ const streamOutputPlanResult = spawnSync(
 );
 assert.equal(streamOutputPlanResult.status, 0, streamOutputPlanResult.stderr);
 const streamOutputPlan = JSON.parse(streamOutputPlanResult.stdout);
-assert.deepEqual(streamOutputPlan.shims.map((item) => item.kind), [
-  "result-u64-stream-error",
-  "result-unit-stream-error",
-  "result-unit-stream-error",
-]);
-assert.equal(streamOutputPlan.shims[0].lowering.core_import.name, "[method]output-stream.check-write");
+assert.deepEqual(
+  streamOutputPlan.shims.map((item) => item.kind),
+  ["result-u64-stream-error", "result-unit-stream-error", "result-unit-stream-error"],
+);
+assert.equal(
+  streamOutputPlan.shims[0].lowering.core_import.name,
+  "[method]output-stream.check-write",
+);
 assert.equal(streamOutputPlan.shims[1].lowering.core_import.name, "[method]output-stream.write");
 assert.equal(streamOutputPlan.shims[2].lowering.core_import.name, "[method]output-stream.flush");
 
@@ -593,7 +660,15 @@ assert.equal(openAtPlanResult.status, 0, openAtPlanResult.stderr);
 const openAtPlan = JSON.parse(openAtPlanResult.stdout);
 assert.equal(openAtPlan.shims[0].kind, "result-descriptor-error-code");
 assert.equal(openAtPlan.shims[0].lowering.core_import.name, "[method]descriptor.open-at");
-assert.deepEqual(openAtPlan.shims[0].lowering.canonical_abi.params, ["i32", "i32", "i32", "i32", "i32", "i32", "i32"]);
+assert.deepEqual(openAtPlan.shims[0].lowering.canonical_abi.params, [
+  "i32",
+  "i32",
+  "i32",
+  "i32",
+  "i32",
+  "i32",
+  "i32",
+]);
 
 const descriptorDropWatPath = path.join(tmpDir, "wasi_bind_manifest_tool_descriptor_drop.wat");
 fs.writeFileSync(
@@ -1444,7 +1519,10 @@ const linkAtWitResult = spawnSync(
 );
 assert.equal(linkAtWitResult.status, 0, linkAtWitResult.stderr);
 assert.match(linkAtWitResult.stdout, /flags path-flags/);
-assert.match(linkAtWitResult.stdout, /link-at: func\(old-flags: path-flags, old-path: string, new-descriptor: borrow<descriptor>, new-path: string\) -> result<_, error-code>;/);
+assert.match(
+  linkAtWitResult.stdout,
+  /link-at: func\(old-flags: path-flags, old-path: string, new-descriptor: borrow<descriptor>, new-path: string\) -> result<_, error-code>;/,
+);
 
 const mismatchWatPath = path.join(tmpDir, "wasi_bind_manifest_tool_mismatch.wat");
 fs.writeFileSync(
@@ -1452,9 +1530,13 @@ fs.writeFileSync(
   '  ;; wasi-bind source="entry" alias="host_write" target="filesystem/types/descriptor.write" params="descriptor,list<u8>" result="result<filesize,error-code>"\n',
 );
 
-const mismatchResult = spawnSync(process.execPath, [validatorPath, "--registry", registryPath, "--json", mismatchWatPath], {
-  encoding: "utf8",
-});
+const mismatchResult = spawnSync(
+  process.execPath,
+  [validatorPath, "--registry", registryPath, "--json", mismatchWatPath],
+  {
+    encoding: "utf8",
+  },
+);
 assert.notEqual(mismatchResult.status, 0, "known signature mismatch should fail");
 assert.match(mismatchResult.stderr, /known signature mismatch/);
 
@@ -1538,19 +1620,38 @@ fs.writeFileSync(
 const componentInputDir = path.join(tmpDir, "component_input");
 const componentInputResult = spawnSync(
   process.execPath,
-  [validatorPath, "--registry", registryPath, "--component-input-dir", componentInputDir, componentCoreWatPath],
+  [
+    validatorPath,
+    "--registry",
+    registryPath,
+    "--component-input-dir",
+    componentInputDir,
+    componentCoreWatPath,
+  ],
   {
     encoding: "utf8",
   },
 );
 assert.equal(componentInputResult.status, 0, componentInputResult.stderr);
-assert.equal(componentInputResult.stdout, `ok: wrote component input directory ${componentInputDir}\n`);
-assert.equal(fs.readFileSync(path.join(componentInputDir, "core.wat"), "utf8"), fs.readFileSync(componentCoreWatPath, "utf8"));
-const componentCoreWat = fs.readFileSync(path.join(componentInputDir, "core_component.wat"), "utf8");
+assert.equal(
+  componentInputResult.stdout,
+  `ok: wrote component input directory ${componentInputDir}\n`,
+);
+assert.equal(
+  fs.readFileSync(path.join(componentInputDir, "core.wat"), "utf8"),
+  fs.readFileSync(componentCoreWatPath, "utf8"),
+);
+const componentCoreWat = fs.readFileSync(
+  path.join(componentInputDir, "core_component.wat"),
+  "utf8",
+);
 assert.match(componentCoreWat, /\(memory 1\)/);
 assert.match(componentCoreWat, /\(export "cm32p2_memory" \(memory 0\)\)/);
 assert.doesNotMatch(componentCoreWat, /\(memory \(export "memory"\)/);
-assert.deepEqual(JSON.parse(fs.readFileSync(path.join(componentInputDir, "component_plan.json"), "utf8")), mixedPlan);
+assert.deepEqual(
+  JSON.parse(fs.readFileSync(path.join(componentInputDir, "component_plan.json"), "utf8")),
+  mixedPlan,
+);
 assert.match(
   fs.readFileSync(path.join(componentInputDir, "core_imports.wat"), "utf8"),
   /cm32p2\|wasi:clocks\/system-clock/,
@@ -1566,14 +1667,14 @@ assert.equal(
 assert.equal(
   fs.readFileSync(path.join(componentInputDir, "metadata.json"), "utf8"),
   `${JSON.stringify(
-      {
-        schema_version: 1,
-        core_wat: "core.wat",
-        component_core_wat: "core_component.wat",
-        component_plan: "component_plan.json",
-        core_imports: "core_imports.wat",
-        core_shims: "core_shims.wat",
-        wit_dir: "wit",
+    {
+      schema_version: 1,
+      core_wat: "core.wat",
+      component_core_wat: "core_component.wat",
+      component_plan: "component_plan.json",
+      core_imports: "core_imports.wat",
+      core_shims: "core_shims.wat",
+      wit_dir: "wit",
     },
     null,
     2,
@@ -1588,14 +1689,14 @@ fs.writeFileSync(
   [
     "#!/bin/sh",
     "set -eu",
-    "printf '%s\\n' \"$*\" >> \"$DO_FAKE_TOOLCHAIN_LOG\"",
+    'printf \'%s\\n\' "$*" >> "$DO_FAKE_TOOLCHAIN_LOG"',
     "out=''",
     "prev=''",
-    "for arg in \"$@\"; do",
+    'for arg in "$@"; do',
     "  if [ \"$prev\" = '-o' ]; then",
-    "    out=\"$arg\"",
+    '    out="$arg"',
     "  fi",
-    "  prev=\"$arg\"",
+    '  prev="$arg"',
     "done",
     "if [ \"$1\" = 'embed-component' ]; then",
     "  printf 'embedded' > \"$out\"",
@@ -1609,7 +1710,7 @@ fs.writeFileSync(
     "  echo 'forced validate failure' >&2",
     "  exit 9",
     "fi",
-    "echo \"unexpected fake do-toolchain args: $*\" >&2",
+    'echo "unexpected fake do-toolchain args: $*" >&2',
     "exit 99",
     "",
   ].join("\n"),
@@ -1630,44 +1731,67 @@ const fakeValidateFailureResult = spawnSync(
     env: {
       ...process.env,
       DO_TOOLCHAIN_BIN: fakeToolchainPath,
-      DO_TOOLCHAIN_LOCK: toolchainLock,
       DO_FAKE_TOOLCHAIN_LOG: fakeToolchainLogPath,
-      WASM_TOOLS: fakeToolchainPath,
     },
   },
 );
-assert.notEqual(fakeValidateFailureResult.status, 0, "component wasm output should validate generated component");
-assert.match(fakeValidateFailureResult.stderr, /wasm-tools validate failed: forced validate failure/);
+assert.notEqual(
+  fakeValidateFailureResult.status,
+  0,
+  "component wasm output should validate generated component",
+);
+assert.match(
+  fakeValidateFailureResult.stderr,
+  /wasm-tools validate failed: forced validate failure/,
+);
 const fakeToolchainArgs = fs.readFileSync(fakeToolchainLogPath, "utf8").trimEnd().split("\n");
 assert.equal(fakeToolchainArgs.length, 3);
-assert.match(fakeToolchainArgs[0], /^embed-component \/[^ ]+\/wit \/[^ ]+\/core_component\.wat imports --features none -o \/[^ ]+\/embedded\.wasm$/);
-assert.match(fakeToolchainArgs[1], /^new-component \/[^ ]+\/embedded\.wasm -o \/[^ ]+\/component\.wasm$/);
+assert.match(
+  fakeToolchainArgs[0],
+  /^embed-component \/[^ ]+\/wit \/[^ ]+\/core_component\.wat imports --features none -o \/[^ ]+\/embedded\.wasm$/,
+);
+assert.match(
+  fakeToolchainArgs[1],
+  /^new-component \/[^ ]+\/embedded\.wasm -o \/[^ ]+\/component\.wasm$/,
+);
 assert.match(fakeToolchainArgs[2], /^validate-component \/[^ ]+\/component\.wasm --features none$/);
 
 if (fs.existsSync(toolchainBin)) {
   const embeddedPath = path.join(tmpDir, "component_input_embedded.wasm");
   const componentPath = path.join(tmpDir, "component_input.component.wasm");
-  const toolchainEnv = { ...process.env, DO_TOOLCHAIN_LOCK: toolchainLock };
-  const embedResult = spawnSync(toolchainBin, [
-    "embed-component",
-    path.join(componentInputDir, "wit"),
-    path.join(componentInputDir, "core_component.wat"),
-    "imports",
-    "--features",
-    "none",
-    "-o",
-    embeddedPath,
-  ], { encoding: "utf8", env: toolchainEnv });
+  const toolchainEnv = process.env;
+  const embedResult = spawnSync(
+    toolchainBin,
+    [
+      "embed-component",
+      path.join(componentInputDir, "wit"),
+      path.join(componentInputDir, "core_component.wat"),
+      "imports",
+      "--features",
+      "none",
+      "-o",
+      embeddedPath,
+    ],
+    { encoding: "utf8", env: toolchainEnv },
+  );
   assert.equal(embedResult.status, 0, embedResult.stderr);
-  const componentResult = spawnSync(toolchainBin, ["new-component", embeddedPath, "-o", componentPath], {
-    encoding: "utf8",
-    env: toolchainEnv,
-  });
+  const componentResult = spawnSync(
+    toolchainBin,
+    ["new-component", embeddedPath, "-o", componentPath],
+    {
+      encoding: "utf8",
+      env: toolchainEnv,
+    },
+  );
   assert.equal(componentResult.status, 0, componentResult.stderr);
-  const validateComponentResult = spawnSync(toolchainBin, ["validate-component", componentPath, "--features", "none"], {
-    encoding: "utf8",
-    env: toolchainEnv,
-  });
+  const validateComponentResult = spawnSync(
+    toolchainBin,
+    ["validate-component", componentPath, "--features", "none"],
+    {
+      encoding: "utf8",
+      env: toolchainEnv,
+    },
+  );
   assert.equal(validateComponentResult.status, 0, validateComponentResult.stderr);
   const componentWitResult = spawnSync(toolchainBin, ["component-wit", componentPath], {
     encoding: "utf8",
@@ -1694,7 +1818,10 @@ if (fs.existsSync(toolchainBin)) {
     },
   );
   assert.equal(generatedComponentResult.status, 0, generatedComponentResult.stderr);
-  assert.equal(generatedComponentResult.stdout, `ok: wrote component wasm ${generatedComponentPath}\n`);
+  assert.equal(
+    generatedComponentResult.stdout,
+    `ok: wrote component wasm ${generatedComponentPath}\n`,
+  );
   assert.ok(fs.statSync(generatedComponentPath).size > 0);
 }
 

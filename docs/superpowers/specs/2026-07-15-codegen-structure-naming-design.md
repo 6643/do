@@ -12,14 +12,14 @@ The current worktree is intentionally dirty. Existing changes in `AGENTS.md`, th
 
 The current compiler has 57 top-level Zig modules under `src/build`. The largest modules are:
 
-| File | Lines | Observed issue |
-| --- | ---: | --- |
-| `gen_storage.zig` | 3866 | Storage emission, storage inference, calls, and unrelated lookup helpers are mixed. |
-| `gen_expr.zig` | 3256 | Expression dispatch, calls, local inference, and emission are mixed. |
-| `gen_struct.zig` | 2626 | Struct emission is coupled to field reflection, inference, and cross-domain helpers. |
-| `gen_ctrl.zig` | 2483 | Control-flow emission imports most other codegen domains. |
-| `gen_wasi_emit.zig` | 2342 | WASI ABI lowering and generic codegen helper exports are mixed. |
-| `gen_types.zig` | 1141 | Declaration models, local models, function shapes, context, constants, and cleanup helpers are mixed. |
+| File                | Lines | Observed issue                                                                                        |
+| ------------------- | ----: | ----------------------------------------------------------------------------------------------------- |
+| `gen_storage.zig`   |  3866 | Storage emission, storage inference, calls, and unrelated lookup helpers are mixed.                   |
+| `gen_expr.zig`      |  3256 | Expression dispatch, calls, local inference, and emission are mixed.                                  |
+| `gen_struct.zig`    |  2626 | Struct emission is coupled to field reflection, inference, and cross-domain helpers.                  |
+| `gen_ctrl.zig`      |  2483 | Control-flow emission imports most other codegen domains.                                             |
+| `gen_wasi_emit.zig` |  2342 | WASI ABI lowering and generic codegen helper exports are mixed.                                       |
+| `gen_types.zig`     |  1141 | Declaration models, local models, function shapes, context, constants, and cleanup helpers are mixed. |
 
 Recent history shows repeated partial splits of `codegen_api.zig` into `gen_util`, `gen_wasi`, `gen_impl`, `codegen_pipeline`, `gen_collect`, and domain files. The names describe different dimensions at the same level: phase, domain, implementation detail, and generic utility. The result is a broad re-export graph and unclear ownership.
 
@@ -58,68 +58,68 @@ The refactor may retain callbacks where they are required to break a reverse dep
 
 The directory remains flat. File names use lowercase snake case and describe one domain and one responsibility.
 
-| Current file | Target role/name |
-| --- | --- |
-| `codegen_api.zig` | `codegen_api.zig` |
-| `codegen_pipeline.zig` | `codegen_pipeline.zig` |
-| `gen_types.zig` | `codegen_model.zig` plus `codegen_context.zig` and `codegen_constants.zig` |
-| `gen_util.zig` | `codegen_tokens.zig` plus `codegen_names.zig` |
-| `gen_collect_func.zig` | `codegen_collect_functions.zig` |
-| `gen_collect_struct.zig` | `codegen_collect_structs.zig` |
-| `gen_collect_type.zig` | `codegen_collect_declarations.zig` |
-| `gen_collect.zig` | removed as a facade; call sites import the owning collect module directly |
-| `gen_expr_collect.zig` | `codegen_body.zig` plus `codegen_collect_reflection.zig` |
-| `gen_expr.zig` | `codegen_emit_expression.zig` plus `codegen_emit_call.zig` |
-| `gen_ctrl.zig` | `codegen_emit_control.zig` |
-| `gen_struct.zig` | `codegen_emit_struct.zig` |
-| `gen_union.zig` | `codegen_union_layout.zig` |
-| `gen_union_emit.zig` | `codegen_emit_union.zig` |
-| `gen_wasi.zig` | `codegen_wasi_registry.zig` |
-| `gen_wasi_emit.zig` | `codegen_emit_wasi.zig` |
-| `codegen_imports.zig` | `codegen_imports.zig` |
-| `codegen_host_imports.zig` | `codegen_host_imports.zig` |
-| `gen_hooks.zig` | `codegen_callbacks.zig` |
-| `wat_payload.zig` | `wat_payload.zig` |
-| `wat_storage.zig` | `wat_storage.zig` |
-| `gen_tuple.zig` | `codegen_emit_tuple.zig` |
-| `codegen_generics.zig` | `codegen_generics.zig` |
-| `codegen_ownership.zig` | `codegen_ownership.zig` |
-| `codegen_ir.zig` | `codegen_ir.zig` |
-| `wat_component_metadata.zig` | `wat_component_metadata.zig` |
-| `wat_function_body.zig` | `wat_function_body.zig` |
+| Current file                 | Target role/name                                                           |
+| ---------------------------- | -------------------------------------------------------------------------- |
+| `codegen_api.zig`            | `codegen_api.zig`                                                          |
+| `codegen_pipeline.zig`       | `codegen_pipeline.zig`                                                     |
+| `gen_types.zig`              | `codegen_model.zig` plus `codegen_context.zig` and `codegen_constants.zig` |
+| `gen_util.zig`               | `codegen_tokens.zig` plus `codegen_names.zig`                              |
+| `gen_collect_func.zig`       | `codegen_collect_functions.zig`                                            |
+| `gen_collect_struct.zig`     | `codegen_collect_structs.zig`                                              |
+| `gen_collect_type.zig`       | `codegen_collect_declarations.zig`                                         |
+| `gen_collect.zig`            | removed as a facade; call sites import the owning collect module directly  |
+| `gen_expr_collect.zig`       | `codegen_body.zig` plus `codegen_collect_reflection.zig`                   |
+| `gen_expr.zig`               | `codegen_emit_expression.zig` plus `codegen_emit_call.zig`                 |
+| `gen_ctrl.zig`               | `codegen_emit_control.zig`                                                 |
+| `gen_struct.zig`             | `codegen_emit_struct.zig`                                                  |
+| `gen_union.zig`              | `codegen_union_layout.zig`                                                 |
+| `gen_union_emit.zig`         | `codegen_emit_union.zig`                                                   |
+| `gen_wasi.zig`               | `codegen_wasi_registry.zig`                                                |
+| `gen_wasi_emit.zig`          | `codegen_emit_wasi.zig`                                                    |
+| `codegen_imports.zig`        | `codegen_imports.zig`                                                      |
+| `codegen_host_imports.zig`   | `codegen_host_imports.zig`                                                 |
+| `gen_hooks.zig`              | `codegen_callbacks.zig`                                                    |
+| `wat_payload.zig`            | `wat_payload.zig`                                                          |
+| `wat_storage.zig`            | `wat_storage.zig`                                                          |
+| `gen_tuple.zig`              | `codegen_emit_tuple.zig`                                                   |
+| `codegen_generics.zig`       | `codegen_generics.zig`                                                     |
+| `codegen_ownership.zig`      | `codegen_ownership.zig`                                                    |
+| `codegen_ir.zig`             | `codegen_ir.zig`                                                           |
+| `wat_component_metadata.zig` | `wat_component_metadata.zig`                                               |
+| `wat_function_body.zig`      | `wat_function_body.zig`                                                    |
 
 Large domains are split by responsibility during migration. For example, storage code may become storage value emission, storage operations/calls, and storage layout helpers. The exact split is finalized from the actual function clusters during the implementation plan; no new module may be created only to move a random group of functions.
 
 Semantic analysis follows the same naming principles:
 
-| Current file | Target role/name |
-| --- | --- |
-| `sema_scan.zig` | `sema_tokens.zig` |
-| `sema_types.zig` | `sema_shapes.zig` |
-| `sema_func_sig.zig` | `sema_function_signatures.zig` |
-| `sema_func_call.zig` | `sema_function_calls.zig` |
-| `sema_func_lambda.zig` | `sema_function_lambdas.zig` |
-| `sema_func_shared.zig` | `sema_function_support.zig` |
-| `sema_struct.zig` | `sema_structures.zig` |
-| `sema_type.zig` | `sema_type_checks.zig` |
-| `sema_import.zig` | `sema_imports.zig` |
-| `sema_ctrl.zig` | `sema_control.zig` |
-| `sema_util.zig` | removed as a facade; direct imports replace re-exports |
+| Current file           | Target role/name                                       |
+| ---------------------- | ------------------------------------------------------ |
+| `sema_scan.zig`        | `sema_tokens.zig`                                      |
+| `sema_types.zig`       | `sema_shapes.zig`                                      |
+| `sema_func_sig.zig`    | `sema_function_signatures.zig`                         |
+| `sema_func_call.zig`   | `sema_function_calls.zig`                              |
+| `sema_func_lambda.zig` | `sema_function_lambdas.zig`                            |
+| `sema_func_shared.zig` | `sema_function_support.zig`                            |
+| `sema_struct.zig`      | `sema_structures.zig`                                  |
+| `sema_type.zig`        | `sema_type_checks.zig`                                 |
+| `sema_import.zig`      | `sema_imports.zig`                                     |
+| `sema_ctrl.zig`        | `sema_control.zig`                                     |
+| `sema_util.zig`        | removed as a facade; direct imports replace re-exports |
 
 ## Function Naming
 
 Internal Zig functions use lowercase snake case. Types use PascalCase. Constants use UPPER_SNAKE_CASE.
 
-| Prefix | Contract |
-| --- | --- |
-| `emit_*` | Writes WAT or an output fragment. |
-| `collect_*` | Mutates a collector or gathers pre-codegen facts. |
-| `resolve_*` | Resolves a candidate, type, call, overload, or binding. |
-| `parse_*` | Parses a token/range into a structured value. |
-| `find_*` | Performs a side-effect-free lookup. |
-| `is_*`, `has_*`, `can_*` | Performs a side-effect-free predicate check. |
-| `append_*` | Appends bytes or a WAT instruction sequence to an output buffer. |
-| `load_*`, `store_*` | Explicitly performs a generated memory load/store. |
+| Prefix                   | Contract                                                         |
+| ------------------------ | ---------------------------------------------------------------- |
+| `emit_*`                 | Writes WAT or an output fragment.                                |
+| `collect_*`              | Mutates a collector or gathers pre-codegen facts.                |
+| `resolve_*`              | Resolves a candidate, type, call, overload, or binding.          |
+| `parse_*`                | Parses a token/range into a structured value.                    |
+| `find_*`                 | Performs a side-effect-free lookup.                              |
+| `is_*`, `has_*`, `can_*` | Performs a side-effect-free predicate check.                     |
+| `append_*`               | Appends bytes or a WAT instruction sequence to an output buffer. |
+| `load_*`, `store_*`      | Explicitly performs a generated memory load/store.               |
 
 Examples:
 

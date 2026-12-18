@@ -4,7 +4,6 @@ set -euo pipefail
 repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 runner_dir="$repo_root/examples/p3-runtime/rust-host-runner"
 toolchain_bin="${DO_TOOLCHAIN_BIN:-$repo_root/bin/do-toolchain}"
-export DO_TOOLCHAIN_LOCK="${DO_TOOLCHAIN_LOCK:-$repo_root/toolchain/toolchain.lock.json}"
 wit="$repo_root/examples/p3-runtime/wit/wasi-filesystem-advise-probe.wit"
 cancel_wit="$repo_root/examples/p3-runtime/wit/wasi-filesystem-advise-cancel-probe.wit"
 core_wat="$repo_root/src/build/wasi_filesystem_advise_component_template.wat"

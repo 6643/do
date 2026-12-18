@@ -48,8 +48,5 @@
       "params": null
     }
   ],
-  "expect": [
-    "\"documentFormattingProvider\":true",
-    "\"newText\":\"User {\\n    id i32\\n}\\n\""
-  ]
+  "expect": ["\"documentFormattingProvider\":true", "\"newText\":\"User {\\n    id i32\\n}\\n\""]
 }

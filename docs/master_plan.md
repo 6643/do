@@ -1,7 +1,7 @@
 # do 编译器主计划
 
 状态: v1 子集发布候选已收口; G5c 15-row capability inventory 已全部闭环且最终门禁通过; 当前登记的 20 个 G6.2 producer descriptor 已接入共享 lowering，未登记 producer/resource 仍受边界限制；Task 6 GC-first backend cutover 同时是当前实现事实和 v1 源码内存契约。普通 Do 对象由 Wasm GC 按可达性回收，词法块退出不释放普通对象；函数参数默认只读借用；普通赋值、`@set`、Future 和外部 resource 分别遵循值语义、显式消费和显式 close/drop 规则。
-更新时间: 2026-12-12
+更新时间: 2026-12-13
 
 实时接手入口: `docs/start_here.md`。
 执行证据与历史勾选不再维护在本文; 需要追溯时查 git 与 `CHANGELOG.md`。
@@ -111,10 +111,11 @@ ownership syntax。
 
 ## 0. 当前基线
 
-当前 active toolchain adapter 以 `toolchain/toolchain.lock.json` 为唯一版本
-来源：`wasm-tools 1.258.0 (5c6d31c78 2026-08-24)`、Wasmtime `48.0.1`、
-Zig `0.16.0`、Rust/Cargo `1.97.1`。文档中较早的 `wasm-tools 1.255.0`
-仅保留为历史验证证据，不参与 active route。Zig harness 的 compiler/GC、
+当前 active toolchain adapter 由 `WASM_TOOLS_BIN` / `WASMTIME_BIN` 覆盖，默认
+从 `PATH` 解析，并在调用时检查工具可执行。最近记录的 Component 工具基线为
+`wasm-tools 1.258.0 (5c6d31c78 2026-08-24)` 和 Wasmtime `48.0.1`，不作为
+仓库内的版本或哈希约束。更早的 `wasm-tools 1.255.0` 仍作为历史验证证据。
+Zig harness 的 compiler/GC、
 WASI/component、Rust lifecycle 与 structural 编排已验证；`run_tests.sh` 现为
 薄入口 `cd src && zig build test --summary all`，默认及 `RUN_WASM=1` /
 `RUN_GC_CORE=1` opt-in 回归均为 `14/14` steps、`56/56` tests；项目专用 Zig cache 下独立
@@ -287,20 +288,20 @@ producer 或 general async/resource lowering。
 
 ## 2. 阶段结论 (仅状态)
 
-| 阶段 | 状态 |
-| --- | --- |
-| A 工具链 | done |
-| B 语法/语义冻结 | done |
-| C 标准库收口 | done |
-| D ARC / ownership | done (可推进项) |
-| E 后端 IR / codegen | done |
-| F LSP | done (v1 无 rename) |
-| GC-first runtime cutover | **done** (Task 6); normal compiler route is GC-only, ARC is explicit test-only oracle |
-| G WASI / Component | G1-G5, G6.1, bounded G6.2 slices, G6.3, and G6.4 done. The 20 currently registered G6.2 producer descriptors use the shared recursive analyzer/emitter and pass lifecycle conformance. Unregistered producer shapes, borrowed payload, general async/resource lowering, general D2 methods, and root hard-cancel remain pending. |
+| 阶段                                                                           | 状态                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| A 工具链                                                                       | done                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| B 语法/语义冻结                                                                | done                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| C 标准库收口                                                                   | done                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| D ARC / ownership                                                              | done (可推进项)                                                                                                                                                                                                                                                                                                                                                                                                                |
+| E 后端 IR / codegen                                                            | done                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| F LSP                                                                          | done (v1 无 rename)                                                                                                                                                                                                                                                                                                                                                                                                            |
+| GC-first runtime cutover                                                       | **done** (Task 6); normal compiler route is GC-only, ARC is explicit test-only oracle                                                                                                                                                                                                                                                                                                                                          |
+| G WASI / Component                                                             | G1-G5, G6.1, bounded G6.2 slices, G6.3, and G6.4 done. The 20 currently registered G6.2 producer descriptors use the shared recursive analyzer/emitter and pass lifecycle conformance. Unregistered producer shapes, borrowed payload, general async/resource lowering, general D2 methods, and root hard-cancel remain pending.                                                                                               |
 | D2 `descriptor.set-size` / `descriptor.advise` / `descriptor.write-via-stream` | private bounded async method slices closed; `set-size` fixture `552` and mutation matrix, `advise` fixture `806`, and write-via-stream fixture `821` with direct `(i32,i64,i64,i32,i32)->i32` advise ABI and `(i32,i32,i64,i32)->i32` write ABI; six-advice, invalid-discriminant, stream write, cancellation, early-drop, repeat, and generated Component/Rust/Wasmtime gates green; general filesystem async remains pending |
-| H 发布前治理 | done |
-| I 语言扩展 | **closed** (I1 递归/TCO + I2 Tuple 第一版) |
-| Colorless async / WIT bindgen | bounded unit/scalar runtime-manifest contracts, opt-in root-owned local-frame async-call contract including one inline `u32` scalar argument, private `--p3-async-host-arg-component` scalar-argument compiler promotion, and private `Future<Ticket>` -> `future<own<ticket>>` compiler contract verified; automatic manifest-to-lowering generalization and unrestricted generic async lowering pending |
+| H 发布前治理                                                                   | done                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| I 语言扩展                                                                     | **closed** (I1 递归/TCO + I2 Tuple 第一版)                                                                                                                                                                                                                                                                                                                                                                                     |
+| Colorless async / WIT bindgen                                                  | bounded unit/scalar runtime-manifest contracts, opt-in root-owned local-frame async-call contract including one inline `u32` scalar argument, private `--p3-async-host-arg-component` scalar-argument compiler promotion, and private `Future<Ticket>` -> `future<own<ticket>>` compiler contract verified; automatic manifest-to-lowering generalization and unrestricted generic async lowering pending                      |
 
 ## 3. 当前阻断与待处理
 
@@ -312,11 +313,11 @@ I2 已收窄: managed/`text` 叶子、pure-scalar struct 嵌套子槽、以及�
 
 用户说 `go` / `next` 时 (细节见 `docs/pending_blocked.md` §6 与 `docs/start_here.md` §6):
 
-1. 发布候选维护与文档基线已复核通过（显式项目缓存路径下）；2026-11-20 ReleaseSmall 构建和 release smoke 通过。后续只处理新出现的真实发布阻断或文档漂移。
-2. G5c 的 15-row inventory 与 residual matrix 已重新逐行核验；当前为 `complete_rows=15 pending_rows=0`，没有残留 inventory row 阻断。后续新的 producer/resource shape 仍须另立 design、manifest/hash/ABI、source matcher、negative fixtures、Component parity 和 Rust/Wasmtime cleanup gate。
-3. 当前没有第二个满足 admission contract 的同步 exact candidate；不扩大通用 aggregate/list、任意 producer、async/resource 或 ownership，也不从邻近 descriptor 推断通用能力。
-4. G6.2 当前登记的 20 个 producer descriptor 已通过共享 generic production analyzer/emitter, WAT/WIT conformance, negative admission, canonical parity 与 Rust/Wasmtime lifecycle matrix. 此项不改变 public ownership syntax, GC inventory 或 unregistered descriptor admission. 后续如需新的 producer/resource shape, 仍须另立 design, manifest/hash/ABI, source matcher, negative fixtures, Component parity 和 Rust/Wasmtime cleanup gate; 不得直接扩大 default route.
-5. D2 通用 filesystem async/external HTTP 与 deferred codegen/ownership/JSON/LSP 继续保持明确阻断或单独授权，不与本阶段混合。
+1. **自托管优先目标** Phase 0 已验证 Wasmtime AOT/WASI Preview 1 预开放目录读写、Do 原语和普通 `do build` SoA/record/simple-loop/flat-state-parser AOT 闭环, 证据见 `docs/superpowers/specs/2026-12-13-do-self-host-compiler-subset.md`。Core WASI command imports 和 linear-memory/GC-array byte bridge 已闭合。Do build 仍拒绝 `[Token]` arrays 和 nested-branch parser spelling。Stage 1 先沿用 SoA/flat-state 写法, 按 `docs/superpowers/plans/2026-12-14-wasm-gc-self-hosting-stage-1.md` 实现单一 Wasm GC Core 编译器子集和 Stage 0 -> Stage 1 -> Stage 2 自举验收。设计、Core WASI gate 和 Phase 0 计划见 `docs/superpowers/specs/2026-12-13-wasm-gc-self-hosting-design.md`, `docs/superpowers/specs/2026-12-14-wasm-gc-self-hosting-core-wasi-design.md` 与 `docs/superpowers/plans/2026-12-13-wasm-gc-self-hosting-phase-0.md`。
+2. 发布候选维护与文档基线已复核通过（显式项目缓存路径下）；后续继续运行完整回归和 release smoke，修复新出现的真实阻断。
+3. G5c 的 15-row inventory 与 residual matrix 已重新逐行核验；当前为 `complete_rows=15 pending_rows=0`。新的 producer/resource shape 仍须另立设计、manifest/ABI、正负 fixtures、Component parity 和 Rust/Wasmtime cleanup gate。
+4. 当前 G6.2 已登记的 20 个 producer descriptor 已通过共享 analyzer/emitter、负向准入、canonical parity 与 lifecycle gates。该能力不扩大 public ownership、GC inventory 或未登记 descriptor 准入。
+5. D2 通用 filesystem async/external HTTP、JSON、Ownership、LSP 和 formatter 按独立设计和门禁排期, 不作为自托管 Stage 1 命令 I/O 桥接的前置项。
 
 验收命令:
 

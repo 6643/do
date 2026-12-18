@@ -9,10 +9,10 @@ Message = Quit | Text([u8]) | Binary([u8]) | TcpAddr(IpSocketAddress)
 
 ## Family
 
-| Kind | Form |
-|------|------|
-| Error enum | `FileError error = A \| B` |
-| Value enum | `Color i32 = Red(0) \| Green(1)` |
+| Kind             | Form                                    |
+| ---------------- | --------------------------------------- |
+| Error enum       | `FileError error = A \| B`              |
+| Value enum       | `Color i32 = Red(0) \| Green(1)`        |
 | **Payload enum** | **`Message = Quit \| Text([u8]) \| …`** |
 
 ## Rules

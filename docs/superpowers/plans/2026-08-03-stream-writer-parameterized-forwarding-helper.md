@@ -28,12 +28,14 @@
 ### Task 1: Red source-shape, plan, and emitter tests
 
 **Files:**
+
 - Create: `examples/p3-runtime/stream-probe-guest-producer-parameterized-forwarding-helper.do`
 - Create: `src/build/test/check/401_stream_writer_parameterized_forwarding_helper.do`
 - Modify: `src/build/codegen_component_async_plan.zig`
 - Modify: `src/build/codegen_component_stream_writer.zig`
 
 **Interfaces:**
+
 - Consumes the verified parameterized helper fixture and `StreamWriterPlan` countdown metadata.
 - Produces a failing accepted-shape assertion plus negative argument-order and third-hop cases.
 
@@ -78,9 +80,11 @@ helper is currently recognized.
 ### Task 2: Implement strict one-hop parameterized forwarding analysis
 
 **Files:**
+
 - Modify: `src/build/codegen_component_async_plan.zig`
 
 **Interfaces:**
+
 - Consumes the root transfer binding and exact parameterized helper metadata.
 - Produces the same `GuestProducerFunction` countdown facts as the direct helper path.
 
@@ -116,12 +120,14 @@ cd src && zig test build/codegen_component_stream_writer.zig --test-filter 'para
 ### Task 3: Component and Rust/Wasmtime gates
 
 **Files:**
+
 - Create: `examples/p3-runtime/wit/stream-probe-guest-producer-parameterized-forwarding-helper.wit`
 - Create: `examples/p3-runtime/test_do_stream_writer_guest_producer_parameterized_forwarding_helper.sh`
 - Create: `examples/p3-runtime/test_rust_stream_writer_guest_producer_parameterized_forwarding_helper.sh`
 - Modify: `examples/p3-runtime/rust-host-runner/src/bin/stream_probe_guest_producer_dynamic.rs` only if a distinct mode is required.
 
 **Interfaces:**
+
 - Consumes the Task 1 source fixture and the existing `parameterized-helper` runtime mode.
 - Produces Component validation and pending/ready/error Wasmtime evidence for the new chain.
 
@@ -146,6 +152,7 @@ Assemble the Component and invoke the existing runner with
 ### Task 4: Documentation and full verification
 
 **Files:**
+
 - Modify: `docs/host_abi_blockers.md`
 - Modify: `docs/pending_blocked.md`
 - Modify: `docs/roadmap_status.md`

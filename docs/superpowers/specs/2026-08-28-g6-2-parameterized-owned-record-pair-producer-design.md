@@ -25,11 +25,11 @@ stream operation set 或 ownership 行为，必须记录实际结果并停止本
 
 ## 方案选择
 
-| 方案 | 做法 | 结论 |
-| --- | --- | --- |
-| A | 新建独立 descriptor，`produce(mode, left-seed, right-seed)` 接收两个独立 seed，复用已测量的 8-byte pair layout | **采用**；能证明真实参数数据流，旧 hash 不变，影响面可隔离 |
-| B | 只接收 `seed-base`，由 producer 派生第二个 seed | 不采用；ABI 较小，但不能证明两个独立输入，也掩盖参数顺序/传递错误 |
-| C | 直接开放任意 `record<own<T>>` producer 或 generic seed 列表 | 不采用；需要通用 IR、layout、ownership transfer 和取消契约，不是 bounded slice |
+| 方案 | 做法                                                                                                           | 结论                                                                           |
+| ---- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| A    | 新建独立 descriptor，`produce(mode, left-seed, right-seed)` 接收两个独立 seed，复用已测量的 8-byte pair layout | **采用**；能证明真实参数数据流，旧 hash 不变，影响面可隔离                     |
+| B    | 只接收 `seed-base`，由 producer 派生第二个 seed                                                                | 不采用；ABI 较小，但不能证明两个独立输入，也掩盖参数顺序/传递错误              |
+| C    | 直接开放任意 `record<own<T>>` producer 或 generic seed 列表                                                    | 不采用；需要通用 IR、layout、ownership transfer 和取消契约，不是 bounded slice |
 
 ## 精确 WIT surface
 
@@ -79,18 +79,18 @@ or mismatched hash is an admission error.
 
 Contract identifiers are fixed:
 
-| Item | Exact value |
-| --- | --- |
-| package | `do:g6-2-owned-record-pair-parameterized-producer@0.1.0` |
+| Item                      | Exact value                                                     |
+| ------------------------- | --------------------------------------------------------------- |
+| package                   | `do:g6-2-owned-record-pair-parameterized-producer@0.1.0`        |
 | source Component instance | `do:g6-2-owned-record-pair-parameterized-producer/source@0.1.0` |
-| sink Component instance | `do:g6-2-owned-record-pair-parameterized-producer/sink@0.1.0` |
-| source Do locator | `do:g6-2-owned-record-pair-parameterized-producer/source@0.1.0` |
-| sink Do locator | `do:g6-2-owned-record-pair-parameterized-producer@0.1.0` |
-| world | `owned-record-pair-parameterized-producer` |
-| source member | `make-ticket` |
-| sink member | `consume-via-stream` |
-| export member | `produce` |
-| descriptor effect | `record-resource-pair-parameterized-stream-producer` |
+| sink Component instance   | `do:g6-2-owned-record-pair-parameterized-producer/sink@0.1.0`   |
+| source Do locator         | `do:g6-2-owned-record-pair-parameterized-producer/source@0.1.0` |
+| sink Do locator           | `do:g6-2-owned-record-pair-parameterized-producer@0.1.0`        |
+| world                     | `owned-record-pair-parameterized-producer`                      |
+| source member             | `make-ticket`                                                   |
+| sink member               | `consume-via-stream`                                            |
+| export member             | `produce`                                                       |
+| descriptor effect         | `record-resource-pair-parameterized-stream-producer`            |
 
 The exact Do adapter source is:
 
@@ -120,19 +120,19 @@ or `@cancel` intrinsic.
 
 The probe must measure and pin the following facts:
 
-| Property | Required value |
-| --- | --- |
-| stream element | `resource-pair` |
-| record alignment | 4 bytes |
-| record byte size | 8 bytes |
-| `left` core field | `i32` at offset 0 |
-| `right` core field | `i32` at offset 4 |
-| field ownership | `own` for both fields |
-| resource | `ticket` for both fields |
-| drop import | `[resource-drop]ticket` for both fields |
-| stream capacity | 1 |
-| source core signature | `(i32) -> (i32)` |
-| producer input words | `(i32 mode, i32 left-seed, i32 right-seed)` |
+| Property              | Required value                              |
+| --------------------- | ------------------------------------------- |
+| stream element        | `resource-pair`                             |
+| record alignment      | 4 bytes                                     |
+| record byte size      | 8 bytes                                     |
+| `left` core field     | `i32` at offset 0                           |
+| `right` core field    | `i32` at offset 4                           |
+| field ownership       | `own` for both fields                       |
+| resource              | `ticket` for both fields                    |
+| drop import           | `[resource-drop]ticket` for both fields     |
+| stream capacity       | 1                                           |
+| source core signature | `(i32) -> (i32)`                            |
+| producer input words  | `(i32 mode, i32 left-seed, i32 right-seed)` |
 
 The sink stream operation set is exactly the set measured for the closed static pair
 producer: `stream-new`, `stream-write`, `stream-read`, both stream cancellation
@@ -190,18 +190,18 @@ The Rust/Wasmtime runner uses one Store per row except `repeat`, which invokes t
 producer twice on one Store and ResourceTable. Seed values are checked in receive
 order, not only through cleanup counters.
 
-| Mode | Seed inputs | Sink behavior | Expected received seeds |
-| --- | --- | --- | --- |
-| `ready` (`0`) | `(111, 222)` | consume and complete `Ok` | `[111, 222]` |
-| `pending` (`1`) | `(0, 4294967295)` | pending once, then consume/`Ok` | `[0, 4294967295]` |
-| `sink-error-before` (`2`) | `(333, 444)` | `Err(io)` without reading | `[]` |
-| `sink-error-after` (`3`) | `(555, 666)` | read pair, then `Err(pipe)` | `[555, 666]` |
-| `cancel-before-transfer` (`4`) | `(777, 888)` | stay pending; cancel before write | `[]` |
-| `cancel-after-transfer` (`5`) | `(999, 1000)` | accept pair; remain pending; cancel | `[999, 1000]` |
-| `early-drop-before-transfer` (`6`) | `(1234, 5678)` | stay pending; drop task/future | `[]` |
-| `early-drop-after-transfer` (`7`) | `(42, 43)` | accept pair; drop task/future | `[42, 43]` |
-| `repeat` (`8`) | `(111, 222)` then `(333, 444)` | run `ready` twice in one Store | `[111,222,333,444]` |
-| `invalid` (`255`) | `(9, 10)` | reject before setup | `[]` |
+| Mode                               | Seed inputs                    | Sink behavior                       | Expected received seeds |
+| ---------------------------------- | ------------------------------ | ----------------------------------- | ----------------------- |
+| `ready` (`0`)                      | `(111, 222)`                   | consume and complete `Ok`           | `[111, 222]`            |
+| `pending` (`1`)                    | `(0, 4294967295)`              | pending once, then consume/`Ok`     | `[0, 4294967295]`       |
+| `sink-error-before` (`2`)          | `(333, 444)`                   | `Err(io)` without reading           | `[]`                    |
+| `sink-error-after` (`3`)           | `(555, 666)`                   | read pair, then `Err(pipe)`         | `[555, 666]`            |
+| `cancel-before-transfer` (`4`)     | `(777, 888)`                   | stay pending; cancel before write   | `[]`                    |
+| `cancel-after-transfer` (`5`)      | `(999, 1000)`                  | accept pair; remain pending; cancel | `[999, 1000]`           |
+| `early-drop-before-transfer` (`6`) | `(1234, 5678)`                 | stay pending; drop task/future      | `[]`                    |
+| `early-drop-after-transfer` (`7`)  | `(42, 43)`                     | accept pair; drop task/future       | `[42, 43]`              |
+| `repeat` (`8`)                     | `(111, 222)` then `(333, 444)` | run `ready` twice in one Store      | `[111,222,333,444]`     |
+| `invalid` (`255`)                  | `(9, 10)`                      | reject before setup                 | `[]`                    |
 
 Every valid invocation creates two tickets and drops exactly two tickets, one stream,
 one sink task/future, and leaves `table-empty=true`. `repeat` observes four ticket

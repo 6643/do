@@ -3,7 +3,6 @@ set -euo pipefail
 
 repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 toolchain_bin="${DO_TOOLCHAIN_BIN:-$repo_root/bin/do-toolchain}"
-export DO_TOOLCHAIN_LOCK="${DO_TOOLCHAIN_LOCK:-$repo_root/toolchain/toolchain.lock.json}"
 wit_file="$repo_root/examples/p3-runtime/wit/wasi-clocks-0.3.0.wit"
 manifest="$repo_root/examples/p3-runtime/p3-clocks-manifest.json"
 

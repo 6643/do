@@ -50,14 +50,14 @@ value:
 
 The measured result area is a 20-byte, alignment-4 record:
 
-| Field | Offset | Size | Alignment |
-| --- | ---: | ---: | ---: |
-| `code` | 0 | 4 | 4 |
-| `label.ptr` | 4 | 4 | 4 |
-| `label.len` | 8 | 4 | 4 |
-| `payload.ptr` | 12 | 4 | 4 |
-| `payload.len` | 16 | 4 | 4 |
-| record total | 0 | 20 | 4 |
+| Field         | Offset | Size | Alignment |
+| ------------- | -----: | ---: | --------: |
+| `code`        |      0 |    4 |         4 |
+| `label.ptr`   |      4 |    4 |         4 |
+| `label.len`   |      8 |    4 |         4 |
+| `payload.ptr` |     12 |    4 |         4 |
+| `payload.len` |     16 |    4 |         4 |
+| record total  |      0 |   20 |         4 |
 
 The `label` child is a `text` span with `cabi_realloc` allocation/free. The
 `payload` child is a `list<u32>` span with element size/alignment/stride `4`,

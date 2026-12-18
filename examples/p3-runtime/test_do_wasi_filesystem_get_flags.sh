@@ -3,7 +3,6 @@ set -euo pipefail
 
 repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 toolchain_bin="$repo_root/bin/do-toolchain"
-export DO_TOOLCHAIN_LOCK="$repo_root/toolchain/toolchain.lock.json"
 fixture="$repo_root/src/build/test/compile_ok/471_wasi_filesystem_get_flags_component.do"
 tmp_dir=$(mktemp -d "${TMPDIR:-/tmp}/do-d2-filesystem-get-flags-compiler.XXXXXX")
 trap 'rm -rf -- "$tmp_dir"' EXIT

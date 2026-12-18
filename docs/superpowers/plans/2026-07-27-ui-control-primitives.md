@@ -23,28 +23,30 @@
 
 ## File Map
 
-| File | Responsibility |
-| --- | --- |
-| examples/ui-signal/runtime.ts | State graph, Scope ownership, DOM bindings, each, show, ref, and item/branch context helpers. |
-| examples/ui-signal/runtime.test.ts | Fake DOM plus lifecycle and fine-grained regression tests. |
-| examples/ui-signal/counter-do.ts | Static simulated do export table for counters, keyed items, and branches. |
-| examples/ui-signal/deep-do.ts | Static nested order/line exports using dotted State keys and keyed Scopes. |
-| examples/ui-signal/demo.ts | Browser wiring for counters, keyed list controls, branch toggling, and ref action. |
-| examples/ui-signal/index.html | Demo host copy/layout only if a stable mount section is needed. |
-| examples/ui-signal/tsconfig.json | Strict no-emit TypeScript source configuration. |
-| examples/ui-signal/package.json | Local Bun build, test, type-check, and verification commands. |
-| examples/ui-signal/README.md | Commands and behavior covered by the executable reference. |
-| docs/ui.md | Normative conceptual contract for the three primitives. |
-| docs/ui.do | Future do host-binding sketch for the three primitives. |
+| File                               | Responsibility                                                                                |
+| ---------------------------------- | --------------------------------------------------------------------------------------------- |
+| examples/ui-signal/runtime.ts      | State graph, Scope ownership, DOM bindings, each, show, ref, and item/branch context helpers. |
+| examples/ui-signal/runtime.test.ts | Fake DOM plus lifecycle and fine-grained regression tests.                                    |
+| examples/ui-signal/counter-do.ts   | Static simulated do export table for counters, keyed items, and branches.                     |
+| examples/ui-signal/deep-do.ts      | Static nested order/line exports using dotted State keys and keyed Scopes.                    |
+| examples/ui-signal/demo.ts         | Browser wiring for counters, keyed list controls, branch toggling, and ref action.            |
+| examples/ui-signal/index.html      | Demo host copy/layout only if a stable mount section is needed.                               |
+| examples/ui-signal/tsconfig.json   | Strict no-emit TypeScript source configuration.                                               |
+| examples/ui-signal/package.json    | Local Bun build, test, type-check, and verification commands.                                 |
+| examples/ui-signal/README.md       | Commands and behavior covered by the executable reference.                                    |
+| docs/ui.md                         | Normative conceptual contract for the three primitives.                                       |
+| docs/ui.do                         | Future do host-binding sketch for the three primitives.                                       |
 
 ---
 
 ### Task 1: Extend the Fake DOM and Write Failing Lifecycle Tests
 
 Files:
+
 - Modify: examples/ui-signal/runtime.test.ts
 
 Interfaces:
+
 - Consumes: Existing createRuntime, createCounterModule, FakeNode, and setup helpers.
 - Produces: Failing regression tests for runtime.ref, runtime.each, and runtime.show, plus a Fake DOM that models browser append/move and branch replacement.
 
@@ -56,13 +58,13 @@ Import Runtime, Scope, and UiNode from runtime.ts, and declare the fake listener
 
 Update append(...children) so an already-mounted child is removed from its old parent before it is appended. Add:
 
-~~~js
+```js
 replaceChildren(...children) {
     for (const child of [...this.children]) child.parentNode = null;
     this.children.length = 0;
     this.append(...children);
 }
-~~~
+```
 
 Add focus() and a focused boolean so the ref demo can assert that an action reads the registered button. Keep remove() idempotent.
 
@@ -74,7 +76,7 @@ Create refs are scoped, replaceable, and removed with their owner. Create two fa
 
 Create each reuses keyed item scopes and disposes removed items. Use a module table with:
 
-~~~js
+```js
 items(scope) { return runtime.getState(scope, "items", ["a", "b"]); }
 item_key(scope, item) { return item; }
 item_text(scope) { return String(runtime.getEachItem(scope)); }
@@ -85,7 +87,7 @@ item_render(scope) {
     runtime.onClick(scope, node, "item_remove");
     return node;
 }
-~~~
+```
 
 Mount a list container, assert two child Scopes and roots, reorder to ["b", "a"], assert the same roots changed order and render counts stayed at one, then remove "a" and assert its listener, ref, state subscribers, and DOM node were disposed while "b" remains active.
 
@@ -97,9 +99,9 @@ Create show reuses a branch and disposes it on switch. The condition reads show;
 
 Run:
 
-~~~bash
+```bash
 bun --cwd examples/ui-signal run test
-~~~
+```
 
 Expected: the original lifecycle tests pass while the new tests fail with missing each, show, or ref methods. Do not weaken assertions to make the baseline pass.
 
@@ -108,10 +110,12 @@ Expected: the original lifecycle tests pass while the new tests fail with missin
 ### Task 2: Add Scope-Owned Refs and Context Helpers
 
 Files:
+
 - Modify: examples/ui-signal/runtime.ts
 - Test: examples/ui-signal/runtime.test.ts ref test from Task 1
 
 Interfaces:
+
 - Consumes: Existing Scope cleanup, scheduler disposal, and UiNode type.
 - Produces: runtime.ref(scope, node, key), runtime.getRef(scope, key), runtime.getEachItem(scope), and runtime.getEachIndex(scope).
 
@@ -119,12 +123,12 @@ Interfaces:
 
 Add refs: Map<string, UiNode> and these Runtime properties:
 
-~~~js
+```js
 ref: (scope: Scope, node: UiNode, key: string) => UiNode
 getRef: (scope: Scope, key: string) => UiNode | undefined
 getEachItem: (scope: Scope) => unknown
 getEachIndex: (scope: Scope) => number | undefined
-~~~
+```
 
 Extend UiNode with replaceChildren(...children) and focus() at the adapter boundary; FakeNode and browser elements both provide these operations for the demo contract.
 
@@ -145,10 +149,12 @@ Run bun --cwd examples/ui-signal run test. The ref test must pass; the keyed-lis
 ### Task 3: Implement Keyed ui_each
 
 Files:
+
 - Modify: examples/ui-signal/runtime.ts
 - Test: examples/ui-signal/runtime.test.ts keyed each test from Task 1
 
 Interfaces:
+
 - Consumes: callDo, effect, createScope, getEachItem, getEachIndex, and Scope disposal.
 - Produces: runtime.each(scope, container, itemsFunction, keyFunction, renderFunction) -> Effect.
 
@@ -160,11 +166,11 @@ Keep a binding-local Map<string, { key: string, scope: Scope, root: UiNode }> an
 
 The Effect calls itemsFunction under the active observer, requires an array, computes all descriptors before mutating the old record, and throws on duplicate normalized keys. For each descriptor:
 
-~~~js
+```js
 const itemScope = existing?.scope ?? createScope("each:<bindingId>", key, scope);
 runtime.setState(itemScope, "__ui_each_item", item);
 runtime.setState(itemScope, "__ui_each_index", index);
-~~~
+```
 
 For a new item, call renderFunction with the item Scope exactly once, assign itemScope.root, and register root.remove() as item cleanup. Existing items only update context state.
 
@@ -185,10 +191,12 @@ Run bun --cwd examples/ui-signal run test. All each assertions must pass, includ
 ### Task 4: Implement Conditional _ui_show
 
 Files:
+
 - Modify: examples/ui-signal/runtime.ts
 - Test: examples/ui-signal/runtime.test.ts conditional branch test from Task 1
 
 Interfaces:
+
 - Consumes: callDo, effect, createScope, replaceChildren, refs, and Scope disposal.
 - Produces: runtime.show(scope, container, conditionFunction, thenFunction, elseFunction?) -> Effect.
 
@@ -213,12 +221,14 @@ Run bun --cwd examples/ui-signal run test. All original and new ref/each/`_ui_sh
 ### Task 5: Extend the Simulated do Module and Browser Demo
 
 Files:
+
 - Modify: examples/ui-signal/counter-do.ts
 - Modify: examples/ui-signal/demo.ts
 - Modify: examples/ui-signal/index.html
 - Test: examples/ui-signal/runtime.test.ts
 
 Interfaces:
+
 - Consumes: runtime.each, runtime.show, runtime.ref, runtime.getRef, and item context helpers.
 - Produces: visible counter ref behavior, branch switching, and keyed list add/remove/reorder behavior.
 
@@ -226,17 +236,17 @@ Interfaces:
 
 Add these exact roles:
 
-~~~js
-list_items(scope)          // parent state array
-list_item_key(scope, item) // stable string key
-list_item_render(scope)    // one item Scope
-list_add(scope)            // JavaScript demo module action
-list_remove(scope)         // remove current item from parent list
-list_reverse(scope)        // reorder parent list
-show_details(scope)        // details-visible state
-details_on(scope)          // true branch
-details_off(scope)         // false branch
-~~~
+```js
+list_items(scope); // parent state array
+list_item_key(scope, item); // stable string key
+list_item_render(scope); // one item Scope
+list_add(scope); // JavaScript demo module action
+list_remove(scope); // remove current item from parent list
+list_reverse(scope); // reorder parent list
+show_details(scope); // details-visible state
+details_on(scope); // true branch
+details_off(scope); // false branch
+```
 
 Use runtime.getEachItem(scope) instead of captured item values. Item render registers a ref and event listener so removal proves recursive cleanup.
 
@@ -248,10 +258,10 @@ Call ui.ref(scope, button, "increment_button") during counter_render. In counter
 
 Create stable host nodes, call static render functions once, and wire:
 
-~~~js
+```js
 runtime.each(listScope, listNode, "list_items", "list_item_key", "list_item_render");
 runtime.show(detailsScope, detailsNode, "show_details", "details_on", "details_off");
-~~~
+```
 
 Add visible add, reverse, remove, and toggle controls. Remove updates the parent list state instead of touching DOM directly.
 
@@ -261,11 +271,11 @@ Assert that list actions change only the intended keyed item, reverse preserves 
 
 - [x] Step 5: Run build and runtime verification.
 
-~~~bash
+```bash
 bun --cwd examples/ui-signal run test
 bun --cwd examples/ui-signal run check
 bun --cwd examples/ui-signal run build
-~~~
+```
 
 All commands must exit with status 0.
 
@@ -274,6 +284,7 @@ All commands must exit with status 0.
 ### Task 6: Finish TypeScript Tooling and Synchronize Documentation
 
 Files:
+
 - Modify: examples/ui-signal/runtime.ts
 - Modify: examples/ui-signal/counter-do.ts
 - Modify: examples/ui-signal/deep-do.ts
@@ -286,6 +297,7 @@ Files:
 - Modify: docs/ui.do
 
 Interfaces:
+
 - Consumes: Public runtime signatures from Tasks 2-5.
 - Produces: Consistent TypeScript types and documentation that describe implemented behavior.
 
@@ -299,10 +311,10 @@ Create tsconfig.json with strict noEmit checking, target ES2022, module NodeNext
 
 - [x] Step 3: Update README commands and behavior notes.
 
-~~~bash
+```bash
 bun --cwd examples/ui-signal run test
 bun --cwd examples/ui-signal run check
-~~~
+```
 
 Explain that ui_each is keyed, _ui_show owns branch Scopes, and ui_ref is cleaned up with its owner.
 
@@ -312,10 +324,10 @@ Add host-binding contracts, item/index context rules, branch disposal order, ref
 
 - [x] Step 5: Run TypeScript and whitespace checks.
 
-~~~bash
+```bash
 bun --cwd examples/ui-signal run check
 git diff --check
-~~~
+```
 
 Expect zero TypeScript diagnostics and zero whitespace errors.
 
@@ -324,6 +336,7 @@ Expect zero TypeScript diagnostics and zero whitespace errors.
 ### Task 7: Complete Nested Struct/List State Prototype and Naming Cleanup
 
 Files:
+
 - Modify: examples/ui-signal/runtime.ts
 - Modify: examples/ui-signal/deep-do.ts
 - Modify: examples/ui-signal/runtime.test.ts
@@ -331,6 +344,7 @@ Files:
 - Modify: docs/superpowers/plans/2026-07-27-ui-control-primitives.md
 
 Interfaces:
+
 - Consumes: `runtime.getState`/`setState`, keyed `runtime.each`, Scope disposal, and the static export table.
 - Produces: Fine-grained dotted State paths for nested record/list values and framework-neutral source vocabulary.
 
@@ -355,17 +369,19 @@ Document the State tree, WASI record/list snapshot boundary, stable-key rule, an
 ### Task 8: Browser Verification and Final Review
 
 Files:
+
 - Verify: examples/ui-signal/index.html, examples/ui-signal/demo.ts, and all changed files above.
 
 Interfaces:
+
 - Consumes: Complete runtime/demo implementation and documented verification commands.
 - Produces: Fresh evidence for fine-grained updates and lifecycle cleanup in a browser.
 
 - [x] Step 1: Start the demo server on an unused local port.
 
-~~~bash
+```bash
 python3 -m http.server 8000 --directory examples/ui-signal
-~~~
+```
 
 If port 8000 is occupied, use the next available local port and record it in the final report.
 
@@ -379,13 +395,13 @@ After reload and the complete interaction sequence, require 0 errors and 0 warni
 
 - [x] Step 4: Run the final command set.
 
-~~~bash
+```bash
 bun --cwd examples/ui-signal run test
 bun --cwd examples/ui-signal run check
 bun --cwd examples/ui-signal run build
 git diff --check
 git status --short
-~~~
+```
 
 All commands must exit 0; status may show only intended UI docs/demo changes plus the pre-existing D a.md.
 
@@ -398,6 +414,7 @@ Confirm no compiler, parser, generated, or unrelated user files changed. Confirm
 ### Task 9: Context Handle and Data-Record Runtime Split
 
 Files:
+
 - Modify: examples/ui-signal/runtime.ts
 - Modify: examples/ui-signal/counter-do.ts
 - Modify: examples/ui-signal/deep-do.ts
@@ -408,6 +425,7 @@ Files:
 - Modify: docs/superpowers/specs/2026-07-27-ui-control-primitives-design.md
 
 Interfaces:
+
 - Consumes: the existing `scope_id + runtime state table` ownership model and
   static do export dispatch.
 - Produces: a do-facing `Context` handle and a runtime made of plain data

@@ -92,16 +92,16 @@ world owned-record-nested-producer {
 
 The contract identifiers are fixed:
 
-| Item | Exact value |
-| --- | --- |
-| package | `do:g6-2-owned-record-nested-producer@0.1.0` |
-| source instance | `do:g6-2-owned-record-nested-producer/source@0.1.0` |
-| sink instance | `do:g6-2-owned-record-nested-producer/sink@0.1.0` |
-| world | `owned-record-nested-producer` |
-| source member | `make-ticket` |
-| sink member | `consume-via-stream` |
-| export member | `produce` |
-| descriptor effect | `record-resource-nested-stream-producer` |
+| Item              | Exact value                                         |
+| ----------------- | --------------------------------------------------- |
+| package           | `do:g6-2-owned-record-nested-producer@0.1.0`        |
+| source instance   | `do:g6-2-owned-record-nested-producer/source@0.1.0` |
+| sink instance     | `do:g6-2-owned-record-nested-producer/sink@0.1.0`   |
+| world             | `owned-record-nested-producer`                      |
+| source member     | `make-ticket`                                       |
+| sink member       | `consume-via-stream`                                |
+| export member     | `produce`                                           |
+| descriptor effect | `record-resource-nested-stream-producer`            |
 
 ## Exact Do adapter shape
 
@@ -136,20 +136,20 @@ fail closed on any difference. The expected values are based on the existing
 two-level nested record-stream evidence, but this producer route gets its own
 hash and gate.
 
-| Property | Required measured value |
-| --- | --- |
-| stream element | `outer` |
-| outer record alignment | 4 bytes |
-| outer record byte size | 4 bytes |
-| flattened leaf core field | `i32` at offset 0 |
-| source ownership path | `inner.ticket` |
-| leaf ownership | `own` |
-| leaf resource | `ticket` |
-| resource drop import | `[resource-drop]ticket` |
-| stream capacity | 1 |
-| source core signature | `(i32) -> (i32)` |
-| producer input words | `(i32 mode)` |
-| canonical boundary | no Wasm GC reference type |
+| Property                  | Required measured value   |
+| ------------------------- | ------------------------- |
+| stream element            | `outer`                   |
+| outer record alignment    | 4 bytes                   |
+| outer record byte size    | 4 bytes                   |
+| flattened leaf core field | `i32` at offset 0         |
+| source ownership path     | `inner.ticket`            |
+| leaf ownership            | `own`                     |
+| leaf resource             | `ticket`                  |
+| resource drop import      | `[resource-drop]ticket`   |
+| stream capacity           | 1                         |
+| source core signature     | `(i32) -> (i32)`          |
+| producer input words      | `(i32 mode)`              |
+| canonical boundary        | no Wasm GC reference type |
 
 The nested record names and field path are semantic metadata. If the canonical
 ABI flattens `inner.ticket` to the outer record slot at offset `0`, the emitter
@@ -190,18 +190,18 @@ invented for `inner` or `outer`.
 The Rust/Wasmtime runner uses one `Store` per mode except `repeat`, which runs
 two invocations in one store and resource table.
 
-| Mode | Sink behavior | Expected ticket observation |
-| --- | --- | --- |
-| `ready` (`0`) | read outer and complete `Ok` | `[111]` |
-| `pending` (`1`) | remain pending once, then read and complete | `[111]` |
-| `sink-error-before` (`2`) | return `Err(io)` without reading | `[]` |
-| `sink-error-after` (`3`) | read outer, then return `Err(pipe)` | `[111]` |
-| `cancel-before-transfer` (`4`) | remain pending; cancel before write acceptance | `[]` |
-| `cancel-after-transfer` (`5`) | accept outer; cancel after transfer | `[111]` |
-| `early-drop-before-transfer` (`6`) | drop task/future before write acceptance | `[]` |
-| `early-drop-after-transfer` (`7`) | accept outer; drop task/future after transfer | `[111]` |
-| `repeat` (`8`) | run ready twice in one store | `[111, 111]` |
-| `invalid` (`255`) | reject before setup | `[]` |
+| Mode                               | Sink behavior                                  | Expected ticket observation |
+| ---------------------------------- | ---------------------------------------------- | --------------------------- |
+| `ready` (`0`)                      | read outer and complete `Ok`                   | `[111]`                     |
+| `pending` (`1`)                    | remain pending once, then read and complete    | `[111]`                     |
+| `sink-error-before` (`2`)          | return `Err(io)` without reading               | `[]`                        |
+| `sink-error-after` (`3`)           | read outer, then return `Err(pipe)`            | `[111]`                     |
+| `cancel-before-transfer` (`4`)     | remain pending; cancel before write acceptance | `[]`                        |
+| `cancel-after-transfer` (`5`)      | accept outer; cancel after transfer            | `[111]`                     |
+| `early-drop-before-transfer` (`6`) | drop task/future before write acceptance       | `[]`                        |
+| `early-drop-after-transfer` (`7`)  | accept outer; drop task/future after transfer  | `[111]`                     |
+| `repeat` (`8`)                     | run ready twice in one store                   | `[111, 111]`                |
+| `invalid` (`255`)                  | reject before setup                            | `[]`                        |
 
 Every valid invocation must observe one ticket creation and exactly one ticket
 drop, one stream cleanup, one task/future cleanup, and `table-empty=true`.

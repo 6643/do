@@ -27,10 +27,12 @@
 ### Task 1: Transactional Budget Core
 
 **Files:**
+
 - Create: `src/build/async_byte_budget.zig`
 - Create: `src/build/async_byte_budget_test.zig`
 
 **Interfaces:**
+
 - `ByteBudget.init(limit: u64) ByteBudget`
 - `ByteBudget.reserve(bytes: u64) !Reservation`
 - `Reservation.commit() !Allocation`
@@ -62,10 +64,12 @@
 ### Task 2: Checked Runtime Cost Formulas
 
 **Files:**
+
 - Modify: `src/build/async_byte_budget.zig`
 - Modify: `src/build/async_byte_budget_test.zig`
 
 **Interfaces:**
+
 - `bytes_for_task_frame(header_bytes: u64, payload_bytes: u64) !u64`
 - `bytes_for_queue_slots(slot_bytes: u64, slots: u64) !u64`
 - `bytes_for_text_backing(header_bytes: u64, utf8_bytes: u64) !u64`
@@ -90,6 +94,7 @@
 ### Task 3: Record the Runtime Boundary
 
 **Files:**
+
 - Modify: `docs/host_abi_blockers.md`
 - Modify: `examples/gc-p3-runtime/README.md`
 
@@ -107,9 +112,11 @@
 ### Task 4: Integrate Queue-Slot Admission
 
 **Files:**
+
 - Modify: `src/build/codegen_component_stream_writer.zig`
 
 **Interfaces:**
+
 - `StreamWriterQueue.init_with_budget(capacity: usize, budget: *ByteBudget, slot_bytes: u64) !StreamWriterQueue`
 
 - [x] **Step 1: Write the failing queue admission tests.**
@@ -134,10 +141,12 @@
 ### Task 5: Integrate TaskFrame Admission Model
 
 **Files:**
+
 - Modify: `src/build/codegen_gc_async_frame.zig`
 - Create: `src/build/codegen_gc_async_frame_test.zig`
 
 **Interfaces:**
+
 - `bytes_for_frame_layout(layout) !u64`
 - `TaskFramePool.init(budget, frame_bytes)`
 - `TaskFramePool.acquire() !Allocation`
@@ -162,11 +171,13 @@
 ### Task 6: Integrate Canonical Buffer Admission Model
 
 **Files:**
+
 - Modify: `src/build/async_byte_budget.zig`
 - Modify: `src/build/async_byte_budget_test.zig`
 - Modify: `src/build/codegen_component_wasi_http.zig`
 
 **Interfaces:**
+
 - `CanonicalBufferPool.init(budget, header_bytes, payload_bytes)`
 - `CanonicalBufferPool.acquire() !Allocation`
 - `CanonicalBufferPool.release(allocation) !void`
@@ -192,12 +203,14 @@
 ### Task 7: Runtime Frame-Table Admission Probe
 
 **Files:**
+
 - Modify: `examples/gc-p3-runtime/async-frame-table.wat`
 - Modify: `examples/gc-p3-runtime/test_async_frame_table.sh`
 - Modify: `docs/host_abi_blockers.md`
 - Modify: `examples/gc-p3-runtime/README.md`
 
 **Interfaces:**
+
 - `budget_probe() -> i32` in the standalone Core GC fixture
 - `canonical_budget_probe() -> i32` in the same fixture
 
@@ -221,6 +234,7 @@
 ### Task 8: Generated Frame Checked Accounting
 
 **Files:**
+
 - Modify: `src/build/codegen_gc_async_frame.zig`
 - Modify: `src/build/codegen_p3_wait_for.zig`
 - Modify: `src/build/codegen_component_resource_async.zig`
@@ -228,6 +242,7 @@
 - Create: `src/build/codegen_gc_async_frame_test.zig`
 
 **Interfaces:**
+
 - `emit_frame_table_allocator_with_bytes(allocator, out, frame_bytes)`
 
 - [x] **Step 1: Write the failing WAT contract test.**
@@ -252,6 +267,7 @@
 ### Task 9: Add The Instance Limit Configuration Boundary
 
 **Files:**
+
 - Modify: `src/build/codegen_gc_async_frame.zig`
 - Modify: `src/build/codegen_gc_async_frame_test.zig`
 - Modify: `src/build/async_byte_budget.zig`
@@ -260,60 +276,66 @@
 - Modify: `docs/async-design.md`
 
 **Interfaces:**
+
 - Generated Core hook: `[async-config]byte-budget-limit(i64) -> i32`.
 - Model hook: `ByteBudget.configure(limit: u64) !void`.
 
 - [x] Write failing assertions for the generated owner limit and model limit
-  reconfiguration.
+      reconfiguration.
 - [x] Emit the instance-local `-1` unlimited default, validate non-negative
-  limits, reject limits below committed/reserved usage, and keep reserve-before-
-  mutation ordering.
+      limits, reject limits below committed/reserved usage, and keep reserve-before-
+      mutation ordering.
 - [x] Verify focused Zig tests, generated WAT parsing/component lowering, and
-  existing Rust/Wasmtime async cleanup paths.
+      existing Rust/Wasmtime async cleanup paths.
 - [x] Record that the hook is Core-only and does not yet provide Component host
-  configuration, scheduler admission, or non-HTTP allocation coverage.
+      configuration, scheduler admission, or non-HTTP allocation coverage.
 
 ### Task 10: Account The Generated Stream-Writer Frame
 
 **Files:**
+
 - Modify: `src/build/codegen_component_stream_writer.zig`
 - Modify: `docs/host_abi_blockers.md`
 
 **Interfaces:**
+
 - Generated frame metadata: `[async-frame-budget-bytes] 64`.
 - Generated Core configuration hook: `[async-config]byte-budget-limit(i64) -> i32`.
 
 - [x] Add a failing writer-emitter assertion for the fixed frame budget,
-  reserve/release calls, and shared limit hook.
+      reserve/release calls, and shared limit hook.
 - [x] Reserve 64 bytes before every writer frame allocation and release them
-  before frame recycling, preserving the existing frame reuse behavior.
+      before frame recycling, preserving the existing frame reuse behavior.
 - [x] Verify the complete writer Zig suite, descriptor lowering, and both
-  forwarding/guest-producer Wasmtime runners.
+      forwarding/guest-producer Wasmtime runners.
 - [x] Keep `cabi_realloc`, generic queue-to-stream pumping, and external
-  scheduler admission explicitly outside this slice.
+      scheduler admission explicitly outside this slice.
 
 ### Task 11: Account The Generated CLI-stdin Frame
 
 **Files:**
+
 - Modify: `src/build/codegen_component_cli_stream_stdin.zig`
 - Modify: `docs/host_abi_blockers.md`
 
 **Interfaces:**
+
 - Generated frame metadata: `[async-frame-budget-bytes] 32`.
 - Generated Core configuration hook: `[async-config]byte-budget-limit(i64) -> i32`.
 
 - [x] Add a failing stdin-emitter assertion for the fixed frame budget,
-  reserve/release calls, and shared limit hook.
+      reserve/release calls, and shared limit hook.
 - [x] Reserve 32 bytes before every stdin frame allocation, including freelist
-  reuse, and release them before frame recycling.
+      reuse, and release them before frame recycling.
 - [x] Verify the stdin Zig suite, Core/WIT ABI and lowering scripts, and the
-  Rust/Wasmtime runner.
+      Rust/Wasmtime runner.
 - [x] Keep stream/future endpoint storage and generic scheduler admission
-  explicitly outside this slice.
+      explicitly outside this slice.
 
 ### Task 12: Account Generated `cabi_realloc`
 
 **Files:**
+
 - Create: `src/build/codegen_component_cabi_realloc.zig`
 - Modify: `src/build/codegen_component_async.zig`
 - Modify: `src/build/codegen_pipeline.zig`
@@ -322,48 +344,52 @@
 - Modify: `docs/host_abi_blockers.md`
 
 **Interfaces:**
+
 - `codegen_component_cabi_realloc.rewrite(allocator, wat)`
 - Generated `cabi_realloc(old, old_size, align, size) -> ptr`
 
 - [x] Add failing rewrite assertions for budget-owner injection, growth,
-  shrink, and grow-failure rollback text.
+      shrink, and grow-failure rollback text.
 - [x] Reserve `size - old_size` before growth, release `old_size - size` on
-  shrink, and release the growth delta before trapping on failed
-  `memory.grow`; preserve the `-1` unlimited limit.
+      shrink, and release the growth delta before trapping on failed
+      `memory.grow`; preserve the `-1` unlimited limit.
 - [x] Make the rewrite idempotent for templates that already contain the
-  instance budget helper and heap owner; route async and special-target
-  pipeline outputs through it.
+      instance budget helper and heap owner; route async and special-target
+      pipeline outputs through it.
 - [x] Verify helper tests, the component async suite, WAT lowering, and the
-  affected Wasmtime runners.
+      affected Wasmtime runners.
 - [x] Add an isolated runtime probe that calls exported `cabi_realloc` for
-  grow, shrink, and quota rejection, and uses its shared non-trapping try path
-  to observe failed-grow rollback through the exported byte counter.
+      grow, shrink, and quota rejection, and uses its shared non-trapping try path
+      to observe failed-grow rollback through the exported byte counter.
 - [x] Keep external scheduler admission and general canonical buffer
-  ownership outside this task.
+      ownership outside this task.
 
 ### Task 13: Account The Registered Scalar Result Frame
 
 **Files:**
+
 - Modify: `src/build/codegen_p3_wait_for.zig`
 - Modify: `docs/host_abi_blockers.md`
 
 **Interfaces:**
+
 - Generated frame metadata: `[async-frame-budget-bytes] 20`.
 - Generated Core configuration hook: `[async-config]byte-budget-limit(i64) -> i32`.
 
 - [x] Derive the fixed 20-byte frame charge from
-  `bytes_for_task_frame(16, 4)` rather than duplicating the size in the
-  emitter template.
+      `bytes_for_task_frame(16, 4)` rather than duplicating the size in the
+      emitter template.
 - [x] Reserve the charge before linear frame allocation, release it on frame
-  cleanup, and roll it back on overflow or memory-boundary failure.
+      cleanup, and roll it back on overflow or memory-boundary failure.
 - [x] Verify scalar Result lowering, pending/immediate/cancel Rust adapters,
-  CLI Result lowering, and the focused Zig suite.
+      CLI Result lowering, and the focused Zig suite.
 - [x] Keep arbitrary Result payloads, resource payload ownership, external
-  scheduler admission, and general canonical allocation outside this task.
+      scheduler admission, and general canonical allocation outside this task.
 
 ### Task 14: Prove The Private Component Budget Adapter
 
 **Files:**
+
 - Modify: `src/build/codegen_gc_async_frame.zig`
 - Modify: `src/build/codegen_component_stream_writer.zig`
 - Modify: `src/build/codegen_component_cli_stream_stdin.zig`
@@ -374,42 +400,46 @@
 - Modify: `docs/host_abi_blockers.md`
 
 **Interfaces:**
+
 - Private Core alias: `byte-budget-limit(i64) -> i32`.
 - Existing internal hook remains `[async-config]byte-budget-limit`.
 
 - [x] Keep the normal compiler-generated Component WIT unchanged while adding
-  a WIT-safe Core alias for an explicit host adapter.
+      a WIT-safe Core alias for an explicit host adapter.
 - [x] Add a host-only sidecar augmentation and call the alias before async
-  entry; verify `limit=20` admits one scalar Result frame.
+      entry; verify `limit=20` admits one scalar Result frame.
 - [x] Verify `limit=19` rejects before frame mutation and preserves the normal
-  generated WIT surface.
+      generated WIT surface.
 - [x] Keep this as adapter evidence only; generic scheduler policy and public
-  WIT configuration remain outside the task.
+      WIT configuration remain outside the task.
 
 ### Task 15: Probe Descriptor-Specific Host Admission
 
 **Files:**
+
 - Create: `examples/p3-runtime/rust-host-runner/src/budget_gate.rs`
 - Modify: `examples/p3-runtime/rust-host-runner/src/bin/scalar_result.rs`
 - Modify: `examples/p3-runtime/test_rust_scalar_result_budget_adapter.sh`
 - Modify: `docs/host_abi_blockers.md`
 
 **Interfaces:**
+
 - Host-only `BudgetGate::try_acquire(bytes) -> BudgetPermit`.
 - No Component or Do source API changes.
 
 - [x] Add checked host permits with RAII release, overflow rejection, and
-  unchanged usage on admission failure.
+      unchanged usage on admission failure.
 - [x] Reject a second 20-byte scalar Result call before `run_concurrent` while
-  the first permit is held.
+      the first permit is held.
 - [x] Release after completion and admit the next call; verify the private
-  Component configuration alias first.
+      Component configuration alias first.
 - [x] Keep this descriptor-specific probe separate from generic scheduler
-  policy, stream queue admission, and canonical ownership.
+      policy, stream queue admission, and canonical ownership.
 
 ### Task 16: Probe Stream-Writer Host Admission
 
 **Files:**
+
 - Modify: `examples/p3-runtime/rust-host-runner/src/bin/cli_stream_stdout.rs`
 - Modify: `examples/p3-runtime/rust-host-runner/src/bin/cli_stream_stdout_guest_producer.rs`
 - Create: `examples/p3-runtime/test_rust_cli_stream_stdout_scheduler.sh`
@@ -418,42 +448,45 @@
 - Modify: `docs/host_abi_blockers.md`
 
 **Interfaces:**
+
 - Host-only `DO_STREAM_WRITER_SCHEDULER_LIMIT` probe.
 - Fixed generated stream-writer frame charge: `64` bytes.
 - No Component or Do source API changes.
 
 - [x] Reuse `BudgetGate` and hold one 64-byte permit across the first
-  `run_concurrent` call.
+      `run_concurrent` call.
 - [x] Reject limits below 64 before the Component callback and reject a second
-  admission while the first permit is live.
+      admission while the first permit is live.
 - [x] Release after completion, re-admit the second call, and verify both
-  stream drops and output payloads.
+      stream drops and output payloads.
 - [x] Apply the same gate to the bounded guest-producer runner, isolating its
-  per-consumer item count across repeated calls.
+      per-consumer item count across repeated calls.
 - [x] Exercise the generated private `byte-budget-limit` alias with 64-byte
-  success and 63-byte pre-callback rejection for the forwarding and bounded
-  guest-producer fixtures.
+      success and 63-byte pre-callback rejection for the forwarding and bounded
+      guest-producer fixtures.
 - [x] Keep the probe descriptor-specific; generic scheduler policy, public WIT
-  configuration, and endpoint-storage accounting remain outside this task.
+      configuration, and endpoint-storage accounting remain outside this task.
 
 ### Task 17: Probe CLI-stdin Host Admission
 
 **Files:**
+
 - Modify: `examples/p3-runtime/rust-host-runner/src/bin/cli_stream_stdin.rs`
 - Modify: `examples/p3-runtime/test_rust_cli_stream_stdin.sh`
 - Modify: `docs/host_abi_blockers.md`
 
 **Interfaces:**
+
 - Host-only `DO_CLI_STDIN_SCHEDULER_LIMIT` and
   `DO_CLI_STDIN_BUDGET_LIMIT` probes.
 - Fixed generated stdin frame charge: `32` bytes.
 - No Component or Do source API changes.
 
 - [x] Reuse `BudgetGate` for 32-byte admission and verify provider-call
-  suppression below the frame limit.
+      suppression below the frame limit.
 - [x] Reject a second live admission, release after completion, and admit the
-  next stdin call.
+      next stdin call.
 - [x] Configure the private Component alias in the temporary sidecar and
-  verify 32-byte success plus 31-byte pre-provider rejection.
+      verify 32-byte success plus 31-byte pre-provider rejection.
 - [x] Keep stream/future endpoint storage and generic scheduler policy outside
-  the descriptor-specific probe.
+      the descriptor-specific probe.

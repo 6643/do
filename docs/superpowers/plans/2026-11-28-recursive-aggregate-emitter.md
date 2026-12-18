@@ -32,11 +32,13 @@
 ### Task 1: Recursive Aggregate Type And Local Planning
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_wat.zig`
 - Modify: `src/build/codegen_component_marshal_module.zig`
 - Test: `src/build/codegen_component_marshal_wat.zig`
 
 **Interfaces:**
+
 - Consumes: `marshal.MarshalNode`, `value_plan.ValuePlan.linear_assets`, and measured facts.
 - Produces: internal path-based recursive traversal helpers used by lower, lift, and GC type generation.
 
@@ -48,10 +50,12 @@
 ### Task 2: Recursive Canonical Lower
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_wat.zig`
 - Test: `src/build/codegen_component_marshal_wat.zig`
 
 **Interfaces:**
+
 - Consumes: Task 1 path-based recursive node/type planning.
 - Produces: recursive lower traversal for root lists of records/tuples containing arbitrarily nested lists and maps.
 
@@ -63,10 +67,12 @@
 ### Task 3: Recursive Canonical Lift
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_wat.zig`
 - Test: `src/build/codegen_component_marshal_wat.zig`
 
 **Interfaces:**
+
 - Consumes: Task 1 path-based asset locals/types and Task 2 cleanup conventions.
 - Produces: recursive lift traversal for root lists of records/tuples containing arbitrarily nested lists and maps.
 
@@ -78,12 +84,14 @@
 ### Task 4: Connect Root Record And Tuple Routes
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_wat.zig`
 - Modify: `src/build/codegen_component_marshal_module.zig`
 - Modify: `src/build/codegen_component_marshal_ops.zig` only if recursive operation validation rejects a valid measured tree
 - Test: `src/build/codegen_component_marshal_wat.zig`
 
 **Interfaces:**
+
 - Consumes: Task 1 recursive path/type planning and Tasks 2-3 lower/lift node traversal.
 - Produces: root record and tuple canonical paths that use the same recursive visitor as root-list aggregates.
 
@@ -95,11 +103,13 @@
 ### Task 5: Mixed Shapes And Failure Boundaries
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_wat.zig`
 - Modify: `src/build/codegen_component_marshal_ops.zig` only if recursive operation validation rejects a valid measured tree
 - Test: `src/build/codegen_component_marshal_wat.zig`
 
 **Interfaces:**
+
 - Consumes: Tasks 2-4 recursive lower/lift traversal.
 - Produces: regression coverage for arbitrary nesting depth and measured-layout rejection boundaries.
 
@@ -111,6 +121,7 @@
 ### Task 6: Full Regression And Status
 
 **Files:**
+
 - Modify: `docs/superpowers/plans/2026-11-28-recursive-aggregate-emitter.md`
 - Modify: `docs/superpowers/specs/2026-11-28-recursive-aggregate-emitter-design.md` only if the supported boundary changes
 - Modify: current status documentation only after the full gates pass and only for the implemented synchronous canonical boundary
@@ -123,6 +134,7 @@
 ### Task 7: Dynamic List Fields In List Aggregates
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_plan.zig`
 - Modify: `src/build/codegen_component_marshal_ops.zig`
 - Modify: `src/build/codegen_component_marshal_wat.zig`
@@ -130,6 +142,7 @@
 - Test: `src/build/codegen_component_marshal_wat.zig`
 
 **Interfaces:**
+
 - Consumes: measured `MarshalNode` paths and `ValuePlan.linear_assets` from Tasks 1-5.
 - Produces: synchronous lower/lift for a list-valued field inside a root list record/tuple, with matching type collection, span checks, and reverse cleanup.
 
@@ -163,12 +176,14 @@
 ### Task 8: Lists Inside Map Aggregate Values
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_ops.zig`
 - Modify: `src/build/codegen_component_marshal_wat.zig`
 - Modify: `src/build/codegen_component_marshal_module.zig`
 - Test: `src/build/codegen_component_marshal_wat.zig`
 
 **Interfaces:**
+
 - Consumes: measured map pair layouts and recursive aggregate traversal from Tasks 1-7.
 - Produces: synchronous lower/lift for a scalar list field inside a record/tuple stored as a map value under a root list aggregate.
 
@@ -181,12 +196,14 @@
 ### Task 9: Nested Lists Inside Map-Value Aggregate Lists
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_ops.zig`
 - Modify: `src/build/codegen_component_marshal_wat.zig`
 - Modify: `src/build/codegen_component_marshal_module.zig`
 - Test: `src/build/codegen_component_marshal_wat.zig`
 
 **Interfaces:**
+
 - Consumes: Task 8 map-value aggregate list traversal and path-derived nested GC type planning.
 - Produces: synchronous lower/lift for `list<list<T>>` fields nested inside map-value records/tuples, using every measured list slot and preserving reverse cleanup.
 
@@ -199,11 +216,13 @@
 ### Task 10: Record Elements Inside Nested Lists
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_wat.zig`
 - Modify: `src/build/codegen_component_marshal_module.zig`
 - Test: `src/build/codegen_component_marshal_wat.zig`
 
 **Interfaces:**
+
 - Consumes: Task 7 nested list traversal and path-derived aggregate type planning.
 - Produces: synchronous lower/lift for a list-valued record field whose element is a measured record.
 
@@ -220,11 +239,13 @@ producer lowering, and the full G5c cutover remain pending.
 ### Task 11: Nested Record List Fields
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_wat.zig`
 - Modify: `src/build/codegen_component_marshal_module.zig`
 - Test: `src/build/codegen_component_marshal_wat.zig`
 
 **Interfaces:**
+
 - Consumes: Task 10 nested record list locals and list element field emission.
 - Produces: synchronous lower/lift for `list<record{values: list<record{value: list<u32>>>>>`.
 
@@ -241,11 +262,13 @@ cutover remain pending.
 ### Task 12: Padded Nested Record List Layouts
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_ops.zig`
 - Modify: `src/build/codegen_component_marshal_wat.zig`
 - Test: `src/build/codegen_component_marshal_wat.zig`
 
 **Interfaces:**
+
 - Consumes: Task 11 recursive list field emission and measured field offsets.
 - Produces: synchronous lower/lift for the same nested shape with padded record
   fields and list strides.
@@ -262,11 +285,13 @@ indirect layouts or runtime malformed-span/partial-allocation behavior.
 ### Task 13: Nested Lists In Root List Record Fields
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_wat.zig`
 - Modify: `src/build/codegen_component_marshal_module.zig`
 - Test: `src/build/codegen_component_marshal_wat.zig`
 
 **Interfaces:**
+
 - Consumes: Task 12 path-derived list locals, measured offsets, and reverse cleanup.
 - Produces: synchronous lower/lift for `list<record{values: list<list<u32>>}>`.
 
@@ -284,11 +309,13 @@ and the full G5c cutover remain pending.
 ### Task 14: Record Leaves At The End Of Nested Lists
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_wat.zig`
 - Modify: `src/build/codegen_component_marshal_module.zig`
 - Test: `src/build/codegen_component_marshal_wat.zig`
 
 **Interfaces:**
+
 - Consumes: Task 13 nested-list fields and path-derived aggregate type/local planning.
 - Produces: synchronous lower/lift for `list<record{values: list<list<record{value: u32}>>}>`.
 
@@ -307,11 +334,13 @@ cases.
 ### Task 15: Arbitrary Nested-List Depth
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_wat.zig`
 - Modify: `src/build/codegen_component_marshal_module.zig`
 - Test: `src/build/codegen_component_marshal_wat.zig`
 
 **Interfaces:**
+
 - Consumes: Task 14 recursive path/type planning and measured cleanup contract.
 - Produces: synchronous lower/lift for a list-valued record field with at least three nested list levels and a record leaf, generated by depth-independent traversal.
 
@@ -324,12 +353,14 @@ cases.
 ### Task 16: Map Fields Inside Map-Value Aggregates
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_ops.zig`
 - Modify: `src/build/codegen_component_marshal_wat.zig`
 - Modify: `src/build/codegen_component_marshal_module.zig` only if path-derived GC type collection rejects the shape
 - Test: `src/build/codegen_component_marshal_wat.zig`
 
 **Interfaces:**
+
 - Consumes: Task 15 path-derived list locals, measured nested-span cleanup, and the existing scalar-key map representation.
 - Produces: synchronous lower/lift for `list<record{entries: map<u32, record{nested: map<u32, u32>}>}>` using measured map field offsets and pair strides.
 
@@ -342,12 +373,14 @@ cases.
 ### Task 17: Scalar Lists As Map Values
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_ops.zig`
 - Modify: `src/build/codegen_component_marshal_wat.zig`
 - Modify: `src/build/codegen_component_marshal_module.zig` only if shared scalar array types are missing
 - Test: `src/build/codegen_component_marshal_wat.zig`
 
 **Interfaces:**
+
 - Consumes: Task 16 recursive map fields, measured pair layouts, and list asset paths.
 - Produces: synchronous lower/lift for `list<record{entries: map<u32, list<u32>>}>`, with map values referencing the shared `$do_u32` GC array type.
 
@@ -364,10 +397,12 @@ generic producer lowering, or complete G5c cutover.
 ### Task 18: Lists In Map-Value List Records
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_wat.zig`
 - Test: `src/build/codegen_component_marshal_wat.zig`
 
 **Interfaces:**
+
 - Consumes: Task 17 map-value list traversal and recursive path-derived locals.
 - Produces: synchronous lower/lift for `list<record{entries: map<u32, list<record{id: u32, values: list<u32>}>>}>`.
 
@@ -385,10 +420,12 @@ lowering, and full G5c cutover remain pending.
 ### Task 19: Nested Lists In Map-Value List Record Fields
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_wat.zig`
 - Test: `src/build/codegen_component_marshal_wat.zig`
 
 **Interfaces:**
+
 - Consumes: Task 18 map-value list record traversal, measured list slots, and path-derived list locals.
 - Produces: synchronous lower/lift for a record field `list<list<u32>>` inside each record stored in a map-value list.
 
@@ -408,10 +445,12 @@ lowering, and full G5c cutover remain pending.
 ### Task 20: Arbitrary Nested-List Depth In Map-Value Record Fields
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_wat.zig`
 - Test: `src/build/codegen_component_marshal_wat.zig`
 
 **Interfaces:**
+
 - Consumes: Task 19 measured field paths, recursive list assets, and zero-initialized partial-allocation cleanup.
 - Produces: synchronous lower/lift for scalar-leaf list fields at arbitrary finite depth inside map-value records.
 
@@ -429,11 +468,13 @@ producer lowering, runtime fault injection, and full G5c cutover remain pending.
 ### Task 21: Map Fields In Map-Value List Records
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_wat.zig`
 - Modify: `src/build/codegen_component_marshal_module.zig`
 - Test: `src/build/codegen_component_marshal_wat.zig`
 
 **Interfaces:**
+
 - Consumes: Task 20 path-derived assets and the measured map/list layouts.
 - Produces: synchronous lower/lift for `list<record{entries: map<u32, list<record{id: u32, nested: map<u32, u32>}>>}>`.
 
@@ -451,10 +492,12 @@ lowering, runtime fault injection, and full G5c cutover remain pending.
 ### Task 22: Tuple-Nested Map Fields In Map-Value List Records
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_wat.zig`
 - Test: `src/build/codegen_component_marshal_wat.zig`
 
 **Interfaces:**
+
 - Consumes: Task 21 map-field lowering/lifting, map type naming, and list-record cleanup.
 - Produces: lower/lift for a scalar map field nested in tuple field 1 of a record stored in a map-value list.
 
@@ -472,10 +515,12 @@ pending.
 ### Task 23: Sibling Map And List Fields Under A Map-Value Record Tuple
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_wat.zig`
 - Test: `src/build/codegen_component_marshal_wat.zig`
 
 **Interfaces:**
+
 - Consumes: Task 22 tuple path lookup, map child lowering, and measured list-record layout.
 - Produces: synchronous lower/lift for sibling map and scalar-list fields in the same tuple nested under a map-value list record.
 
@@ -492,10 +537,12 @@ payload support.
 ### Task 24: Tuple Elements In A List Nested Under Map-Value Records
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_wat.zig`
 - Test: `src/build/codegen_component_marshal_wat.zig`
 
 **Interfaces:**
+
 - Consumes: Task 23 measured tuple sibling paths and recursive map-value list traversal.
 - Produces: lower/lift for a `list<tuple<u32,u32>>` field nested in a tuple of a map-value list record.
 
@@ -511,10 +558,12 @@ establish all nested node combinations or async/resource payload support.
 ### Task 25: Nested List Field In Tuple List Elements Under Map-Value Records
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_wat.zig`
 - Test: `src/build/codegen_component_marshal_wat.zig`
 
 **Interfaces:**
+
 - Consumes: Task 24 tuple-list GC type declarations, measured tuple offsets, and map-value list traversal.
 - Produces: lower/lift for `list<tuple<u32, list<u32>>>` nested in a tuple field of a record stored in a map-value list.
 
@@ -531,10 +580,12 @@ async/resource payload support.
 ### Task 26: Nested Tuple Fields In Tuple-List Elements
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_wat.zig`
 - Test: `src/build/codegen_component_marshal_wat.zig`
 
 **Interfaces:**
+
 - Consumes: Task 24 tuple-list element construction and Task 25 recursive tuple field traversal.
 - Produces: lower/lift coverage for `list<tuple<u32, tuple<u32,u32>>>` inside a map-value record tuple.
 
@@ -552,11 +603,13 @@ it does not establish arbitrary mixed-node support.
 ### Task 27: Tuple Elements In Lists Nested Under Tuple-List Elements
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_wat.zig`
 - Modify: `src/build/codegen_component_marshal_module.zig` only if recursive GC type collection misses the measured nested array/tuple types
 - Test: `src/build/codegen_component_marshal_wat.zig`
 
 **Interfaces:**
+
 - Consumes: Task 25 nested scalar-list fields and Task 26 tuple-list nested tuple type paths.
 - Produces: lower/lift for `list<tuple<u32, list<tuple<u32,u32>>>>` inside the map-value record tuple.
 
@@ -573,10 +626,12 @@ does not prove arbitrary aggregate interleavings or indirect layouts.
 ### Task 28: Nested Tuple Fields In Nested Tuple-List Elements
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_wat.zig`
 - Test: `src/build/codegen_component_marshal_wat.zig`
 
 **Interfaces:**
+
 - Consumes: Task 27 nested tuple-list lower/lift and Task 26 path-derived tuple type names.
 - Produces: lower/lift for `list<tuple<u32, list<tuple<u32, tuple<u32,u32>>>>>` in the map-value record tuple.
 
@@ -592,10 +647,12 @@ shape and does not by itself establish arbitrary record/map/variant mixes.
 ### Task 29: Bind A Map As A List Element In The Measured Value Plan
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_plan.zig`
 - Test: `src/build/codegen_component_marshal_ops.zig`
 
 **Interfaces:**
+
 - Consumes: recursive `AbiType` trees and measured list/map child facts.
 - Produces: a measured `MarshalNode` tree for `list<map<u32,u32>>`; operation-plan admission and WAT emission are follow-up work.
 
@@ -610,11 +667,13 @@ canonical WAT route still reject this root shape.
 ### Task 30: Plan Operations For A List Of Maps
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_ops.zig`
 - Modify: `src/build/codegen_component_marshal_wat.zig` only to keep exhaustive shape dispatch explicit
 - Test: `src/build/codegen_component_marshal_ops.zig`
 
 **Interfaces:**
+
 - Consumes: Task 29's measured list -> map -> scalar tree and recursive linear assets.
 - Produces: a distinct `list_map_elements` operation plan with lower/lift order from the recursive asset and cleanup ledgers.
 
@@ -629,11 +688,13 @@ end-to-end `List<Map<...>>` support.
 ### Task 31: Emit A List Of Scalar Maps
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_wat.zig`
 - Modify: `src/build/codegen_component_marshal_module.zig`
 - Test: `src/build/codegen_component_marshal_wat.zig`
 
 **Interfaces:**
+
 - Consumes: Task 30's `list_map_elements` measured operation plan.
 - Produces: canonical lower/lift WAT and module GC types for `list<map<u32,u32>>`.
 
@@ -649,29 +710,31 @@ other aggregate interleavings, and indirect layouts remain separate coverage.
 ### Task 32: Recursively Lower Values Of Root-List Maps
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_wat.zig`
 - Modify: `src/build/codegen_component_marshal_module.zig`
 - Test: `src/build/codegen_component_marshal_wat.zig`
 
 **Interfaces:**
+
 - Consumes: Task 31's `list_map_elements` root-list route, measured map pair
   facts, and path-derived GC types.
 - Produces: lower/lift for `list<map<u32,list<u32>>>` with recursive child
   assets and reverse cleanup through child list, map pair span, and root list.
 
 - [x] Add the fixture with root list stride 8, map pair stride 12, key offset
-  0, map value slot offset 4, and nested list pointer/length offsets 0/4 with
-  scalar element stride 4.
+      0, map value slot offset 4, and nested list pointer/length offsets 0/4 with
+      scalar element stride 4.
 - [x] Emit path-derived GC array types and locals for each list value stored in
-  a map pair; use the measured child asset path for lower, lift, and cleanup.
+      a map pair; use the measured child asset path for lower, lift, and cleanup.
 - [x] Validate each child span before reading or publishing it; zero new spans
-  before writes and free nested list spans before their map pair span and root
-  list span on success and partial failure.
+      before writes and free nested list spans before their map pair span and root
+      list span on success and partial failure.
 - [x] Assert empty root/map/list loops and the allocation-failure branch after
-  root allocation reach reverse cleanup; assert each successful span has one
-  free site in the generated control flow.
+      root allocation reach reverse cleanup; assert each successful span has one
+      free site in the generated control flow.
 - [x] Parse/validate generated lower/lift modules, run focused WAT/module/ops
-  suites, formatting checks, and `./src/build/test/run_tests.sh`.
+      suites, formatting checks, and `./src/build/test/run_tests.sh`.
 
 This closes one dynamic map-value transition. Record/tuple values, nested maps,
 other mixed paths, indirect layouts, async/resource payloads, producer lowering,
@@ -680,22 +743,24 @@ and full G5c cutover remain pending.
 ### Task 33: Root-List Map Record Values
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_wat.zig`
 - Test: `src/build/codegen_component_marshal_wat.zig`
 
 **Interfaces:**
+
 - Consumes: Task 32 root-list map lower/lift and measured aggregate value facts.
 - Produces: lower/lift for `list<map<u32, record{code: u32}>>`, using the root
   map value array and path-derived aggregate type.
 
 - [x] Add lower/lift regression coverage and observe the current empty-map-path
-  source lookup fail during WAT generation.
+      source lookup fail during WAT generation.
 - [x] Emit aggregate value reads through the root map GC object and derive its
-  aggregate type from root map path `[0]`.
+      aggregate type from root map path `[0]`.
 - [x] Assert lower field extraction and lift aggregate construction, then parse
-  and validate both generated modules.
+      and validate both generated modules.
 - [x] Run focused WAT/module/ops/planner suites, formatting checks, and
-  `./src/build/test/run_tests.sh`.
+      `./src/build/test/run_tests.sh`.
 
 Verification: WAT and module suites pass 210/210 each, operation-plan tests
 pass 75/75, marshal-plan tests pass 44/44, Zig formatting and `git diff
@@ -705,10 +770,12 @@ integration cases.
 ### Task 34: Nested Map Values In Root-List Maps
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_wat.zig`
 - Test: `src/build/codegen_component_marshal_wat.zig`
 
 **Interfaces:**
+
 - Consumes: Task 31 root-list map GC type planning and Task 32 recursive map
   lower/lift paths.
 - Produces: lower/lift for `list<map<u32, map<u32,u32>>>` with measured outer
@@ -716,12 +783,12 @@ integration cases.
 
 - [x] Add a RED lower/lift fixture for root-list maps whose values are maps.
 - [x] Resolve root-list map source references and nested type paths while
-  keeping linear asset paths relative to the root list.
+      keeping linear asset paths relative to the root list.
 - [x] Declare nested map locals from both the measured asset path and GC type
-  path, then emit lower/lift loops for the nested pairs.
+      path, then emit lower/lift loops for the nested pairs.
 - [x] Parse and validate both generated modules with `wasm-tools`.
 - [x] Run WAT/module/ops/plan suites, formatting checks, and the repository
-  integration gate.
+      integration gate.
 
 Verification: WAT and module suites pass 211/211 each, operation-plan tests
 pass 75/75, marshal-plan tests pass 44/44, generated lower/lift modules pass
@@ -735,24 +802,26 @@ finite aggregate trees or arbitrary indirect placement.
 ### Task 35: Map Elements In Root-List Map Value Lists
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_ops.zig`
 - Modify: `src/build/codegen_component_marshal_module.zig`
 - Modify: `src/build/codegen_component_marshal_wat.zig`
 - Test: `src/build/codegen_component_marshal_wat.zig`
 
 **Interfaces:**
+
 - Consumes: measured root-list maps, map-value lists, scalar-key map pair
   layouts, path-derived type names, and the reverse cleanup ledger.
 - Produces: lower/lift for `list<map<u32,list<map<u32,u32>>>>`.
 
 - [x] Add a lower/lift fixture and observe measured-shape validation reject a
-  map as the map-value list element.
+      map as the map-value list element.
 - [x] Admit and validate the measured map element, emit its GC map and array
-  types, and collect locals from the measured list/map asset paths.
+      types, and collect locals from the measured list/map asset paths.
 - [x] Lower and lift each nested map using measured pair offsets, stride,
-  alignment, pointer/length fields, and the configured `cabi_realloc`.
+      alignment, pointer/length fields, and the configured `cabi_realloc`.
 - [x] Assert the four measured asset paths, reverse cleanup-ledger order, and
-  nested-map/list/outer-map/root-list free ordering.
+      nested-map/list/outer-map/root-list free ordering.
 - [x] Parse and validate both generated modules with `wasm-tools`.
 - [x] Run formatting checks and `./src/build/test/run_tests.sh`.
 
@@ -769,28 +838,30 @@ producer lowering, or full G5c cutover.
 ### Task 36: Shared Measured-Tree Walker For GC Type Declarations
 
 **Files:**
+
 - Add: `src/build/codegen_component_marshal_walk.zig`
 - Modify: `src/build/codegen_component_marshal_module.zig`
 - Test: `src/build/codegen_component_marshal_walk.zig`
 - Test: `src/build/codegen_component_marshal_module.zig`
 
 **Interfaces:**
+
 - Consumes: validated recursive `MarshalNode` trees and measured child facts.
 - Produces: one depth-first traversal interface with stable child paths,
   migrated GC aggregate type discovery, and tests over mixed list/map/tuple/
   record shapes.
 
 - [x] Add traversal tests first for mixed nested shapes, verifying each node's
-  parent path, child index, and preorder exactly once.
+      parent path, child index, and preorder exactly once.
 - [x] Implement an allocator-aware visitor over the validated tree, using a
-  dynamic path stack and propagating callback errors without a fixed depth cap.
+      dynamic path stack and propagating callback errors without a fixed depth cap.
 - [x] Migrate recursive map-type discovery to consume this walker.
 - [x] Add a module regression containing mixed siblings and at least four
-  aggregate transitions; assert every reachable GC reference type is declared
-  before use and validate the emitted module.
+      aggregate transitions; assert every reachable GC reference type is declared
+      before use and validate the emitted module.
 - [x] Run focused walker/module tests, formatting checks, the repository
-  integration gate, and `wasm-tools parse/validate` on the mixed three-level
-  lower/lift modules.
+      integration gate, and `wasm-tools parse/validate` on the mixed three-level
+      lower/lift modules.
 
 Current evidence: the walker suite passes 45/45 tests and the marshal module
 suite passes 215/215 tests. The module suite imports and executes the walker
@@ -804,26 +875,28 @@ remain later work.
 ### Task 37: Remove The 31-Asset Cleanup Mask Limit
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_wat.zig`
 - Test: `src/build/codegen_component_marshal_wat.zig`
 
 **Interfaces:**
+
 - Consumes: measured recursive linear assets for root result-area and scalar
   indirect record lift paths.
 - Produces: per-asset cleanup state that does not encode asset indexes in a
   fixed-width integer mask.
 
 - [x] Add a RED result-area lift regression with 32 measured list fields and
-  observe the current 31-asset rejection.
+      observe the current 31-asset rejection.
 - [x] Add a RED flat indirect-field lift regression with 32 measured scalar
-  fields and observe the same fixed-width rejection.
+      fields and observe the same fixed-width rejection.
 - [x] Replace both routes' bit-mask state with an `i32` local per asset. Mark
-  each asset eligible for cleanup only after its span guard passes, then free
-  accepted spans in reverse asset order.
+      each asset eligible for cleanup only after its span guard passes, then free
+      accepted spans in reverse asset order.
 - [x] Correct list-valued result construction to leave only the GC array
-  reference on the operand stack; text still builds a length/bytes struct.
+      reference on the operand stack; text still builds a length/bytes struct.
 - [x] Generate and pass both modules through `wasm-tools parse` and
-  `wasm-tools validate`; assert 32 cleanup flags and reverse cleanup ordering.
+      `wasm-tools validate`; assert 32 cleanup flags and reverse cleanup ordering.
 - [x] Run focused WAT/module/ops/plan tests and formatting checks.
 - [x] Run `./src/build/test/run_tests.sh` and record the result.
 
@@ -839,6 +912,7 @@ route-specific shape limits and async/resource and producer gaps remain.
 ### Task 38: Shared Linear Text Elements In Root Lists
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_plan.zig`
 - Modify: `src/build/codegen_component_marshal_ops.zig`
 - Modify: `src/build/codegen_component_marshal_module.zig`
@@ -848,6 +922,7 @@ route-specific shape limits and async/resource and producer gaps remain.
 - Test: `src/build/codegen_component_marshal_wat.zig`
 
 **Interfaces:**
+
 - Consumes: the measured `MarshalNode`/`ValuePlan` tree, linear asset paths,
   and the existing recursive root-list dispatch.
 - Produces: a shared root-list linear-child transition for `list<text>` in
@@ -855,20 +930,20 @@ route-specific shape limits and async/resource and producer gaps remain.
   reverse cleanup before the root list span.
 
 - [x] Add RED operation and WAT regressions for `list<text>` with text
-  pointer/length offsets `0/4`, element stride `8`, and empty/nonempty cases.
+      pointer/length offsets `0/4`, element stride `8`, and empty/nonempty cases.
 - [x] Run the focused tests and confirm failure at the operation or emitter
-  boundary, recording the actual boundary in the ledger.
+      boundary, recording the actual boundary in the ledger.
 - [x] Extend the operation plan and GC type collection to represent text as a
-  linear child of a root list without widening scalar-only map keys or
-  admitting unmeasured layouts.
+      linear child of a root list without widening scalar-only map keys or
+      admitting unmeasured layouts.
 - [x] Extend lower/lift emission through the root-list path: guard
-  each text span before access, publish child slots only after successful
-  allocation, and free text children before the containing list.
+      each text span before access, publish child slots only after successful
+      allocation, and free text children before the containing list.
 - [x] Parse and validate generated lower/lift modules with `wasm-tools`, then
-  run the focused operation/WAT/module suites and the full repository gate.
+      run the focused operation/WAT/module suites and the full repository gate.
 - [x] Record the remaining unsupported transitions. Commit is deferred because
-  this turn inherits an existing multi-file uncommitted worktree; do not create
-  a commit that would sweep in unrelated earlier tasks.
+      this turn inherits an existing multi-file uncommitted worktree; do not create
+      a commit that would sweep in unrelated earlier tasks.
 
 Verification: plan/operation/WAT/module suites pass 45/45, 77/77, 218/218,
 and 218/218. Generated lower/lift modules both pass `wasm-tools parse` and
@@ -882,19 +957,21 @@ payloads, producer lowering, or full G5c cutover.
 ### Task 39: Clean Up Root List Span When Text Lift Fails
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_wat.zig`
 - Test: `src/build/codegen_component_marshal_wat.zig`
 
 **Interfaces:**
+
 - Consumes: the measured root `list<text>` lift path and span guards.
 - Produces: a child-span failure branch that exits traversal, frees the owned
   root list span, then traps; text spans already copied were released inline.
 
 - [x] Add a regression requiring child-span failure to reach root cleanup and
-  trap only after the root free.
+      trap only after the root free.
 - [x] Run the focused test and observe the missing cleanup block failure.
 - [x] Route child-span validation through the lift cleanup block; release the
-  root span before propagating the trap.
+      root span before propagating the trap.
 - [x] Validate generated lift WAT and run the complete repository test gate.
 - [x] Record that runtime malformed-payload fault injection remains open.
 
@@ -908,24 +985,26 @@ runtime fault injection and general recursive lowering remain open.
 ### Task 40: Text Fields In Root List Records
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_ops.zig`
 - Modify: `src/build/codegen_component_marshal_module.zig`
 - Modify: `src/build/codegen_component_marshal_wat.zig`
 - Test: `src/build/codegen_component_marshal_wat.zig`
 
 **Interfaces:**
+
 - Consumes: measured recursive root-list record plans and text linear assets.
 - Produces: lower/lift for text leaves in root list records, using each text
   node's measured pointer/length slots and the shared asset cleanup order.
 
 - [x] Extend the scalar-record regression to `list<{u32, text, u64}>` with
-  element size/stride 24, alignment 8, and field offsets 0/4/16.
+      element size/stride 24, alignment 8, and field offsets 0/4/16.
 - [x] Confirm the existing operation validator rejects the measured text leaf.
 - [x] Admit measured text leaves and route their copy through root-list
-  record lower/lift traversal.
+      record lower/lift traversal.
 - [x] Declare the GC text field and assert child cleanup precedes root cleanup.
 - [x] Validate generated lower/lift modules with `wasm-tools parse/validate`;
-  run ops/module/WAT suites, formatting, and the complete repository gate.
+      run ops/module/WAT suites, formatting, and the complete repository gate.
 - [x] Record the runtime and arbitrary mixed-tree gaps that remain.
 
 Verification: focused WAT regression passes; ops suite passes 77/77;
@@ -939,24 +1018,26 @@ layouts, async/resource payloads, producers, and G5c remain open.
 ### Task 41: Text Fields In Root List Tuples
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_wat.zig`
 - Test: `src/build/codegen_component_marshal_wat.zig`
 
 **Interfaces:**
+
 - Consumes: recursive root-list tuple lower/lift and measured text child
   assets.
 - Produces: regression coverage for a tuple text leaf followed by a scalar,
   including generated lower/lift module validation.
 
 - [x] Add `list<tuple<text,u32>>` with element stride 12 and field offsets
-  0/8; verify measured text span slots at offsets 0/4.
+      0/8; verify measured text span slots at offsets 0/4.
 - [x] Run focused WAT test and verify lower/lift construction plus child
-  cleanup before the root span.
+      cleanup before the root span.
 - [x] Generate lower/lift modules and pass both through
-  `wasm-tools parse` and `wasm-tools validate`.
+      `wasm-tools parse` and `wasm-tools validate`.
 - [x] Run the module/WAT suite and complete repository gate.
 - [x] Record that arbitrary mixed trees and runtime fault injection remain
-  open.
+      open.
 
 Verification: focused test passes; module/WAT suite passes 219/219; generated
 lower/lift modules pass `wasm-tools parse` and `validate`; full repository
@@ -967,19 +1048,21 @@ unbounded aggregate admission or the other completion axes.
 ### Task 42: Text Under Record-Tuple List Elements
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_wat.zig`
 - Test: `src/build/codegen_component_marshal_wat.zig`
 
 **Interfaces:**
+
 - Consumes: recursive root-list record/tuple traversal and measured text
   linear assets.
 - Produces: a two-level aggregate regression for
   `list<record{tuple<text,u32>,u64}>` with lower/lift module validation.
 
 - [x] Add measured layouts with root list stride 24, nested tuple stride 12,
-  record offsets 0/16, tuple offsets 0/8, and text pointer/length offsets 0/4.
+      record offsets 0/16, tuple offsets 0/8, and text pointer/length offsets 0/4.
 - [x] Verify lower/lift create the nested GC values and free the text span
-  before the root list span.
+      before the root list span.
 - [x] Generate lower/lift modules and pass `wasm-tools parse/validate`.
 - [x] Run the module/WAT suite and complete repository gate.
 - [x] Keep arbitrary interleavings and runtime fault injection marked open.
@@ -993,11 +1076,13 @@ prove arbitrary tree support or close the remaining axes.
 ### Task 43: Text Under Nested Record-List Elements
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_ops.zig`
 - Modify: `src/build/codegen_component_marshal_wat.zig`
 - Test: `src/build/codegen_component_marshal_wat.zig`
 
 **Interfaces:**
+
 - Consumes: measured recursive list/record paths, text linear assets, and
   existing nested-record list cleanup.
 - Produces: lower/lift for
@@ -1005,14 +1090,14 @@ prove arbitrary tree support or close the remaining axes.
   and text-before-list cleanup.
 
 - [x] Add the lower/lift fixture and observe the current measured validator
-  reject the text field inside the nested list record.
+      reject the text field inside the nested list record.
 - [x] Admit only a direct measured text slot with pointer/length metadata and
-  a valid in-bounds record offset.
+      a valid in-bounds record offset.
 - [x] Emit nested record-list text lower/lift copies and declare their locals.
 - [x] Verify lower cleanup frees text assets before their containing list,
-  and lift cleanup handles text before list/root spans.
+      and lift cleanup handles text before list/root spans.
 - [x] Parse and validate both modules, run focused and full marshal suites,
-  formatting checks, and the repository integration gate.
+      formatting checks, and the repository integration gate.
 
 Verification: focused regression passes; ops and module/WAT suites pass
 77/77 and 221/221; generated lower/lift modules pass `wasm-tools parse` and
@@ -1025,24 +1110,26 @@ async/resource payloads, generic producers, and full G5c cutover remain open.
 ### Task 44: Discover Scalar List Types With The Measured-Tree Walker
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_module.zig`
 - Test: `src/build/codegen_component_marshal_module.zig`
 
 **Interfaces:**
+
 - Consumes: measured `MarshalNode` trees and `marshal_walk.walk`.
 - Produces: one walker-based scalar-list-array type collector shared by record
   and list-aggregate module type discovery. This does not widen operation
   admission or lower/lift support.
 
 - [x] Add a module regression for a scalar list nested through a list element
-  record and assert the scalar array declaration is emitted exactly once.
+      record and assert the scalar array declaration is emitted exactly once.
 - [x] Run the focused regression and observe the current shape-specific
-  collector reject the nested list element record.
+      collector reject the nested list element record.
 - [x] Replace the duplicate record/list-aggregate scalar-array recursion with
-  a walker callback. Preserve errors for list nodes without exactly one child
-  and for scalar list nodes without a scalar kind.
+      a walker callback. Preserve errors for list nodes without exactly one child
+      and for scalar list nodes without a scalar kind.
 - [x] Run focused module and walker tests, formatting checks, the complete
-  repository gate, and `git diff --check`.
+      repository gate, and `git diff --check`.
 
 Verification: the focused regression first failed with
 `UnsupportedMarshalShape`, then passed after both type-discovery paths shared
@@ -1055,29 +1142,31 @@ does not widen operation admission or lower/lift support.
 ### Task 45: Emit Nested Record Types Through A Postorder Walker
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_walk.zig`
 - Modify: `src/build/codegen_component_marshal_module.zig`
 - Test: `src/build/codegen_component_marshal_walk.zig`
 - Test: `src/build/codegen_component_marshal_module.zig`
 
 **Interfaces:**
+
 - Consumes: measured `MarshalNode` trees, child paths, and the existing record
   type field emitter.
 - Produces: `walk_postorder` and walker-driven nested record type declarations,
   preserving child-before-parent WAT ordering and existing shape rejection.
 
 - [x] Add a postorder walker regression over a mixed tree with exact node/path
-  order, plus a module regression asserting nested record type definitions
-  precede their parent.
+      order, plus a module regression asserting nested record type definitions
+      precede their parent.
 - [x] Run the focused walker regression and observe that `walk_postorder` is
-  unavailable.
+      unavailable.
 - [x] Implement allocator-aware postorder traversal with dynamic paths and
-  callback error propagation.
+      callback error propagation.
 - [x] Replace record type declaration recursion with the postorder visitor;
-  emit only records reached through record-parent paths and preserve all field
-  validation.
+      emit only records reached through record-parent paths and preserve all field
+      validation.
 - [x] Run focused walker/module tests, formatting checks, the complete
-  repository gate, and `git diff --check`.
+      repository gate, and `git diff --check`.
 
 Verification: the focused postorder test first failed because
 `walk_postorder` was unavailable, then passed. Module tests pass 223/223 and
@@ -1090,26 +1179,28 @@ visitor without widening admitted shapes.
 ### Task 46: Share Postorder Discovery For Record-Root Aggregate Types
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_module.zig`
 - Test: `src/build/codegen_component_marshal_module.zig`
 
 **Interfaces:**
+
 - Consumes: `marshal_walk.walk_postorder`, record/tuple path naming, and the
   current aggregate field emitters.
 - Produces: one postorder visitor for record and tuple GC type declarations
   reachable through record/tuple parents from a record root.
 
 - [x] Add a focused regression for a record root containing a tuple with a
-  nested record. Assert nested record, tuple, and root declarations appear in
-  child-before-parent order.
+      nested record. Assert nested record, tuple, and root declarations appear in
+      child-before-parent order.
 - [x] Run the focused regression and observe that the shared record-root type
-  traversal entrypoint is not present.
+      traversal entrypoint is not present.
 - [x] Extract per-node record and tuple field emission and dispatch reachable
-  aggregate nodes from one postorder walk using measured child paths.
+      aggregate nodes from one postorder walk using measured child paths.
 - [x] Keep list, map, and variant payload declaration ownership with their
-  existing collectors, and preserve current unsupported-shape errors.
+      existing collectors, and preserve current unsupported-shape errors.
 - [x] Run focused module and walker tests, formatting checks, the complete
-  repository gate, and `git diff --check`.
+      repository gate, and `git diff --check`.
 
 Verification: the focused regression checks nested record, tuple, and root
 declarations in child-before-parent order. Module tests pass 224/224 and walker
@@ -1122,11 +1213,13 @@ their existing collectors.
 ### Task 47: Respect Test-Only ARC Classification In The G5c Residual Gate
 
 **Files:**
+
 - Modify: `src/build/test/check_gc_g5c_residual_gate.sh`
 - Modify: `src/run/run.zig`
 - Test: `src/build/test/check_gc_g5c_residual_gate_test.sh`
 
 **Interfaces:**
+
 - Consumes: `check_gc_arc_inventory.sh --post-cutover`, which classifies
   retained test-oracle ARC sources and validates the GC production import
   closure.
@@ -1134,12 +1227,12 @@ their existing collectors.
   and unclassified residuals while allowing inventory-classified test oracles.
 
 - [x] Add a regression requiring the residual gate to run the post-cutover ARC
-  inventory check.
+      inventory check.
 - [x] Verify the focused regression fails when the gate omits that check.
 - [x] Replace the source-wide ARC token scan with the post-cutover inventory
-  and dependency-closure check.
+      and dependency-closure check.
 - [x] Run the focused gate regression, ARC inventory check, full G5c cutover
-  gate, formatting checks, and `git diff --check`.
+      gate, formatting checks, and `git diff --check`.
 
 Verification: the regression fails when the post-cutover inventory invocation
 is removed, then passes with the current gate. ARC inventory reports 55 rows,
@@ -1155,6 +1248,7 @@ the gate passed with its default binary path. The full repository gate passes
 ### Task 48: Root Lists Of Scalar Lists
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_ops.zig`
 - Modify: `src/build/codegen_component_marshal_module.zig`
 - Modify: `src/build/codegen_component_marshal_wat.zig`
@@ -1163,25 +1257,26 @@ the gate passed with its default binary path. The full repository gate passes
 - Test: `src/build/codegen_component_marshal_wat.zig`
 
 **Interfaces:**
+
 - Consumes: measured root-list assets, recursive cleanup ledger, path-based
   nested-array type naming, and the recursive root-list emitter boundary.
 - Produces: synchronous lower/lift for `list<list<u32>>`, with measured
   pointer/length slots, child-span guards, and child-before-parent cleanup.
 
 - [x] Add an operation-plan regression with an outer list stride of 8 and an
-  inner `u32` list stride of 4. Observe `UnsupportedMarshalShape`, then admit
-  the measured root-list/list-child transition and build recursive operations.
+      inner `u32` list stride of 4. Observe `UnsupportedMarshalShape`, then admit
+      the measured root-list/list-child transition and build recursive operations.
 - [x] Add lower/lift WAT and module regressions for `list<list<u32>>`; assert
-  path-derived GC array types, measured offsets, empty nested lists, and
-  reverse child/root cleanup.
+      path-derived GC array types, measured offsets, empty nested lists, and
+      reverse child/root cleanup.
 - [x] Run the focused WAT/module tests and identify the pre-existing root-list
-  lift emitter stub as the first failing boundary.
+      lift emitter stub as the first failing boundary.
 - [x] Emit lower/lift code through an explicit measured child-list path. Guard
-  each child span before reads, initialize parent storage before child slots,
-  and release child spans before the root span on success and partial failure.
+      each child span before reads, initialize parent storage before child slots,
+      and release child spans before the root span on success and partial failure.
 - [x] Generate both modules and pass `wasm-tools parse` and `validate`.
 - [x] Run focused operations, WAT, module and walker tests, formatting checks,
-  the full repository gate, and `git diff --check`.
+      the full repository gate, and `git diff --check`.
 
 This closes the root-list -> list transition only. Arbitrary mixed-tree
 lower/lift, indirect placement, async/resource payloads, producer lowering,
@@ -1190,9 +1285,11 @@ and runtime fault-injection evidence remain separate work.
 ### Task 49: Nested Indirect Scalar Slots In Root-List Records
 
 **Files:**
+
 - Test: `src/build/codegen_component_marshal_wat.zig`
 
 **Interfaces:**
+
 - Consumes: the recursive root-list record emitter and measured indirect
   scalar assets from the existing synchronous operation plan.
 - Produces: regression coverage for nested record paths containing an
@@ -1200,12 +1297,12 @@ and runtime fault-injection evidence remain separate work.
   fail-closed metadata validation.
 
 - [x] Add a nested root-list record layout with a 16-byte element stride, an
-  inner record at offset 8, and an indirect `u64` field. Assert the asset path,
-  lower/lift instructions, and child-before-parent cleanup.
+      inner record at offset 8, and an indirect `u64` field. Assert the asset path,
+      lower/lift instructions, and child-before-parent cleanup.
 - [x] Add negative cases for a non-pointer indirect core word and missing
-  allocation/free actions.
+      allocation/free actions.
 - [x] Generate lower/lift modules and pass `wasm-tools parse` and
-  `wasm-tools validate`.
+      `wasm-tools validate`.
 - [x] Run focused tests, `zig fmt --check`, and `git diff --check`.
 - [x] Run `./src/build/test/run_tests.sh` and record the full result.
 
@@ -1224,12 +1321,14 @@ steps, 58/58 Zig tests, and all integration cases.
 ### Task 50: Map Elements In Nested Root-List Record Lists
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_ops.zig`
 - Modify: `src/build/codegen_component_marshal_wat.zig`
 - Modify: `src/build/codegen_component_marshal_module.zig`
 - Test: the three modules above
 
 **Interfaces:**
+
 - Consumes: measured `MarshalNode` paths, `ValuePlan.linear_assets`, and the
   recursive root-list record traversal.
 - Produces: validated and emitted lower/lift for
@@ -1249,12 +1348,14 @@ Verification: the direct map child regression first failed at its expected field
 ### Task 51: Complete The Measured Aggregate Transition Matrix
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_ops.zig`
 - Modify: `src/build/codegen_component_marshal_wat.zig`
 - Modify: `src/build/codegen_component_marshal_module.zig`
 - Test: the three modules above
 
 **Interfaces:**
+
 - Consumes: `MarshalNode`, `ValuePlan.linear_assets`, and `marshal_walk.walk` / `walk_postorder`.
 - Produces: one measured-tree route for synchronous aggregate lower/lift and GC type discovery.
 
@@ -1271,12 +1372,14 @@ All 60 measured parent/child cases passed with no `UnsupportedMarshalShape` reje
 ### Task 52: Traverse Measured Indirect Layouts At Every Aggregate Position
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_ops.zig`
 - Modify: `src/build/codegen_component_marshal_wat.zig`
 - Modify: `src/build/codegen_component_marshal_module.zig`
 - Test: the three modules above
 
 **Interfaces:**
+
 - Consumes: Task 51's measured-tree lower/lift route and the existing indirect `MarshalNode` facts.
 - Produces: lower/lift for direct and indirect slots at root, record/tuple child, list element, and map-pair positions.
 
@@ -1291,12 +1394,14 @@ Task 52 validation passed with ops 89/89, WAT 255/255, module 255/255, and walke
 ### Task 53: Exercise Runtime Span Failures And Partial Cleanup
 
 **Files:**
+
 - Add runtime fixture and host test under `examples/gc-p3-runtime/`
 - Modify: `src/build/test/test_cases.zig`
 - Modify: `src/build/test/test_harness.zig`
 - Test: the new runtime case through `./src/build/test/run_tests.sh`
 
 **Interfaces:**
+
 - Consumes: Tasks 51-52's lower/lift cleanup ledger and the existing Wasmtime Component host harness.
 - Produces: runtime evidence for empty spans, invalid spans, and partial aggregate construction cleanup.
 
@@ -1311,12 +1416,14 @@ Task 53 validation passed. The empty-span Component ran with zero memory pages a
 ### Task 54: Adapt Async And Resource Payload Lifecycles
 
 **Files:**
+
 - Modify: component async planning and payload lowering modules
 - Modify: resource transfer and terminal cleanup modules
 - Modify: `src/build/test/test_cases.zig` and `src/build/test/test_harness.zig` as required
 - Test: async/resource plan tests and Wasmtime host lifecycle cases
 
 **Interfaces:**
+
 - Consumes: Task 51's measured aggregate tree and Task 53's partial cleanup semantics.
 - Produces: async/resource adapters that reuse the synchronous payload layout and add explicit transfer, completion, cancellation, and terminal cleanup.
 
@@ -1331,11 +1438,13 @@ Task 54 validation passed. The nested measured resource `Result` plan carries fo
 ### Task 55: Lower Generic Producers Through The Measured Payload Route
 
 **Files:**
+
 - Modify: producer analysis and emission modules under `src/build/`
 - Modify: source-shape gates and producer integration tests
 - Test: producer analysis tests and Wasmtime host cases
 
 **Interfaces:**
+
 - Consumes: Task 51's recursive aggregate emitter and Task 54's async/resource lifecycle adapters where the producer is asynchronous.
 - Produces: producer lowering for measured nested aggregate payloads with source and layout validation before WAT.
 
@@ -1350,11 +1459,13 @@ Task 55 validation uses private descriptor `do:recursive-producer@0.1.0` with WI
 ### Task 56: Revalidate The Full G5c Production Cutover
 
 **Files:**
+
 - Modify: `docs/superpowers/plans/2026-11-28-recursive-aggregate-emitter.md`
 - Modify: status documentation only if final gate evidence changes its current statement
 - Verify: G5c residual, ARC inventory, default-route, equivalence, and integration gates
 
 **Interfaces:**
+
 - Consumes: completed Tasks 51-55 and the existing 15-row migration inventory.
 - Produces: final evidence that recursive lowering changes preserve the GC-only production route and close the requested G5c cutover.
 

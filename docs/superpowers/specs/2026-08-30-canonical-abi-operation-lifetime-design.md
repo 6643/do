@@ -65,15 +65,15 @@ flowchart LR
 
 ## 按 operation 类型的规则
 
-| operation | 允许的 payload 生命周期 | 保留/跨 operation 行为 |
-| --- | --- | --- |
-| 同步 host/WIT call | 当前调用期间 | 返回后不得保留 `ptr,len`；需保留则 copy |
-| 同步 map host/WIT call | 当前调用期间 | pair-list 和 nested payload 在返回后失效；需保留则 lift/copy 到 `HashMap<K,V>` |
-| 同步 result lift | lift 完成前 | 复制到 Do 值后释放临时 result-area |
+| operation               | 允许的 payload 生命周期              | 保留/跨 operation 行为                                                                                                      |
+| ----------------------- | ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| 同步 host/WIT call      | 当前调用期间                         | 返回后不得保留 `ptr,len`；需保留则 copy                                                                                     |
+| 同步 map host/WIT call  | 当前调用期间                         | pair-list 和 nested payload 在返回后失效；需保留则 lift/copy 到 `HashMap<K,V>`                                              |
+| 同步 result lift        | lift 完成前                          | 复制到 Do 值后释放临时 result-area                                                                                          |
 | `@host_async_func` 启动 | 从参数 lower 到 host 确认已复制/消费 | string/list/map 及 nested payload 默认在 Future 返回前复制到 host/task-owned buffer；不得把调用方临时 span 直接交给异步任务 |
-| Future completion | terminal lift 期间 | payload lift 到 Do 值；complete/error/cancel/drop 后 operation frame exactly once cleanup |
-| Stream poll/read/write | 当前单次 poll/write operation | map pair-list 或 nested payload 若需排队、背压或跨 poll 保存，先复制到 Stream-owned buffer |
-| resource own/borrow | 由 resource contract 决定 | 不适用 string/list 的 byte-copy 规则；按 transfer/borrow/drop 处理 |
+| Future completion       | terminal lift 期间                   | payload lift 到 Do 值；complete/error/cancel/drop 后 operation frame exactly once cleanup                                   |
+| Stream poll/read/write  | 当前单次 poll/write operation        | map pair-list 或 nested payload 若需排队、背压或跨 poll 保存，先复制到 Stream-owned buffer                                  |
+| resource own/borrow     | 由 resource contract 决定            | 不适用 string/list 的 byte-copy 规则；按 transfer/borrow/drop 处理                                                          |
 
 ### 异步参数的默认实现
 

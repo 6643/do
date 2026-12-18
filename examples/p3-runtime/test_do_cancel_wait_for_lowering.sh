@@ -3,7 +3,6 @@ set -euo pipefail
 
 repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 toolchain_bin="$repo_root/bin/do-toolchain"
-export DO_TOOLCHAIN_LOCK="$repo_root/toolchain/toolchain.lock.json"
 fixture="$repo_root/examples/p3-runtime/cancel-wait-for-component.do"
 tmpdir=$(mktemp -d "${TMPDIR:-/tmp}/do-p3-cancel-lowering.XXXXXX")
 trap 'rm -rf -- "$tmpdir"' EXIT

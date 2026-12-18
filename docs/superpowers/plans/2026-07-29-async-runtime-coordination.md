@@ -19,11 +19,13 @@ implemented.
 ### Task 1: Reservation Boundaries
 
 **Files:**
+
 - Modify: `src/build/async_host_drive.zig`
 - Modify: `src/build/async_guest_scheduler.zig`
 - Test: Zig unit tests in both modules
 
 **Interfaces:**
+
 - Produces `HostDrive.peek_next_event_operation() ?OperationId`.
 - Produces `GuestScheduler.reserve_park(TaskId) !void`, `park_reserved(TaskId, OperationId) void`, `reserve_terminal(OperationId) !TaskId`, and `accept_reserved_terminal(OperationId) TaskId`.
 
@@ -62,11 +64,13 @@ Run the two focused tests and confirm all existing ownership tests remain green.
 ### Task 2: Runtime Coordination Facade
 
 **Files:**
+
 - Create: `src/build/async_runtime_loop.zig`
 - Test: Zig unit tests in `src/build/async_runtime_loop.zig`
 - Modify: `docs/host_abi_blockers.md`
 
 **Interfaces:**
+
 - Produces `AsyncRuntime.init`, `deinit`, `spawn_task`, `next_ready`, `finish_turn`, `submit_and_park`, and `next_terminal`.
 - `next_terminal() !?ResumedTerminal` contains `task_id` and an owned `host_drive.TerminalEvent` with a `deinit` method.
 
@@ -116,11 +120,13 @@ P3 execution support.
 ### Task 3: Pinned Wait-For Runtime Request
 
 **Files:**
+
 - Modify: `src/build/async_runtime_loop.zig`
 - Modify: `docs/host_abi_blockers.md`
 - Test: Zig unit tests in `src/build/async_runtime_loop.zig`
 
 **Interfaces:**
+
 - Consumes `p3_async_manifest.Descriptor` and the existing
   `async_canonical_abi.lower_wait_for` / `lift_wait_for_completion` APIs.
 - Produces `AsyncRuntime.submit_wait_for(TaskId, Descriptor, u64)` and

@@ -31,6 +31,7 @@
 ### Task 1: Recursive variant model and measured validation
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_plan.zig`
 - Modify: `src/build/wit_abi_layout.zig`
 - Modify: `src/build/wit_abi_types.zig`
@@ -40,6 +41,7 @@
 - Test: `src/build/codegen_component_marshal_plan.zig`
 
 **Interfaces:**
+
 - Consumes: existing `wit_types.AbiType`, `MeasuredNode`, `wit_layout.LayoutPlan`, and `SyncValuePlan`.
 - Produces: `NodeKind.option`, `NodeKind.result`, `NodeKind.variant`; owned case metadata; recursive variant binding through `build_node` and `bind_measured_node`.
 
@@ -73,12 +75,14 @@ git commit -m "feat: model recursive component variants"
 ### Task 2: Structured canonical signature and import type emission
 
 **Files:**
+
 - Modify: `src/build/codegen_component_abi_plan.zig`
 - Modify: `src/build/codegen_component_marshal_plan.zig`
 - Modify: `src/build/codegen_component_marshal_module.zig`
 - Test: `src/build/codegen_component_marshal_module.zig`
 
 **Interfaces:**
+
 - Consumes: Task 1 variant nodes and measured layout facts.
 - Produces: structured canonical core signature owned by `SyncValuePlan`; module import types derived from that signature.
 
@@ -114,11 +118,13 @@ git commit -m "feat: derive canonical signatures for variants"
 ### Task 3: Scalar and no-payload variant WAT dispatch
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_ops.zig`
 - Modify: `src/build/codegen_component_marshal_wat.zig`
 - Test: `src/build/codegen_component_marshal_wat.zig`
 
 **Interfaces:**
+
 - Consumes: Task 1 variant tree and Task 2 canonical signature.
 - Produces: lower/lift WAT dispatch for scalar and unit variant cases, with invalid-tag traps.
 
@@ -152,11 +158,13 @@ git commit -m "feat: emit scalar variant dispatch"
 ### Task 4: Recursive text/list payload conversion and cleanup
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_wat.zig`
 - Modify: `src/build/codegen_component_marshal_module.zig`
 - Test: `src/build/codegen_component_marshal_wat.zig`
 
 **Interfaces:**
+
 - Consumes: Task 3 dispatch blocks and Task 2 structured signature.
 - Produces: active-case recursive copy for text/list/record payloads and reverse exactly-once cleanup for lower and lift.
 
@@ -190,6 +198,7 @@ git commit -m "feat: lower recursive variant payloads"
 ### Task 5: Parser-backed Component route and negative admission
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_route.zig`
 - Modify: `src/build/codegen_component_marshal_registry.zig`
 - Modify: `src/build/codegen_component_manifest_route_test.zig`
@@ -198,6 +207,7 @@ git commit -m "feat: lower recursive variant payloads"
 - Test: `src/build/codegen_component_marshal_route.zig`
 
 **Interfaces:**
+
 - Consumes: Tasks 1-4 public planner/module/WAT APIs.
 - Produces: parser-backed synchronous option/result/variant route with hash-bound measurements and fail-closed negatives.
 
@@ -231,12 +241,14 @@ git commit -m "feat: admit measured synchronous variant routes"
 ### Task 6: Component validation, documentation, and full verification
 
 **Files:**
+
 - Create: focused WIT/host fixtures under `examples/gc-p3-runtime/`
 - Modify: `src/build/test/test_harness.zig` only if a new gate is required
 - Modify: `docs/roadmap_status.md`
 - Modify: `docs/start_here.md`
 
 **Interfaces:**
+
 - Consumes: Task 5 parser-backed route.
 - Produces: independent Component validation, host execution, cleanup/equivalence evidence, and synchronized status documentation.
 

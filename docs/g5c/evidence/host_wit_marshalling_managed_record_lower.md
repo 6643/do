@@ -43,10 +43,10 @@ All expected outcomes matched the actual outcomes in the run's
 
 ## Host And Equivalence Observations
 
-| Shape | GC host observation | GC/ARC equivalence observation |
-| --- | --- | --- |
-| `{u32,string}` managed-field record lower | `code=7 label=hello write-calls=1 allocations=1 frees=1` | `code=7 label=hello allocations=1/1 frees=1/1 write-calls=1/1` |
-| `{u32,string,string}` multi-managed record lower (manifest) | `code=7 label=hello note=world write-calls=1 allocations=2 frees=2` | `code=7 label=hello note=world allocations=2/2 frees=2/2 write-calls=1/1` |
+| Shape                                                                          | GC host observation                                                 | GC/ARC equivalence observation                                            |
+| ------------------------------------------------------------------------------ | ------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `{u32,string}` managed-field record lower                                      | `code=7 label=hello write-calls=1 allocations=1 frees=1`            | `code=7 label=hello allocations=1/1 frees=1/1 write-calls=1/1`            |
+| `{u32,string,string}` multi-managed record lower (manifest)                    | `code=7 label=hello note=world write-calls=1 allocations=2 frees=2` | `code=7 label=hello note=world allocations=2/2 frees=2/2 write-calls=1/1` |
 | `{u32,string,string}` multi-managed record lower (compiler-generated boundary) | `code=7 label=hello note=world write-calls=1 allocations=2 frees=2` | `code=7 label=hello note=world allocations=2/2 frees=2/2 write-calls=1/1` |
 
 These observations establish that each managed field is lowered through the
@@ -86,7 +86,7 @@ aaebd8fba91d18670ce0af1740acac8e36fd9dc3928b7e715284e24559e5a202  examples/gc-p3
 
 ## Toolchain
 
-The run used the pinned entries in `toolchain/toolchain.lock.json`:
+The run recorded these observed tool versions and executable hashes:
 
 - `wasm-tools 1.258.0`, SHA-256 `282e0014d38daf233cb10fb92815813b339e2b7f8b4734f6698f0176c7d99424`
 - `wasmtime 48.0.1`, SHA-256 `5a61e28214e31c2a52154103407bae5265a36732b3af502609e5ffe19f249463`
@@ -94,7 +94,7 @@ The run used the pinned entries in `toolchain/toolchain.lock.json`:
 - `rustc 1.97.1`, SHA-256 `d3a664c970a9fd8361b64194861bebc1ae37b9054e5ee3400dc1c9e691797eea`
 - `cargo 1.97.1`, SHA-256 `828980723df339d62434390e9fb8ef8831036583343ae2316b7ab5646b5c1953`
 
-The complete lock snapshot and probe output remain in `commands.log` and
+The probe output and run log remain in `commands.log` and
 `toolchain-probe.json`.
 
 ## Closure Decision

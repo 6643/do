@@ -9,8 +9,8 @@ payload before extending compiler lowering.
 ## Context
 
 The compiler already has the value-level `Result<T, E>` core type and a
-bounded private HTTP/resource result path.  The current HTTP service emitter
-also assembles for the admitted no-payload error path.  These facts do not
+bounded private HTTP/resource result path. The current HTTP service emitter
+also assembles for the admitted no-payload error path. These facts do not
 prove that a payload-bearing WIT error can cross the legacy P3 task-return
 boundary.
 
@@ -60,23 +60,23 @@ Use an evidence-first sequence:
 1. Build the probe independently of the Do compiler, using the pinned WIT and
    pinned `wasm-tools 1.254.0` / Wasmtime `47.0.2` toolchain.
 2. Exercise a no-payload control arm, `internal-error(option<string>)`, and
-   `DNS-error(DNS-error-payload)`.  The latter covers both an optional scalar
+   `DNS-error(DNS-error-payload)`. The latter covers both an optional scalar
    field and a multi-field record payload.
 3. For each payload case, evaluate the canonical representation and each
-   documented host-lowered candidate separately.  The probe must identify one
+   documented host-lowered candidate separately. The probe must identify one
    exact mapping whose Component-side lift observes the supplied payload; a
    candidate that merely avoids a trap but changes the value is rejected.
-4. Keep compiler lowering unchanged while the probe is red.  The existing
+4. Keep compiler lowering unchanged while the probe is red. The existing
    HTTP emitter's explicit `unreachable` guards for payload-bearing tags remain
    the required behavior; a source shape that is outside the registered
    lowering still uses the compiler's existing unsupported boundary.
 5. Once the probe is green, implement payload metadata and lowering in two
-   bounded increments: optional string first, then the DNS record.  Each
+   bounded increments: optional string first, then the DNS record. Each
    increment receives its own negative and runtime gate.
 
 Directly extending the HTTP emitter from the eight-word signature is rejected:
 the signature identifies parameter count, but the current experiment proves
-that it does not identify a working payload lift.  Generalizing ownership or
+that it does not identify a working payload lift. Generalizing ownership or
 borrow semantics is also rejected because it does not resolve this ABI gate
 and would introduce unrelated scheduler and lifetime obligations.
 
@@ -86,31 +86,31 @@ and would introduce unrelated scheduler and lifetime obligations.
 
 The probe has a pinned full-WIT fixture and a minimal reproduction fixture.
 The full fixture verifies the real `wasi:http` task-return shape; the minimal
-fixture makes payload layout failures easier to isolate.  Both fixtures use a
+fixture makes payload layout failures easier to isolate. Both fixtures use a
 host-driven Component runner and avoid relying on a guest allocator or an
 unverified host result buffer.
 
 Each run covers:
 
-| Case | Purpose | Required observation |
-| --- | --- | --- |
-| `DNS-timeout` | no-payload control | task-return completes without trap |
-| `internal-error(None)` | optional payload absence | `InternalError(None)` is preserved |
-| `internal-error(Some("x"))` | optional string payload | exact string is preserved |
-| `DNS-error({ rcode: Some("...") , info-code: Some(...) })` | nested record payload | both fields are preserved |
-| canonical vs host-lowered input | ABI distinction | exactly one documented mapping preserves the value; a trap or value change rejects that candidate |
+| Case                                                       | Purpose                  | Required observation                                                                              |
+| ---------------------------------------------------------- | ------------------------ | ------------------------------------------------------------------------------------------------- |
+| `DNS-timeout`                                              | no-payload control       | task-return completes without trap                                                                |
+| `internal-error(None)`                                     | optional payload absence | `InternalError(None)` is preserved                                                                |
+| `internal-error(Some("x"))`                                | optional string payload  | exact string is preserved                                                                         |
+| `DNS-error({ rcode: Some("...") , info-code: Some(...) })` | nested record payload    | both fields are preserved                                                                         |
+| canonical vs host-lowered input                            | ABI distinction          | exactly one documented mapping preserves the value; a trap or value change rejects that candidate |
 
 The runner must report the component validation result, task-return outcome,
-decoded payload, and any trap.  A generated signature without execution is
+decoded payload, and any trap. A generated signature without execution is
 insufficient evidence.
 
 ### Probe gate
 
 The probe is **green** only if every supported case validates and lifts the
-exact payload through one documented mapping.  A candidate that traps or
+exact payload through one documented mapping. A candidate that traps or
 decodes to a different value is rejected, even when another candidate works.
 If no single mapping covers all supported cases, the payload shape remains
-blocked and no compiler lowering is added.  A no-payload control passing
+blocked and no compiler lowering is added. A no-payload control passing
 alongside a payload failure does not open the gate.
 
 ## Lowering design after a green probe
@@ -121,11 +121,11 @@ The compiler extension is descriptor-driven and private at first:
    field order, alignment, optional representation, and ownership behavior in
    the existing lowering metadata.
 2. Preserve the `Result<T,E>` tag and the complete error payload in the result
-   area.  The error arm is not represented as a second return value and is not
+   area. The error arm is not represented as a second return value and is not
    inferred from dual presence.
-3. Reject an arm when its payload descriptor is absent or unsupported.  Do not
+3. Reject an arm when its payload descriptor is absent or unsupported. Do not
    emit a different ABI that happens to have the same arity.
-4. Start with `internal-error(option<string>)`.  Admit the
+4. Start with `internal-error(option<string>)`. Admit the
    `DNS-error(DNS-error-payload)` record only after the first shape has an
    independent runtime gate.
 5. Keep the public Do-facing error type coarse until a separate API design is
@@ -140,10 +140,10 @@ The work is split into independently verifiable gates:
    host-lowered payload cases, and Rust/Wasmtime execution.
 2. **Negative lowering gate:** while the probe is red, generated HTTP WAT
    retains an explicit trap for every registered payload-bearing error tag and
-   does not pass an empty payload to `task.return`.  A separate unsupported
+   does not pass an empty payload to `task.return`. A separate unsupported
    source shape continues to use the compiler's existing diagnostic boundary;
    the fixture asserts the actual diagnostic text or structured error category
-   rather than assuming a new name.  No synchronous WAT is emitted as a
+   rather than assuming a new name. No synchronous WAT is emitted as a
    substitute.
 3. **First lowering gate:** `internal-error(option<string>)` emits the exact
    descriptor and assembles successfully.
@@ -155,7 +155,7 @@ The work is split into independently verifiable gates:
    smoke, Rust formatting/checks, and `git diff --check`.
 
 Every gate records its command, pinned versions, observed result, and recovery
-condition in `docs/host_abi_blockers.md` and the roadmap entry.  A failed gate
+condition in `docs/host_abi_blockers.md` and the roadmap entry. A failed gate
 updates the blocker evidence and stops only the dependent lowering increment;
 unrelated completed G6.2 slices remain usable.
 

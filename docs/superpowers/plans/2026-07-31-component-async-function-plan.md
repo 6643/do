@@ -21,10 +21,12 @@
 ### Task 1: Shared Component Async Plan
 
 **Files:**
+
 - Create: `src/build/codegen_component_async_plan.zig`
 - Modify: `src/build/codegen_p3_wait_for.zig`
 
 **Interfaces:**
+
 - Produces `ComponentAsyncFunctionPlan.analyze(allocator, tokens, registry)`.
 - The result owns `async_model.AsyncFunctionPlan`, an ordered `operations` slice, and a terminal action of `.await` or `.cancel`.
 - `deinit` releases every owned plan allocation.
@@ -72,10 +74,12 @@ Expected: all plan tests pass, including rejection of a descriptor from another 
 ### Task 2: Migrate Verified Scalar/Unit Emitter
 
 **Files:**
+
 - Modify: `src/build/codegen_p3_wait_for.zig`
 - Test: existing tests in `src/build/codegen_p3_wait_for.zig`
 
 **Interfaces:**
+
 - Consumes `ComponentAsyncFunctionPlan` from Task 1.
 - Keeps WIT sidecar generation and the existing single/two-await WAT artifacts unchanged for their accepted inputs.
 
@@ -112,10 +116,12 @@ Expected: all focused tests and Component assembly/runtime probes pass.
 ### Task 3: General Sequential Scalar/Unit State Dispatch
 
 **Files:**
+
 - Modify: `src/build/codegen_p3_wait_for.zig`
 - Test: `src/build/codegen_p3_wait_for.zig` and `examples/p3-runtime/`
 
 **Interfaces:**
+
 - Consumes `plan.operations` of arbitrary non-zero length.
 - Produces one resume state per awaited operation and a single terminal cleanup path.
 
@@ -145,11 +151,13 @@ Expected: new three-await behavior passes; unsupported control flow still return
 ### Task 4: Resource Result Migration and Boundary Audit
 
 **Files:**
+
 - Modify: `src/build/codegen_component_resource_async.zig`
 - Modify: `src/build/codegen_component_async.zig`
 - Modify: `docs/host_abi_blockers.md`
 
 **Interfaces:**
+
 - Adds a resource Result operation adapter only after its two-word completion fields have an explicit representation in the shared plan.
 - Leaves real `wasi:http/client.send` rejected until canonical request/completion lowering is validated.
 

@@ -35,6 +35,7 @@ runtime compatibility target and is not a parser or semantic gate.
 ### Task 1: Remove the Replaced Public Contract
 
 **Files:**
+
 - Modify: `docs/async-design.md`
 - Modify: `docs/grammar.peg`
 - Modify: `src/build/sema.zig`
@@ -58,9 +59,9 @@ plan describes `async`, `await`, `Future`, or `Stream` as removed syntax or
 directs users to `do`/`Channel<T>`.
 
 - [x] Replace the public-model section of `docs/async-design.md` with the
-  approved source forms and lifecycle rules.
+      approved source forms and lifecycle rules.
 - [x] Remove `reject_legacy_async_surface` and its call from semantic
-  orchestration; remove the matching `LegacyAsyncSyntax` diagnostic text.
+      orchestration; remove the matching `LegacyAsyncSyntax` diagnostic text.
 - [x] Delete the four negative fixtures which lock the removed diagnostic.
 - [x] Delete the superseded channel runtime plan.
 - [x] Run `git diff --check` and a focused scan:
@@ -80,6 +81,7 @@ it is not evidence of the replaced concurrency surface.
 ### Task 2: Parse and Diagnose the New Surface
 
 **Files:**
+
 - Modify: `src/build/parser.zig`
 - Modify: `src/build/sema_function_signatures.zig`
 - Modify: `src/build/sema.zig`
@@ -116,19 +118,20 @@ factory() -> Future<i32> { return 1 }
 ```
 
 - [ ] Run the focused compile cases and confirm the valid form is rejected
-  before parser work.
+      before parser work.
 - [ ] Extend `FuncSig` and `parse_function_decl` to consume an optional
-  leading `async` only when followed by a normal function declaration.
+      leading `async` only when followed by a normal function declaration.
 - [ ] Teach the type-reference checks to recognize `Future<T>`, `Stream<T>`,
-  `StreamReader<T>`, and `StreamWriter<T>` as reserved builtins, while rejecting
-  `nil` generic arguments.
+      `StreamReader<T>`, and `StreamWriter<T>` as reserved builtins, while rejecting
+      `nil` generic arguments.
 - [ ] Add `InvalidAsyncReturn` diagnostics and enforce the two disallowed
-  declaration shapes before ordinary code generation.
+      declaration shapes before ordinary code generation.
 - [ ] Run the focused cases, then `./src/build/test/run_tests.sh`.
 
 ### Task 3: Type and Ownership Semantics
 
 **Files:**
+
 - Create: `src/build/sema_async.zig`
 - Modify: `src/build/sema.zig`
 - Modify: `src/build/sema_function_calls.zig`
@@ -150,20 +153,21 @@ Future moves/consumption, StreamReader single-consumer use, StreamWriter lease
 transfer, and unconsumed futures at scope exit.
 
 - [ ] Add red fixtures for reuse after `await`, scope-exit drop, and two
-  consumers of the same reader.
+      consumers of the same reader.
 - [ ] Add a flat `sema_async.zig` pass with named helpers:
-  `check_async_declarations`, `check_await_context`, and
-  `check_async_ownership`.
+      `check_async_declarations`, `check_await_context`, and
+      `check_async_ownership`.
 - [ ] Require `await` only inside an `async` function and only on a
-  `Future<T>` expression; record that the operand is consumed.
+      `Future<T>` expression; record that the operand is consumed.
 - [ ] Reject a copied, re-awaited, cancelled-after-await, or silently dropped
-  Future; allow writer lease transfer but require the final owner to close,
-  abort, or leave a cancellation cleanup path.
+      Future; allow writer lease transfer but require the final owner to close,
+      abort, or leave a cancellation cleanup path.
 - [ ] Run focused cases and `./src/build/test/run_tests.sh`.
 
 ### Task 3a: `@cancel` Future Consumption
 
 **Files:**
+
 - Modify: `src/build/parser.zig`
 - Modify: `src/build/sema_async.zig`
 - Modify: `src/build/sema_function_calls.zig`
@@ -208,6 +212,7 @@ the suite reports `fail=0` while async build lowering remains unavailable.
 ### Task 3c: Aggregate Future Consumption
 
 **Files:**
+
 - Modify: `src/build/parser.zig`
 - Modify: `src/build/sema_async.zig`
 - Modify: `src/build/sema_tokens.zig`
@@ -267,6 +272,7 @@ reports `fail=0`.
 ### Task 3e: StreamWriter Lease Finalization
 
 **Files:**
+
 - Modify: `src/build/sema_async.zig`
 - Modify: `src/build/diag.zig`
 - Modify: `docs/spec_rules.md`
@@ -327,6 +333,7 @@ respective stable diagnostics; the full suite reports `fail=0`.
 ### Task 3f: StreamWriter Lease Soundness Follow-up
 
 **Files:**
+
 - Modify: `src/build/sema_async.zig`
 - Modify: `src/build/sema_tokens.zig`
 - Modify: `src/build/sema_function_calls.zig`
@@ -404,6 +411,7 @@ suite reports `fail=0`.
 ### Task 3d: Timed Await Source Shape
 
 **Files:**
+
 - Modify: `src/build/sema_async.zig`
 - Modify: `docs/grammar.peg`
 - Modify: `docs/spec_rules.md`
@@ -453,6 +461,7 @@ Expected: both check fixtures pass, repeated Future consumption remains
 ### Task 3b: Preserve the `@cancel` Lowering Gate
 
 **Files:**
+
 - Modify: `src/build/codegen_pipeline.zig`
 - Create: `src/build/test/compile_err/348_cancel_lowering_unavailable.do`
 - Create: `src/build/test/compile_err/348_cancel_lowering_unavailable.expect`
@@ -505,6 +514,7 @@ Expected after implementation: the focused build fails with
 ### Task 4: Resumable Lowering and Runtime Boundary
 
 **Files:**
+
 - Create: `src/build/codegen_async_model.zig`
 - Create: `src/build/codegen_emit_async.zig`
 - Modify: `src/build/codegen_model.zig`
@@ -525,23 +535,23 @@ live locals, one terminal cleanup path, and operations that lower source
 synthesizing a channel API.
 
 - [ ] Add WAT golden fixtures that assert a distinct resume state for each
-  await and a common LIFO cleanup exit block.
+      await and a common LIFO cleanup exit block.
 - [ ] Collect each async function's live locals, defers, owned futures, stream
-  endpoints, and resume program counter in `codegen_async_model.zig`.
+      endpoints, and resume program counter in `codegen_async_model.zig`.
 - [ ] Emit a suspend/resume dispatch and one terminal cleanup path. `@cancel`
-  consumes the affine Future and lowers directly through the descriptor-pinned
-  Component task/subtask ABI; it observes the ABI terminal state before LIFO
-  cleanup and resource drops. Do does not emit an operation ID, broker event,
-  acknowledgement protocol, custom `Cancelled` branch, rollback, or
-  compensation path.
+      consumes the affine Future and lowers directly through the descriptor-pinned
+      Component task/subtask ABI; it observes the ABI terminal state before LIFO
+      cleanup and resource drops. Do does not emit an operation ID, broker event,
+      acknowledgement protocol, custom `Cancelled` branch, rollback, or
+      compensation path.
 - [ ] Emit reader and writer operations with bounded-capacity state, FIFO
-  waiter order after queue entry, EOF after all writer leases close, and abort
-  after accepted buffered items drain.
+      waiter order after queue entry, EOF after all writer leases close, and abort
+      after accepted buffered items drain.
 - [ ] Preserve Component boundary metadata: `async` declarations map to WIT
-  `async func`; imported `future<T>`/`stream<T>` map to opaque source values;
-  assembly stays on `wasm-tools`.
+      `async func`; imported `future<T>`/`stream<T>` map to opaque source values;
+      assembly stays on `wasm-tools`.
 - [ ] Run focused WAT checks, `examples/p3-runtime/test.sh`, and
-  `./src/build/test/run_tests.sh`.
+      `./src/build/test/run_tests.sh`.
 
 **Current runtime boundary (2026-07-31):** Frontend ownership checks, the
 pinned descriptor validator, direct `@cancel` lowering for the selected P3
@@ -564,6 +574,7 @@ would create an unexecutable and misleading ABI surface. The existing
 ### Task 5: Documentation and Compatibility Sweep
 
 **Files:**
+
 - Modify: `docs/spec.md`
 - Modify: `docs/spec_rules.md`
 - Modify: `docs/grammar.peg`
@@ -578,11 +589,11 @@ compiler artifact assembly from runtime execution, and contains no public
 `do`/`Channel<T>` prescription.
 
 - [x] Replace stale public examples and migration text with tested async,
-  Future, and Stream syntax.
+      Future, and Stream syntax.
 - [x] Keep `do` references that mean the language/tool name, but remove it
-  only where it denotes the deleted task-spawn keyword.
+      only where it denotes the deleted task-spawn keyword.
 - [x] Retain Wasmtime C API evidence as an optional embedder limitation; do
-  not label it a compiler or language blocker.
+      not label it a compiler or language blocker.
 - [x] Run `rg` scans, `git diff --check`, and the full regression suite.
 
 Audit note (2026-07-29): `README.md` now states that async/Future/Stream are

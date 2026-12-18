@@ -8,11 +8,11 @@
 
 **Tech Stack:** Zig `0.16.0`, current-only `wasm-tools 1.258.0`, Wasmtime `48.0.1`, Rust/Cargo `1.97.1`, `bin/do-toolchain`, the Zig regression harness, Bash gates, and Rust/Wasmtime Component runners.
 
-**Spec:** `docs/start_here.md`, `docs/master_plan.md`, `docs/pending_blocked.md`, `docs/memory.md`, and `toolchain/toolchain.lock.json`.
+**Spec:** `docs/start_here.md`, `docs/master_plan.md`, `docs/pending_blocked.md`, and `docs/memory.md`.
 
 ## Global Constraints
 
-- Keep the current-only toolchain versions from `toolchain/toolchain.lock.json`; do not add a compatibility route.
+- Resolve current-only tools from explicit environment overrides or `PATH`; do not add an older-tool compatibility route.
 - Keep normal compilation GC-only; ARC files remain explicit test-only equivalence-oracle debt.
 - Do not add public `own<T>`, `borrow<T>`, `ref<T>`, `Option`, or `Result` syntax.
 - Do not widen generic async/map/producer/resource lowering, borrowed/list/variant payloads, arbitrary producer expressions, general filesystem async, external HTTP, or root hard-cancel.
@@ -26,12 +26,14 @@
 ### Task 1: Establish the post-sync release baseline
 
 **Files:**
-- Read: `toolchain/toolchain.lock.json`
+
+- Read the active adapter's command resolution behavior.
 - Read: `src/build/test/run_tests.sh`
 - Read: `src/build/test/run_release_smoke.sh`
 - Modify: none
 
 **Interfaces:**
+
 - Consumes: the synchronized `main` checkout and current toolchain adapter.
 - Produces: fresh regression, isolated-cache Zig, and release-smoke evidence for Tasks 2-5.
 
@@ -84,12 +86,14 @@ Expected: no whitespace errors and no generated files outside ignored cache dire
 ### Task 2: Audit active status and toolchain documentation
 
 **Files:**
+
 - Read: `README.md`, `CHANGELOG.md`, `docs/start_here.md`, `docs/master_plan.md`, `docs/roadmap_status.md`, `docs/pending_blocked.md`, `src/build/test/README.md`
 - Read: this plan file
 - Modify only: active status lines in the files above when contradicted by Task 1 evidence
 
 **Interfaces:**
-- Consumes: Task 1 counts and the pinned toolchain lock.
+
+- Consumes: Task 1 counts and tool versions recorded with that run.
 - Produces: one active-status consistency result; dated historical entries remain unchanged.
 
 - [x] **Step 1: Scan current markers and recent capability names.**
@@ -119,12 +123,14 @@ Expected: either no documentation diff or a minimal active-status diff whose val
 ### Task 3: Re-run the admitted private D2 maintenance gates
 
 **Files:**
+
 - Read: `docs/superpowers/plans/2026-09-15-d2-filesystem-read-via-stream.md`
 - Read: `docs/superpowers/specs/2026-09-15-d2-filesystem-read-via-stream-design.md`
 - Read: D2 sections in `docs/pending_blocked.md`
 - Modify: none unless a gate exposes a confirmed active documentation mismatch
 
 **Interfaces:**
+
 - Consumes: the pinned filesystem WIT route and current-only adapter.
 - Produces: maintenance evidence for the already closed private `descriptor.read-via-stream` route; it cannot promote a general filesystem method.
 
@@ -159,6 +165,7 @@ If a gate fails, preserve its output, classify the failure as implementation, to
 ### Task 4: Revalidate G6.2 private contract and lifecycle inventory
 
 **Files:**
+
 - Read: the G6.2 table and §6 in `docs/pending_blocked.md`
 - Read: §4 in `docs/master_plan.md`
 - Read: all current G6.2 plans/specs under `docs/superpowers/plans/` and `docs/superpowers/specs/`
@@ -166,6 +173,7 @@ If a gate fails, preserve its output, classify the failure as implementation, to
 - Modify: none unless Task 2 found active status drift
 
 **Interfaces:**
+
 - Consumes: closed private descriptors, their pinned manifests, and Task 1-3 evidence.
 - Produces: a candidate table with one of two explicit outcomes: `no candidate admitted` or `candidate requires separate design`.
 
@@ -205,10 +213,12 @@ If a candidate unexpectedly satisfies every item, record its exact package/membe
 ### Task 5: Verify repository hygiene and release handoff
 
 **Files:**
+
 - Read: current plan, active status documents, and git state
 - Modify only: this plan's execution record and confirmed active status corrections
 
 **Interfaces:**
+
 - Consumes: Task 1-4 evidence.
 - Produces: a clean, reproducible handoff state and an explicit next-stage stop condition.
 

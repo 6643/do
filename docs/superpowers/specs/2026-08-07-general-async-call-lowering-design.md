@@ -40,12 +40,12 @@ that specific boundary without changing ordinary `do build` behavior.
 
 Pinned evidence for the first probe is:
 
-| Tool | Version |
-| --- | --- |
-| Zig | `0.16.0` |
+| Tool                       | Version                          |
+| -------------------------- | -------------------------------- |
+| Zig                        | `0.16.0`                         |
 | wasm-tools legacy assembly | `1.254.0 (bb58fdf91 2026-07-20)` |
-| Wasmtime | `47.0.2` |
-| Rust | `1.97.1` |
+| Wasmtime                   | `47.0.2`                         |
+| Rust                       | `1.97.1`                         |
 
 `wasm-tools 1.255.0` remains capability-probe-only and is not used to claim
 legacy async assembly compatibility.

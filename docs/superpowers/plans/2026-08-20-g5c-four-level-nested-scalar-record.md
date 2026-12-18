@@ -24,6 +24,7 @@
 ### Task 1: Write the C14 design and lock the measured shape
 
 **Files:**
+
 - Create: `docs/superpowers/specs/2026-08-20-g5c-four-level-nested-scalar-record-design.md`
 - Create: `docs/superpowers/plans/2026-08-20-g5c-four-level-nested-scalar-record.md`
 
@@ -34,6 +35,7 @@
 ### Task 2: Add RED route and shape tests
 
 **Files:**
+
 - Modify: `src/build/codegen_component_manifest_route_test.zig`
 - Modify: `src/build/codegen_component_marshal_ops.zig` only if the RED test reaches a missing guard
 
@@ -50,6 +52,7 @@
 ### Task 3: Implement the private four-level manifest-backed probes
 
 **Files:**
+
 - Create: `docs/wit/gc_marshal_record_nested_lift_deeper_imports.wit`
 - Create: `examples/gc-p3-runtime/marshal-record-nested-lift-deeper-manifest-source.wit`
 - Create: `examples/gc-p3-runtime/marshal-record-nested-lift-deeper-assembly.wit`
@@ -79,6 +82,7 @@
 ### Task 4: Add Component host and ARC/GC equivalence gates
 
 **Files:**
+
 - Create: `examples/gc-p3-runtime/test_gc_marshal_record_nested_lift_deeper_manifest_host.sh`
 - Create: `examples/gc-p3-runtime/test_gc_marshal_record_nested_lower_deeper_manifest_host.sh`
 - Create: `examples/gc-p3-runtime/test_gc_marshal_record_nested_lift_deeper_manifest_equivalence.sh`
@@ -105,6 +109,7 @@
 ### Task 5: Sync documentation and run the complete verification matrix
 
 **Files:**
+
 - Modify: `docs/roadmap_status.md`
 - Modify: `docs/start_here.md`
 - Modify: `docs/pending_blocked.md`

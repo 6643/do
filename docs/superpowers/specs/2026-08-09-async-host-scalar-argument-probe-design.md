@@ -111,11 +111,11 @@ The terminal cleanup order is fixed:
 
 The Rust/Wasmtime oracle must observe:
 
-| Mode | Required observation |
-| --- | --- |
-| `ready` | one host call with argument `7`, one completion, one cleanup path |
-| `pending` | one host call with argument `7`, one external wake, one completion, one cleanup path |
-| `cancel` | one host call with argument `7`, active subtask cancellation/drop, no completion after cancellation |
+| Mode      | Required observation                                                                                |
+| --------- | --------------------------------------------------------------------------------------------------- |
+| `ready`   | one host call with argument `7`, one completion, one cleanup path                                   |
+| `pending` | one host call with argument `7`, one external wake, one completion, one cleanup path                |
+| `cancel`  | one host call with argument `7`, active subtask cancellation/drop, no completion after cancellation |
 
 Every mode must report an empty `ResourceTable` and no duplicate future,
 subtask, waitable-set, context, or frame release. Cancellation terminates

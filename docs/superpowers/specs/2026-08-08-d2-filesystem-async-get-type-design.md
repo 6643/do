@@ -38,13 +38,13 @@ package hash.
 
 The required toolchain evidence is:
 
-| Tool | Version / identity |
-| --- | --- |
-| Zig | `0.16.0` |
-| wasm-tools capability probe | `1.255.0 (76e20611d 2026-07-30)` |
+| Tool                             | Version / identity                                                                                           |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Zig                              | `0.16.0`                                                                                                     |
+| wasm-tools capability probe      | `1.255.0 (76e20611d 2026-07-30)`                                                                             |
 | wasm-tools legacy async assembly | `1.254.0 (bb58fdf91 2026-07-20)`, SHA-256 `cc1f862d69363aac2d4a88f01c414a2dcf10858632d0c0a45e93ff60503979d6` |
-| Rust/Cargo | `1.97.1` |
-| Wasmtime | `47.0.2` |
+| Rust/Cargo                       | `1.97.1`                                                                                                     |
+| Wasmtime                         | `47.0.2`                                                                                                     |
 
 The legacy binary is used for `cm-async,cm-more-async-builtins` assembly when
 the current tool rejects or changes the async custom-section contract. The
@@ -180,13 +180,13 @@ to the measured enum arm and maps a missing path to `no-entry`.
 
 The required modes are:
 
-| Mode | Required behavior |
-| --- | --- |
-| `ready-directory` | one call, immediate `directory`, no external wake |
-| `ready-regular` | one call, immediate `regular-file`, no external wake |
-| `pending` | one call, one host wake, one completion, `directory` result |
-| `error` | one call, explicit `no-entry`, no silent success/default |
-| `cancel` | cancellation before completion, no second completion, exactly-once task/descriptor cleanup |
+| Mode              | Required behavior                                                                          |
+| ----------------- | ------------------------------------------------------------------------------------------ |
+| `ready-directory` | one call, immediate `directory`, no external wake                                          |
+| `ready-regular`   | one call, immediate `regular-file`, no external wake                                       |
+| `pending`         | one call, one host wake, one completion, `directory` result                                |
+| `error`           | one call, explicit `no-entry`, no silent success/default                                   |
+| `cancel`          | cancellation before completion, no second completion, exactly-once task/descriptor cleanup |
 
 Every mode must end with `table-empty=true`. Cancellation terminates the
 guest task and releases live Component resources; it does not undo the

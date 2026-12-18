@@ -19,6 +19,7 @@
 ### Task 1: Add compiler fixtures and red tests
 
 **Files:**
+
 - Create: `src/build/test/compile_ok/516_wasi_filesystem_metadata_hash_component.do`
 - Create: `src/build/test/compile_ok/516_wasi_filesystem_metadata_hash_component.expect`
 - Create: `src/build/test/compile_err/517_wasi_filesystem_metadata_hash_unregistered.do`
@@ -35,6 +36,7 @@
 ### Task 2: Register the pinned ABI
 
 **Files:**
+
 - Modify: `src/build/p3_async_registry.json`
 - Modify: `src/build/p3_async_manifest.zig`
 
@@ -46,6 +48,7 @@
 ### Task 3: Add the method-specific planner and emitter
 
 **Files:**
+
 - Create: `src/build/codegen_component_wasi_filesystem_metadata_hash.zig`
 - Create: `src/build/wasi_filesystem_metadata_hash_component_template.wat`
 - Modify: `src/build/codegen_component_async.zig`
@@ -57,6 +60,7 @@
 ### Task 4: Run compiler/component gates
 
 **Files:**
+
 - Modify: `examples/p3-runtime/test_d2_wasi_filesystem_metadata_hash_abi.sh` only if the compiler gate needs a checked-in wrapper.
 
 - [x] Build `ReleaseSmall` and run the positive/negative fixtures.
@@ -67,6 +71,7 @@
 ### Task 5: Documentation and delivery
 
 **Files:**
+
 - Modify: `docs/pending_blocked.md`
 - Modify: `docs/roadmap_status.md`
 - Modify: `docs/superpowers/specs/2026-08-10-d2-filesystem-async-metadata-hash-design.md` if implementation evidence changes status.

@@ -44,10 +44,10 @@ ScalarListSpec {
 
 `element_kind` 决定 GC array 类型、线性 load/store 指令和对齐参数：
 
-| kind | GC array | load | store | stride |
-| --- | --- | --- | --- | ---: |
-| `byte` | `$do_u8` | `array.get_s $do_u8` | `i32.store8` | 1 |
-| `u32` | `$do_u32` | `array.get $do_u32` | `i32.store` | 4 |
+| kind   | GC array  | load                 | store        | stride |
+| ------ | --------- | -------------------- | ------------ | -----: |
+| `byte` | `$do_u8`  | `array.get_s $do_u8` | `i32.store8` |      1 |
+| `u32`  | `$do_u32` | `array.get $do_u32`  | `i32.store`  |      4 |
 
 `capacity`、pointer/length offset 和 allocation/free 事实来自 manifest 的
 测量验证；不再在 emitter 内按元素类型硬编码 `4` 或 `3`。当前 descriptors

@@ -3,7 +3,6 @@ set -euo pipefail
 
 repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 toolchain_bin="$repo_root/bin/do-toolchain"
-export DO_TOOLCHAIN_LOCK="$repo_root/toolchain/toolchain.lock.json"
 wit="$repo_root/examples/p3-runtime/wit/generic-async-scalar-probe.wit"
 core_wat="$repo_root/examples/p3-runtime/generic-async-scalar-probe.core.wat"
 runner_manifest="$repo_root/examples/p3-runtime/rust-host-runner/Cargo.toml"

@@ -26,11 +26,13 @@
 ### Task 1: Red Source-Shape And Plan Tests
 
 **Files:**
+
 - Create: `examples/p3-runtime/stream-probe-guest-producer-parameterized-helper.do`
 - Create: `src/build/test/check/400_stream_writer_parameterized_helper.do`
 - Modify: `src/build/codegen_component_async_plan.zig` (tests near the existing parameterized/helper tests)
 
 **Interfaces:**
+
 - Consumes: existing `StreamWriterPlan.analyze`, `ProducerMode.countdown`, and the parameterized root source fixture.
 - Produces: a fixture whose helper body is the only dynamic producer source, plus tests that require `plan.producer_helper_name == "finish_stream"` and reject malformed helper signatures.
 
@@ -90,9 +92,11 @@ Expected: the new accepted-shape test fails because the current helper matcher o
 ### Task 2: Validate And Record The Parameterized Helper Shape
 
 **Files:**
+
 - Modify: `src/build/codegen_component_async_plan.zig`
 
 **Interfaces:**
+
 - Consumes: Task 1's root/helper source tokens.
 - Produces: `StreamWriterPlan` metadata with `producer_mode == .countdown`, root count/value names, and `producer_helper_name` for the accepted helper; malformed helper shapes continue to return `UnsupportedP3StreamWriterComponent`.
 
@@ -135,10 +139,12 @@ Expected: all new accepted/rejected tests pass, and existing dynamic/fixed/helpe
 ### Task 3: Reuse The Existing `(i64, i32)` Component Lowering
 
 **Files:**
+
 - Modify: `src/build/codegen_component_stream_writer.zig` only if a helper marker or assertion is missing.
 - Modify: `src/build/codegen_emit_async.zig` only if the existing named frame offsets are not emitted for the helper plan.
 
 **Interfaces:**
+
 - Consumes: Task 2's countdown `StreamWriterPlan`.
 - Produces: one root `[async-lift]produce` export of type `$async-run-i64-i32`, offset-52/offset-60 initialization, helper lease marker, and no helper export.
 
@@ -185,12 +191,14 @@ Expected: both pass with the same frame offsets and exactly-once terminal cleanu
 ### Task 4: Component And Rust/Wasmtime Runtime Gates
 
 **Files:**
+
 - Create: `examples/p3-runtime/wit/stream-probe-guest-producer-parameterized-helper.wit`
 - Create: `examples/p3-runtime/test_do_stream_writer_guest_producer_parameterized_helper.sh`
 - Create: `examples/p3-runtime/test_rust_stream_writer_guest_producer_parameterized_helper.sh`
 - Modify: `examples/p3-runtime/rust-host-runner/src/bin/stream_probe_guest_producer_dynamic.rs`
 
 **Interfaces:**
+
 - Consumes: Task 1 source, the existing `stream-writer-probe` sidecar shape, and the existing dynamic producer runner.
 - Produces: a Component-validating and Wasmtime-executing parameterized helper gate using the existing `produce(count, value)` WIT export.
 
@@ -217,6 +225,7 @@ For `pending`, `ready`, and `error`, invoke the runner with `parameterized-helpe
 ### Task 5: Documentation And Full Verification
 
 **Files:**
+
 - Modify: `docs/host_abi_blockers.md`
 - Modify: `docs/pending_blocked.md`
 - Modify: `docs/roadmap_status.md`
@@ -226,6 +235,7 @@ For `pending`, `ready`, and `error`, invoke the runner with `parameterized-helpe
 - Modify: `docs/superpowers/specs/2026-08-03-stream-writer-parameterized-helper-design.md`
 
 **Interfaces:**
+
 - Consumes: successful focused gates from Tasks 1–4.
 - Produces: synchronized evidence that parameterized helper transfer is verified, while general async calls, additional hops, borrowed resources, and arbitrary producer expressions remain pending.
 

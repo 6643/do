@@ -16,11 +16,11 @@ feature.
 The selected candidate is deliberately narrower than the existing batched
 `stream<list<resource-entry>>` checkpoint:
 
-| Candidate | Shape | Decision |
-| --- | --- | --- |
-| A | one fixed `resource-entry` per invocation, one stream write, one lease transfer | **Selected** |
-| B | another list/batched producer | Rejected: duplicates the existing list checkpoints and does not isolate direct-record transfer |
-| C | generic record/resource producer or arbitrary async lowering | Rejected: scope and proof surface are too large for one gate |
+| Candidate | Shape                                                                           | Decision                                                                                       |
+| --------- | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| A         | one fixed `resource-entry` per invocation, one stream write, one lease transfer | **Selected**                                                                                   |
+| B         | another list/batched producer                                                   | Rejected: duplicates the existing list checkpoints and does not isolate direct-record transfer |
+| C         | generic record/resource producer or arbitrary async lowering                    | Rejected: scope and proof surface are too large for one gate                                   |
 
 The compiler may recognize only the exact declaration topology and descriptor
 defined here. It may emit only the hand-authored fixed template validated by
@@ -89,16 +89,16 @@ fails admission; no compatibility alias is permitted.
 
 The package, interfaces, world, and member names are contract identifiers:
 
-| Item | Exact value |
-| --- | --- |
-| package | `do:g6-2-owned-record-producer@0.1.0` |
+| Item                      | Exact value                                  |
+| ------------------------- | -------------------------------------------- |
+| package                   | `do:g6-2-owned-record-producer@0.1.0`        |
 | source interface instance | `do:g6-2-owned-record-producer/source@0.1.0` |
-| sink interface instance | `do:g6-2-owned-record-producer/sink@0.1.0` |
-| world | `owned-record-producer` |
-| source member | `make-ticket` |
-| sink member | `consume-via-stream` |
-| exported member | `produce` |
-| descriptor effect | `record-resource-stream-producer` |
+| sink interface instance   | `do:g6-2-owned-record-producer/sink@0.1.0`   |
+| world                     | `owned-record-producer`                      |
+| source member             | `make-ticket`                                |
+| sink member               | `consume-via-stream`                         |
+| exported member           | `produce`                                    |
+| descriptor effect         | `record-resource-stream-producer`            |
 
 ## Exact Do admission
 
@@ -156,32 +156,32 @@ used by the existing stream-writer checkpoints.
 
 ### Record and resource
 
-| Property | Value |
-| --- | --- |
-| record | `resource-entry` |
-| record alignment | 4 bytes |
-| record byte size | 4 bytes |
-| field | `ticket` |
-| field core type | `i32` resource representation |
-| field offset | 0 |
-| field ownership | `own` |
-| resource drop import | `[resource-drop]ticket` |
+| Property             | Value                         |
+| -------------------- | ----------------------------- |
+| record               | `resource-entry`              |
+| record alignment     | 4 bytes                       |
+| record byte size     | 4 bytes                       |
+| field                | `ticket`                      |
+| field core type      | `i32` resource representation |
+| field offset         | 0                             |
+| field ownership      | `own`                         |
+| resource drop import | `[resource-drop]ticket`       |
 
 The source host operation lowers as `(i32) -> (i32)`: a `u32` seed and an owned
 ticket handle. The sink operation has the stream handle and task/result state
 in its canonical core signature:
 
-| Operation | Core parameters | Core results |
-| --- | --- | --- |
-| `[stream-new-0]consume-via-stream` | `()` | `i64` handle pair |
-| `[stream-write-0]consume-via-stream` | `i32, i32, i32` | `i32` status |
-| `[stream-read-0]consume-via-stream` | `i32, i32, i32` | `i32` status |
-| `[stream-cancel-read-0]consume-via-stream` | `i32` | `i32` status |
-| `[stream-cancel-write-0]consume-via-stream` | `i32` | `i32` status |
-| `[stream-drop-readable-0]consume-via-stream` | `i32` | `()` |
-| `[stream-drop-writable-0]consume-via-stream` | `i32` | `()` |
-| `[async-lower]consume-via-stream` | `i32, i32` | `i32` task status |
-| completion | `i32, i32` | `()` |
+| Operation                                    | Core parameters | Core results      |
+| -------------------------------------------- | --------------- | ----------------- |
+| `[stream-new-0]consume-via-stream`           | `()`            | `i64` handle pair |
+| `[stream-write-0]consume-via-stream`         | `i32, i32, i32` | `i32` status      |
+| `[stream-read-0]consume-via-stream`          | `i32, i32, i32` | `i32` status      |
+| `[stream-cancel-read-0]consume-via-stream`   | `i32`           | `i32` status      |
+| `[stream-cancel-write-0]consume-via-stream`  | `i32`           | `i32` status      |
+| `[stream-drop-readable-0]consume-via-stream` | `i32`           | `()`              |
+| `[stream-drop-writable-0]consume-via-stream` | `i32`           | `()`              |
+| `[async-lower]consume-via-stream`            | `i32, i32`      | `i32` task status |
+| completion                                   | `i32, i32`      | `()`              |
 
 The manifest records the sink canonical completion as `task-return`, with
 `completion_params = ["i32", "i32"]`, and records the stream element as
@@ -232,18 +232,18 @@ claims to roll back an external effect already observed by the sink.
 The Rust/Wasmtime runner uses the following private mode values and asserts
 both observations and cleanup counts:
 
-| Mode | Sink behavior | Expected item observation | Ticket owner at terminal |
-| --- | --- | --- | --- |
-| `ready` (`0`) | consume and complete `Ok` immediately | `[111]` | host, then one host drop |
-| `pending` (`1`) | return `Pending` once, then consume and complete `Ok` | `[111]` after one pending poll | host, then one host drop |
-| `sink-error-before` (`2`) | complete `Err(io)` without reading | `[]` | guest, then one guest drop |
-| `sink-error-after` (`3`) | read one item, then complete `Err(pipe)` | `[111]` | host, then one host drop |
-| `cancel-before-transfer` (`4`) | remain pending; cancel before write acceptance | `[]` | guest, then one guest drop |
-| `cancel-after-transfer` (`5`) | accept item, keep terminal pending; cancel after transfer | `[111]` | host, then one host drop |
-| `early-drop-before-transfer` (`6`) | remain pending; drop the producer task/future before write | `[]` | guest, then one guest drop |
-| `early-drop-after-transfer` (`7`) | accept item; drop task/future before completion | `[111]` | host, then one host drop |
-| `repeat` (`8`) | run `ready` twice sequentially in one instance | `[111]`, `[111]` | each invocation independently drops once |
-| invalid (`255`) | reject mode before producer setup | `[]` | no resource exists |
+| Mode                               | Sink behavior                                              | Expected item observation      | Ticket owner at terminal                 |
+| ---------------------------------- | ---------------------------------------------------------- | ------------------------------ | ---------------------------------------- |
+| `ready` (`0`)                      | consume and complete `Ok` immediately                      | `[111]`                        | host, then one host drop                 |
+| `pending` (`1`)                    | return `Pending` once, then consume and complete `Ok`      | `[111]` after one pending poll | host, then one host drop                 |
+| `sink-error-before` (`2`)          | complete `Err(io)` without reading                         | `[]`                           | guest, then one guest drop               |
+| `sink-error-after` (`3`)           | read one item, then complete `Err(pipe)`                   | `[111]`                        | host, then one host drop                 |
+| `cancel-before-transfer` (`4`)     | remain pending; cancel before write acceptance             | `[]`                           | guest, then one guest drop               |
+| `cancel-after-transfer` (`5`)      | accept item, keep terminal pending; cancel after transfer  | `[111]`                        | host, then one host drop                 |
+| `early-drop-before-transfer` (`6`) | remain pending; drop the producer task/future before write | `[]`                           | guest, then one guest drop               |
+| `early-drop-after-transfer` (`7`)  | accept item; drop task/future before completion            | `[111]`                        | host, then one host drop                 |
+| `repeat` (`8`)                     | run `ready` twice sequentially in one instance             | `[111]`, `[111]`               | each invocation independently drops once |
+| invalid (`255`)                    | reject mode before producer setup                          | `[]`                           | no resource exists                       |
 
 Every valid row must assert:
 

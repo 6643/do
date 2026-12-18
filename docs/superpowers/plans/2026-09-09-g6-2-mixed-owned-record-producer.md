@@ -29,7 +29,7 @@ mark historical RED steps as rerun.
 - Use stream capacity 1, one synchronous `(i32) -> (i32)` ticket source, one mixed record per valid invocation, and `mode=255` rejection before all allocations.
 - Preserve the existing complete-record transfer commit point and exactly-once cleanup on ready, pending, sink error, cancellation, early drop, repeat, and invalid paths. Handle value 0 remains valid when the presence bit is set.
 - Do not add public `own<T>`, `borrow<T>`, `ref<T>`, `borrow_mut<T>`, pointer, lifetime, generic producer IR, arbitrary producer expressions, variants, lists, nested payloads, borrowed payloads, or changes to cancellation/GC semantics.
-- Use only current toolchain artifacts under `toolchain/toolchain.lock.json`; do not add compatibility fallbacks for older `wasm-tools` or Wasmtime.
+- Use current `wasm-tools` and Wasmtime resolved through the adapter; do not add compatibility fallbacks for older CLI behavior.
 - Preserve unrelated worktree changes and keep generated/build artifacts out of the repository root.
 
 ## File Map
@@ -48,12 +48,14 @@ mark historical RED steps as rerun.
 ### Task 1: Add RED contract and admission tests
 
 **Files:**
+
 - Modify: `src/build/codegen_component_producer_contract.zig` unit tests for the mixed contract.
 - Create: `src/build/test/check/761_g6_2_mixed_owned_record_producer_component.do` and `src/build/test/compile_ok/761_g6_2_mixed_owned_record_producer_component.do`.
 - Create: the nine exact drift fixtures and `.expect` files listed in the File Map under `src/build/test/compile_err`.
 - Create: `examples/p3-runtime/test_do_g6_2_mixed_owned_record_producer.sh` and its negative counterpart.
 
 **Interfaces:**
+
 - The positive adapter declares `MixedEntry { .code u32 .ticket Ticket }`, one `@host_func` source, one `@host_async_func` sink, one `@wasi_resource`, one error declaration, sentinel `produce(mode u32) -> Result<nil, ProducerError>`, and empty `start()`.
 - Before the manifest row exists, the positive fixture must fail closed with `UnknownP3AsyncHostDescriptor`; no WAT file may be emitted.
 - Negative fixtures change exactly one fact: missing/reordered/extra field, wrong scalar type, borrowed/non-resource ticket, wrong host marker/signature/member/effect/capacity/hash, second binding, non-sentinel body, helper/branch/`@async`/`@await`/`@cancel`, nested/list/variant payload, or source arity/result.
@@ -120,6 +122,7 @@ mark historical RED steps as rerun.
 ### Task 2: Land the canonical WIT/Core-WAT probe and manifest RED/GREEN boundary
 
 **Files:**
+
 - Create: `examples/p3-runtime/wit/g6-2-owned-record-mixed-producer.wit`
 - Create: `examples/p3-runtime/g6-2-owned-record-mixed-producer-canonical.wat`
 - Create: `examples/p3-runtime/test_g6_2_mixed_owned_record_producer_abi.sh`
@@ -128,6 +131,7 @@ mark historical RED steps as rerun.
 - Modify: `src/build/p3_async_manifest.zig`, `src/build/p3_async_registry.json`
 
 **Interfaces:**
+
 - Canonical WIT is the exact package/world from the spec, ending in a final newline.
 - Canonical WAT contains explicit markers for `producer-record-byte-size=8`, `producer-record-alignment=4`, `producer-record-code-offset=0`, `producer-record-ticket-offset=4`, `producer-stream-capacity=1`, `producer-ticket-seed`, `producer-record-transfer`, and `producer-resource-drop-exactly-once`; it has no Wasm GC reference type at the Component boundary.
 - The manifest exposes one private `LoweringShape.record_resource_mixed_stream_producer` row with exact package, world, effect, source/sink signatures, WIT hash, and canonical async import names. Existing rows remain byte-for-byte unchanged.
@@ -184,12 +188,14 @@ mark historical RED steps as rerun.
 ### Task 3: Add the immutable mixed contract and dedicated emitter
 
 **Files:**
+
 - Modify: `src/build/codegen_component_producer_contract.zig`
 - Create: `src/build/codegen_component_mixed_owned_record_stream_producer.zig`
 - Create: `src/build/mixed_owned_record_stream_producer_template.wat` for the fixed canonical WAT fragments.
 - Modify: `src/build/codegen_component_async.zig` only for isolated target dispatch.
 
 **Interfaces:**
+
 - `MixedOwnedRecordStreamProducerPlan.analyze(tokens, registry) !MixedOwnedRecordStreamProducerPlan` accepts only the exact adapter and returns the normalized `ProducerContract`.
 - `emit_component_wat(allocator, plan) ![]u8` emits the measured canonical layout and lifecycle markers; `emit_component_wit(allocator, plan) ![]u8` emits the exact pinned WIT.
 - `ProducerContract.payload` remains the existing `.record` variant; mixed ownership is represented by `RecordLayout.fields` plus one `OwnershipLeaf`, never by token re-inference or a new public ownership type.
@@ -236,11 +242,13 @@ mark historical RED steps as rerun.
 ### Task 4: Close compiler positive and negative admission gates
 
 **Files:**
+
 - Modify: `src/build/sema_imports.zig` for the exact mixed signature matcher.
 - Modify: `src/build/codegen_component_async.zig` for the exact mixed target branch and WIT dispatch.
 - Modify: `examples/p3-runtime/test_do_g6_2_mixed_owned_record_producer.sh` and `examples/p3-runtime/test_do_g6_2_mixed_owned_record_producer_negative.sh` created in Task 1.
 
 **Interfaces:**
+
 - `sema_imports` admits the descriptor only through the new exact effect and signature matcher; public `@host` routes and existing descriptor diagnostics remain unchanged.
 - Every negative fixture fails before WAT emission and reports the focused unsupported mixed-producer diagnostic, with no fallback to direct/pair/triple/nested/list routes.
 
@@ -295,12 +303,14 @@ mark historical RED steps as rerun.
 ### Task 5: Add generated Rust/Wasmtime lifecycle and canonical equivalence gates
 
 **Files:**
+
 - Create: `examples/p3-runtime/rust-host-runner/src/bin/g6_2_mixed_owned_record_producer.rs`
 - Create: `examples/p3-runtime/test_rust_g6_2_mixed_owned_record_producer.sh`
 - Create: `examples/p3-runtime/test_g6_2_mixed_owned_record_producer_equivalence.sh`
 - Modify: `examples/p3-runtime/rust-host-runner/Cargo.toml` only for explicit bin entries.
 
 **Interfaces:**
+
 - The generated runner uses the same `Ticket`, `MixedEntry`, `ErrorCode`, stream consumer, and resource-table accounting as the canonical ABI runner, but loads the compiler-generated Component.
 - The ten-mode expectations are exact: `(7,111)`, `(9,222)`, `[]`, `(13,444)`, `[]`, `(17,666)`, `[]`, `(21,888)`, `(7,111),(7,111)`, and `[]` for `ready`, `pending`, `sink-error-before`, `sink-error-after`, `cancel-before-transfer`, `cancel-after-transfer`, `early-drop-before-transfer`, `early-drop-after-transfer`, `repeat`, and `invalid` respectively.
 
@@ -342,10 +352,12 @@ mark historical RED steps as rerun.
 ### Task 6: Update inventories, run the full regression, and deliver
 
 **Files:**
+
 - Modify: `docs/roadmap_status.md`, `docs/pending_blocked.md`, `docs/start_here.md`, `README.md`, `CHANGELOG.md`, and the mixed design/spec only where fresh evidence requires synchronization.
-- Verify: `toolchain/toolchain.lock.json`, `src/build/test/run_tests.sh`, all existing G6.2 scripts, and GC migration inventory.
+- Verify: the resolved tool versions, `src/build/test/run_tests.sh`, all existing G6.2 scripts, and GC migration inventory.
 
 **Interfaces:**
+
 - Documentation records the route as a private bounded capability, not generic producer support, and records any remaining pinned-toolchain or broader P3 blocker separately.
 - The final inventory preserves the expected GC migration status `complete_rows=15 pending_rows=15` and does not mark unrelated routes complete.
 
@@ -363,7 +375,7 @@ mark historical RED steps as rerun.
   cd src && zig build -Doptimize=ReleaseSmall
   ```
 
-  Expected: all commands pass with no unrecorded warnings, generated output remains outside the repository root, and the current-only toolchain versions match the lock file.
+  Expected: all commands pass with no unrecorded warnings, generated output remains outside the repository root, and logs record the resolved tool versions.
 
 - [ ] **Step 2: Perform the documentation/inventory update from command output.**
 

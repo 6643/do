@@ -36,13 +36,13 @@ world scalar-list-producer {
 
 `count` is a bounded input, not an implicit list length generalization:
 
-| Input | List item | Sink call |
-| ---: | --- | ---: |
-| `0` | `[]` | `1` |
-| `1` | `[10]` | `1` |
-| `2` | `[10, 20]` | `1` |
-| `3` | `[10, 20, 30]` | `1` |
-| `4` | `Err(invalid-mode)` | `0` |
+| Input | List item           | Sink call |
+| ----: | ------------------- | --------: |
+|   `0` | `[]`                |       `1` |
+|   `1` | `[10]`              |       `1` |
+|   `2` | `[10, 20]`          |       `1` |
+|   `3` | `[10, 20, 30]`      |       `1` |
+|   `4` | `Err(invalid-mode)` |       `0` |
 
 The private probe controls use inputs `10..14` for pending, sink error, early
 drop, cancellation before transfer, and cancellation after transfer. They are

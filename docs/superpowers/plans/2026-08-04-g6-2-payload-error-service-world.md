@@ -35,17 +35,17 @@
 
 ## File Map
 
-| File | Responsibility |
-| --- | --- |
-| `examples/p3-runtime/http-payload-error-service-world.wat` | Minimal hand-authored handler-world candidate used to isolate task-return and result-buffer shape. |
-| `examples/p3-runtime/test_http_payload_error_service_world.sh` | Assemble, validate, and run the service-world ABI candidates; records exact observations instead of normalizing mismatches. |
-| `examples/p3-runtime/rust-host-runner/src/bin/http_payload_error_abi.rs` | Add an explicit service-probe mode and retain the generated compiler-service matrix. |
-| `examples/p3-runtime/test_do_http_payload_error_lowering.sh` | Generated-WAT, Component, pending/ready, payload-value, cleanup, and table-empty gate. |
-| `examples/p3-runtime/test_do_http_payload_error_boundary.sh` | Negative guard that proves every unadmitted error tag still traps. |
-| `src/build/codegen_component_wasi_http.zig` | Handler-world task-return emission and any proven service-world correction. |
-| `src/build/p3_async_manifest.zig` | Exact payload descriptor validation; only widen it if the service probe proves a distinct shape. |
-| `src/build/codegen_component_async_plan.zig` | Carry any explicitly proven service-world descriptor without affecting unrelated async plans. |
-| `docs/host_abi_blockers.md`, `docs/pending_blocked.md`, `docs/roadmap_status.md`, `docs/wit/wasi_p3_lowering.md` | Evidence and residual-boundary synchronization after green gates. |
+| File                                                                                                             | Responsibility                                                                                                              |
+| ---------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `examples/p3-runtime/http-payload-error-service-world.wat`                                                       | Minimal hand-authored handler-world candidate used to isolate task-return and result-buffer shape.                          |
+| `examples/p3-runtime/test_http_payload_error_service_world.sh`                                                   | Assemble, validate, and run the service-world ABI candidates; records exact observations instead of normalizing mismatches. |
+| `examples/p3-runtime/rust-host-runner/src/bin/http_payload_error_abi.rs`                                         | Add an explicit service-probe mode and retain the generated compiler-service matrix.                                        |
+| `examples/p3-runtime/test_do_http_payload_error_lowering.sh`                                                     | Generated-WAT, Component, pending/ready, payload-value, cleanup, and table-empty gate.                                      |
+| `examples/p3-runtime/test_do_http_payload_error_boundary.sh`                                                     | Negative guard that proves every unadmitted error tag still traps.                                                          |
+| `src/build/codegen_component_wasi_http.zig`                                                                      | Handler-world task-return emission and any proven service-world correction.                                                 |
+| `src/build/p3_async_manifest.zig`                                                                                | Exact payload descriptor validation; only widen it if the service probe proves a distinct shape.                            |
+| `src/build/codegen_component_async_plan.zig`                                                                     | Carry any explicitly proven service-world descriptor without affecting unrelated async plans.                               |
+| `docs/host_abi_blockers.md`, `docs/pending_blocked.md`, `docs/roadmap_status.md`, `docs/wit/wasi_p3_lowering.md` | Evidence and residual-boundary synchronization after green gates.                                                           |
 
 ### Task 1: Freeze the failing service-world baseline
 

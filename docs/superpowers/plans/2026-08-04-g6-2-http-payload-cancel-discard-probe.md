@@ -32,11 +32,13 @@ Component bindings, Zig emitter regression tests.
 ### Task 1: Add the negative runtime expectation
 
 **Files:**
+
 - Modify: `examples/p3-runtime/rust-host-runner/src/bin/http_payload_cancel.rs`
 - Create: `examples/p3-runtime/test_rust_http_payload_cancellation_dns_error_probe.sh`
 - Test: `examples/p3-runtime/test_rust_http_payload_cancellation_dns_error_probe.sh`
 
 **Interfaces:**
+
 - Consumes: `<component.wasm> ready-dns-error --expect-dns-error-discard`.
 - Produces: normal completion only for a probe that proves one guest-side
   payload release; the original two-argument invocation retains its trap
@@ -93,10 +95,12 @@ Component bindings, Zig emitter regression tests.
 ### Task 2: Implement a single-allocation Core ABI verifier
 
 **Files:**
+
 - Create: `examples/p3-runtime/http-payload-cancel-dns-error-discard-probe.wat`
 - Test: `examples/p3-runtime/test_rust_http_payload_cancellation_dns_error_probe.sh`
 
 **Interfaces:**
+
 - Consumes: the existing `wasi:http/client.[async-lower]send` import and
   `Status::Returned` result area at address `64`.
 - Produces: normal `[task-return]cancel` only after exact
@@ -148,11 +152,13 @@ Component bindings, Zig emitter regression tests.
 ### Task 3: Preserve the negative boundary and document the evidence
 
 **Files:**
+
 - Modify: `docs/host_abi_blockers.md`
 - Modify: `docs/pending_blocked.md`
 - Test: `examples/p3-runtime/test_rust_http_payload_cancellation.sh`
 
 **Interfaces:**
+
 - Consumes: Task 2's exact runtime evidence.
 - Produces: a narrow record that the `DNS-error` string destruction protocol is
   proven, without claiming compiler lowering or general payload cancellation.

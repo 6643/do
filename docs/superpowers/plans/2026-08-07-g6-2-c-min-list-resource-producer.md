@@ -25,10 +25,12 @@
 ### Task 1: Add the producer canonical WIT contract
 
 **Files:**
+
 - Create: `examples/p3-runtime/wit/g6-2-c-min-list-resource-producer.wit`
 - Inspect: `examples/p3-runtime/wit/record-resource-list-stream-canonical.wit`
 
 **Interfaces:**
+
 - Produces the private package/world names and operation signatures consumed by the hand-authored WAT and Rust runner.
 - The exact shape is:
 
@@ -80,6 +82,7 @@ exit status 0. The source hash is
 ### Task 2: Measure the producer canonical ABI and runtime cleanup
 
 **Files:**
+
 - Create: `examples/p3-runtime/g6-2-c-min-list-resource-producer-canonical.wat`
 - Create: `examples/p3-runtime/test_g6_2_c_min_list_resource_producer_abi.sh`
 - Create: `examples/p3-runtime/rust-host-runner/src/bin/g6_2_c_min_list_resource_producer_abi.rs`
@@ -87,6 +90,7 @@ exit status 0. The source hash is
 - Reuse: `examples/p3-runtime/test_record_resource_list_stream_abi.sh` and `examples/p3-runtime/rust-host-runner/src/bin/record_resource_list_stream_abi.rs` for component assembly and statistics conventions
 
 **Interfaces:**
+
 - The Core WAT exports the producer `c-min-producer` world and emits stable comments/markers for list pointer, length, element stride, ticket offset, allocation size, queue transition, and cleanup states.
 - The Rust runner exposes one command taking `<component> <mode>` and prints machine-checkable counts for entries, resource creation/drops, list releases, stream/future drops, cancellation, and `ResourceTable` emptiness.
 - The runner covers `ready-empty`, `ready-one`, `ready-three`, `pending`, `sink-error`, `invalid-mode`, `cancel-before-transfer`, `cancel-after-transfer`, `malformed-len`, and `duplicate-drop`.
@@ -133,11 +137,13 @@ does not claim root-task hard cancellation.
 ### Task 3: Add pure list payload layout support
 
 **Files:**
+
 - Modify: `src/build/wit_abi_layout.zig`
 - Test: `src/build/wit_abi_layout.zig`
 - Inspect: `src/build/wit_abi_types.zig`, `src/build/p3_async_manifest.zig`
 
 **Interfaces:**
+
 - Add a pure `ListLayoutMeasurement`/`ListLayoutPlan` API for a list whose element is a fixed record with one owned resource slot. The plan must expose pointer and length word offsets, element stride/alignment, ticket slot offset, capacity bound, allocation/free actions, and an owned-slot iterator.
 - Reject wrong root kinds, zero stride, misaligned offsets, lengths above the descriptor bound, nested/borrowed element layouts, and missing owned slots with existing `LayoutError` style errors.
 - Preserve scalar, record, variant, and existing consumer list behavior byte-for-byte.
@@ -175,11 +181,13 @@ compiler descriptor.
 ### Task 4: Extend ownership planning for queued and transferred list entries
 
 **Files:**
+
 - Modify: `src/build/wit_abi_ownership.zig`
 - Test: `src/build/wit_abi_ownership.zig`
 - Inspect: `src/build/codegen_ownership.zig`, `docs/memory.md`
 
 **Interfaces:**
+
 - Extend the pure ownership state domain with `guest_owned`, `queued`, `transferred`, and `finalized` states for each list allocation and owned ticket slot.
 - Add operations for allocate, create-ticket, enqueue, transfer, clear-source-slot, release-list, release-ticket, cancel, and terminal finalize.
 - `join_states` must reject a `maybe` owner after branches/loops; transferred entries must not generate guest release actions; cleanup ordering must be child tickets/list before stream/future/frame.
@@ -207,11 +215,13 @@ generic and list-specific state joins reject `maybe` ownership.
 ### Task 5: Extend the async frame/queue/cancel plan
 
 **Files:**
+
 - Modify: `src/build/wit_abi_async.zig`
 - Test: `src/build/wit_abi_async.zig`
 - Inspect: `src/build/codegen_component_async_plan.zig`, `src/build/codegen_component_stream_writer.zig`
 
 **Interfaces:**
+
 - Add a bounded producer frame plan containing one writer/readable endpoint, one list storage slot, one sink future, one queue slot, waitable membership, callback states, and terminal action.
 - Expose guarded transitions for `allocate -> queue -> transfer -> await -> finalize`, backpressure without a second item, cancellation before/after transfer, early drop, and child-before-parent cleanup.
 - Keep existing endpoint state and cancellation semantics intact for all current future/stream tests.
@@ -239,6 +249,7 @@ remains unchanged.
 ### Task 6: Register the private producer descriptor and manifest validation
 
 **Files:**
+
 - Modify: `src/build/p3_async_registry.json`
 - Modify: `src/build/p3_async_manifest.zig`
 - Modify: `src/build/sema_imports.zig`
@@ -246,6 +257,7 @@ remains unchanged.
 - Test: `src/build/sema_imports.zig` if its module contains focused tests
 
 **Interfaces:**
+
 - Add one descriptor for locator `do:g6-2-c-min-producer@0.1.0`, member `consume-via-stream`, and one lowering shape named `record_resource_list_stream_producer` (or the repository-equivalent exact enum name chosen consistently in this task).
 - Store the WIT hash, world, source/sink operation signatures, stream/future canonical imports, resource-drop import, list layout facts, max items `3`, and producer terminal metadata.
 - Add fail-closed validation for package/member/signatures/world/hash/layout/resource paths. Keep the existing consumer `record_resource_list_stream_reader` descriptor untouched.
@@ -272,6 +284,7 @@ Do source admission remain Task 7.
 ### Task 7: Build the exact Do admission and emitter adapter
 
 **Files:**
+
 - Modify: `src/build/codegen_component_async_plan.zig`
 - Modify: `src/build/codegen_component_async.zig`
 - Modify: `src/build/codegen_component_stream_writer.zig` only at the existing producer emission boundary
@@ -280,6 +293,7 @@ Do source admission remain Task 7.
 - Tests: `src/build/codegen_component_async_plan.zig` and any new emitter unit-test file
 
 **Interfaces:**
+
 - Admit only a Do function equivalent to `async produce(mode u32) -> Result<nil, ErrorCode>` with the registered source `make-ticket`, one registered sink call, one stream item, and one terminal await/cancel path.
 - Map `mode == 0/1/3` to literal cardinalities and ticket seeds `none`, `1`, and `1,2,3`; reject all other modes before WAT emission.
 - Consume `ListLayoutPlan`, `OwnershipPlan`, and `AsyncFramePlan`; do not add a second descriptor-specific state machine or a generic list producer template.
@@ -305,6 +319,7 @@ markers matched the pinned producer facts.
 ### Task 8: Add Do positive and negative fixtures
 
 **Files:**
+
 - Create: `examples/p3-runtime/g6-2-c-min-list-resource-producer.do`
 - Create: `examples/p3-runtime/g6-2-c-min-list-resource-producer-invalid-mode.do` if compile-time mode rejection is represented separately
 - Create: `src/build/test/check/447_g6_2_c_min_list_resource_producer.do`
@@ -317,6 +332,7 @@ markers matched the pinned producer facts.
 - Create: `examples/p3-runtime/test_do_g6_2_c_min_list_resource_producer.sh`
 
 **Interfaces:**
+
 - Positive fixture uses only named Do `Ticket`/`ResourceEntry` values and the registered host/stream shape; it never spells `own`, `borrow`, `ref`, pointer, or lifetime syntax.
 - Negative fixtures assert stable fail-closed diagnostics and do not rely on parser errors.
 
@@ -330,11 +346,13 @@ markers matched the pinned producer facts.
 ### Task 9: Add the Rust/Wasmtime producer runtime gate
 
 **Files:**
+
 - Create or complete: `examples/p3-runtime/rust-host-runner/src/bin/g6_2_c_min_list_resource_producer.rs`
 - Create: `examples/p3-runtime/test_rust_g6_2_c_min_list_resource_producer.sh`
 - Modify: `examples/p3-runtime/rust-host-runner/Cargo.toml` only if required by the binary target
 
 **Interfaces:**
+
 - Run the compiler-generated component for modes `0/1/3`, pending, sink error, cancellation before/after transfer, and early drop.
 - Observe stream/future/resource drop counts, source-created ticket ids, sink-received ids, table emptiness, and trap-vs-result behavior.
 - Verify cancellation stops new writes and does not claim rollback of an already submitted sink effect.
@@ -359,12 +377,14 @@ Rust binaries.
 ### Task 10: Full verification and documentation/status gate
 
 **Files:**
+
 - Modify: `docs/roadmap_status.md`
 - Modify: `docs/pending_blocked.md` only if fresh evidence changes the C-min row
 - Modify: `docs/host_abi_blockers.md` only if the producer blocker is actually closed
 - Modify: `docs/design/2026-08-07-g6-2-c-min-list-resource-producer-architecture.md` and `docs/superpowers/specs/2026-08-07-g6-2-c-min-list-resource-producer-design.md` only for implementation evidence/status links
 
 **Interfaces:**
+
 - Documentation must call C-min a private bounded slice and must not mark generic producer, generic list, borrowed resource, or public ownership syntax complete.
 - Status entries must cite exact commands and observed results, distinguishing passed, blocked, and deferred gates.
 

@@ -24,6 +24,7 @@
 ### Task 1: Lock the exact source/WIT and RED descriptor tests
 
 **Files:**
+
 - Create: `examples/gc-p3-runtime/marshal-record-two-u32-lists-lower-manifest-source.wit`
 - Create: `examples/gc-p3-runtime/marshal-record-two-u32-lists-lower-assembly.wit`
 - Create: `docs/wit/gc_marshal_record_two_u32_lists_lower_imports.wit`
@@ -32,6 +33,7 @@
 - Test: `src/build/codegen_component_marshal_ops.zig`
 
 **Interfaces:**
+
 - Consumes: the existing descriptor parser and `build_sync_memory_plan`.
 - Produces: a source/WIT pair with one exact descriptor id and a RED assertion that two list children are currently rejected by the single-list admission predicate.
 
@@ -76,12 +78,14 @@
 ### Task 2: Add the measured manifest and registry boundary
 
 **Files:**
+
 - Modify: `docs/wit/gc_descriptor_manifest.json`
 - Modify: `src/build/codegen_component_descriptor_manifest.zig` only if a focused test proves the existing list conversion cannot represent two `list<u32>` children
 - Test: `src/wit/descriptor_manifest_test.zig`
 - Test: `src/build/codegen_component_descriptor_manifest.zig`
 
 **Interfaces:**
+
 - Consumes: the exact WIT/source files from Task 1.
 - Produces: `LoadedRequest.plan` with two independently measured `list<u32>` children and canonical import `(i32,i32,i32,i32,i32)`.
 
@@ -127,10 +131,12 @@
 ### Task 3: Extend the pure operation plan for two scalar-list fields
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_ops.zig`
 - Test: `src/build/codegen_component_marshal_ops.zig`
 
 **Interfaces:**
+
 - Consumes: `marshal.SyncValuePlan` with the measured descriptor from Task 2.
 - Produces: `ManagedScalarListPairLower`, `MemoryPlan.managed_scalar_list_pair_lower`, and the operation sequence `read_gc_span -> validate/alloc/copy x2 -> canonical_call -> free(second) -> free(first)`.
 
@@ -193,10 +199,12 @@
 ### Task 4: Emit two guarded copies and reverse cleanup
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_wat.zig`
 - Test: `src/build/codegen_component_marshal_wat.zig`
 
 **Interfaces:**
+
 - Consumes: `MemoryPlan.managed_scalar_list_pair_lower` and the existing record input-path emitter.
 - Produces: a canonical lower WAT function with two GC array locals, two span guards, one host call, and conditional frees in second/first order.
 
@@ -241,6 +249,7 @@
 ### Task 5: Add positive host and ARC/GC equivalence artifacts
 
 **Files:**
+
 - Create: `examples/gc-p3-runtime/marshal-record-two-u32-lists-lower-arc.core.wat`
 - Create: `examples/p3-runtime/rust-host-runner/src/bin/gc_marshal_record_two_u32_lists_lower.rs`
 - Create: `examples/p3-runtime/rust-host-runner/src/bin/gc_marshal_record_two_u32_lists_lower_equivalence.rs`
@@ -249,6 +258,7 @@
 - Create: `examples/gc-p3-runtime/test_gc_two_u32_lists_lower_equivalence.sh`
 
 **Interfaces:**
+
 - Consumes: the generated WAT and assembly world from Tasks 1–4.
 - Produces: host observation for `code=7`, `first=[10,20,5]`, `second=[3,4]`, one callback, two allocations/frees, and matching ARC/GC outcomes.
 
@@ -279,6 +289,7 @@
 ### Task 6: Add compiler boundary positives and negatives
 
 **Files:**
+
 - Create: `src/build/test/compile_ok/657_gc_wit_two_u32_lists_lower_host_boundary.do`
 - Create: `src/build/test/compile_err/658_gc_wit_two_u32_lists_lower_host_boundary_async.do` and matching `.expect`
 - Create: `src/build/test/compile_err/659_gc_wit_two_u32_lists_lower_host_boundary_locator.do` and matching `.expect`
@@ -290,6 +301,7 @@
 - Create: `examples/gc-p3-runtime/test_gc_two_u32_lists_lower_negative.sh`
 
 **Interfaces:**
+
 - Consumes: the exact descriptor id and compiler diagnostic names from the existing host/WIT boundary validator.
 - Produces: one positive admission and seven fail-closed cases before WAT emission.
 
@@ -315,6 +327,7 @@
 ### Task 7: Integrate default/residual gates without closing inventory
 
 **Files:**
+
 - Modify: `src/build/test/check_gc_default_build_gate.sh`
 - Modify: `src/build/test/check_gc_g5c_residual_gate.sh`
 - Modify: `src/build/test/check_gc_g5c_residual_gate_test.sh`
@@ -323,6 +336,7 @@
 - Modify: `docs/start_here.md`
 
 **Interfaces:**
+
 - Consumes: positive/negative/host/equivalence scripts from Tasks 5–6.
 - Produces: default route and residual gate evidence for the new descriptor while retaining `complete_rows=15 pending_rows=15`.
 
@@ -347,6 +361,7 @@
 ### Task 8: Run phase-wide verification and hand off
 
 **Files:**
+
 - Test: `src/build/codegen_component_marshal_ops.zig`
 - Test: `src/build/codegen_component_marshal_wat.zig`
 - Test: `src/build/test/run_tests.sh`
@@ -357,6 +372,7 @@
 - Test: `src/build/test/check_gc_migration_inventory.sh`
 
 **Interfaces:**
+
 - Consumes: all prior tasks.
 - Produces: a verified bounded route or a reproducible failure with rollback scope.
 

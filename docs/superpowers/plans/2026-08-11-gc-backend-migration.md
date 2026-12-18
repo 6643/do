@@ -22,34 +22,35 @@
 
 ## File Map
 
-| File | Responsibility after migration |
-| --- | --- |
-| `src/build/codegen_gc_representation.zig` | Pure source-type to inline, GC-managed, or opaque-resource classification. |
-| `src/build/codegen_gc_layout.zig` | Pure GC struct and array layout facts, field representation, and validation. |
-| `src/build/codegen_gc_roots.zig` | Pure root/liveness plans for synchronous and suspendable code. |
-| `src/build/codegen_gc_emit.zig` | Small GC WAT fragments for references, allocation, field access, and immutable rebuild. |
-| `src/build/runtime_gc_wat.zig` | Typed GC runtime type declarations and allocation primitives. |
-| `src/build/runtime_gc_prelude_wat.zig` | GC runtime prelude assembly. |
-| `src/build/runtime_canonical_memory_wat.zig` | Linear-memory data and canonical ABI buffer emission only. |
-| `src/build/codegen_component_abi_plan.zig` | Immutable canonical lift/lower plan derived from validated binding facts. |
-| `src/build/codegen_component_resource_plan.zig` | Immutable resource transfer, terminal cleanup, and cancellation plan. |
-| `src/build/codegen_control_flow.zig` | Pure reachability and loop-control helpers currently co-located with ARC release code. |
-| `src/build/codegen_gc_core.zig` | Temporary adapter during G0-G4; removed after its fixtures exercise shared GC lowering. |
+| File                                            | Responsibility after migration                                                          |
+| ----------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `src/build/codegen_gc_representation.zig`       | Pure source-type to inline, GC-managed, or opaque-resource classification.              |
+| `src/build/codegen_gc_layout.zig`               | Pure GC struct and array layout facts, field representation, and validation.            |
+| `src/build/codegen_gc_roots.zig`                | Pure root/liveness plans for synchronous and suspendable code.                          |
+| `src/build/codegen_gc_emit.zig`                 | Small GC WAT fragments for references, allocation, field access, and immutable rebuild. |
+| `src/build/runtime_gc_wat.zig`                  | Typed GC runtime type declarations and allocation primitives.                           |
+| `src/build/runtime_gc_prelude_wat.zig`          | GC runtime prelude assembly.                                                            |
+| `src/build/runtime_canonical_memory_wat.zig`    | Linear-memory data and canonical ABI buffer emission only.                              |
+| `src/build/codegen_component_abi_plan.zig`      | Immutable canonical lift/lower plan derived from validated binding facts.               |
+| `src/build/codegen_component_resource_plan.zig` | Immutable resource transfer, terminal cleanup, and cancellation plan.                   |
+| `src/build/codegen_control_flow.zig`            | Pure reachability and loop-control helpers currently co-located with ARC release code.  |
+| `src/build/codegen_gc_core.zig`                 | Temporary adapter during G0-G4; removed after its fixtures exercise shared GC lowering. |
 
 ## Phase Gates
 
-| Phase | Admission condition | Exit evidence |
-| --- | --- | --- |
-| G0 | Current default behavior is measured before output changes. | Full regression plus all eight restricted Core GC probes pass. |
-| G1 | Pure facts reject impossible representations before any WAT is emitted. | Zig unit tests for representation, layout, roots, ABI, and resources pass. |
-| G2 | Text/list/struct/Tuple immutable values use typed GC WAT through shared emitters. | Core WAT validates and Wasmtime proves read sharing plus old-value preservation. |
-| G3 | Normal synchronous lowering has GC typed locals and no ARC release work. | Default-independent GC backend tests cover local overwrite, branch, loop, defer, return, and calls. |
-| G4 | Suspended values and Component boundaries use separate root, ABI, and resource plans. | Current bounded async/resource ready, error, cancel, and early-drop matrices pass. |
-| G5 | Every admitted path reaches the GC backend. | Full regression, Component validation, Rust/Wasmtime matrix, and residual scans pass. |
+| Phase | Admission condition                                                                   | Exit evidence                                                                                       |
+| ----- | ------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| G0    | Current default behavior is measured before output changes.                           | Full regression plus all eight restricted Core GC probes pass.                                      |
+| G1    | Pure facts reject impossible representations before any WAT is emitted.               | Zig unit tests for representation, layout, roots, ABI, and resources pass.                          |
+| G2    | Text/list/struct/Tuple immutable values use typed GC WAT through shared emitters.     | Core WAT validates and Wasmtime proves read sharing plus old-value preservation.                    |
+| G3    | Normal synchronous lowering has GC typed locals and no ARC release work.              | Default-independent GC backend tests cover local overwrite, branch, loop, defer, return, and calls. |
+| G4    | Suspended values and Component boundaries use separate root, ABI, and resource plans. | Current bounded async/resource ready, error, cancel, and early-drop matrices pass.                  |
+| G5    | Every admitted path reaches the GC backend.                                           | Full regression, Component validation, Rust/Wasmtime matrix, and residual scans pass.               |
 
 ### Task 1: G0 Baseline and Oracle Harness
 
 **Files:**
+
 - Create: `src/build/test/check_gc_core_oracles.sh`
 - Modify: `src/build/test/run_tests.sh`
 - Modify: `examples/gc-p3-runtime/README.md`
@@ -109,6 +110,7 @@ git commit -m "Add GC core migration baseline"
 ### Task 2: G1 Representation and Layout Facts
 
 **Files:**
+
 - Create: `src/build/codegen_gc_representation.zig`
 - Create: `src/build/codegen_gc_layout.zig`
 - Modify: `src/main.zig`
@@ -172,6 +174,7 @@ git commit -m "Add pure GC representation facts"
 ### Task 3: G1 Root, ABI, and Resource Facts
 
 **Files:**
+
 - Create: `src/build/codegen_gc_roots.zig`
 - Create: `src/build/codegen_component_abi_plan.zig`
 - Create: `src/build/codegen_component_resource_plan.zig`
@@ -246,6 +249,7 @@ git commit -m "Add GC root and component plans"
 ### Task 4: G2 Shared GC Runtime for Text and Lists
 
 **Files:**
+
 - Create: `src/build/runtime_gc_wat.zig`
 - Create: `src/build/runtime_gc_prelude_wat.zig`
 - Create: `src/build/codegen_gc_emit.zig`
@@ -304,6 +308,7 @@ git commit -m "Refactor GC text and list lowering"
 ### Task 5: G2 Managed Struct and Tuple Rebuild
 
 **Files:**
+
 - Modify: `src/build/codegen_gc_layout.zig`
 - Modify: `src/build/runtime_gc_wat.zig`
 - Modify: `src/build/codegen_gc_emit.zig`
@@ -363,6 +368,7 @@ GC backend absorbs them.
 ### Task 6: G3 Synchronous Root Conversion
 
 **Files:**
+
 - Create: `src/build/codegen_gc_sync.zig`
 - Create: `src/build/codegen_control_flow.zig`
 - Modify: `src/build/codegen_context.zig`
@@ -429,6 +435,7 @@ git commit -m "Add synchronous GC root lowering"
 ### Task 7: G4 Suspended Roots and Component Resource Boundaries
 
 **Files:**
+
 - Modify: `src/build/codegen_gc_roots.zig`
 - Modify: `src/build/codegen_component_abi_plan.zig`
 - Modify: `src/build/codegen_component_resource_plan.zig`
@@ -490,6 +497,7 @@ git commit -m "Use GC roots for bounded component async"
 ### Task 8: G5a Complete-program GC Lowering Slices
 
 **Files:**
+
 - Modify: `src/build/codegen_gc_sync.zig`
 - Modify: `src/build/codegen_gc_sync_adapter.zig`
 - Modify: `src/build/codegen_gc_model_adapter.zig`
@@ -642,6 +650,7 @@ this gate.
 ### Task 9: G5b ARC/GC Semantic Equivalence Matrix
 
 **Files:**
+
 - Modify: `src/build/test/ok/`
 - Modify: `src/build/test/compiled_ok/`
 - Modify: `src/build/test/check_gc_core_oracles.sh`
@@ -705,6 +714,7 @@ Component or host runtime gate blocks G5c.
 ### Task 10: G5c Default GC Cutover And ARC Removal
 
 **Files:**
+
 - Modify: `src/build/cli.zig`
 - Modify: `src/build/run.zig`
 - Modify: `src/build/codegen_model.zig`
@@ -801,6 +811,7 @@ git commit -m "Switch default runtime to Wasm GC"
 ### Task 11: Resume the Deferred Mainline
 
 **Files:**
+
 - Modify: `docs/roadmap_status.md`
 - Modify: `docs/host_abi_blockers.md`
 - Modify: `docs/pending_blocked.md`

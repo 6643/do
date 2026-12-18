@@ -125,14 +125,14 @@ host bindings, `metadata-hash-at`, and public `Result<T,E>` spelling.
 The Rust/Wasmtime runner must use a new Component/Store for each mode and
 report the following rows:
 
-| Mode | Host behavior | Required observation |
-| --- | --- | --- |
-| ready | immediate hash | exact lower/upper values, one completion, one future drop, one descriptor drop |
-| pending | one pending poll then external wake | one wake and one completion with both `u64` words intact |
-| error | closed or invalid descriptor | `Err(no-entry)`, no fabricated hash payload |
-| cancel | pending future followed by test-only subtask cancel | no business completion, one pending-future drop, one descriptor drop |
-| early-drop | abandon call, dispose the whole Store | one pending-future drop; `table-empty=not-applicable` |
-| repeat | two sequential calls with different known hashes | independent results, no stale upper/lower words, exactly-once cleanup |
+| Mode       | Host behavior                                       | Required observation                                                           |
+| ---------- | --------------------------------------------------- | ------------------------------------------------------------------------------ |
+| ready      | immediate hash                                      | exact lower/upper values, one completion, one future drop, one descriptor drop |
+| pending    | one pending poll then external wake                 | one wake and one completion with both `u64` words intact                       |
+| error      | closed or invalid descriptor                        | `Err(no-entry)`, no fabricated hash payload                                    |
+| cancel     | pending future followed by test-only subtask cancel | no business completion, one pending-future drop, one descriptor drop           |
+| early-drop | abandon call, dispose the whole Store               | one pending-future drop; `table-empty=not-applicable`                          |
+| repeat     | two sequential calls with different known hashes    | independent results, no stale upper/lower words, exactly-once cleanup          |
 
 Cancellation is cleanup only. No row may claim that metadata observed or work
 issued at the host was rolled back.

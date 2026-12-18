@@ -30,6 +30,7 @@
 ### Task 1: Introduce the recursive layout and asset plan
 
 **Files:**
+
 - Create: `src/build/codegen_component_value_plan.zig`
 - Modify: `src/build/codegen_component_marshal_plan.zig`
 - Modify: `src/build/codegen_component_marshal_ops.zig`
@@ -45,6 +46,7 @@
 ### Task 2: Generalize synchronous aggregate lowering
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_ops.zig`
 - Modify: `src/build/codegen_component_marshal_wat.zig`
 - Modify: `src/build/codegen_component_marshal_module.zig`
@@ -62,6 +64,7 @@
 ### Task 3: Generalize indirect ABI layouts
 
 **Files:**
+
 - Modify: `src/build/wit_abi_layout.zig`
 - Modify: `src/build/codegen_component_descriptor_manifest.zig`
 - Modify: `src/build/codegen_component_value_plan.zig`
@@ -77,6 +80,7 @@
 ### Task 4: Connect Future payloads to the recursive plan
 
 **Files:**
+
 - Modify: `src/build/codegen_gc_async_frame.zig`
 - Modify: `src/build/codegen_component_async_*.zig`
 - Modify: `src/build/codegen_component_value_plan.zig`
@@ -92,6 +96,7 @@
 ### Task 5: Connect Stream items and producer values
 
 **Files:**
+
 - Modify: `src/build/codegen_component_stream_writer.zig`
 - Modify: `src/build/codegen_component_producer_contract.zig`
 - Modify: `src/build/codegen_component_producer_state_ir.zig`
@@ -108,6 +113,7 @@
 ### Task 6: Complete resource payload and ownership transfer
 
 **Files:**
+
 - Modify: `src/build/codegen_component_resource_*.zig`
 - Modify: `src/build/codegen_component_value_plan.zig`
 - Modify: `src/build/codegen_component_producer_contract.zig`
@@ -123,6 +129,7 @@
 ### Task 7: Remove residual fixed-shape gates and update documentation
 
 **Files:**
+
 - Modify: `src/build/codegen_gc_wit_marshal.zig`
 - Modify: `src/build/codegen_component_descriptor_manifest.zig`
 - Modify: `src/build/test/check_gc_g5c_residual_gate.sh`

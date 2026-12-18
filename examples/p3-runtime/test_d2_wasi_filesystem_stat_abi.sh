@@ -3,7 +3,6 @@ set -euo pipefail
 
 repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 toolchain_bin="$repo_root/bin/do-toolchain"
-export DO_TOOLCHAIN_LOCK="$repo_root/toolchain/toolchain.lock.json"
 wit="$repo_root/examples/p3-runtime/wit/wasi-filesystem-stat.wit"
 cancel_wit="$repo_root/examples/p3-runtime/wit/wasi-filesystem-stat-cancel.wit"
 clock_wit="$repo_root/examples/p3-runtime/wit/wasi-clocks-wall-clock.wit"

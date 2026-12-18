@@ -35,12 +35,12 @@ The canonical import returns one result-area pointer:
 
 The result area is a 12-byte record:
 
-| Field | Offset | Size | Alignment |
-| --- | ---: | ---: | ---: |
-| `code` | 0 | 4 | 4 |
-| `payload.ptr` | 4 | 4 | 4 |
-| `payload.len` | 8 | 4 | 4 |
-| record total | 0 | 12 | 4 |
+| Field         | Offset | Size | Alignment |
+| ------------- | -----: | ---: | --------: |
+| `code`        |      0 |    4 |         4 |
+| `payload.ptr` |      4 |    4 |         4 |
+| `payload.len` |      8 |    4 |         4 |
+| record total  |      0 |   12 |         4 |
 
 The `list<u32>` child has element size/stride/alignment `4`,
 `cabi_realloc` allocation/free, capacity `3`, and accepted lengths `0..3`.

@@ -15,15 +15,15 @@ The canonical list value is always a `(ptr, len)` pair. The list payload is a
 contiguous linear-memory span. Its element size, alignment, stride, and core
 word come from the scalar element kind:
 
-| element | byte size | alignment | stride | core word | linear load/store |
-| --- | ---: | ---: | ---: | --- | --- |
-| `bool` | 1 | 1 | 1 | `i32` | `i32.load8_u` / `i32.store8` |
-| `u8` | 1 | 1 | 1 | `i32` | `i32.load8_u` / `i32.store8` |
-| `u16` | 2 | 2 | 2 | `i32` | `i32.load16_u` / `i32.store16` |
-| `u32`, `i32` | 4 | 4 | 4 | `i32` | `i32.load` / `i32.store` |
-| `u64`, `i64` | 8 | 8 | 8 | `i64` | `i64.load` / `i64.store` |
-| `f32` | 4 | 4 | 4 | `f32` | `f32.load` / `f32.store` |
-| `f64` | 8 | 8 | 8 | `f64` | `f64.load` / `f64.store` |
+| element      | byte size | alignment | stride | core word | linear load/store              |
+| ------------ | --------: | --------: | -----: | --------- | ------------------------------ |
+| `bool`       |         1 |         1 |      1 | `i32`     | `i32.load8_u` / `i32.store8`   |
+| `u8`         |         1 |         1 |      1 | `i32`     | `i32.load8_u` / `i32.store8`   |
+| `u16`        |         2 |         2 |      2 | `i32`     | `i32.load16_u` / `i32.store16` |
+| `u32`, `i32` |         4 |         4 |      4 | `i32`     | `i32.load` / `i32.store`       |
+| `u64`, `i64` |         8 |         8 |      8 | `i64`     | `i64.load` / `i64.store`       |
+| `f32`        |         4 |         4 |      4 | `f32`     | `f32.load` / `f32.store`       |
+| `f64`        |         8 |         8 |      8 | `f64`     | `f64.load` / `f64.store`       |
 
 The measured child facts and list facts must agree with this table. A shape
 with a mismatched size, alignment, stride, or core word is rejected before WAT

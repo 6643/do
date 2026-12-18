@@ -47,12 +47,12 @@ linear memory). The canonical lower import is therefore:
 The three parameters are the flat values `code`, `label.ptr`, and
 `label.len`. The measured canonical record facts are:
 
-| field | offset | size | alignment |
-| --- | ---: | ---: | ---: |
-| `code` | 0 | 4 | 4 |
-| `label.ptr` | 4 | 4 | 4 |
-| `label.len` | 8 | 4 | 4 |
-| `writing` | 0 | 12 | 4 |
+| field       | offset | size | alignment |
+| ----------- | -----: | ---: | --------: |
+| `code`      |      0 |    4 |         4 |
+| `label.ptr` |      4 |    4 |         4 |
+| `label.len` |      8 |    4 |         4 |
+| `writing`   |      0 |   12 |         4 |
 
 The record has no indirect result/argument area. The module still exports
 linear memory because the Component adapter requires memory for the string

@@ -32,6 +32,7 @@ Expected baseline: `pass=941 fail=0 skip=3`, clean worktree, and no old compiler
 Status: completed; current-state documentation is synchronized. The boundary guard will be extended with the later ownership checks after those module moves exist.
 
 **Files:**
+
 - Modify: `README.md`, `docs/spec.md`, `docs/start_here.md`, `docs/roadmap_status.md`, `docs/memory.md`, `src/build/test/README.md`
 - Modify: `src/build/test/check_module_boundaries.sh`
 - Test: `./src/build/test/run_tests.sh`
@@ -46,6 +47,7 @@ Status: completed; current-state documentation is synchronized. The boundary gua
 Status: skipped as an architecture blocker. `sema_imports.zig` validates WIT host types against declarations in the current file (`has_public_struct_decl` / `has_public_payload_enum_decl`); imported `@lib` type aliases are not accepted in host signatures. Sharing these types would require a language/compiler semantic change, outside this refactor.
 
 **Files:**
+
 - Modify: `lib/net.do`, `lib/tcp.do`, `lib/udp.do`
 - Test: `src/build/test/compile_ok/291_wasi_tcp_create_union.do` through `297_wasi_tcp_create_dynamic_family.do`
 
@@ -58,6 +60,7 @@ Status: skipped as an architecture blocker. `sema_imports.zig` validates WIT hos
 Status: completed; pure storage/type/layout helpers now live in their physical owners, storage layout no longer imports the WASI emitter, and the full regression remains green.
 
 **Files:**
+
 - Modify: `src/build/codegen_emit_wasi.zig`, `src/build/codegen_storage_layout.zig`
 - Modify: direct codegen callers currently importing helper aliases
 - Test: socket ABI fixture and `zig test src/build/codegen_api.zig`
@@ -72,6 +75,7 @@ Status: completed; pure storage/type/layout helpers now live in their physical o
 Status: completed; pipeline now exposes orchestration and stable WAT entrypoints while generic, storage/layout, token/import, and WASI helper access stays at physical owners.
 
 **Files:**
+
 - Modify: `src/build/codegen_pipeline.zig`
 - Modify: `src/build/codegen_generics.zig`, `codegen_emit_call.zig`, `codegen_emit_expression.zig`, `codegen_emit_control.zig`, `codegen_emit_union.zig`, and affected tests
 - Test: `src/build/test/check_module_boundaries.sh`, full regression
@@ -86,6 +90,7 @@ Status: completed; pipeline now exposes orchestration and stable WAT entrypoints
 Status: completed; control flow, field reflection, and constraints/assignment now have separate flat owners, with token mechanics shared through `sema_tokens.zig`.
 
 **Files:**
+
 - Create: `src/build/sema_control_flow.zig`, `src/build/sema_field_checks.zig`, `src/build/sema_constraints.zig`
 - Modify: `src/build/sema.zig`, `src/build/sema_tokens.zig`, `src/build/sema_function_support.zig`
 - Test: `src/build/test/err`, `src/build/test/compile_err`, full regression
@@ -99,6 +104,7 @@ Status: completed; control flow, field reflection, and constraints/assignment no
 ## Task 6: Module graph and import resolution
 
 **Files:**
+
 - Create: `src/build/module_graph.zig`, `src/build/import_resolution.zig`
 - Modify: `src/build/imports.zig`, `src/build/diagnostics.zig`, and direct callers
 - Test: import-cycle, visibility, alias, and missing-target fixtures
@@ -110,6 +116,7 @@ Status: completed; control flow, field reflection, and constraints/assignment no
 ## Task 7: Test evaluator separation
 
 **Files:**
+
 - Create: `src/build/test_eval.zig`, `src/build/test_values.zig`
 - Modify: `src/build/test_runner.zig`, `src/build/test_runner.zig` callers
 - Test: all `ok`, `err`, `compiled_ok`, `compiled_err`, `fmt`, `check`, and `lsp` cases
@@ -122,6 +129,7 @@ Status: completed; control flow, field reflection, and constraints/assignment no
 ## Task 8: LSP helper deduplication
 
 **Files:**
+
 - Create: `src/lsp/source_helpers.zig`
 - Modify: `src/lsp/completion.zig`, `definition.zig`, `hover.zig`, `semantic_tokens.zig`, `workspace.zig`
 - Test: `./src/build/test/run_tests.sh` LSP cases
@@ -133,6 +141,7 @@ Status: completed; control flow, field reflection, and constraints/assignment no
 ## Task 9: Naming and final repository closeout
 
 **Files:**
+
 - Modify: project-defined aliases in `src/build/*.zig`, current docs, `docs/superpowers/plans/2026-07-15-codegen-structure-naming-implementation-plan.md`
 - Test: residual scans and full regression
 

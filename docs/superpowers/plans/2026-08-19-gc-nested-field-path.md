@@ -22,6 +22,7 @@
 ### Task 1: Lock the bounded path contract with failing tests
 
 **Files:**
+
 - Modify: `src/build/codegen_gc_sync.zig`
 - Create: `src/build/test/compiled_ok/101_compiled_test_nested_field_path_gc_migration.do`
 - Test: `zig test src/build/codegen_gc_sync.zig`
@@ -34,6 +35,7 @@
 ### Task 2: Implement one-level nested get/set lowering
 
 **Files:**
+
 - Modify: `src/build/codegen_gc_sync.zig`
 
 - [x] Parse exactly two field segments after a direct local root and resolve both layouts.
@@ -45,6 +47,7 @@
 ### Task 3: Add compiled behavior and equivalence evidence
 
 **Files:**
+
 - Create: `src/build/test/compiled_ok/101_compiled_test_nested_field_path_gc_migration.do`
 - Modify: `src/build/test/compiled_ok/101_compiled_test_nested_field_path_gc_migration.expect`
 - Create or modify: `examples/gc-p3-runtime/nested-field-path.do`
@@ -59,6 +62,7 @@
 ### Task 4: Synchronize status and run release gates
 
 **Files:**
+
 - Modify: `docs/start_here.md`
 - Modify: `docs/roadmap_status.md`
 - Modify: `docs/pending_blocked.md`

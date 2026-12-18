@@ -172,11 +172,11 @@ general async/resource lowering 或 public `own<T>`/`borrow<T>`/`ref<T>` syntax�
 ### Toolchain adapter 与 Zig harness (2026-09-02)
 
 Task 9 Step 1 的 current-only active gate 已通过独立复核：
-`src/build/test/check_toolchain_adapter.sh` 固定检查仓库
-`bin/do-toolchain`、`toolchain/toolchain.lock.json`、probe identity、active
-Shell raw-command/alias 扫描和旧版引用拒绝；根目录及无关 `/tmp` cwd、负例、
-`bash -n` 与 scoped `git diff --check` 均通过。当前 active route 为
-`wasm-tools 1.258.0`、Wasmtime `48.0.1`；历史 `1.255.0` 只保留在 dated
+`src/build/test/check_toolchain_adapter.sh` 检查仓库 `bin/do-toolchain`、probe
+resolution mode、active Shell raw-command/alias 扫描和旧版引用拒绝；根目录及
+无关 `/tmp` cwd、负例、`bash -n` 与 scoped `git diff --check` 均通过。工具由
+`WASM_TOOLS_BIN` / `WASMTIME_BIN` 覆盖或从 `PATH` 解析。`wasm-tools 1.258.0`、
+Wasmtime `48.0.1` 是记录的基线，不是强制版本；历史 `1.255.0` 只保留在 dated
 证据中。跨行二级 Shell alias 尚未被完整解析，属于 P3 残余风险，当前 active
 脚本未命中且不阻断本 gate。
 
@@ -591,12 +591,12 @@ host/WIT lowering remain pending under the existing boundaries.
 
 ## 图例
 
-| 标记 | 含义 |
-| --- | --- |
-| **blocked** | 缺产品/runtime 决策, 禁止绕过扩实现 |
-| **pending** | 能力缺口已明确, 可单独授权后做 |
+| 标记         | 含义                                  |
+| ------------ | ------------------------------------- |
+| **blocked**  | 缺产品/runtime 决策, 禁止绕过扩实现   |
+| **pending**  | 能力缺口已明确, 可单独授权后做        |
 | **deferred** | v1 非目标或日路径不自动开, 需明确立项 |
-| **skip** | 回归故意跳过, 与后置能力绑定 |
+| **skip**     | 回归故意跳过, 与后置能力绑定          |
 
 ---
 
@@ -607,10 +607,10 @@ APIs use `T | E` (or `nil | E`), duplicate ordinary union branches remain
 rejected, and same-type `Result<T, E>` is private WIT/Component compatibility
 only. Public `own<T>`/`borrow<T>`/`ref<T>` syntax remains outside this phase.
 
-| ID | 问题 | 证据 / 停止点 | 恢复条件 |
-| --- | --- | --- | --- |
+| ID       | 问题                                                  | 证据 / 停止点                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | 恢复条件                                                                                         |
+| -------- | ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
 | **G6.2** | `descriptor.read-directory` 及 record-stream 通用能力 | 2026-12-13: 当前登记的 20 个 producer descriptor (12 legacy routes, 8 recursive routes) 已接入共享 `.producer_stream` analyzer/emitter, 并通过 compiler, Component, negative-admission, canonical parity 与 Rust/Wasmtime lifecycle gates. Non-producer stream-reader 保持原 target. 参数化 `StreamWriter<u8>` producer 已通过八跳 forwarding gate, 九跳仍在 WAT 前拒绝. Non-producer nested record-stream reader 接受任意有限深度的单链 owned path, 1024 层 parser 与 64 层 checked-in Component/Wasmtime lifecycle gate 通过. 临时 91 层 typed-host probe 通过 Component 和 pending/ready/error lifecycle; `wasm-tools component new` 在 92 层报 `type nesting is too deep`. 当前阻断限于未登记 producer 形状, arbitrary producer expression, borrowed/variant payload, general async/resource lowering, 分支或单路径多 owned-leaf nested fields, 更广的 payload-bearing completion error, 任意其它 filesystem async method 与通用 resource cancellation. 历史 `wasm-tools 1.258.0` probe 显示 `borrow<T>` stream record 与 `future<borrow<T>>` 在 Component embed 阶段拒绝, 同步 `list<borrow<ticket>>` 不进入 Do compiler registry. | 新 shape 须另立 design, probe, negative fixtures, Component parity 和 Rust/Wasmtime cleanup gate |
-| **06.2** | 历史总项 | 已拆到 G2–G6；通用 consumer slice 已关闭，剩余边界由 **G6.2** 的后续 gates 承接 | 同上 |
+| **06.2** | 历史总项                                              | 已拆到 G2–G6；通用 consumer slice 已关闭，剩余边界由 **G6.2** 的后续 gates 承接                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | 同上                                                                                             |
 
 **D2 general filesystem/HTTP recovery boundary (2026-08-11):**
 `descriptor.get-type`, `descriptor.sync`, `descriptor.get-flags`,
@@ -645,10 +645,10 @@ compiler route uses direct `(i32,i64,i64,i32,i32)->i32`: descriptor, offset
 `u64`, length `u64`, advice discriminant, and result-area pointer. The generated
 Component and executable direct Core are covered by ready/pending/error,
 all-six-advice, repeat, explicit cancel, Store-disposal early-drop, and invalid
-raw discriminant `6` rejection rows. The probe pins
-`wasm-tools 1.263.0` and its SHA locally because the repository toolchain lock
-has empty version/hash fields; the documented repository baseline is not
-changed. Run the ABI and runtime gates:
+raw discriminant `6` rejection rows. The probe records the locally resolved
+`wasm-tools 1.263.0` and its SHA; the adapter has no repository-wide version or
+hash pin. The documented repository baseline is not changed. Run the ABI and
+runtime gates:
 `bash examples/p3-runtime/test_d2_wasi_filesystem_advise_abi.sh` and
 `bash examples/p3-runtime/test_rust_wasi_filesystem_advise.sh`. Generic
 filesystem async, other unmeasured methods, and public ownership syntax remain
@@ -812,7 +812,7 @@ and `future<borrow<ticket>>` were both rejected during `component embed` with
 the exact diagnostic `contains a \`borrow<T>\` which is not supported`.
 This proves only toolchain shape capability; no Do compiler registry entry was
 added. Before either rejected shape can be reconsidered, rerun the matrix with
-a pinned toolchain upgrade or a newly measured canonical WIT shape.
+a newly resolved tool version or a newly measured canonical WIT shape.
 
 **Generic ABI v2 borrow capability matrix refresh (2026-08-06):** the same
 matrix was rerun against `wasm-tools 1.255.0 (76e20611d 2026-07-30)` via
@@ -924,7 +924,7 @@ root-owned local-frame probe, which stores the host subtask in the root frame
 and resumes through `[task-return]run`. The compiler plan therefore continues
 with local frame/state lowering; independent guest child-task creation remains
 deferred. Do not add a helper WIT export or route this shape through v1.
-Recovery for the deferred capability requires a pinned ABI/toolchain design
+Recovery for the deferred capability requires an ABI/toolchain design
 that specifies guest child-task creation, continuation delivery, cancellation,
 and child-before-parent cleanup.
 
@@ -1065,22 +1065,22 @@ host/WIT 继续 fail-closed；扩展这些形状须独立设计和验收，不�
 
 ### P2. 泛型递归: 仅靠左侧目标类型反推
 
-| 项 | 内容 |
-| --- | --- |
-| 状态 | **pending** (产品原则: 默认 **不** 放开) |
-| 现象 | `out i32 = generic_countdown(2, 9)` → `NoMatchingCall` |
-| 锁点 | `err/329_generic_recursive_target_type_only_uninferred` |
-| 已支持对照 | 参数侧已定型: `seed i32 = 9; generic_countdown(2, seed)` (`ok/184`) |
-| 原则 | 调用点参与决议的类型须在 **实参侧已知**; 泛型位先绑有类型局部再传入, 不靠左侧静默反推 (避免 monomorphize 分支不明) |
-| 恢复条件 | 若改原则须单独规格 + 实现; 否则保持失败, 可仅改善诊断文案 |
+| 项         | 内容                                                                                                               |
+| ---------- | ------------------------------------------------------------------------------------------------------------------ |
+| 状态       | **pending** (产品原则: 默认 **不** 放开)                                                                           |
+| 现象       | `out i32 = generic_countdown(2, 9)` → `NoMatchingCall`                                                             |
+| 锁点       | `err/329_generic_recursive_target_type_only_uninferred`                                                            |
+| 已支持对照 | 参数侧已定型: `seed i32 = 9; generic_countdown(2, seed)` (`ok/184`)                                                |
+| 原则       | 调用点参与决议的类型须在 **实参侧已知**; 泛型位先绑有类型局部再传入, 不靠左侧静默反推 (避免 monomorphize 分支不明) |
+| 恢复条件   | 若改原则须单独规格 + 实现; 否则保持失败, 可仅改善诊断文案                                                          |
 
 ### P3. 回归 skip (与 host / WASI 后置绑定)
 
-| Skip fixture | 状态 | 说明 |
-| --- | --- | --- |
-| `16_loop_recv_value` | **skip** | recv 相关后置 |
+| Skip fixture                 | 状态     | 说明                                  |
+| ---------------------------- | -------- | ------------------------------------- |
+| `16_loop_recv_value`         | **skip** | recv 相关后置                         |
 | `96_file_lib_resource_shape` | **skip** | file/resource shape; 真 host I/O 后置 |
-| `118_wasi_p3_std_wrappers` | **skip** | WASI p3 std wrappers; 依赖 G6 / host |
+| `118_wasi_p3_std_wrappers`   | **skip** | WASI p3 std wrappers; 依赖 G6 / host  |
 
 恢复: G6 决策 + 真 host smoke 后再收回, 不在默认回归里强行变绿。
 
@@ -1088,18 +1088,18 @@ host/WIT 继续 fail-closed；扩展这些形状须独立设计和验收，不�
 
 ## 3. 延期 (deferred) — v1 非目标 / 需单独授权
 
-| ID | 项 | 说明 |
-| --- | --- | --- |
-| D1 | 完整 ownership IR | 跨函数唯一性 / escape / 基于分析的区域推断 / 激进 loop move。这里的区域推断是可选编译器优化分析，不决定 GC-first 对象生命周期 |
-| D2 | 完整 WASI/Component 运行时 | 已增加真实本地 filesystem preopen/open-at/sync、read-directory stream、CLI stdin pipe，以及 socket create/bind/drop 的 compiler-generated Component/Rust/Wasmtime smoke；私有 `descriptor.get-type`、`descriptor.sync`、`descriptor.get-flags`、`descriptor.stat`、`descriptor.sync-data`、`descriptor.metadata-hash`、`descriptor.metadata-hash-at`、`descriptor.stat-at`、`descriptor.open-at`、`descriptor.advise` 与 `descriptor.write-via-stream` 各自通过 pinned ABI、compiler/runtime gates；仍缺通用 filesystem async lowering 与 external-network HTTP，故 D2 总项保持 in progress |
-| D3 | JSON 自动序列化扩展 | error/enum/union/复杂 storage; 当前仅已验证 struct 字段子集 |
-| D4 | LSP 增强 | rename / references / import-aware 跨模块 / 增量 index |
-| D5 | fmt 增强 | 多文件批量、range/on-type、完整语法感知 |
-| D6 | direct wasm binary emitter | 不替换 WAT 主路径; 仅并行评估 |
-| D7 | codegen 垂直再拆 | 如 WASI emit 切片; 先 parse/validate 再搬; 需授权 |
-| D8 | 包管理 get/pkg/push | 不重开 |
-| D9 | `RUN_WASM=1` 全量扩展回归 | 耗时长; 发布前显式跑, 非默认日路径 |
-| D10 | `@host_ref` / Wasm ref 语法 | `externref`→将来 `@host_ref`; `anyref` 不做公开; `funcref` 非一等类型; i32 指针永不做 do 类型。**仅记录策略, 不实现**。权威: `docs/design/wasm_ref_host_syntax.md`。扩讨论: `docs/design/2026-07-13-wasm-wasi-support-discussion.md`（已搁置） |
+| ID  | 项                          | 说明                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| --- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| D1  | 完整 ownership IR           | 跨函数唯一性 / escape / 基于分析的区域推断 / 激进 loop move。这里的区域推断是可选编译器优化分析，不决定 GC-first 对象生命周期                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| D2  | 完整 WASI/Component 运行时  | 已增加真实本地 filesystem preopen/open-at/sync、read-directory stream、CLI stdin pipe，以及 socket create/bind/drop 的 compiler-generated Component/Rust/Wasmtime smoke；私有 `descriptor.get-type`、`descriptor.sync`、`descriptor.get-flags`、`descriptor.stat`、`descriptor.sync-data`、`descriptor.metadata-hash`、`descriptor.metadata-hash-at`、`descriptor.stat-at`、`descriptor.open-at`、`descriptor.advise` 与 `descriptor.write-via-stream` 各自通过 pinned ABI、compiler/runtime gates；仍缺通用 filesystem async lowering 与 external-network HTTP，故 D2 总项保持 in progress |
+| D3  | JSON 自动序列化扩展         | error/enum/union/复杂 storage; 当前仅已验证 struct 字段子集                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| D4  | LSP 增强                    | rename / references / import-aware 跨模块 / 增量 index                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| D5  | fmt 增强                    | 多文件批量、range/on-type、完整语法感知                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| D6  | direct wasm binary emitter  | 不替换 WAT 主路径; 仅并行评估                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| D7  | codegen 垂直再拆            | 如 WASI emit 切片; 先 parse/validate 再搬; 需授权                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| D8  | 包管理 get/pkg/push         | 不重开                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| D9  | `RUN_WASM=1` 全量扩展回归   | 耗时长; 发布前显式跑, 非默认日路径                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| D10 | `@host_ref` / Wasm ref 语法 | `externref`→将来 `@host_ref`; `anyref` 不做公开; `funcref` 非一等类型; i32 指针永不做 do 类型。**仅记录策略, 不实现**。权威: `docs/design/wasm_ref_host_syntax.md`。扩讨论: `docs/design/2026-07-13-wasm-wasi-support-discussion.md`（已搁置）                                                                                                                                                                                                                                                                                                                                              |
 
 详见 README「v1 非目标」与「下一阶段计划」。
 
@@ -1107,12 +1107,12 @@ host/WIT 继续 fail-closed；扩展这些形状须独立设计和验收，不�
 
 ## 4. 设计硬约束 (非待办, 实现必守)
 
-| 约束 | 说明 |
-| --- | --- |
-| Tuple **永不拍平** | 嵌套 `Tuple` / struct 直接子槽保持嵌套类型与 `@get` 路径; 禁止与扁平 Tuple 等同或隐式 coerce |
-| 泛型调用类型已知 | 函数要用的类型在实参侧已知; 不默认左侧反推 direct type param |
-| G6 不绕过 | 无决策不扩 read-dir (async) codegen; sockets create/bind/drop 已按 G6.3 B 落地 |
-| Wasm ref 语法 | 不引入 `*T`/`&T`/公开 `externref`/`anyref`/`funcref`; 策略见 `docs/design/wasm_ref_host_syntax.md` (D10, 未实现) |
+| 约束               | 说明                                                                                                             |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------- |
+| Tuple **永不拍平** | 嵌套 `Tuple` / struct 直接子槽保持嵌套类型与 `@get` 路径; 禁止与扁平 Tuple 等同或隐式 coerce                     |
+| 泛型调用类型已知   | 函数要用的类型在实参侧已知; 不默认左侧反推 direct type param                                                     |
+| G6 不绕过          | 无决策不扩 read-dir (async) codegen; sockets create/bind/drop 已按 G6.3 B 落地                                   |
+| Wasm ref 语法      | 不引入 `*T`/`&T`/公开 `externref`/`anyref`/`funcref`; 策略见 `docs/design/wasm_ref_host_syntax.md` (D10, 未实现) |
 
 权威条文: `docs/spec_rules.md` (Tuple 节等)。
 
@@ -1477,6 +1477,7 @@ assembly, Rust/Wasmtime host execution (`sum=42`, `result=42`, one lower
 callback), and GC/linear-memory equivalence (`42/42`, `1/1`) are green. This
 remains private evidence: arbitrary/deeper/general aggregates, default
 host/WIT routing, async/resource paths, and G5c cutover remain pending.
+
 ### G5c C15-C explicit compiler wiring status (2026-08-21)
 
 The private opt-in

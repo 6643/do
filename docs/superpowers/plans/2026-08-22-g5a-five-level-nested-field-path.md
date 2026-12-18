@@ -26,6 +26,7 @@ general aggregate inference.
 ### Task 1: Add the positive fixture and focused RED test
 
 **Files:**
+
 - Create: `examples/gc-p3-runtime/five-level-nested-field-path.do`
 - Create: `src/build/test/compiled_ok/106_compiled_test_five_level_nested_field_path_gc_migration.do`
 
@@ -36,6 +37,7 @@ general aggregate inference.
 ### Task 2: Extend the typed GC parser/emitter minimally
 
 **Files:**
+
 - Modify: `src/build/codegen_gc_sync.zig`
 
 - [x] Add `QuintNestedFieldPath` with five managed field links and one terminal field.
@@ -46,6 +48,7 @@ general aggregate inference.
 ### Task 3: Extend the standalone probe and RED→GREEN verification
 
 **Files:**
+
 - Modify: `src/build/gc_sync_probe.zig`
 - Create: `examples/gc-p3-runtime/test_do_gc_five_level_nested_field_path.sh`
 
@@ -55,6 +58,7 @@ general aggregate inference.
 ### Task 4: Close regression/equivalence/docs gates
 
 **Files:**
+
 - Modify: `src/build/test/check_gc_default_build_gate.sh`
 - Modify: `src/build/test/check_gc_semantic_equivalence.sh`
 - Modify: `src/build/test/check_gc_migration_inventory.sh` only for evidence paths; keep `15/15` status.

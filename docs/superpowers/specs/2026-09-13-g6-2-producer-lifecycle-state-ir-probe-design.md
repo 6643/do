@@ -185,12 +185,12 @@ stateDiagram-v2
    stage 已完整执行时发生; duplicate terminal 失败。
 9. repeat 通过两个全新的 state instance 验证，不允许复用 completed state 冒充第二次调用。
 10. handle 值 `0` 继续是合法资源句柄; IR 只跟踪显式状态，不使用 handle 值作为 absent
-   sentinel。
+    sentinel。
 
 ## 5. Route 与场景覆盖
 
 12 条 checked-in route 必须全部通过 identity、contract、mapping 和 trace coverage。该 coverage
-  验证 contract/mapping 能构造唯一资产图和合法 trace，不宣称模板逐指令已被 probe 解析:
+验证 contract/mapping 能构造唯一资产图和合法 trace，不宣称模板逐指令已被 probe 解析:
 
 - direct、mixed、nested、pair、parameterized pair、triple owned-record;
 - list-owned-record、two-list-owned-record;

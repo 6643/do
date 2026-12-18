@@ -22,10 +22,12 @@
 ### Task 1: Migrate Standard Library Host Signatures
 
 **Files:**
+
 - Modify: `lib/file.do`, `lib/dir.do`, `lib/io.stream.do`, `lib/tcp.do`, `lib/udp.do`
 - Test: existing library compile fixtures and `./src/build/test/run_tests.sh`
 
 **Interfaces:**
+
 - Consumes: existing known-WASI union alternatives in `src/build/sema_imports.zig`.
 - Produces: source host declarations using `T | E`; wrappers use the same union values and type-based `@is` narrowing.
 
@@ -58,10 +60,12 @@ Expected: existing library and WIT union fixtures pass with no diagnostic drift.
 ### Task 2: Classify Private Runtime Fixtures
 
 **Files:**
+
 - Preserve: private `examples/p3-runtime/*.do` and `src/build/test` fixtures used to prove async/WIT lowering.
 - Modify only: a fixture if it is a user-facing library/API example rather than a private probe.
 
 **Interfaces:**
+
 - Consumes: the union source forms from Task 1 and the existing Future/Stream container grammar.
 - Produces: an explicit classification boundary; private probes keep the syntax needed to exercise internal tagged results.
 
@@ -92,10 +96,12 @@ TMPDIR="$PWD/.tmp/do-tmp" bash examples/p3-runtime/test_rust_http_payload_cancel
 ### Task 3: Keep Internal Tagged WIT Result Normalization
 
 **Files:**
+
 - Inspect/modify only as needed: `src/build/codegen_collect_util.zig`, `src/build/sema_imports.zig`, `src/build/p3_async_manifest.zig`, `src/build/sema_result.zig`.
 - Test: existing same-type result and canonical ABI probes.
 
 **Interfaces:**
+
 - Consumes: union source forms from Tasks 1-2 and registry WIT result shapes.
 - Produces: one internal tagged result representation for canonical ABI, including `T == E` descriptors.
 
@@ -116,9 +122,11 @@ Do not infer the WIT branch from payload values; use the pinned WIT signature an
 ### Task 4: Synchronize Documentation
 
 **Files:**
+
 - Modify: `docs/superpowers/specs/2026-07-29-result-core-design.md`, relevant WIT lowering/spec documents, and the automatic decision summary.
 
 **Interfaces:**
+
 - Consumes: the verified source migration and internal-tag boundary.
 - Produces: documentation that no longer presents `Result` as the default ordinary Do API.
 

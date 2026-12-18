@@ -66,11 +66,11 @@ matched by name and tag; source order alone cannot repair a mismatch.
 
 The normalized cases are:
 
-| Source kind | Case 0 | Case 1 |
-| --- | --- | --- |
-| `option<T>` | `none`, no payload | `some`, payload `T` |
+| Source kind   | Case 0                     | Case 1                      |
+| ------------- | -------------------------- | --------------------------- |
+| `option<T>`   | `none`, no payload         | `some`, payload `T`         |
 | `result<T,E>` | `ok`, payload when present | `err`, payload when present |
-| `variant` | WIT declared cases | WIT declared cases |
+| `variant`     | WIT declared cases         | WIT declared cases          |
 
 The planner preserves whether a case has no payload. A payload-bearing case
 must have a recursively measured child node. A no-payload case must not carry

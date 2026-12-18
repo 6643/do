@@ -24,15 +24,15 @@ handle in this contract.
 The facts below are measured facts of the current inline scalar probe, not a
 layout formula for future shapes.
 
-| Fact | Verified value | Evidence |
-| --- | --- | --- |
-| inline scalar frame size | 20 bytes | `src/build/codegen_component_async_call.zig` emitter template and inline scalar emitter test |
-| waitable-set slot | frame `+0` | emitter frame comment and generated WAT |
-| active host future/subtask slot | frame `+4` | emitter frame comment and cancellation path |
-| phase slot | frame `+8` | inline/child transition stores phase `1`, `2`, `3` |
-| `u32` argument slot | frame `+12` | `[guest-inline-arg-*]` and `[guest-async-arg-*]` markers |
-| root cancellation event | callback event `6` | `[callback][async-lift]__ROOT__` dispatch |
-| cancellation cleanup | active subtask, waitable set, context, and frame are released once | emitter test plus Rust/Wasmtime `cancel-inline` and `cancel-child` rows |
+| Fact                            | Verified value                                                     | Evidence                                                                                     |
+| ------------------------------- | ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
+| inline scalar frame size        | 20 bytes                                                           | `src/build/codegen_component_async_call.zig` emitter template and inline scalar emitter test |
+| waitable-set slot               | frame `+0`                                                         | emitter frame comment and generated WAT                                                      |
+| active host future/subtask slot | frame `+4`                                                         | emitter frame comment and cancellation path                                                  |
+| phase slot                      | frame `+8`                                                         | inline/child transition stores phase `1`, `2`, `3`                                           |
+| `u32` argument slot             | frame `+12`                                                        | `[guest-inline-arg-*]` and `[guest-async-arg-*]` markers                                     |
+| root cancellation event         | callback event `6`                                                 | `[callback][async-lift]__ROOT__` dispatch                                                    |
+| cancellation cleanup            | active subtask, waitable set, context, and frame are released once | emitter test plus Rust/Wasmtime `cancel-inline` and `cancel-child` rows                      |
 
 The private owned-future probe has a separate measured payload layout. Its
 32-byte frame stores the canonical future payload at `+12`, the owned resource
@@ -119,14 +119,14 @@ slot is not a Do pointer, reference, or exposed handle.
 
 The ownership transition is ordered and idempotent:
 
-| Order | State | Required action |
-| ---: | --- | --- |
-| 1 | active operation | finish or cancel the Component subtask; drop the subtask when the ABI reports it is still owned |
-| 2 | payload | move a ready payload into its declared destination, or release an untransferred payload on cancellation/error |
-| 3 | waitable set | drop it exactly once after no callback can use it |
-| 4 | context | clear the root context slot |
-| 5 | frame | release the root frame exactly once |
-| 6 | terminal | call root `task.return` for success or root `task.cancel` for cancellation |
+| Order | State            | Required action                                                                                               |
+| ----: | ---------------- | ------------------------------------------------------------------------------------------------------------- |
+|     1 | active operation | finish or cancel the Component subtask; drop the subtask when the ABI reports it is still owned               |
+|     2 | payload          | move a ready payload into its declared destination, or release an untransferred payload on cancellation/error |
+|     3 | waitable set     | drop it exactly once after no callback can use it                                                             |
+|     4 | context          | clear the root context slot                                                                                   |
+|     5 | frame            | release the root frame exactly once                                                                           |
+|     6 | terminal         | call root `task.return` for success or root `task.cancel` for cancellation                                    |
 
 An already-issued host effect is never rolled back. Cancellation only
 terminates live Component/guest state and releases values that remain owned by

@@ -20,6 +20,7 @@
 ### Task 1: Freeze The Body Stream ABI
 
 **Files:**
+
 - Modify: `src/build/p3_async_registry.json`
 - Modify: `src/build/p3_http_wit_manifest.zig`
 - Create: `examples/p3-runtime/wit/http-request-body-probe.wit`
@@ -27,6 +28,7 @@
 - Test: `src/build/p3_async_manifest.zig`
 
 **Interfaces:**
+
 - Consumes the pinned `request.new` WIT operation and the existing stream-reader descriptor.
 - Produces the exact indexed `stream.*` names and core signatures needed by the constructor emitter.
 
@@ -58,6 +60,7 @@
 ### Task 2: Extend The Constructor Plan
 
 **Files:**
+
 - Modify: `src/build/codegen_component_wasi_http.zig`
 - Modify: `src/build/codegen_component_async_plan.zig`
 - Create: `examples/p3-runtime/http-request-body.do`
@@ -95,6 +98,7 @@
 ### Task 3: Verify Rust/Wasmtime Body Ownership
 
 **Files:**
+
 - Create: `examples/p3-runtime/rust-host-runner/src/bin/http_request_body.rs`
 - Modify: `examples/p3-runtime/rust-host-runner/Cargo.toml`
 - Create: `examples/p3-runtime/test_rust_http_request_body.sh`
@@ -122,6 +126,7 @@
 ### Task 4: Documentation And Regression Closure
 
 **Files:**
+
 - Modify: `docs/host_abi_blockers.md`
 - Modify: `docs/async-design.md`
 - Modify: `docs/wit/wasi_p3_lowering.md`
@@ -147,6 +152,7 @@
 ### Task 5: Add Serialized Source-Completion Await
 
 **Files:**
+
 - Modify: `src/build/codegen_component_wasi_http.zig`
 - Create: `examples/p3-runtime/http-request-body-await-completion.do`
 - Create: `examples/p3-runtime/test_do_http_request_body_await_completion_lowering.sh`

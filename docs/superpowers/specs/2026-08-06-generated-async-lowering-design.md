@@ -85,19 +85,19 @@ silently ignore required runtime facts.
 
 Schema 2 adds an `async_lowerings` array. Each entry contains:
 
-| Field | Contract |
-| --- | --- |
-| `capability` | Exactly `component-async-unit-v1` for this phase |
-| `member` | The generated member locator, such as `host.work` |
-| `source_signature` | Canonical Do signature, exactly `() -> Future<nil>` |
-| `wit_package` | Fully qualified WIT package identity |
-| `wit_world` | Resolved world name |
-| `wit_interface` | Resolved interface name |
-| `wit_member` | WIT operation name |
-| `async_import_module` | Pinned Component core import module |
-| `async_import_name` | Pinned `[async-lower]work` import name |
-| `completion` | Exactly `task-return` |
-| `wit_sha256` | Hash of the source WIT model used for the binding |
+| Field                 | Contract                                            |
+| --------------------- | --------------------------------------------------- |
+| `capability`          | Exactly `component-async-unit-v1` for this phase    |
+| `member`              | The generated member locator, such as `host.work`   |
+| `source_signature`    | Canonical Do signature, exactly `() -> Future<nil>` |
+| `wit_package`         | Fully qualified WIT package identity                |
+| `wit_world`           | Resolved world name                                 |
+| `wit_interface`       | Resolved interface name                             |
+| `wit_member`          | WIT operation name                                  |
+| `async_import_module` | Pinned Component core import module                 |
+| `async_import_name`   | Pinned `[async-lower]work` import name              |
+| `completion`          | Exactly `task-return`                               |
+| `wit_sha256`          | Hash of the source WIT model used for the binding   |
 
 The lowering entry must reference an `async` member with no parameters, no
 resource, no Stream, no nested future, and a unit result. A schema 2 manifest

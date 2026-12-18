@@ -22,11 +22,13 @@
 ### Task 1: Lock The New Source Contract With A Red Fixture
 
 **Files:**
+
 - Create: `examples/p3-runtime/single-await-post-compute-component.do`
 - Create: `examples/p3-runtime/test_do_single_await_post_compute_lowering.sh`
 - Modify: `src/build/test/run_tests.sh` only if a compiler-facing fixture is needed; the P3 script is the primary red/green gate.
 
 **Interfaces:**
+
 - Consumes: the existing pinned clock descriptor and `--p3-async-component` CLI target.
 - Produces: a source shape that requires a live `u64` local after suspension and currently fails with `UnsupportedP3AsyncComponent`.
 
@@ -75,12 +77,14 @@ missing descriptor, or malformed fixture error.
 ### Task 2: Add The Narrow Resumable Body Plan
 
 **Files:**
+
 - Modify: `src/build/codegen_component_async_plan.zig`
 - Modify: `src/build/codegen_p3_wait_for.zig`
 - Modify: `src/build/codegen_async_model.zig` only if the existing frame plan lacks a required source position or slot lookup.
 - Test: `src/build/codegen_async_model.zig` and `src/build/codegen_p3_wait_for.zig` unit tests.
 
 **Interfaces:**
+
 - Consumes: `ComponentAsyncFunctionPlan`, `AsyncFunctionPlan.frame`, and `FrameLayout.slots`.
 - Produces: a validated one-await body plan containing the host descriptor, argument expression, await binding, post-await scalar assignment, and terminal return.
 
@@ -123,12 +127,14 @@ Expected: the new plan test passes and all existing P3 plan tests remain green.
 ### Task 3: Emit A Real Frame Resume And Cleanup Path
 
 **Files:**
+
 - Modify: `src/build/codegen_p3_wait_for.zig`
 - Modify: `src/build/codegen_emit_async.zig` only for reusable WAT fragments that are not already present.
 - Modify: `src/build/codegen_gc_async_frame.zig` only if the existing frame table emitter cannot expose the required live slot.
 - Test: `src/build/codegen_p3_wait_for.zig`
 
 **Interfaces:**
+
 - Consumes: the Task 2 one-await body plan and existing `AsyncFunctionPlan` frame/layout.
 - Produces: Core WAT with reachable entry/resume dispatch, persisted `deadline` slot, post-await `i64.add`, and one terminal cleanup path.
 
@@ -171,6 +177,7 @@ drop, run active defers in reverse order, free the frame, and call the typed
 ### Task 4: Assemble And Execute The Narrow Slice
 
 **Files:**
+
 - Modify: `examples/p3-runtime/test_do_single_await_post_compute_lowering.sh`
 - Create or modify: `examples/p3-runtime/test_rust_single_await_post_compute.sh`
 - Modify: `examples/p3-runtime/rust-host-runner/src/main.rs` only if a separate runner entry is needed; reuse the existing clock adapter when possible.
@@ -178,6 +185,7 @@ drop, run active defers in reverse order, free the frame, and call the typed
 - Modify: `docs/superpowers/plans/2026-08-01-single-await-resumable-lowering.md`
 
 **Interfaces:**
+
 - Consumes: generated Core WAT and WIT from Task 3.
 - Produces: pinned Component assembly and runtime evidence for pending and immediate completion.
 

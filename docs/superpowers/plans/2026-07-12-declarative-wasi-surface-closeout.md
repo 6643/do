@@ -21,36 +21,38 @@
 
 ## Already landed (do not redo; verify only)
 
-| Item | Evidence location |
-|------|-------------------|
-| Stdlib `@host` + resource/record | `lib/{dir,file,time,random,io.stream}.do` |
-| Single-line field clamp | `src/build/codegen_api.zig` `appendStructFieldsInBraceRange`; `sema.zig` `collectStructInfos` |
-| Fixtures multi-line + single-line | `compile_ok/276`, `compile_ok/277` |
-| Bare `@wasi` removed from compiler checks | `parser`/`sema`/`codegen`/`imports`/`diag` only `wasi_func` for host |
-| Docs §21.1 host-first legal sample | `docs/spec_rules.md` |
-| Grammar only `@host` for host | `docs/grammar.peg` `WasiHostImport` |
+| Item                                      | Evidence location                                                                             |
+| ----------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Stdlib `@host` + resource/record          | `lib/{dir,file,time,random,io.stream}.do`                                                     |
+| Single-line field clamp                   | `src/build/codegen_api.zig` `appendStructFieldsInBraceRange`; `sema.zig` `collectStructInfos` |
+| Fixtures multi-line + single-line         | `compile_ok/276`, `compile_ok/277`                                                            |
+| Bare `@wasi` removed from compiler checks | `parser`/`sema`/`codegen`/`imports`/`diag` only `wasi_func` for host                          |
+| Docs §21.1 host-first legal sample        | `docs/spec_rules.md`                                                                          |
+| Grammar only `@host` for host             | `docs/grammar.peg` `WasiHostImport`                                                           |
 
 ## File map (closeout touches)
 
-| Path | Role |
-|------|------|
-| `src/build/test/err/278_bare_wasi_alias_rejected.do` + `.expect` | TDD: bare `@wasi` must not parse as host import |
-| `src/build/test/compile_ok/277_*.do` | Already present; re-verify red-green if regressing field scan |
-| `src/build/diag.zig` | Messages already say `@host`; keep consistent with expect |
-| `docs/spec_rules.md` / `docs/wit/wasi_p3_lowering.md` / `CHANGELOG.md` | Final doc sync only if drift found |
-| `lib/*.do` | No API change unless host prefix order broken |
+| Path                                                                   | Role                                                          |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------- |
+| `src/build/test/err/278_bare_wasi_alias_rejected.do` + `.expect`       | TDD: bare `@wasi` must not parse as host import               |
+| `src/build/test/compile_ok/277_*.do`                                   | Already present; re-verify red-green if regressing field scan |
+| `src/build/diag.zig`                                                   | Messages already say `@host`; keep consistent with expect     |
+| `docs/spec_rules.md` / `docs/wit/wasi_p3_lowering.md` / `CHANGELOG.md` | Final doc sync only if drift found                            |
+| `lib/*.do`                                                             | No API change unless host prefix order broken                 |
 
 ---
 
 ### Task 1: TDD lock — removed single-locator WASI host form rejected
 
 **Files:**
+
 - Create: `src/build/test/err/278_bare_wasi_alias_rejected.do`
 - Create: `src/build/test/err/278_bare_wasi_alias_rejected.expect`
 - Modify: none if current compiler already rejects (expect may match `InvalidBindingName` or `InvalidImportDecl` — capture **actual** diagnostic after red run)
 - Test: `./src/build/test/run_tests.sh` filtered by case name if supported, else full suite later
 
 **Interfaces:**
+
 - Consumes: host import recognition that only accepts `wasi_func` / `env` / `lib`
 - Produces: regression that bare `@wasi` cannot silently become a host binding
 
@@ -85,6 +87,7 @@ Copy real `error[...]` lines into `.expect` (one substring per line, project con
 - [ ] **Step 3: If build currently accepts bare `@wasi`, fix compiler**
 
 Only if Step 2 succeeds incorrectly:
+
 - Ensure `isHostImportLine` / `isWasiHostImportStart` / parser import head reject `"wasi"` (keep `"wasi_func"` only).
 - Minimal change in `src/build/sema.zig`, `imports.zig`, `codegen_api.zig`, `parser.zig` as needed.
 
@@ -110,11 +113,13 @@ git commit -m "test: reject bare @wasi host alias after wasi_func-only surface"
 ### Task 2: TDD lock — single-line resource field body (prove red/green if needed)
 
 **Files:**
+
 - Existing: `src/build/test/compile_ok/277_wasi_resource_single_line.do`
 - Existing: `src/build/test/compile_ok/277_wasi_resource_single_line.expect`
 - Modify only if green breaks: `src/build/codegen_api.zig` `appendStructFieldsInBraceRange`, `src/build/sema.zig` `collectStructFieldInfos`
 
 **Interfaces:**
+
 - Consumes: `Dir = @wasi_resource("…", { .id i64 })` same-line body
 - Produces: ctor `@get(d, .id)` + drop lower with `local.set $d.id`
 
@@ -144,10 +149,12 @@ If already green and no code change, skip commit for this task.
 ### Task 3: Doc/impl consistency pass (declarative surface only)
 
 **Files:**
+
 - Read/Modify as needed: `docs/spec_rules.md` §21 / §21.1, `docs/grammar.peg`, `docs/wit/wasi_p3_lowering.md` Declarative host surface table, `CHANGELOG.md`
 - Do **not** rewrite G6.2/G6.3 blocked text unless factually wrong
 
 **Interfaces:**
+
 - Spec must say: host form is `@host` only; no transition `@wasi`
 - Legal sample: all hosts before resource/record
 - `@wasi_enum` documented as optional / not required for stdlib coarse errors
@@ -177,16 +184,17 @@ git commit -m "docs: declarative WASI surface is wasi_func-only"
 ### Task 4: Explicit non-goals check (`@wasi_enum`, G6.2/G6.3)
 
 **Files:**
+
 - Read only: `docs/pending_blocked.md`, `docs/spec_rules.md` §21.1, `src/build/parser.zig` wasi_enum stub
 
 - [ ] **Step 1: Confirm product decision still holds**
 
-| Item | Status to preserve |
-|------|--------------------|
+| Item                                       | Status to preserve                    |
+| ------------------------------------------ | ------------------------------------- |
 | `@wasi_enum` full lower + stdlib migration | **Out of scope** unless user re-opens |
-| G6.2 read-directory | **Blocked** (async) |
-| G6.3 sockets | **Blocked** (mapping) |
-| Coarse DirError/FileError hand-written | **Keep** |
+| G6.2 read-directory                        | **Blocked** (async)                   |
+| G6.3 sockets                               | **Blocked** (mapping)                 |
+| Coarse DirError/FileError hand-written     | **Keep**                              |
 
 - [ ] **Step 2: No code unless decision flipped**
 
@@ -242,10 +250,10 @@ Do not claim complete from earlier session logs alone.
 
 Group into logical commits if not already committed by Tasks 1–3:
 
-1. compiler: wasi_func-only + field clamp + collectStructInfos  
-2. stdlib: declarative hosts  
+1. compiler: wasi_func-only + field clamp + collectStructInfos
+2. stdlib: declarative hosts
 3. fixtures: 274–277 + migrated `@wasi`→`@host`
-4. docs: grammar/spec/lowering/changelog  
+4. docs: grammar/spec/lowering/changelog
 
 - [ ] **Step 2: User-approved commit only**
 
@@ -255,24 +263,24 @@ Do not `git push` unless user asks. Prefer project subject style (short imperati
 
 ## Spec coverage checklist
 
-| Design requirement | Task |
-|--------------------|------|
-| `@host` preferred / only host form | 1, 3 |
-| `@wasi_resource` / `@wasi_record` | landed + 2 |
-| Import prefix hosts | landed + 3 sample |
-| Single-line field body | 2 |
-| Stdlib aligned | landed + 5 spot-check |
-| Delete bare `@wasi` | 1 |
-| No G6.2/G6.3 scope creep | 4 |
-| Green regression | 5 |
-| TDD for residual behavior | 1, 2 |
+| Design requirement                 | Task                  |
+| ---------------------------------- | --------------------- |
+| `@host` preferred / only host form | 1, 3                  |
+| `@wasi_resource` / `@wasi_record`  | landed + 2            |
+| Import prefix hosts                | landed + 3 sample     |
+| Single-line field body             | 2                     |
+| Stdlib aligned                     | landed + 5 spot-check |
+| Delete bare `@wasi`                | 1                     |
+| No G6.2/G6.3 scope creep           | 4                     |
+| Green regression                   | 5                     |
+| TDD for residual behavior          | 1, 2                  |
 
 ## Out of scope (explicit)
 
-- Implementing `@wasi_enum` lowering and stdlib fine error-code enums  
-- G6.2 async stream directory listing  
-- G6.3 socket resource + address variant  
-- Process-style inline ABI inside function bodies as default stdlib style  
+- Implementing `@wasi_enum` lowering and stdlib fine error-code enums
+- G6.2 async stream directory listing
+- G6.3 socket resource + address variant
+- Process-style inline ABI inside function bodies as default stdlib style
 - System prompt / AGENTS skill-gate wording (human-owned)
 
 ---
@@ -283,7 +291,7 @@ Do not `git push` unless user asks. Prefer project subject style (short imperati
 
 Two execution options:
 
-1. **Subagent-Driven (recommended)** — fresh subagent per task, review between tasks  
-2. **Inline Execution** — this session with executing-plans, batch + checkpoints  
+1. **Subagent-Driven (recommended)** — fresh subagent per task, review between tasks
+2. **Inline Execution** — this session with executing-plans, batch + checkpoints
 
 Which approach?

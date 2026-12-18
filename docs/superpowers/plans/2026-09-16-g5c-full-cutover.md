@@ -20,10 +20,10 @@ Spec: docs/superpowers/specs/2026-09-16-g5c-full-cutover-design.md
 - WIT resources retain explicit transfer, borrow, drop, cancellation, and terminal cleanup; GC reachability never replaces resource cleanup.
 - Do not add public own<T>, borrow<T>, ref<T>, Option, or Result syntax.
 - Do not add generic async, generic Stream<T>, arbitrary producer expressions, general filesystem/HTTP async, borrowed payload lowering, or an older-tool compatibility route.
-- Use bin/do-toolchain and toolchain/toolchain.lock.json; every executable
-  entry used by a row gate must have a fixed path, exact version, and
-  64-character SHA-256 digest; active scripts must not invoke an unpinned
-  system wasm-tools directly.
+- Use bin/do-toolchain for typed operations. Resolve wasm-tools and Wasmtime
+  from `WASM_TOOLS_BIN` / `WASMTIME_BIN` or `PATH`; record the resolved commands
+  and observed versions in run evidence. Do not enforce repository-wide version
+  or hash pins. Active scripts must not invoke wasm-tools directly.
 - Preserve runtime_arc_wat.zig, runtime_prelude_wat.zig, codegen_ownership.zig, and the ARC oracle.
 - Each row ends with a focused gate, git diff --check, and a local commit. Do not push from this plan.
 - A failed row leaves its G5c field pending, preserves its failure log, and does not change already closed rows.
@@ -41,23 +41,23 @@ Spec: docs/superpowers/specs/2026-09-16-g5c-full-cutover-design.md
 
 The row names below are the exact first field in src/build/test/check_gc_migration_inventory.sh. The inventory remains the source for each row's positive fixture list, probe list, G5b equivalence list, and current implementation boundary.
 
-| Task | Profile | Row | Frozen rejection boundary | Expected summary after close |
-| --- | --- | --- | --- | --- |
-| 2 | S | text | UnsupportedGcSyncExpression outside parsed text identity/branch admission | complete_rows=15 pending_rows=14 |
-| 3 | S | [u8] | UnsupportedGcSyncExpression or UnsupportedGcSyncType | complete_rows=15 pending_rows=13 |
-| 4 | S | other_lists | UnsupportedGcSyncType or UnsupportedGcSyncExpression for spread/multi-value/dynamic/other producers | complete_rows=15 pending_rows=12 |
-| 5 | S | managed_struct_list_append | UnsupportedGcSyncType or UnsupportedGcSyncExpression for spread/multi-value/general producers | complete_rows=15 pending_rows=11 |
-| 6 | S | managed_structs | UnsupportedGcSyncProducer, UnsupportedGcSyncType, or UnsupportedGcSyncExpression for nested/multi-return/mismatched/async/host/resource producers | complete_rows=15 pending_rows=10 |
-| 7 | S | nested_structs | UnsupportedGcSyncProducer, UnsupportedGcSyncExpression, or UnsupportedGcSyncType beyond admitted nested scalar paths | complete_rows=15 pending_rows=9 |
-| 8 | S | tuple_storage | UnknownGcSyncLocal, UnsupportedGcSyncExpression, or UnsupportedGcSyncType outside direct Tuple<text,[u8]> rewrite | complete_rows=15 pending_rows=8 |
-| 9 | S | unions | General @is binding and payload-union shapes remain rejected | complete_rows=15 pending_rows=7 |
-| 10 | S | generic_calls | Unresolved bindings, generic field/layout instantiation, and resource shapes remain rejected | complete_rows=15 pending_rows=6 |
-| 11 | S | imports | Unsupported module graphs, host/WIT, and async imports remain rejected | complete_rows=15 pending_rows=5 |
-| 12 | S | sync_control_flow | UnsupportedGcSyncControl or UnsupportedGcSyncStatement for loops and other unadmitted control flow | complete_rows=15 pending_rows=4 |
-| 13 | H | host_wit_marshalling | Arbitrary/general aggregates, unpinned layouts, and async/resource shapes remain rejected | complete_rows=15 pending_rows=3 |
-| 14 | H | host_wit_marshalling_managed_record_lower | General managed-record lower and async/resource shapes remain rejected | complete_rows=15 pending_rows=2 |
-| 15 | A | future_stream_frames | UnsupportedGcSyncAsync; generic async, general Stream, and host-future cancellation remain rejected | complete_rows=15 pending_rows=1 |
-| 16 | A | resource_terminal_cleanup | UnsupportedGcSyncAggregate or UnsupportedGcSyncType; generic resource/borrowed payload remains rejected | complete_rows=15 pending_rows=0 |
+| Task | Profile | Row                                       | Frozen rejection boundary                                                                                                                         | Expected summary after close     |
+| ---- | ------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| 2    | S       | text                                      | UnsupportedGcSyncExpression outside parsed text identity/branch admission                                                                         | complete_rows=15 pending_rows=14 |
+| 3    | S       | [u8]                                      | UnsupportedGcSyncExpression or UnsupportedGcSyncType                                                                                              | complete_rows=15 pending_rows=13 |
+| 4    | S       | other_lists                               | UnsupportedGcSyncType or UnsupportedGcSyncExpression for spread/multi-value/dynamic/other producers                                               | complete_rows=15 pending_rows=12 |
+| 5    | S       | managed_struct_list_append                | UnsupportedGcSyncType or UnsupportedGcSyncExpression for spread/multi-value/general producers                                                     | complete_rows=15 pending_rows=11 |
+| 6    | S       | managed_structs                           | UnsupportedGcSyncProducer, UnsupportedGcSyncType, or UnsupportedGcSyncExpression for nested/multi-return/mismatched/async/host/resource producers | complete_rows=15 pending_rows=10 |
+| 7    | S       | nested_structs                            | UnsupportedGcSyncProducer, UnsupportedGcSyncExpression, or UnsupportedGcSyncType beyond admitted nested scalar paths                              | complete_rows=15 pending_rows=9  |
+| 8    | S       | tuple_storage                             | UnknownGcSyncLocal, UnsupportedGcSyncExpression, or UnsupportedGcSyncType outside direct Tuple<text,[u8]> rewrite                                 | complete_rows=15 pending_rows=8  |
+| 9    | S       | unions                                    | General @is binding and payload-union shapes remain rejected                                                                                      | complete_rows=15 pending_rows=7  |
+| 10   | S       | generic_calls                             | Unresolved bindings, generic field/layout instantiation, and resource shapes remain rejected                                                      | complete_rows=15 pending_rows=6  |
+| 11   | S       | imports                                   | Unsupported module graphs, host/WIT, and async imports remain rejected                                                                            | complete_rows=15 pending_rows=5  |
+| 12   | S       | sync_control_flow                         | UnsupportedGcSyncControl or UnsupportedGcSyncStatement for loops and other unadmitted control flow                                                | complete_rows=15 pending_rows=4  |
+| 13   | H       | host_wit_marshalling                      | Arbitrary/general aggregates, unpinned layouts, and async/resource shapes remain rejected                                                         | complete_rows=15 pending_rows=3  |
+| 14   | H       | host_wit_marshalling_managed_record_lower | General managed-record lower and async/resource shapes remain rejected                                                                            | complete_rows=15 pending_rows=2  |
+| 15   | A       | future_stream_frames                      | UnsupportedGcSyncAsync; generic async, general Stream, and host-future cancellation remain rejected                                               | complete_rows=15 pending_rows=1  |
+| 16   | A       | resource_terminal_cleanup                 | UnsupportedGcSyncAggregate or UnsupportedGcSyncType; generic resource/borrowed payload remains rejected                                           | complete_rows=15 pending_rows=0  |
 
 ## Common Row-Gate Contract
 
@@ -71,78 +71,82 @@ The runner created in Task 1 has this exact interface:
 It must:
 
 1. Resolve the requested row from the inventory here-document, require exactly nine TSV fields, require g5c=pending, and verify every linked G5a fixture, probe, and G5b evidence path exists.
-2. Record git rev-parse HEAD, the branch, inventory output, and versions/hashes from bin/do-toolchain probe and toolchain/toolchain.lock.json in evidence-dir/commands.log.
+2. Record git rev-parse HEAD, the branch, inventory output, probe output, resolved tool commands, and observed versions in evidence-dir/commands.log.
 3. Run src/build/test/check_gc_arc_inventory.sh --post-cutover, src/build/test/check_gc_default_build_gate.sh, and src/build/test/check_gc_migration_evidence_test.sh. The first two must pass; the inventory status command is expected to return 1 before final closure.
 4. Run every comma-separated G5a probe and every comma-separated G5b script in the selected row. A non-zero probe stops that row and preserves its log.
 5. For H, require every generated boundary artifact checked by the invoked gate to contain no (ref in the canonical import and to pass Component parse/embed/new/validate. For A, require the invoked runner's frozen lifecycle observations: Future pending/error/cancel/early-drop/repeat plus an explicit ready/synchronous-completion rejection boundary, and Resource ready/pending/error/cancel/early-drop/repeat; require exactly-once cleanup where that row defines it.
 6. Write a deterministic summary containing row, profile, commands, expected and actual exit codes, toolchain versions, output-log paths, and the frozen rejection boundary. It must not write the inventory file.
 
-The runner fails closed for an unknown row, profile mismatch, missing file, non-pending row, unpinned toolchain, ARC marker in admitted WAT, GC reference at a canonical boundary, or an unexpected gate exit code. It must not delete a failed run directory.
+The runner fails closed for an unknown row, profile mismatch, missing file, non-pending row, unavailable tool, ARC marker in admitted WAT, GC reference at a canonical boundary, or an unexpected gate exit code. It must not delete a failed run directory.
 
 ### Task 1: Establish The Row-Gate Runner And Baseline
 
 Files:
+
 - Create src/build/test/check_gc_g5c_row.sh
 - Create docs/g5c/evidence/.gitkeep
-- Modify toolchain/toolchain.lock.json to pin the Zig, rustc, and Cargo
-  executable paths and SHA-256 digests used by the row gate.
+- Resolve Zig, rustc, and Cargo from their explicit environment overrides or
+  `PATH`, and record their observed versions in the row evidence.
 - Test src/build/test/check_gc_g5c_row.sh, src/build/test/check_gc_migration_inventory.sh, src/build/test/check_gc_arc_inventory.sh
 
 Interfaces:
-- Consumes the nine-column inventory rows and the pinned toolchain lock.
+
+- Consumes the nine-column inventory rows and commands resolved for the current run.
 - Produces the row runner used by Tasks 2-16.
 
 - [ ] Step 1: Write the failing invocation.
 
-    run_dir="$(mktemp -d)"
-    if bash src/build/test/check_gc_g5c_row.sh --row text --profile S --evidence-dir "$run_dir"; then
-        printf 'row runner unexpectedly exists before implementation\n' >&2
-        exit 1
-    fi
+  run_dir="$(mktemp -d)"
+  if bash src/build/test/check_gc_g5c_row.sh --row text --profile S --evidence-dir "$run_dir"; then
+  printf 'row runner unexpectedly exists before implementation\n' >&2
+  exit 1
+  fi
 
 Expected: failure because the runner does not exist.
 
 - [ ] Step 2: Implement the parser and gate dispatch.
 
-Use awk -F '\t' to extract only the requested row between the inventory here-document markers. Parse all nine fields, split comma-separated paths without word-splitting path contents, and reject a non-pending row before invoking a route. Use an explicit case for S, H, and A. Run commands through bash, bin/do-toolchain, or the pinned paths in the lock.
+Use awk -F '\t' to extract only the requested row between the inventory here-document markers. Parse all nine fields, split comma-separated paths without word-splitting path contents, and reject a non-pending row before invoking a route. Use an explicit case for S, H, and A. Run commands through bash, bin/do-toolchain, or the resolved tool commands.
 
 - [ ] Step 3: Verify the baseline and runner self-tests.
 
-    run_dir="$(mktemp -d)"
-    bash src/build/test/check_gc_g5c_row.sh --row text --profile S --evidence-dir "$run_dir" --self-test
-    bash src/build/test/check_gc_g5c_row.sh --row text --profile S --evidence-dir "$run_dir"
-    set +e
-    bash src/build/test/check_gc_migration_inventory.sh
-    rc=$?
-    set -e
-    test "$rc" -eq 1
+  run_dir="$(mktemp -d)"
+  bash src/build/test/check_gc_g5c_row.sh --row text --profile S --evidence-dir "$run_dir" --self-test
+  bash src/build/test/check_gc_g5c_row.sh --row text --profile S --evidence-dir "$run_dir"
+  set +e
+  bash src/build/test/check_gc_migration_inventory.sh
+  rc=$?
+  set -e
+  test "$rc" -eq 1
 
 Expected: the self-test covers hash, artifact, canonical-boundary, H-chain,
 and lifecycle-schema rejection cases without running a later row's real
 probe; the text baseline creates commands.log and a summary, and the
 inventory prints complete_rows=15 pending_rows=15 with exit 1.
 
-- [ ] Step 4: Commit the runner and toolchain lock.
+- [ ] Step 4: Commit the runner and evidence template.
 
-    git add src/build/test/check_gc_g5c_row.sh docs/g5c/evidence/.gitkeep toolchain/toolchain.lock.json
-    git diff --cached --check
-    git commit -m "Add G5c row evidence gate"
+  git add src/build/test/check_gc_g5c_row.sh docs/g5c/evidence/.gitkeep
+  git diff --cached --check
+  git commit -m "Add G5c row evidence gate"
 
 ### Task 2: Close text
 
 Files:
+
 - Create docs/g5c/evidence/text.md
 - Modify only the text TSV row in src/build/test/check_gc_migration_inventory.sh
 - Test examples/gc-p3-runtime/test_do_gc_text_identity.sh, test_do_gc_text_identity_renamed.sh, test_do_gc_text_branch.sh
 
 Interfaces:
+
 - Consumes the Task 1 runner and the three inventory probes.
 - Produces one verified evidence document and one closed text G5c field.
 
 - [ ] Step 1: Run the frozen row gate.
 
-    run_dir="$(mktemp -d)"
-    bash src/build/test/check_gc_g5c_row.sh --row text --profile S --evidence-dir "$run_dir"
+  run_dir="$(mktemp -d)"
+  bash src/build/test/check_gc_g5c_row.sh --row text --profile S --evidence-dir "$run_dir"
 
 Record actual HEAD, command-log path, probe results, toolchain versions, and the preserved rejection boundary in docs/g5c/evidence/text.md. The first line is Verification Status: verified only when the command exits 0.
 
@@ -152,21 +156,22 @@ Change its g5c field to complete and its evidence field to docs/g5c/evidence/tex
 
 - [ ] Step 3: Verify and commit.
 
-    set +e
-    bash src/build/test/check_gc_migration_inventory.sh
-    rc=$?
-    set -e
-    test "$rc" -eq 1
-    rg -q 'summary complete_rows=15 pending_rows=14' <(bash src/build/test/check_gc_migration_inventory.sh 2>&1) || true
-    git add docs/g5c/evidence/text.md src/build/test/check_gc_migration_inventory.sh
-    git diff --cached --check
-    git commit -m "Close G5c text row"
+  set +e
+  bash src/build/test/check_gc_migration_inventory.sh
+  rc=$?
+  set -e
+  test "$rc" -eq 1
+  rg -q 'summary complete_rows=15 pending_rows=14' <(bash src/build/test/check_gc_migration_inventory.sh 2>&1) || true
+  git add docs/g5c/evidence/text.md src/build/test/check_gc_migration_inventory.sh
+  git diff --cached --check
+  git commit -m "Close G5c text row"
 
 If any gate fails, do not change the TSV row; preserve the failed run log and leave the row pending.
 
 ### Task 3: Close [u8]
 
 Files:
+
 - Create docs/g5c/evidence/u8.md
 - Modify only the [u8] TSV row in src/build/test/check_gc_migration_inventory.sh
 - Test examples/gc-p3-runtime/test_do_gc_list_set.sh, test_do_gc_parameterized_list_set.sh, test_do_gc_list_literal.sh, test_do_gc_list_put.sh
@@ -177,6 +182,7 @@ Files:
 ### Task 4: Close other_lists
 
 Files:
+
 - Create docs/g5c/evidence/other_lists.md
 - Modify only the other_lists TSV row in src/build/test/check_gc_migration_inventory.sh
 - Test every probe listed in the other_lists TSV row, including remaining scalar lists, text-list put, nested byte-list put, scalar-list put, inferred list storage, and inferred u32 list storage.
@@ -187,6 +193,7 @@ Files:
 ### Task 5: Close managed_struct_list_append
 
 Files:
+
 - Create docs/g5c/evidence/managed_struct_list_append.md
 - Modify only this TSV row in src/build/test/check_gc_migration_inventory.sh
 - Test examples/gc-p3-runtime/test_do_gc_managed_struct_list.sh
@@ -197,6 +204,7 @@ Files:
 ### Task 6: Close managed_structs
 
 Files:
+
 - Create docs/g5c/evidence/managed_structs.md
 - Modify only this TSV row in src/build/test/check_gc_migration_inventory.sh
 - Test every probe listed in the managed_structs TSV row, including direct payload, field-call producer, renamed, preserve-field, set, and remaining scalar-field probes.
@@ -207,6 +215,7 @@ Files:
 ### Task 7: Close nested_structs
 
 Files:
+
 - Create docs/g5c/evidence/nested_structs.md
 - Modify only this TSV row in src/build/test/check_gc_migration_inventory.sh
 - Test test_do_gc_nested_managed_struct.sh, test_do_gc_two_level_nested_field_path.sh, test_do_gc_three_level_nested_field_path.sh, test_do_gc_four_level_nested_field_path.sh, and test_do_gc_five_level_nested_field_path.sh.
@@ -217,6 +226,7 @@ Files:
 ### Task 8: Close tuple_storage
 
 Files:
+
 - Create docs/g5c/evidence/tuple_storage.md
 - Modify only this TSV row in src/build/test/check_gc_migration_inventory.sh
 - Test examples/gc-p3-runtime/test_do_gc_managed_tuple_text_bytes.sh
@@ -227,6 +237,7 @@ Files:
 ### Task 9: Close unions
 
 Files:
+
 - Create docs/g5c/evidence/unions.md
 - Modify only this TSV row in src/build/test/check_gc_migration_inventory.sh
 - Test examples/gc-p3-runtime/test_do_gc_payload_union.sh
@@ -237,6 +248,7 @@ Files:
 ### Task 10: Close generic_calls
 
 Files:
+
 - Create docs/g5c/evidence/generic_calls.md
 - Modify only this TSV row in src/build/test/check_gc_migration_inventory.sh
 - Test examples/gc-p3-runtime/test_do_gc_generic_managed_identity.sh
@@ -247,6 +259,7 @@ Files:
 ### Task 11: Close imports
 
 Files:
+
 - Create docs/g5c/evidence/imports.md
 - Modify only this TSV row in src/build/test/check_gc_migration_inventory.sh
 - Test examples/gc-p3-runtime/test_do_gc_imported_text_identity.sh
@@ -257,6 +270,7 @@ Files:
 ### Task 12: Close sync_control_flow
 
 Files:
+
 - Create docs/g5c/evidence/sync_control_flow.md
 - Modify only this TSV row in src/build/test/check_gc_migration_inventory.sh
 - Test examples/gc-p3-runtime/test_do_gc_text_branch.sh, test_do_gc_scalar_control_flow.sh, and test_do_gc_scalar_call_graph.sh.
@@ -267,6 +281,7 @@ Files:
 ### Task 13: Close host_wit_marshalling
 
 Files:
+
 - Create docs/g5c/evidence/host_wit_marshalling.md
 - Modify only this TSV row in src/build/test/check_gc_migration_inventory.sh
 - Test every host probe and equivalence script listed in the host_wit_marshalling TSV row, including the default mixed text/byte/u32 lower host, equivalence, and negative gates.
@@ -278,6 +293,7 @@ Files:
 ### Task 14: Close host_wit_marshalling_managed_record_lower
 
 Files:
+
 - Create docs/g5c/evidence/host_wit_marshalling_managed_record_lower.md
 - Modify only this TSV row in src/build/test/check_gc_migration_inventory.sh
 - Test test_gc_marshal_record_managed_lower_manifest_host.sh, test_gc_marshal_record_managed_lower_multi_manifest_host.sh, test_gc_marshal_record_managed_lower_multi_compiler_host.sh, and their three listed equivalence gates.
@@ -288,6 +304,7 @@ Files:
 ### Task 15: Close future_stream_frames
 
 Files:
+
 - Create docs/g5c/evidence/future_stream_frames.md
 - Modify only this TSV row in src/build/test/check_gc_migration_inventory.sh
 - Test examples/gc-p3-runtime/test_gc_async_frame_component.sh and test_gc_async_frame_equivalence.sh.
@@ -298,6 +315,7 @@ Files:
 ### Task 16: Close resource_terminal_cleanup
 
 Files:
+
 - Create docs/g5c/evidence/resource_terminal_cleanup.md
 - Modify only this TSV row in src/build/test/check_gc_migration_inventory.sh
 - Test examples/gc-p3-runtime/test_gc_resource_terminal_cleanup.sh and examples/p3-runtime/test_rust_resource_cancellation_shape.sh.
@@ -310,6 +328,7 @@ The checker must return 0 and print complete_rows=15 pending_rows=0. If it retur
 ### Task 17: Final Inventory Review And Documentation Handoff
 
 Files:
+
 - Modify docs/master_plan.md
 - Modify docs/roadmap_status.md
 - Modify docs/pending_blocked.md
@@ -318,20 +337,21 @@ Files:
 - Test all repository gates and the final inventory checker
 
 Interfaces:
+
 - Consumes fifteen verified evidence documents, fifteen row commits, and fresh final command output.
 - Produces synchronized release documentation distinguishing GC backend cutover from completed G5c inventory cutover.
 
 - [ ] Step 1: Run the complete final verification matrix.
 
-    ./src/build/test/run_tests.sh
-    (cd src && zig test main.zig)
-    (cd src && zig build -Doptimize=ReleaseSmall)
-    ./src/build/test/run_release_smoke.sh
-    bash src/build/test/check_gc_arc_inventory.sh --post-cutover
-    bash src/build/test/check_gc_default_build_gate.sh
-    bash src/build/test/check_gc_semantic_equivalence.sh
-    bash src/build/test/check_gc_migration_evidence_test.sh
-    bash src/build/test/check_gc_migration_inventory.sh
+  ./src/build/test/run_tests.sh
+  (cd src && zig test main.zig)
+  (cd src && zig build -Doptimize=ReleaseSmall)
+  ./src/build/test/run_release_smoke.sh
+  bash src/build/test/check_gc_arc_inventory.sh --post-cutover
+  bash src/build/test/check_gc_default_build_gate.sh
+  bash src/build/test/check_gc_semantic_equivalence.sh
+  bash src/build/test/check_gc_migration_evidence_test.sh
+  bash src/build/test/check_gc_migration_inventory.sh
 
 All commands must exit 0; the last command must print complete_rows=15 pending_rows=0. Record actual fixture/test counts and toolchain versions; do not copy earlier counts.
 
@@ -341,17 +361,17 @@ State that GC backend cutover and G5c inventory cutover are separate, list all f
 
 - [ ] Step 3: Run consistency checks.
 
-    git diff --check
-    rg -n 'complete_rows=15 pending_rows=0|G5c|GC-only|ARC.*oracle|own<T>|borrow<T>|ref<T>|generic async|generic Stream' docs/master_plan.md docs/roadmap_status.md docs/pending_blocked.md docs/start_here.md CHANGELOG.md
-    git status --short
+  git diff --check
+  rg -n 'complete_rows=15 pending_rows=0|G5c|GC-only|ARC.*oracle|own<T>|borrow<T>|ref<T>|generic async|generic Stream' docs/master_plan.md docs/roadmap_status.md docs/pending_blocked.md docs/start_here.md CHANGELOG.md
+  git status --short
 
 Expected: no whitespace errors, no contradictory active pending_rows=15 claim, no accidental public ownership/generic-async claim, and only planned paths modified.
 
 - [ ] Step 4: Commit the final handoff locally.
 
-    git add docs/master_plan.md docs/roadmap_status.md docs/pending_blocked.md docs/start_here.md CHANGELOG.md docs/g5c/evidence
-    git diff --cached --check
-    git commit -m "Close G5c capability inventory"
+  git add docs/master_plan.md docs/roadmap_status.md docs/pending_blocked.md docs/start_here.md CHANGELOG.md docs/g5c/evidence
+  git diff --cached --check
+  git commit -m "Close G5c capability inventory"
 
 Do not push in this plan. Push is a separate delivery decision after review of the fifteen row commits and final verification output.
 

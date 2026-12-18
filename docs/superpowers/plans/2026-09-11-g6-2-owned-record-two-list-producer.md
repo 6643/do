@@ -79,11 +79,13 @@ Modify these files:
 ### Task 1: Write RED fixtures and unit-test expectations
 
 **Files:**
+
 - Create the Do sentinel and positive/negative fixtures listed above.
 - Create `src/build/codegen_component_two_list_owned_record_stream_producer_test.zig`.
 - Modify `src/main.zig` to import the new test module.
 
 **Interfaces:**
+
 - The positive sentinel contains exactly two host bindings, one `Ticket` resource, one `TwoListEntry` record, one `ProducerError` declaration, `produce(mode u32)`, and `start()`.
 - The analyzer test exports `TwoListOwnedRecordStreamProducerPlan.analyze(tokens, registry)` and emits through `emit_component_wat` / `emit_component_wit` once the implementation exists.
 - Every negative fixture changes one fact and must eventually fail with `UnsupportedP3AsyncComponent` before an output file is created.
@@ -138,6 +140,7 @@ git commit -m "Add RED tests for two-list producer"
 ### Task 2: Add the canonical WIT/Core-WAT probe
 
 **Files:**
+
 - Create `examples/p3-runtime/wit/g6-2-owned-record-two-list-producer.wit`.
 - Create `examples/p3-runtime/g6-2-owned-record-two-list-producer-canonical.wat`.
 - Create `examples/p3-runtime/test_g6_2_two_list_owned_record_producer_abi.sh`.
@@ -145,6 +148,7 @@ git commit -m "Add RED tests for two-list producer"
 - Modify `examples/p3-runtime/rust-host-runner/Cargo.toml` with binary `do-p3-g6-2-two-list-owned-record-producer-abi`.
 
 **Interfaces:**
+
 - The WIT file is exactly the WIT block in the spec and ends with one final newline.
 - Canonical WAT exports the measured layout markers and uses only linear-memory `i32` fields at the canonical boundary.
 - The ABI runner invokes a fresh Wasmtime `Store` per mode and reports both list payloads, ticket seed, list release counts, resource drops, and `table-empty=true`.
@@ -175,11 +179,13 @@ Copy the hash printed by `sha256sum examples/p3-runtime/wit/g6-2-owned-record-tw
 ### Task 3: Add the manifest shape and pinned registry row
 
 **Files:**
+
 - Modify `src/build/p3_async_manifest.zig`.
 - Modify `src/build/p3_async_registry.json`.
 - Modify `src/build/codegen_component_two_list_owned_record_stream_producer_test.zig`.
 
 **Interfaces:**
+
 - Add `TwoListOwnedRecordStreamProducerShape` carrying `element`, `stream_index`, `method`, `stream`, `record_layout`, and `producer`.
 - Add `LoweringShape.record_resource_two_list_owned_record_stream_producer` and return it only for effect `record-resource-two-list-owned-record-stream-producer`.
 - Keep `RecordListLayout` unchanged for the old one-list route; the two list offsets live in the record fields and contract allocation facts.
@@ -219,10 +225,12 @@ git commit -m "Register two-list owned-record producer shape"
 ### Task 4: Extend the immutable producer contract
 
 **Files:**
+
 - Modify `src/build/codegen_component_producer_contract.zig`.
 - Modify `src/build/codegen_component_two_list_owned_record_stream_producer_test.zig`.
 
 **Interfaces:**
+
 - Add `two_list_owned_record_ticket_leaves` with one leaf at `ticket`, handle offset `16`, drop import `[resource-drop]ticket`, bit `0`.
 - Add `two_list_owned_record_allocations` with two `ListAllocation` entries for `first` (`0/4`) and `second` (`8/12`), both `u32`, stride `4`, capacity `3`, release `cabi_realloc`.
 - Add `build_two_list_owned_record_contract(...)` and select it only for `record_resource_two_list_owned_record_stream_producer`.
@@ -256,11 +264,13 @@ git commit -m "Add two-list producer contract"
 ### Task 5: Implement the private analyzer and emitter
 
 **Files:**
+
 - Create `src/build/codegen_component_two_list_owned_record_stream_producer.zig`.
 - Create `src/build/two_list_owned_record_stream_producer_template.wat`.
 - Modify `src/build/codegen_component_two_list_owned_record_stream_producer_test.zig`.
 
 **Interfaces:**
+
 - Export `ProducerError = error{UnsupportedP3TwoListOwnedRecordStreamProducer}`.
 - Export `TwoListOwnedRecordStreamProducerPlan` with `analyze(tokens, registry)`, `emit_component_wat(allocator, plan)`, `emit_component_wat_for_tokens(allocator, tokens)`, `emit_component_wit(allocator, plan)`, and `emit_component_wit_for_tokens(allocator, tokens)`.
 - The emitter returns the template only after `validate_internal_plan` proves the descriptor hash, record layout, two list allocations, ownership leaf, stream operations, and terminal contract.
@@ -301,11 +311,13 @@ git commit -m "Emit private two-list producer route"
 ### Task 6: Wire sema and Component dispatch
 
 **Files:**
+
 - Modify `src/build/codegen_component_async.zig`.
 - Modify `src/build/sema_imports.zig`.
 - Modify `src/main.zig` only if the test import was not already committed in Task 1.
 
 **Interfaces:**
+
 - Add target enum value `record_resource_two_list_owned_record_stream_producer`.
 - Route the new lowering shape to the new emitter for WAT and WIT, classify it as an async invocation/stream effect, and keep all old target order and behavior unchanged.
 - Add a dedicated `two_list_owned_record_stream_producer_signature_matches` branch that accepts only `StreamWriter<TwoListEntry> -> Result<nil,ProducerError>` under `@host_async_func`.
@@ -342,11 +354,13 @@ git commit -m "Admit two-list producer in Component compiler"
 ### Task 7: Add generated Rust/Wasmtime lifecycle evidence
 
 **Files:**
+
 - Create `examples/p3-runtime/rust-host-runner/src/bin/g6_2_two_list_owned_record_producer.rs`.
 - Create `examples/p3-runtime/test_rust_g6_2_two_list_owned_record_producer.sh`.
 - Modify `examples/p3-runtime/rust-host-runner/Cargo.toml` with binary `do-p3-g6-2-two-list-owned-record-producer`.
 
 **Interfaces:**
+
 - The runner exposes mode, received `(first, second, ticket_seed)` tuples, result, resource-created/drops, two list allocation/release counts, stream/future drops, cancellation/pending counts, and `table-empty=true`.
 - Use ten modes: ready, pending, sink-error-before, sink-error-after, cancel-before-transfer, cancel-after-transfer, early-drop-before-transfer, early-drop-after-transfer, repeat, and invalid.
 - Valid modes create one ticket and two list allocations; repeat creates two of each; invalid creates none.
@@ -383,10 +397,12 @@ git commit -m "Verify two-list producer lifecycle"
 ### Task 8: Add Do/Component gates and negative coverage
 
 **Files:**
+
 - Create `examples/p3-runtime/test_do_g6_2_two_list_owned_record_producer.sh`.
 - Create `examples/p3-runtime/test_do_g6_2_two_list_owned_record_producer_negative.sh`.
 
 **Interfaces:**
+
 - The positive Do gate verifies generated WIT byte parity, the measured hash, all layout/transfer/cleanup markers, Component assembly, and no ARC or GC-reference boundary.
 - The negative gate compiles fixtures 783–795 with `--p3-async-component`, requires `UnsupportedP3AsyncComponent`, and verifies that neither `.wat` nor `.wit` is emitted.
 
@@ -420,9 +436,11 @@ git commit -m "Add two-list producer admission gates"
 ### Task 9: Synchronize status documents and run the release gate
 
 **Files:**
+
 - Modify `docs/roadmap_status.md`, `docs/pending_blocked.md`, `docs/start_here.md`, `docs/g5b_async_resource_coverage.md`, and `CHANGELOG.md`.
 
 **Interfaces:**
+
 - State the exact private descriptor, WIT hash, `20/4` record layout, two list allocation paths, ticket offset `16`, lifecycle matrix, and current-toolchain evidence.
 - Keep generic producer, borrowed/variant payload, arbitrary expression, public ownership syntax, and general async/resource lowering listed as pending; do not increment the public capability inventory.
 

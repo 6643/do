@@ -18,11 +18,11 @@
 
 ## Plan Map
 
-| Order | Plan | Independent deliverable |
-| --- | --- | --- |
-| 1 | [Result policy closure](2026-08-05-result-policy-closure.md) | Public/private Result boundary and regression checkpoint |
-| 2 | [G6.2 variant resource stream](2026-08-05-g6-2-variant-resource-stream.md) | Registered private variant stream lowering and runtime matrix |
-| 3 | [D2 real host runtime smoke](2026-08-05-d2-real-host-runtime-smoke.md) | Real local filesystem/stream smoke with explicit socket/HTTP residuals |
+| Order | Plan                                                                       | Independent deliverable                                                |
+| ----- | -------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| 1     | [Result policy closure](2026-08-05-result-policy-closure.md)               | Public/private Result boundary and regression checkpoint               |
+| 2     | [G6.2 variant resource stream](2026-08-05-g6-2-variant-resource-stream.md) | Registered private variant stream lowering and runtime matrix          |
+| 3     | [D2 real host runtime smoke](2026-08-05-d2-real-host-runtime-smoke.md)     | Real local filesystem/stream smoke with explicit socket/HTTP residuals |
 
 ## Dependency and Execution Rules
 

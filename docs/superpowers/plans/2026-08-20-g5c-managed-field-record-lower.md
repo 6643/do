@@ -23,6 +23,7 @@
 ### Task 1: Add the descriptor and shape-level RED test
 
 **Files:**
+
 - Create: `examples/gc-p3-runtime/marshal-record-managed-lower-manifest-source.wit`
 - Create: `docs/wit/gc_marshal_record_managed_lower_imports.wit`
 - Modify: `docs/wit/gc_descriptor_manifest.json`
@@ -30,6 +31,7 @@
 - Test: `src/build/codegen_component_manifest_route_test.zig`
 
 **Interfaces:**
+
 - Consumes: manifest loader and parser-backed `SyncValuePlan`.
 - Produces: descriptor id `demo:marshal-record-managed-lower/api.write@1.0.0/lower` and measured layout `12/4` with child offsets `0` and `4`.
 
@@ -41,10 +43,12 @@
 ### Task 2: Admit the fixed measured lower shape
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_ops.zig`
 - Test: `src/build/codegen_component_marshal_ops.zig`
 
 **Interfaces:**
+
 - Consumes: `MarshalNode` and `MeasuredFacts` from the parser-backed plan.
 - Produces: a record lower `MemoryPlan` whose operations are read, copy/allocate, canonical call, free, with the root managed-text shape admitted only once.
 
@@ -57,12 +61,14 @@
 ### Task 3: Emit flat canonical WAT and module resources
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_module.zig`
 - Modify: `src/build/codegen_component_marshal_wat.zig`
 - Test: `src/build/codegen_component_marshal_wat.zig`
 - Test: `src/build/codegen_component_marshal_module.zig`
 
 **Interfaces:**
+
 - Consumes: the Task 2 managed-text `MemoryPlan`.
 - Produces: `(type $canonical_lower (func (param i32 i32 i32)))`, `$do_record` with `u32`/`do_text` fields, exported memory/realloc, byte copy, canonical call, and post-call free.
 
@@ -75,6 +81,7 @@
 ### Task 4: Add GC probe and ARC reference
 
 **Files:**
+
 - Create: `src/build/gc_marshal_record_managed_lower_probe.zig`
 - Create: `src/gc_marshal_record_managed_lower_probe_main.zig`
 - Create: `examples/gc-p3-runtime/marshal-record-managed-lower-arc.core.wat`
@@ -82,6 +89,7 @@
 - Modify: `src/main.zig`
 
 **Interfaces:**
+
 - Consumes: manifest descriptor and Task 3 emitter.
 - Produces: GC Core WAT that constructs `code=7`, `label="hello"`, and returns packed cleanup counts; ARC Core WAT that passes equivalent `code=7`/`hello` bytes through linear memory.
 
@@ -94,6 +102,7 @@
 ### Task 5: Add host and ARC/GC equivalence runners and gates
 
 **Files:**
+
 - Create: `examples/p3-runtime/rust-host-runner/src/bin/gc_marshal_record_managed_lower.rs`
 - Create: `examples/p3-runtime/rust-host-runner/src/bin/gc_marshal_record_managed_lower_host_equivalence.rs`
 - Modify: `examples/p3-runtime/rust-host-runner/Cargo.toml`
@@ -101,6 +110,7 @@
 - Create: `examples/gc-p3-runtime/test_gc_marshal_record_managed_lower_manifest_equivalence.sh`
 
 **Interfaces:**
+
 - Consumes: GC/ARC Core WAT, assembly WIT, Wasmtime component callbacks.
 - Produces: host evidence for `code=7`, `label=hello`, one call, allocations `1`, frees `1`; equivalence evidence with identical values and cleanup.
 
@@ -113,6 +123,7 @@
 ### Task 6: Register evidence and run release gates
 
 **Files:**
+
 - Modify: `src/build/test/check_gc_g5c_residual_gate.sh`
 - Modify: `src/build/test/check_gc_migration_inventory.sh`
 - Modify: `docs/roadmap_status.md`
@@ -122,6 +133,7 @@
 - Modify: `CHANGELOG.md`
 
 **Interfaces:**
+
 - Consumes: passing C15-B focused host/equivalence gates.
 - Produces: explicit bounded evidence while keeping general text/list record lower and G5c full cutover pending.
 

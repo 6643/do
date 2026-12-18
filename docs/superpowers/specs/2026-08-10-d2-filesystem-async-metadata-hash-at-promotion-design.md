@@ -215,14 +215,14 @@ Wasmtime 47 behavior as whole-Store disposal and marks `table-empty` as
 
 The Rust/Wasmtime runner must cover:
 
-| Mode | Required evidence |
-| --- | --- |
-| `ready` | one call, immediate `Ok`, exact flags and UTF-8 path |
-| `pending` | one wake, one completion, path copied before the delayed poll |
-| `error` | explicit `Err(no-entry)` with no fabricated record |
-| `cancel` | one subtask cancel, one pending future drop, one descriptor drop, no completion |
-| `early-drop` | whole-Store disposal, pending future drop, `table-empty=not-applicable` |
-| `repeat` | two independent calls with exact path/flags and exactly-once cleanup |
+| Mode         | Required evidence                                                               |
+| ------------ | ------------------------------------------------------------------------------- |
+| `ready`      | one call, immediate `Ok`, exact flags and UTF-8 path                            |
+| `pending`    | one wake, one completion, path copied before the delayed poll                   |
+| `error`      | explicit `Err(no-entry)` with no fabricated record                              |
+| `cancel`     | one subtask cancel, one pending future drop, one descriptor drop, no completion |
+| `early-drop` | whole-Store disposal, pending future drop, `table-empty=not-applicable`         |
+| `repeat`     | two independent calls with exact path/flags and exactly-once cleanup            |
 
 Every live-Store terminal row must end with one host future drop, one descriptor
 drop, no duplicate task return, and an empty `ResourceTable`.

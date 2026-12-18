@@ -134,15 +134,15 @@ The Rust/Wasmtime host runner records method calls, byte-stream reads,
 completion polls, cancellation callbacks, every drop category, and final
 `ResourceTable` state. It must prove these cases independently:
 
-| Case | Required result |
-| --- | --- |
-| ready bytes and successful completion | requested bounded reads complete; all handles drop once; table empty |
-| pending byte read | wake and resume correctly; all handles drop once; table empty |
-| completion error | error result is observed; all handles drop once; table empty |
-| cancel before EOF | cancellation reaches live stream/future state; all handles drop once; table empty |
-| cancel after EOF before completion | completion state is cancelled or released correctly; all handles drop once; table empty |
-| early store drop | no use-after-dispose; host disposal counters are coherent; table is not asserted after store destruction |
-| repeated calls | no frame, resource, or result-area cross-call state leaks |
+| Case                                  | Required result                                                                                          |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| ready bytes and successful completion | requested bounded reads complete; all handles drop once; table empty                                     |
+| pending byte read                     | wake and resume correctly; all handles drop once; table empty                                            |
+| completion error                      | error result is observed; all handles drop once; table empty                                             |
+| cancel before EOF                     | cancellation reaches live stream/future state; all handles drop once; table empty                        |
+| cancel after EOF before completion    | completion state is cancelled or released correctly; all handles drop once; table empty                  |
+| early store drop                      | no use-after-dispose; host disposal counters are coherent; table is not asserted after store destruction |
+| repeated calls                        | no frame, resource, or result-area cross-call state leaks                                                |
 
 ## Admission And Test Plan
 

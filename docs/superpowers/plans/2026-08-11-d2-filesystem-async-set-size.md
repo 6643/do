@@ -50,17 +50,17 @@ and validated regular/cancel Core templates.
 - [x] Write the WIT mirrors with the complete `error-code` order, `filesize =
   u64`, only `descriptor.set-size`, and separate regular/cancel probe worlds.
 - [x] Write the ABI script with strict tool/source/mirror hash checks and
-  assertions for one `descriptor.set-size` method, the async callback imports,
-  the unit/error result, and no unrelated filesystem method.
+      assertions for one `descriptor.set-size` method, the async callback imports,
+      the unit/error result, and no unrelated filesystem method.
 - [x] Run the script before Core templates exist. Preserve the expected
-  failure as the red probe boundary.
+      failure as the red probe boundary.
 - [x] Generate and inspect the Core templates with current
-  `wasm-tools component embed --dummy-names legacy --async-callback` and
-  `cm-async,cm-more-async-builtins`; the measured flat signature is
-  `(i32,i64,i32)->i32`.
+      `wasm-tools component embed --dummy-names legacy --async-callback` and
+      `cm-async,cm-more-async-builtins`; the measured flat signature is
+      `(i32,i64,i32)->i32`.
 - [x] Re-run the ABI gate. Parse, embed, assemble, validate, and print both
-  Components; require exactly one `descriptor.set-size` method and the
-  measured result/task-return layout.
+      Components; require exactly one `descriptor.set-size` method and the
+      measured result/task-return layout.
 
 **Verification:**
 
@@ -85,19 +85,19 @@ files are now an independent green boundary; commit them before Task 2.
   matching `.expect` files
 
 - [x] Add the positive fixture first and run the focused test before the
-  registry row. It must be rejected as unsupported by the opt-in planner.
+      registry row. It must be rejected as unsupported by the opt-in planner.
 - [x] Add negative fixtures for unregistered/wrong-version member, wrong
-  receiver, wrong size type, `Result<T,E>` source spelling, borrowed result,
-  second await, branch/loop, extra host binding, and async root. Verify each
-  fails for its intended reason before implementation.
+      receiver, wrong size type, `Result<T,E>` source spelling, borrowed result,
+      second await, branch/loop, extra host binding, and async root. Verify each
+      fails for its intended reason before implementation.
 - [x] Add a distinct `filesystem-set-size` manifest row with the pinned source
-  hash and measured method/task-return fields. Add manifest tests for exact
-  row equality and ABI drift.
+      hash and measured method/task-return fields. Add manifest tests for exact
+      row equality and ABI drift.
 - [x] Add a pure shape validator for locator/member/version, `File` resource,
-  `u64` size, `nil | SetSizeError` result, and fixed control-flow topology.
+      `u64` size, `nil | SetSizeError` result, and fixed control-flow topology.
 - [x] Route only `@host_async_func` through `FilesystemSetSizePlan.analyze`;
-  keep `@host_func`, wrong markers, unknown members, and wrong versions on the
-  existing fail-closed diagnostic path.
+      keep `@host_func`, wrong markers, unknown members, and wrong versions on the
+      existing fail-closed diagnostic path.
 
 **Verification:**
 
@@ -120,18 +120,18 @@ unsupported until Task 3.
 - Modify: positive/negative set-size expectations as diagnostics stabilize
 
 - [x] Add planner unit tests for one host binding, one direct await,
-  synchronous root, exact resource shell, and all negative topology cases.
+      synchronous root, exact resource shell, and all negative topology cases.
 - [x] Mirror the existing bounded descriptor planners and return only names
-  required by the fixed set-size template; do not add generic fallback logic.
+      required by the fixed set-size template; do not add generic fallback logic.
 - [x] Emit the measured indirect/direct host import, copy the `u64` size into
-  the frame, preserve the descriptor until unified termination, join one
-  subtask, decode unit/error result, and clean up exactly once on ready,
-  error, pending, cancel, and Store-disposal paths.
+      the frame, preserve the descriptor until unified termination, join one
+      subtask, decode unit/error result, and clean up exactly once on ready,
+      error, pending, cancel, and Store-disposal paths.
 - [x] Emit generated WIT with
-  `set-size: async func(size: filesize) -> result<_, error-code>` and an
-  owned-descriptor `run` export. Keep cancel-only WIT test code separate.
+      `set-size: async func(size: filesize) -> result<_, error-code>` and an
+      owned-descriptor `run` export. Keep cancel-only WIT test code separate.
 - [x] Keep default emission rejected and require the opt-in flag for the
-  positive fixture.
+      positive fixture.
 
 **Verification:** Run the ABI gate, focused Zig tests, and the positive/negative
 compile fixture harness. The positive WAT must contain exactly one set-size
@@ -155,16 +155,16 @@ the generated WIT hash is
 - Modify: `examples/p3-runtime/rust-host-runner/Cargo.toml`
 
 - [x] Register the measured set-size method with `func_wrap_concurrent`.
-  Copy the `u64` size before returning the future and accept only the
-  configured descriptor handle.
+      Copy the `u64` size before returning the future and accept only the
+      configured descriptor handle.
 - [x] Use a temporary file and assert ready, pending, error, repeat, cancel,
-  and Store-disposal rows. Count host calls, observed sizes, polls, wakes,
-  completions, future drops, pending future drops, and descriptor drops.
+      and Store-disposal rows. Count host calls, observed sizes, polls, wakes,
+      completions, future drops, pending future drops, and descriptor drops.
 - [x] Assert exactly-once cleanup and explicit mutation semantics. A cancel
-  row must never claim rollback of a host call already issued.
+      row must never claim rollback of a host call already issued.
 - [x] Compile the generated positive Do Component, parse/embed/validate it
-  with the pinned tool, run all generated modes, and keep hand-authored cancel
-  coverage separate unless its ABI is independently measured.
+      with the pinned tool, run all generated modes, and keep hand-authored cancel
+      coverage separate unless its ABI is independently measured.
 
 **Verification:**
 
@@ -184,11 +184,11 @@ bash examples/p3-runtime/test_rust_wasi_filesystem_set_size.sh
 - Modify: `CHANGELOG.md` if the project convention requires a release entry
 
 - [x] Record the upstream/tool/mirror hashes, measured ABI, compiler target,
-  runtime counters, and cancellation mutation boundary.
+      runtime counters, and cancellation mutation boundary.
 - [x] Keep general filesystem async, arbitrary producer expressions, borrowed
-  payload/resource lowering, external HTTP, and public ownership syntax
-  explicitly pending.
+      payload/resource lowering, external HTTP, and public ownership syntax
+      explicitly pending.
 - [x] Run focused ABI/compiler/runtime gates, `cd src && zig test main.zig`,
-  the default full harness, the WASM full harness, and ReleaseSmall smoke.
+      the default full harness, the WASM full harness, and ReleaseSmall smoke.
 - [x] Review `git diff --check`, inspect all changed files, commit the complete
-  slice, and push only after the verification outputs are recorded.
+      slice, and push only after the verification outputs are recorded.

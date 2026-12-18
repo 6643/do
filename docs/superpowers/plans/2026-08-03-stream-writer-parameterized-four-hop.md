@@ -11,15 +11,15 @@ the fifth edge and general producer/resource shapes.
 ## Tasks
 
 - [x] Add positive parser/emitter tests for the four-hop chain and preserve
-  rejection of a fifth forwarding edge.
+      rejection of a fifth forwarding edge.
 - [x] Raise the named forwarding ceiling from three to four and reuse the
-  existing final countdown metadata and frame layout.
+      existing final countdown metadata and frame layout.
 - [x] Add the private Do fixture, WIT sidecar, Component lowering script, and
-  Rust/Wasmtime pending/ready/error script.
+      Rust/Wasmtime pending/ready/error script.
 - [x] Register the four-hop producer shape in the Rust runner and verify
-  `count=0/1/3`, `value=90` in all three runtime modes.
+      `count=0/1/3`, `value=90` in all three runtime modes.
 - [x] Run the full default/WASM regression, ReleaseSmall smoke, formatting,
-  shell syntax, and `git diff --check` checks.
+      shell syntax, and `git diff --check` checks.
 - [x] Synchronize roadmap, blocker, async design, README, and changelog.
 
 ## Boundary

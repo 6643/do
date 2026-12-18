@@ -26,12 +26,12 @@
 
 The following alternatives remain explicitly deferred:
 
-| Candidate | Decision | Reason |
-| --- | --- | --- |
-| `descriptor.get-flags` | Defer | Scalar-looking, but WIT `flags` representation and width need a separate canonical ABI measurement; it adds no receiver/cleanup coverage beyond the current method. |
-| `descriptor.stat` | Defer | `descriptor-stat` contains multiple scalar fields and three `option<datetime>` fields; this is a new record/option payload design, not a small follow-up. |
-| `read-via-stream` / `write-via-stream` | Defer | Requires stream handles, producer/consumer lease rules, list/record cleanup, and a larger cancellation state machine. |
-| G6.2 producer/resource residual | Separate track | It has independent ownership and producer topology gates; mixing it into D2 would make the phase non-atomic. |
+| Candidate                              | Decision       | Reason                                                                                                                                                              |
+| -------------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `descriptor.get-flags`                 | Defer          | Scalar-looking, but WIT `flags` representation and width need a separate canonical ABI measurement; it adds no receiver/cleanup coverage beyond the current method. |
+| `descriptor.stat`                      | Defer          | `descriptor-stat` contains multiple scalar fields and three `option<datetime>` fields; this is a new record/option payload design, not a small follow-up.           |
+| `read-via-stream` / `write-via-stream` | Defer          | Requires stream handles, producer/consumer lease rules, list/record cleanup, and a larger cancellation state machine.                                               |
+| G6.2 producer/resource residual        | Separate track | It has independent ownership and producer topology gates; mixing it into D2 would make the phase non-atomic.                                                        |
 
 ## File Map
 
@@ -185,8 +185,8 @@ bash examples/p3-runtime/test_d2_wasi_filesystem_sync_abi.sh
 The script must pin both tool versions and binary hashes, distinguish upstream WIT hash from mirror hash, parse/embed/new/validate the hand-authored Component, print its WIT, and fail on method/package/import/result/drop drift. No compiler registry or positive Do fixture is allowed before this command is green.
 
 - [x] **Step 4: Stop on a pinned ABI no-go.** No no-go condition was
-  triggered: current `wasm-tools 1.255.0` and legacy `1.254.0` both assembled
-  and validated the measured sync ABI.
+      triggered: current `wasm-tools 1.255.0` and legacy `1.254.0` both assembled
+      and validated the measured sync ABI.
 
 If `component embed`, `component new`, or validation rejects the sync result, append the complete command, diagnostic, tool hashes, and recovery condition to `docs/pending_blocked.md`; leave all compiler files and registry entries unchanged.
 

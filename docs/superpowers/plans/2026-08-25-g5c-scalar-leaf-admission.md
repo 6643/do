@@ -24,6 +24,7 @@
 ### Task 1: Freeze the baseline and route contract
 
 **Files:**
+
 - Read: `src/build/codegen_pipeline.zig`
 - Read: `src/build/test/check_gc_default_build_gate.sh`
 - Read: `src/build/test/check_gc_g5c_residual_gate.sh`
@@ -32,6 +33,7 @@
 - Read: `docs/start_here.md`
 
 **Interfaces:**
+
 - Consumes: current `try_emit_default_gc_sync` and `gc_sync_scalar_leaf_*` helpers.
 - Produces: a captured baseline showing the focused Zig tests pass, the default GC fixture gate passes, and the migration inventory still reports `complete_rows=15 pending_rows=15` with its documented non-zero status.
 
@@ -66,11 +68,13 @@ Expected: the command exits non-zero by design and prints `summary complete_rows
 ### Task 2: Add the positive scalar-leaf fixture and default build assertion
 
 **Files:**
+
 - Create: `examples/gc-p3-runtime/scalar-leaf.do`
 - Modify: `src/build/test/check_gc_default_build_gate.sh`
 - Test: `examples/gc-p3-runtime/test_do_gc_scalar_leaf.sh`
 
 **Interfaces:**
+
 - Consumes: the default `do build` CLI and the existing GC WAT marker convention.
 - Produces: a real fixture that exercises identity and scalar arithmetic through the default GC route, plus a structural gate that parses the generated WAT and rejects ARC markers.
 
@@ -125,9 +129,11 @@ Expected: WAT contains the GC marker and both scalar functions, contains no `__a
 ### Task 3: Lock fail-closed negative routing
 
 **Files:**
+
 - Modify: `src/build/codegen_pipeline.zig`
 
 **Interfaces:**
+
 - Consumes: `gc_sync_scalar_leaf_header`, `gc_sync_scalar_leaf_body`, and `try_emit_default_gc_sync`.
 - Produces: explicit negative coverage proving the scalar-leaf route does not claim recursive, loop, defer, or host/WIT programs.
 
@@ -204,11 +210,13 @@ Expected: all existing tests plus the new positive/negative cases pass, with no 
 ### Task 4: Synchronize current-state documentation
 
 **Files:**
+
 - Modify: `docs/start_here.md`
 - Modify: `docs/roadmap_status.md`
 - Modify: `examples/gc-p3-runtime/README.md`
 
 **Interfaces:**
+
 - Consumes: the positive gate output, negative routing tests, and the unchanged migration inventory.
 - Produces: a single current description of the scalar-leaf route, its exact boundary, and its verification commands.
 
@@ -237,6 +245,7 @@ Expected: all three documents use the same boundary and no stale claim says G5c 
 ### Task 5: Execute the phase gates and select the next slice
 
 **Files:**
+
 - Read/verify: `src/build/test/run_tests.sh`
 - Read/verify: `src/build/test/run_release_smoke.sh`
 - Read/verify: `src/build/test/check_gc_g5c_residual_gate.sh`
@@ -244,6 +253,7 @@ Expected: all three documents use the same boundary and no stale claim says G5c 
 - Read/verify: `src/build/test/check_gc_migration_inventory.sh`
 
 **Interfaces:**
+
 - Consumes: Tasks 2–4 outputs.
 - Produces: a verified phase result and an evidence-based candidate for the next bounded G5c slice.
 

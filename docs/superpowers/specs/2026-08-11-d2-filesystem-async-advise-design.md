@@ -55,14 +55,14 @@ the local Do branch name and the quoted right side is the exact WIT arm name.
 The declaration order is the WIT discriminant order. The compiler must not
 infer kebab-case names or accept hand-written numeric discriminants.
 
-| Observed discriminant | WIT arm |
-| ---: | --- |
-| `0` | `normal` |
-| `1` | `sequential` |
-| `2` | `random` |
-| `3` | `will-need` |
-| `4` | `dont-need` |
-| `5` | `no-reuse` |
+| Observed discriminant | WIT arm      |
+| --------------------: | ------------ |
+|                   `0` | `normal`     |
+|                   `1` | `sequential` |
+|                   `2` | `random`     |
+|                   `3` | `will-need`  |
+|                   `4` | `dont-need`  |
+|                   `5` | `no-reuse`   |
 
 The numeric column records the pinned ABI observation only; source code uses
 the named `Advice` branches rather than numeric literals.
@@ -99,12 +99,11 @@ The source of truth is:
   `0e2dc022d1985ce0de7ac8a412348c835995f390597e1bd40e98b4f1c22dc9a1`
 - The probe environment observed Rust `1.100.0` and Zig `0.17.1`; the Rust host
   runner's `Cargo.lock` pins Wasmtime `50.0.0`. These are local execution facts,
-  not repository-wide toolchain-lock pins.
+  not repository-wide toolchain pins.
 
-The probe resolved `wasm-tools` from `PATH`. The repository toolchain lock has
-empty version and hash fields, so the probe script pins this binary locally
-before invoking `bin/do-toolchain`. This records probe provenance and does not
-change the repository-wide toolchain pin.
+The probe resolved `wasm-tools` from `PATH`. The probe script verified this
+binary's version and hash locally before invoking `bin/do-toolchain`. This
+records probe provenance and does not impose a repository-wide toolchain pin.
 
 The probe mirrors contain only `filesize`, the complete `advice` and
 `error-code` definitions, the descriptor resource, and the regular/cancel
@@ -186,16 +185,16 @@ Store. This proves cleanup and does not claim rollback of an advisory call.
 
 ## Verification Matrix
 
-| Row | Required observation |
-| --- | --- |
-| `ready-normal` | `Advice.Normal`, exact offset/length, one host call, unit completion, exactly-once cleanup |
-| `ready-all-advice` | all six named `Advice` branches reach the matching WIT arms without remapping |
-| `pending` | both `u64` values and the enum survive one delayed wake; one completion |
-| `error` | explicit `Err(io)` or `Err(invalid)` with no fabricated success |
-| `invalid-advice` | value `6` is rejected at the Component/host boundary and never treated as a valid arm |
-| `cancel` | one pending-future drop and descriptor cleanup, no completion or rollback claim |
-| `early-drop` | Store disposal drops the pending future; table state follows the established Wasmtime boundary |
-| `repeat` | two calls with different ranges/advice values have independent frames and exactly-once cleanup |
+| Row                | Required observation                                                                           |
+| ------------------ | ---------------------------------------------------------------------------------------------- |
+| `ready-normal`     | `Advice.Normal`, exact offset/length, one host call, unit completion, exactly-once cleanup     |
+| `ready-all-advice` | all six named `Advice` branches reach the matching WIT arms without remapping                  |
+| `pending`          | both `u64` values and the enum survive one delayed wake; one completion                        |
+| `error`            | explicit `Err(io)` or `Err(invalid)` with no fabricated success                                |
+| `invalid-advice`   | value `6` is rejected at the Component/host boundary and never treated as a valid arm          |
+| `cancel`           | one pending-future drop and descriptor cleanup, no completion or rollback claim                |
+| `early-drop`       | Store disposal drops the pending future; table state follows the established Wasmtime boundary |
+| `repeat`           | two calls with different ranges/advice values have independent frames and exactly-once cleanup |
 
 The generated regular Component covers ready, pending, error, all valid advice
 arms, and repeat. A hand-authored cancel Component remains separate until its

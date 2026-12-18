@@ -3,12 +3,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 TOOLCHAIN_BIN="$ROOT_DIR/bin/do-toolchain"
-LOCK_FILE="$ROOT_DIR/toolchain/toolchain.lock.json"
 
-if [[ ! -f "$LOCK_FILE" ]]; then
-    printf '[FAIL] missing toolchain lock: %s\n' "$LOCK_FILE" >&2
-    exit 1
-fi
 if [[ ! -x "$TOOLCHAIN_BIN" ]]; then
     printf '[FAIL] missing do-toolchain executable: %s\n' "$TOOLCHAIN_BIN" >&2
     exit 1
@@ -16,13 +11,13 @@ fi
 
 probe_output="$(
     cd "$ROOT_DIR"
-    DO_TOOLCHAIN_LOCK="$LOCK_FILE" "$TOOLCHAIN_BIN" probe
+    "$TOOLCHAIN_BIN" probe
 )" || {
     printf '[FAIL] do-toolchain probe failed\n' >&2
     exit 1
 }
 
-for marker in '"schema":1' '"wasm_tools":' '"wasmtime":' '"rust_wasmtime":'; do
+for marker in '"schema":1' '"resolution":"environment-or-PATH"' '"wasm_tools":' '"wasmtime":'; do
     if [[ "$probe_output" != *"$marker"* ]]; then
         printf '[FAIL] toolchain probe missing marker: %s\n' "$marker" >&2
         exit 1
@@ -55,6 +50,20 @@ run_rg_no_match() {
     printf '[FAIL] raw command scan failed (rg exit %d)\n' "$status" >&2
     return "$status"
 }
+
+if ! stale_config_refs="$(run_rg_no_match -n \
+    -e 'DO_TOOLCHAIN_LOCK' \
+    -e 'toolchain\.lock\.json' \
+    --glob '!check_toolchain_adapter.sh' \
+    --glob '!check_toolchain_adapter_test.sh' \
+    --hidden \
+    "$ROOT_DIR/src" "$ROOT_DIR/examples" "$ROOT_DIR/docs" "$ROOT_DIR/README.md" "$ROOT_DIR/AGENTS.md" "$ROOT_DIR/CHANGELOG.md")"; then
+    exit 1
+fi
+if [[ -n "$stale_config_refs" ]]; then
+    printf '[FAIL] repository contains removed toolchain configuration references:\n%s\n' "$stale_config_refs" >&2
+    exit 1
+fi
 
 wasm_tools_command='(?:[^[:space:];|()=]*wasm-tools|\$(?:\{)?(?:WASM_TOOLS_BIN|WASM_TOOLS|wasm_tools_bin|wasm_tools)(?:\})?)'
 

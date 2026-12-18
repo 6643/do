@@ -43,12 +43,12 @@ the measured Component metadata and keeps result storage and cleanup explicit.
 
 The Rust/Wasmtime runner exercises four modes:
 
-| Mode | Host completion | Result | Required cleanup |
-| --- | --- | --- | --- |
-| `ready` | immediate | `Ok(read|write)` | one future drop, one descriptor drop, empty table |
-| `pending` | one external wake | `Ok(read|write)` | one future drop, one descriptor drop, empty table |
-| `error` | immediate | `Err(no-entry)` | one future drop, one descriptor drop, empty table |
-| `cancel` | never ready, then subtask cancel | no result | one pending future drop, one descriptor drop, empty table |
+| Mode      | Host completion                  | Result          | Required cleanup                                          |
+| --------- | -------------------------------- | --------------- | --------------------------------------------------------- |
+| `ready`   | immediate                        | `Ok(read        | write)`                                                   | one future drop, one descriptor drop, empty table |
+| `pending` | one external wake                | `Ok(read        | write)`                                                   | one future drop, one descriptor drop, empty table |
+| `error`   | immediate                        | `Err(no-entry)` | one future drop, one descriptor drop, empty table         |
+| `cancel`  | never ready, then subtask cancel | no result       | one pending future drop, one descriptor drop, empty table |
 
 Cancellation only releases live Component resources. It never rolls back an
 external filesystem effect; this method is observational and issues no mutation.

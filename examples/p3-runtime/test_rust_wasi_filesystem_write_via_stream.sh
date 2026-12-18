@@ -5,7 +5,6 @@ repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 runner_dir="$repo_root/examples/p3-runtime/rust-host-runner"
 toolchain_bin="${DO_TOOLCHAIN_BIN:-$repo_root/bin/do-toolchain}"
 do_bin="${DO_BIN:-$repo_root/bin/do}"
-export DO_TOOLCHAIN_LOCK="${DO_TOOLCHAIN_LOCK:-$repo_root/toolchain/toolchain.lock.json}"
 
 fixture="$repo_root/src/build/test/compile_ok/821_wasi_filesystem_write_via_stream_component.do"
 tmp_dir=$(mktemp -d "${TMPDIR:-/tmp}/do-d2-filesystem-write-via-stream-runtime.XXXXXX")

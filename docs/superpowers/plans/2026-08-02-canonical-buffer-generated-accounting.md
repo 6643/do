@@ -19,39 +19,42 @@
 ### Task 1: Lock The Generated WAT Contract
 
 **Files:**
+
 - Modify: `src/build/codegen_component_wasi_http.zig`
 - Test: `src/build/codegen_component_wasi_http.zig`
 
 - [x] Add a focused failing assertion for generated HTTP WAT requiring:
-  `i64.const 64` followed by `$async-byte-budget-reserve` in
-  `$result-buffer-for-handle`, a release before its grow-failure trap, and a
-  `$canonical-buffer-release` call after `$task-return` and before `$frame-free`.
+      `i64.const 64` followed by `$async-byte-budget-reserve` in
+      `$result-buffer-for-handle`, a release before its grow-failure trap, and a
+      `$canonical-buffer-release` call after `$task-return` and before `$frame-free`.
 - [x] Run `cd src && zig test build/codegen_component_wasi_http.zig` and confirm
-  the assertion fails because only metadata is emitted today.
+      the assertion fails because only metadata is emitted today.
 
 ### Task 2: Add Canonical Reservation And Release
 
 **Files:**
+
 - Modify: `src/build/codegen_component_wasi_http.zig`
 
 - [x] Reserve the fixed `http_result_buffer_slot_bytes` in the shared result
-  buffer helper before testing/growing memory.
+      buffer helper before testing/growing memory.
 - [x] Release the reservation before `unreachable` when `memory.grow` returns
-  `-1`.
+      `-1`.
 - [x] Add one `$canonical-buffer-release` helper and invoke it on the shared
-  HTTP terminal path after each `task-return` branch and before `$frame-free`.
+      HTTP terminal path after each `task-return` branch and before `$frame-free`.
 
 ### Task 3: Verify The Narrow Runtime Boundary
 
 **Files:**
+
 - Modify: `docs/host_abi_blockers.md`
 - Modify: `examples/gc-p3-runtime/README.md`
 
 - [x] Run the HTTP focused Zig test and all HTTP lowering/runtime scripts that
-  use the shared service template.
+      use the shared service template.
 - [x] Update the boundary text to say generated HTTP result slots now use the
-  checked counter, while the counter is still unconfigured and non-HTTP
-  canonical allocations remain outside the gate.
+      checked counter, while the counter is still unconfigured and non-HTTP
+      canonical allocations remain outside the gate.
 
 ### Task 4: Regression Closure
 

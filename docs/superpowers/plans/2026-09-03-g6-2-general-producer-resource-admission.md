@@ -44,27 +44,27 @@ probes, Rust/Wasmtime host runners, and the Zig regression harness.
 
 ## File Map
 
-| Path | Responsibility |
-| --- | --- |
-| `src/build/codegen_component_producer_contract.zig` | Immutable normalized producer, payload, ownership, and terminal plan types plus validation helpers. |
-| `src/build/codegen_component_producer_contract_test.zig` | Unit tests for layout/path/bit/terminal invariants and fail-closed errors. |
-| `src/build/p3_async_manifest.zig` | Expose only the measured facts needed to construct the normalized contract; keep descriptor-specific validators. |
-| `src/build/codegen_component_async_plan.zig` | Convert already accepted source facts to a normalized contract; keep expression and hop limits explicit. |
-| `src/build/sema_stream_lease.zig` | Enforce transfer/finalize/join rules when a producer contract is applied; no public type syntax. |
-| `src/build/codegen_component_owned_record_stream_producer.zig` | Adapter for the existing single-owned-field record route. |
-| `src/build/codegen_component_owned_record_pair_stream_producer.zig` | Adapter for the existing fixed pair route. |
-| `src/build/codegen_component_owned_record_triple_stream_producer.zig` | Adapter for the existing fixed triple route. |
-| `src/build/codegen_component_owned_record_nested_stream_producer.zig` | Adapter for the existing nested route. |
-| `src/build/codegen_component_parameterized_owned_record_pair_stream_producer.zig` | Adapter for typed parameterized pair route. |
-| `src/build/codegen_component_list_resource_producer.zig` | Adapter for the private list/resource route. |
-| `src/build/codegen_component_dynamic_list_resource_producer.zig` | Adapter for bounded dynamic-count route. |
-| `src/build/codegen_component_batched_list_resource_producer.zig` | Adapter for fixed two-batch route. |
-| `src/build/codegen_component_scalar_list_stream_producer.zig` | Adapter for bounded scalar-list route. |
-| `src/build/test/compile_err/748_g6_2_general_producer_*.do` | One-fact-at-a-time negative source mutations. |
-| `examples/p3-runtime/test_g6_2_general_producer_contract.sh` | Consolidated current-only contract, parity, lifecycle, and regression gate. |
-| `examples/p3-runtime/test_g6_2_general_producer_contract_negative.sh` | Consolidated fail-closed boundary gate. |
-| `.superpowers/sdd/2026-09-03-g6-2-general-producer-resource/` | Command output and review evidence; never used as compiler input. |
-| `docs/roadmap_status.md`, `docs/pending_blocked.md`, `docs/start_here.md`, `docs/master_plan.md`, `examples/p3-runtime/README.md`, `CHANGELOG.md` | Updated only after all gates are green. |
+| Path                                                                                                                                              | Responsibility                                                                                                   |
+| ------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `src/build/codegen_component_producer_contract.zig`                                                                                               | Immutable normalized producer, payload, ownership, and terminal plan types plus validation helpers.              |
+| `src/build/codegen_component_producer_contract_test.zig`                                                                                          | Unit tests for layout/path/bit/terminal invariants and fail-closed errors.                                       |
+| `src/build/p3_async_manifest.zig`                                                                                                                 | Expose only the measured facts needed to construct the normalized contract; keep descriptor-specific validators. |
+| `src/build/codegen_component_async_plan.zig`                                                                                                      | Convert already accepted source facts to a normalized contract; keep expression and hop limits explicit.         |
+| `src/build/sema_stream_lease.zig`                                                                                                                 | Enforce transfer/finalize/join rules when a producer contract is applied; no public type syntax.                 |
+| `src/build/codegen_component_owned_record_stream_producer.zig`                                                                                    | Adapter for the existing single-owned-field record route.                                                        |
+| `src/build/codegen_component_owned_record_pair_stream_producer.zig`                                                                               | Adapter for the existing fixed pair route.                                                                       |
+| `src/build/codegen_component_owned_record_triple_stream_producer.zig`                                                                             | Adapter for the existing fixed triple route.                                                                     |
+| `src/build/codegen_component_owned_record_nested_stream_producer.zig`                                                                             | Adapter for the existing nested route.                                                                           |
+| `src/build/codegen_component_parameterized_owned_record_pair_stream_producer.zig`                                                                 | Adapter for typed parameterized pair route.                                                                      |
+| `src/build/codegen_component_list_resource_producer.zig`                                                                                          | Adapter for the private list/resource route.                                                                     |
+| `src/build/codegen_component_dynamic_list_resource_producer.zig`                                                                                  | Adapter for bounded dynamic-count route.                                                                         |
+| `src/build/codegen_component_batched_list_resource_producer.zig`                                                                                  | Adapter for fixed two-batch route.                                                                               |
+| `src/build/codegen_component_scalar_list_stream_producer.zig`                                                                                     | Adapter for bounded scalar-list route.                                                                           |
+| `src/build/test/compile_err/748_g6_2_general_producer_*.do`                                                                                       | One-fact-at-a-time negative source mutations.                                                                    |
+| `examples/p3-runtime/test_g6_2_general_producer_contract.sh`                                                                                      | Consolidated current-only contract, parity, lifecycle, and regression gate.                                      |
+| `examples/p3-runtime/test_g6_2_general_producer_contract_negative.sh`                                                                             | Consolidated fail-closed boundary gate.                                                                          |
+| `.superpowers/sdd/2026-09-03-g6-2-general-producer-resource/`                                                                                     | Command output and review evidence; never used as compiler input.                                                |
+| `docs/roadmap_status.md`, `docs/pending_blocked.md`, `docs/start_here.md`, `docs/master_plan.md`, `examples/p3-runtime/README.md`, `CHANGELOG.md` | Updated only after all gates are green.                                                                          |
 
 ## Execution Order
 
@@ -86,11 +86,13 @@ flowchart TD
 ### Task 1: Capture the baseline before touching shared code
 
 **Files:**
+
 - Create: `.superpowers/sdd/2026-09-03-g6-2-general-producer-resource/task-1-baseline.txt`
 - Test: existing G6.2 route gates listed below
 
 **Interfaces:**
-- Consumes: current `toolchain/toolchain.lock.json`, private descriptor registry, and
+
+- Consumes: the active toolchain adapter, private descriptor registry, and
   existing canonical/generated fixtures.
 - Produces: a dated, machine-readable baseline that later parity checks compare against.
 
@@ -148,11 +150,13 @@ flowchart TD
 ### Task 2: Define and test the immutable normalized contract
 
 **Files:**
+
 - Create: `src/build/codegen_component_producer_contract.zig`
 - Create: `src/build/codegen_component_producer_contract_test.zig`
 - Test: the new contract test module
 
 **Interfaces:**
+
 - Consumes: `p3_async_manifest.ProducerCanonical`, `RecordLayout`, `RecordNestedField`,
   `StreamCanonical`, and existing `AsyncFramePlan` facts.
 - Produces: `ProducerContract`, `PayloadLayout`, `OwnershipTransferPlan`, `OwnershipLeaf`,
@@ -286,12 +290,14 @@ flowchart TD
 ### Task 3: Normalize manifest facts without widening admission
 
 **Files:**
+
 - Modify: `src/build/p3_async_manifest.zig`
 - Modify: `src/build/codegen_component_producer_contract.zig`
 - Test: `src/build/p3_async_manifest.zig`
 - Test: `src/build/codegen_component_producer_contract_test.zig`
 
 **Interfaces:**
+
 - Consumes: existing descriptor-specific `LoweringShape` variants and their measured layout
   fields.
 - Produces: `producer_contract_from_shape()` for only the already admitted private variants;
@@ -341,6 +347,7 @@ flowchart TD
 ### Task 4: Make source and lease analysis consume the contract
 
 **Files:**
+
 - Modify: `src/build/codegen_component_async_plan.zig`
 - Modify: `src/build/sema_stream_lease.zig`
 - Test: `src/build/codegen_component_async_plan.zig`
@@ -355,6 +362,7 @@ flowchart TD
 - Create: `src/build/test/compile_err/751_g6_2_general_producer_hop_overflow.expect`
 
 **Interfaces:**
+
 - Consumes: `ProducerContract` and existing token scanner facts.
 - Produces: `analyze_producer_contract()` and lease transitions that reject invalid transfer,
   branch joins, defer transfer, shared writer use, and cross-poll borrowed values before WAT.
@@ -399,11 +407,13 @@ flowchart TD
 ### Task 5: Adapt existing emitters without changing their bytes
 
 **Files:**
+
 - Modify: the nine producer emitter modules listed in the file map
 - Test: the corresponding emitter unit-test modules
 - Do not modify: existing canonical WAT templates or descriptor hashes
 
 **Interfaces:**
+
 - Consumes: `ProducerContract` plus the route-specific payload/template adapter.
 - Produces: byte-identical WAT/WIT for every currently admitted private descriptor.
 
@@ -450,11 +460,13 @@ flowchart TD
 ### Task 6: Run consolidated Component and Rust/Wasmtime lifecycle gates
 
 **Files:**
+
 - Create: `examples/p3-runtime/test_g6_2_general_producer_contract.sh`
 - Use: all existing canonical WIT/WAT, Do, and Rust producer fixtures
 - Use: `examples/p3-runtime/rust-host-runner/zig-cc.sh` for Rust linking
 
 **Interfaces:**
+
 - Consumes: the normalized contract emitted by each existing route.
 - Produces: one current-only summary covering canonical/generated parity and exactly-once
   lifecycle behavior; it must not create a new descriptor or a new public syntax.
@@ -494,12 +506,14 @@ flowchart TD
 ### Task 7: Release-candidate verification and status handoff
 
 **Files:**
+
 - Modify only after all previous tasks are green: `docs/roadmap_status.md`,
   `docs/pending_blocked.md`, `docs/start_here.md`, `docs/master_plan.md`,
   `examples/p3-runtime/README.md`, `CHANGELOG.md`
 - Test: repository standard gates
 
 **Interfaces:**
+
 - Consumes: Task 1 baseline, Task 6 lifecycle summary, and current-only toolchain probe.
 - Produces: documentation that records internal consolidation only; generic producer,
   arbitrary expression, borrowed/list/variant async payloads, public ownership, and full GC

@@ -34,6 +34,7 @@
 ### Task 1: Parser and scalar conditional-defer lowering
 
 **Files:**
+
 - Modify: `docs/grammar.peg`
 - Modify: `src/build/parser.zig`
 - Modify: `src/build/codegen_body.zig`
@@ -43,6 +44,7 @@
 - Test: `src/build/test/compile_ok/789_conditional_defer_capture_lower.expect`
 
 **Interfaces:**
+
 - Consumes: existing `ConditionExpr`, `ValueExpr`, `DeferContext`, and `DeferItem` representations.
 - Produces: recognized `defer(<condition>) <call>` and `defer(<condition>) { ... }` forms with guarded cleanup lowering using a generated bool local.
 
@@ -56,11 +58,13 @@
 ### Task 2: Loop activation and continue/break handling
 
 **Files:**
+
 - Modify: `src/build/codegen_emit_control.zig`
 - Test: `src/build/test/compile_ok/790_conditional_defer_loop_control_lower.do`
 - Test: `src/build/test/compile_ok/790_conditional_defer_loop_control_lower.expect`
 
 **Interfaces:**
+
 - Consumes: per-site hidden bool metadata and Task 1's conditional cleanup representation.
 - Produces: correct guarded cleanup for each loop-body activation and its exit branches.
 
@@ -71,11 +75,13 @@
 ### Task 3: Nested scopes, return, and LIFO behavior
 
 **Files:**
+
 - Modify: `src/build/codegen_emit_control.zig`
 - Test: `src/build/test/compile_ok/791_conditional_defer_nested_lifo_lower.do`
 - Test: `src/build/test/compile_ok/791_conditional_defer_nested_lifo_lower.expect`
 
 **Interfaces:**
+
 - Consumes: conditional defer site metadata from Tasks 1-2.
 - Produces: cleanup emission that obeys lexical ownership, LIFO order, and early returns.
 
@@ -87,6 +93,7 @@
 ### Task 4: Semantic validation and diagnostics
 
 **Files:**
+
 - Modify: relevant `src/build/sema_*.zig` module selected by existing condition/defer validation ownership
 - Test: `src/build/test/err/335_conditional_defer_non_bool.do`
 - Test: `src/build/test/err/335_conditional_defer_non_bool.expect`
@@ -94,6 +101,7 @@
 - Test: `src/build/test/err/336_conditional_defer_non_nil_cleanup.expect`
 
 **Interfaces:**
+
 - Consumes: parser's conditional-defer condition and cleanup-call records.
 - Produces: rejection of conditions not typed as bool and cleanup calls whose result is not nil, using established diagnostics.
 
@@ -104,12 +112,14 @@
 ### Task 5: Contract documentation and full regression
 
 **Files:**
+
 - Modify: `docs/grammar.peg`
 - Modify: `docs/spec_rules.md`
 - Modify: `docs/syntax/control.md`
 - Modify: `src/build/test/README.md` if fixture conventions require an index update.
 
 **Interfaces:**
+
 - Consumes: implemented parser, semantic, and lowering behavior.
 - Produces: synchronized grammar and user-facing semantics.
 

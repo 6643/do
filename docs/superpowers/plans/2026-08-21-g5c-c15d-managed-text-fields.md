@@ -28,12 +28,14 @@
 ### Task 1: Pin the new WIT descriptor and toolchain ABI
 
 **Files:**
+
 - Create: `examples/gc-p3-runtime/marshal-record-managed-lower-multi-manifest-source.wit`
 - Create: `docs/wit/gc_marshal_record_managed_lower_multi_imports.wit`
 - Modify: `docs/wit/gc_descriptor_manifest.json`
 - Test: `src/build/codegen_component_manifest_route_test.zig`
 
 **Interfaces:**
+
 - The source declares package `demo:marshal-record-managed-lower-multi@1.0.0`, interface `api`, record `writing`, and `write(value: writing)`.
 - The world fragment declares `world probe { import api; export run: func() -> u32; }`.
 - The descriptor records the exact package/world/interface/member/direction, `params: ["writing"]`, `result: "_"`, source SHA-256, and derived canonical import module/name.
@@ -47,11 +49,13 @@
 ### Task 2: Generalize the memory plan for ordered managed text fields
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_ops.zig`
 - Modify: `src/build/codegen_component_marshal_module.zig`
 - Test: `src/build/codegen_component_marshal_ops.zig`
 
 **Interfaces:**
+
 - Replace the boolean-only `MemoryPlan.record_managed_text_lower` special case with `ManagedTextField { field_index: u32, pointer_offset: u32, length_offset: u32 }`, stored in `MemoryPlan.managed_text_fields: [2]ManagedTextField` with `managed_text_field_count: u8`.
 - Keep `record_field_count`, `record_indirect`, and existing scalar/list/lift behavior unchanged.
 - The C15-D plan exposes two managed text fields at indices `1` and `2`; nested records, list fields, indirect layouts, and unsupported text positions remain rejected.
@@ -66,10 +70,12 @@
 ### Task 3: Emit multiple allocation/copy/free sequences
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_wat.zig`
 - Test: `src/build/codegen_component_marshal_wat.zig`
 
 **Interfaces:**
+
 - The managed-text lower emitter consumes the ordered metadata from Task 2 and emits distinct locals for each field's GC length, index, and linear pointer.
 - It emits canonical arguments as `code`, then each text field's pointer and length in source order.
 - It frees spans only after `call $canonical_call`, in reverse declaration order; no cleanup is emitted before the host call.
@@ -82,6 +88,7 @@
 ### Task 4: Build the standalone C15-D GC probe and toolchain gate
 
 **Files:**
+
 - Create: `src/build/gc_marshal_record_managed_lower_multi_probe.zig`
 - Create: `src/gc_marshal_record_managed_lower_multi_probe_main.zig`
 - Create: `examples/gc-p3-runtime/marshal-record-managed-lower-multi-assembly.wit`
@@ -89,6 +96,7 @@
 - Create: `examples/gc-p3-runtime/test_gc_marshal_record_managed_lower_multi_manifest_host.sh`
 
 **Interfaces:**
+
 - The probe constructs `{code: 7, label: "hello", note: "world"}`, exports `run`, and returns a single `i32` cleanup code whose documented convention is `allocation_count * 16 + free_count`; the expected value for C15-D is `34`.
 - The shell gate uses `wasm-tools 1.255.0` and checks Core parse, component embed/new/validate, component WIT, canonical signature, absence of GC references at the import, and call-before-free ordering.
 - A mutated source repository fails with `SourceHashMismatch` before WAT output.
@@ -101,12 +109,14 @@
 ### Task 5: Add Rust/Wasmtime host and ARC/GC equivalence gates
 
 **Files:**
+
 - Create: `examples/p3-runtime/rust-host-runner/src/bin/gc_marshal_record_managed_lower_multi.rs`
 - Create: `examples/p3-runtime/rust-host-runner/src/bin/gc_marshal_record_managed_lower_multi_equivalence.rs`
 - Modify: `examples/p3-runtime/rust-host-runner/Cargo.toml`
 - Create: `examples/gc-p3-runtime/test_gc_marshal_record_managed_lower_multi_manifest_equivalence.sh`
 
 **Interfaces:**
+
 - The host callback validates one `writing` record with `code=7`, `label="hello"`, and `note="world"`.
 - The host runner rejects wrong field count/types/values, counts exactly one callback, and requires cleanup code `34`, which decodes to two allocations and two frees.
 - The equivalence runner executes GC and ARC Components and requires `allocations=2/2`, `frees=2/2`, and `write-calls=1/1`.
@@ -118,12 +128,14 @@
 ### Task 6: Admit the descriptor through explicit compiler wiring
 
 **Files:**
+
 - Modify: `src/build/codegen_gc_wit_marshal.zig`
 - Modify: `src/build/codegen_component_manifest_route_test.zig`
 - Create: `examples/gc-p3-runtime/test_gc_marshal_record_managed_lower_multi_compiler_host.sh`
 - Create: `examples/gc-p3-runtime/test_gc_marshal_record_managed_lower_multi_compiler_equivalence.sh`
 
 **Interfaces:**
+
 - `codegen_gc_wit_marshal.emit_module` accepts the new descriptor only after manifest/probe gates are green and dispatches through the shared manifest route.
 - The existing `--gc-wit-marshal <descriptor-id>` flag remains the sole compiler entry point; no new flag or default inference is added.
 - `src/build/run.zig` and CLI parsing remain unchanged because the existing descriptor option is already threaded through the compiler entry point.
@@ -137,6 +149,7 @@
 ### Task 7: Synchronize documentation and complete regression gates
 
 **Files:**
+
 - Modify: `docs/roadmap_status.md`
 - Modify: `docs/start_here.md`
 - Modify: `docs/host_abi_blockers.md`
@@ -146,6 +159,7 @@
 - Modify: this plan file
 
 **Interfaces:**
+
 - Documentation records C15-D as private, explicit, single-descriptor evidence and keeps general managed records, default host/WIT routing, async/resource lowering, and G5c cutover pending.
 - The migration inventory records the new independent evidence but does not mark the general `host_wit_marshalling` or G5c rows complete.
 

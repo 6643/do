@@ -3,7 +3,6 @@ set -euo pipefail
 
 repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 toolchain_bin="$repo_root/bin/do-toolchain"
-export DO_TOOLCHAIN_LOCK="$repo_root/toolchain/toolchain.lock.json"
 do_bin="$repo_root/bin/do"
 source="$repo_root/examples/p3-runtime/cli-stream-stdin-component.do"
 bounded_source="$repo_root/examples/p3-runtime/cli-stream-stdin-one-read.do"

@@ -247,7 +247,7 @@ The sixth-hop and arbitrary-producer fixtures stay under `examples/p3-runtime`, 
 
 - [x] **Step 2: Write the sema shared-lease fixture and pinned WIT gate.**
 
-The shared writer fixture belongs under `check` and must contain `StreamWriterAlreadyFinalized`. The WIT fixture and shell script must run pinned `wasm-tools component embed` and require `contains a \`borrow<T>\` which is not supported` in stderr. The existing `p3_async_manifest.zig` test remains the seventh-level gate and must not be duplicated as a source fixture that silently reuses another descriptor's registry layout.
+The shared writer fixture belongs under `check` and must contain `StreamWriterAlreadyFinalized`. The WIT fixture and shell script must run pinned `wasm-tools component embed` and require `contains a \`borrow<T>\` which is not supported`in stderr. The existing`p3_async_manifest.zig` test remains the seventh-level gate and must not be duplicated as a source fixture that silently reuses another descriptor's registry layout.
 
 - [x] **Step 3: Run the focused boundary gates.**
 

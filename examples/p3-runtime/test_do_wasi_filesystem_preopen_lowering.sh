@@ -2,7 +2,6 @@
 set -euo pipefail
 repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 toolchain_bin="$repo_root/bin/do-toolchain"
-export DO_TOOLCHAIN_LOCK="$repo_root/toolchain/toolchain.lock.json"
 tmp_dir=$(mktemp -d)
 trap 'rm -rf "$tmp_dir"' EXIT
 "$repo_root/bin/do" build "$repo_root/examples/p3-runtime/wasi-filesystem-preopen.do" --p3-wasi-filesystem-preopen-component --p3-wit-output "$tmp_dir/preopen.wit" -o "$tmp_dir/preopen.wat" >/dev/null

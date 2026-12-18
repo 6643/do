@@ -21,6 +21,7 @@
 ### Task 1: Define CLI and host-export fixtures
 
 **Files:**
+
 - Modify: `src/build/cli.zig`
 - Modify: `src/build/test/run_tests.sh`
 - Create: `src/build/test/compile_ok/340_host_export_manifest.do`
@@ -28,6 +29,7 @@
 - Create: `src/build/test/compile_ok/340_host_export_manifest.host_manifest.expect`
 
 **Interfaces:**
+
 - Consumes: `do build <input> -o <wat>`.
 - Produces: `Args.host_export: bool` and `Args.host_manifest_path: ?[]const u8`; `--host-manifest` is rejected unless `--host-export` is present.
 
@@ -77,6 +79,7 @@ Expected: the new fixture fails until Tasks 2 and 3; existing CLI cases remain g
 ### Task 2: Emit generic host exports from existing function declarations
 
 **Files:**
+
 - Modify: `src/build/codegen_model.zig`
 - Modify: `src/build/codegen_pipeline.zig`
 - Modify: `src/build/codegen_emit_expression.zig`
@@ -84,6 +87,7 @@ Expected: the new fixture fails until Tasks 2 and 3; existing CLI cases remain g
 - Test: `src/build/test/compile_ok/340_host_export_manifest.host_export.expect`
 
 **Interfaces:**
+
 - Consumes: `EmitOptions.host_export`, collected/mangled `FuncDecl` values, and `FuncDecl.source_name`.
 - Produces: WAT `(export "<stable-name>" (func $<emitted-symbol>))` entries for host-visible functions; host mode accepts programs without `start`.
 
@@ -120,12 +124,14 @@ Expected: host WAT contains exports for public callbacks only; normal build beha
 ### Task 3: Write the Core Wasm ABI manifest
 
 **Files:**
+
 - Create: `src/build/host_export_manifest.zig`
 - Modify: `src/build/run.zig`
 - Modify: `src/build/codegen_api.zig`
 - Test: `src/build/test/compile_ok/340_host_export_manifest.host_manifest.expect`
 
 **Interfaces:**
+
 - Consumes: selected `FuncDecl` values after overload mangling.
 - Produces: UTF-8 JSON written to the explicit `--host-manifest` path with schema version, `abi: "core-wasm-v1"`, and one ordered export record per WAT export.
 
@@ -163,12 +169,14 @@ Expected: the fixture confirms deterministic manifest ordering, no private/impor
 ### Task 4: Synchronize the host ABI documentation and verify end to end
 
 **Files:**
+
 - Modify: `docs/ui.md`
 - Modify: `docs/ui.do`
 - Modify: `examples/ui-signal/ui.do`
 - Modify: `README.md`
 
 **Interfaces:**
+
 - Consumes: implemented host-export CLI and manifest schema.
 - Produces: documentation that identifies the generic host ABI as the prerequisite for future UI integration, without claiming a completed JS/Wasm value bridge.
 

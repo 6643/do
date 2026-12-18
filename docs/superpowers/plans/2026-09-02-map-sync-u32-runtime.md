@@ -8,7 +8,7 @@
 
 **Tech Stack:** Zig 0.16.0, Do compiler, WIT parser/manifest loader, WAT/WIT Component fixtures, `wasm-tools 1.258.0`, Wasmtime CLI 48.0.1, Rust Wasmtime 48.0.1.
 
-**Descriptor provenance:** `docs/wit/gc_descriptor_manifest.json` intentionally retains its top-level `wasm-tools 1.255.0` value as historical measurement provenance. The current-only toolchain lock is 1.258.0; the manifest value is not rewritten without remeasuring every descriptor.
+**Descriptor provenance:** `docs/wit/gc_descriptor_manifest.json` intentionally retains its top-level `wasm-tools 1.255.0` value as historical measurement provenance. The 2026-09-02 repository tool baseline was `wasm-tools 1.258.0`; the descriptor value is not rewritten without remeasuring every descriptor.
 
 **Spec:** `docs/superpowers/specs/2026-08-30-map-toolchain-zig-harness-design.md`; `docs/superpowers/specs/2026-08-30-canonical-abi-operation-lifetime-design.md`
 
@@ -26,10 +26,12 @@
 ### Task 1: Add the manifest map measurement contract
 
 **Files:**
+
 - Modify: `src/wit/descriptor_manifest.zig`
 - Modify: `src/wit/descriptor_manifest_test.zig`
 
 **Interfaces:**
+
 - Consumes: existing `MeasuredNode`, `MeasurementKind`, and `MapLayoutMeasurement` field names.
 - Produces: parsed `MeasurementKind.map`, `MeasuredNode.map_key`, and `MeasuredNode.map_value` facts for a pair-list map.
 
@@ -70,11 +72,13 @@
 ### Task 2: Convert manifest map facts into the existing marshal plan
 
 **Files:**
+
 - Modify: `src/build/codegen_component_descriptor_manifest.zig`
 - Modify: `src/build/codegen_component_manifest_route_test.zig`
 - Modify: `src/build/codegen_gc_plans_test.zig`
 
 **Interfaces:**
+
 - Consumes: `descriptor_manifest.MeasuredNode.map_key/map_value` and `wit_abi_layout.MapLayoutMeasurement`.
 - Produces: manifest-owned `marshal.MeasuredNode.layout.map` with two measured children and a usable `SyncValuePlan`.
 
@@ -101,12 +105,14 @@
 ### Task 3: Admit the exact Do map host boundary
 
 **Files:**
+
 - Modify: `src/build/codegen_gc_wit_host_boundary.zig`
 - Modify: `src/build/codegen_component_descriptor_manifest.zig`
 - Modify: `src/build/codegen_gc_plans_test.zig`
 - Create: `src/build/test/compile_ok/746_gc_wit_map_u32_u32_host_boundary.do`
 
 **Interfaces:**
+
 - Consumes: WIT root map type and the existing host declaration scanner.
 - Produces: fail-closed validation for `HashMap<u32, u32>` as a single synchronous host parameter/result.
 
@@ -133,6 +139,7 @@
 ### Task 4: Add checked-in map WIT/manifest and Component fixtures
 
 **Files:**
+
 - Create: `examples/gc-p3-runtime/marshal-map-u32-u32-lower-manifest-source.wit`
 - Create: `examples/gc-p3-runtime/marshal-map-u32-u32-lift-manifest-source.wit`
 - Create: `docs/wit/gc_marshal_map_u32_u32_lower_imports.wit`
@@ -142,6 +149,7 @@
 - Create: `src/build/test/compile_err/747_gc_wit_map_wrong_value.expect`
 
 **Interfaces:**
+
 - Consumes: Tasks 1-3 descriptor and host-boundary contracts.
 - Produces: two hash-pinned descriptor entries (one lower `write` member and one lift `read` member) and deterministic negative drift coverage.
 
@@ -166,6 +174,7 @@
 ### Task 5: Execute the synchronous map Component gate
 
 **Files:**
+
 - Create: `examples/gc-p3-runtime/map-u32-u32-lower.do`
 - Create: `examples/gc-p3-runtime/map-u32-u32-lift.do`
 - Create: `examples/p3-runtime/rust-host-runner/src/bin/gc_marshal_map_u32_u32.rs`
@@ -174,6 +183,7 @@
 - Modify: `src/build/test/test_harness.zig`
 
 **Interfaces:**
+
 - Consumes: manifest-owned map marshal route and current-only Toolchain Adapter commands.
 - Produces: Rust/Wasmtime evidence for synchronous lower/lift map values, one host call per operation, and exactly-once temporary span cleanup.
 

@@ -19,12 +19,14 @@
 ### Task 1: Observable External Wake
 
 **Files:**
+
 - Modify: `examples/p3-runtime/test_rust_wait_for.sh`
 - Modify: `examples/p3-runtime/rust-host-runner/src/main.rs`
 - Modify: `examples/p3-runtime/README.md`
 - Modify: `docs/host_abi_blockers.md`
 
 **Interfaces:**
+
 - Produces runner marker `wait-for external-wakes=1`.
 - Extends `Stats` with `external_wakes: u32`.
 

@@ -108,22 +108,22 @@ as negative evidence.
 
 ## Host And Equivalence Observations
 
-| Shape | GC host observation | Equivalence observation |
-| --- | --- | --- |
-| WASI random `list<u8>` lift | `length=16 bytes=16` | `lengths=16/16 bytes=16/16 calls=1/1` |
-| Scalar record lift | `sum=42` | `sums=42/42` |
-| Scalar record lower | `result=42 write-calls=1` | `results=42/42 write-calls=1/1` |
-| Indirect scalar record lower | `result=42 write-calls=1` | `results=42/42 write-calls=1/1` |
-| Mixed scalar record lift | `sum=37` | `sums=37/37` |
-| Nested scalar record lift | `sum=37` | `sums=37/37` |
-| Three-level nested scalar record lift | `sum=42` | `sums=42/42` |
-| Four-level nested scalar record lift | `sum=42` | `sums=42/42` |
-| Nested scalar record lower | `result=42 write-calls=1` | `results=42/42 write-calls=1/1` |
-| Three-level nested scalar record lower | `result=42 write-calls=1` | `results=42/42 write-calls=1/1` |
-| Four-level nested scalar record lower | `result=42 write-calls=1` | `results=42/42 write-calls=1/1` |
-| Managed-field record lift | `value=12` | `values=12/12` |
-| Multi-managed-field record lower | `code=7 label=hello note=world write-calls=1 allocations=2 frees=2` | `allocations=2/2 frees=2/2 write-calls=1/1` |
-| Default mixed text/byte/u32 lower | `result=42 write-calls=1` | `results=42/42 write-calls=1/1` |
+| Shape                                  | GC host observation                                                 | Equivalence observation                     |
+| -------------------------------------- | ------------------------------------------------------------------- | ------------------------------------------- |
+| WASI random `list<u8>` lift            | `length=16 bytes=16`                                                | `lengths=16/16 bytes=16/16 calls=1/1`       |
+| Scalar record lift                     | `sum=42`                                                            | `sums=42/42`                                |
+| Scalar record lower                    | `result=42 write-calls=1`                                           | `results=42/42 write-calls=1/1`             |
+| Indirect scalar record lower           | `result=42 write-calls=1`                                           | `results=42/42 write-calls=1/1`             |
+| Mixed scalar record lift               | `sum=37`                                                            | `sums=37/37`                                |
+| Nested scalar record lift              | `sum=37`                                                            | `sums=37/37`                                |
+| Three-level nested scalar record lift  | `sum=42`                                                            | `sums=42/42`                                |
+| Four-level nested scalar record lift   | `sum=42`                                                            | `sums=42/42`                                |
+| Nested scalar record lower             | `result=42 write-calls=1`                                           | `results=42/42 write-calls=1/1`             |
+| Three-level nested scalar record lower | `result=42 write-calls=1`                                           | `results=42/42 write-calls=1/1`             |
+| Four-level nested scalar record lower  | `result=42 write-calls=1`                                           | `results=42/42 write-calls=1/1`             |
+| Managed-field record lift              | `value=12`                                                          | `values=12/12`                              |
+| Multi-managed-field record lower       | `code=7 label=hello note=world write-calls=1 allocations=2 frees=2` | `allocations=2/2 frees=2/2 write-calls=1/1` |
+| Default mixed text/byte/u32 lower      | `result=42 write-calls=1`                                           | `results=42/42 write-calls=1/1`             |
 
 The negative default-route probe also passed, preserving rejection of an async
 marker (`UnknownP3AsyncHostDescriptor`), record shape drift
@@ -236,9 +236,8 @@ aaebd8fba91d18670ce0af1740acac8e36fd9dc3928b7e715284e24559e5a202  examples/gc-p3
 
 ## Toolchain
 
-The run used the pinned entries in `toolchain/toolchain.lock.json` and recorded
-the complete probe and lock snapshot in `commands.log` and
-`toolchain-probe.json`:
+The run recorded the observed tool versions and executable hashes in
+`commands.log` and `toolchain-probe.json`:
 
 - `wasm-tools 1.258.0`, SHA-256 `282e0014d38daf233cb10fb92815813b339e2b7f8b4734f6698f0176c7d99424`
 - `wasmtime 48.0.1`, SHA-256 `5a61e28214e31c2a52154103407bae5265a36732b3af502609e5ffe19f249463`

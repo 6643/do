@@ -33,6 +33,7 @@
 ### Task 1: Add the host-result allocator-failure regression
 
 **Files:**
+
 - Modify: `examples/p3-runtime/inject_recursive_producer_test_allocator.py`
 - Modify: `examples/p3-runtime/rust-host-runner/src/bin/recursive_producer_abi.rs`
 - Modify: `examples/p3-runtime/test_rust_recursive_producer.sh`
@@ -40,6 +41,7 @@
 - Test: `./examples/p3-runtime/test_rust_recursive_producer.sh`
 
 **Interfaces:**
+
 - Consumes: the `ready` source result, the existing bounded allocator memory trace, and `TestMemoryCreator` with a three-page maximum.
 - Produces: a `host-result-allocation-failure` boundary and runner case that force the third allocation to fail inside the allocator, then assert two reverse-order releases and host-value destruction.
 
@@ -52,10 +54,12 @@
 ### Task 2: Implement source-result allocation transactions
 
 **Files:**
+
 - Modify: `src/build/recursive_producer_template.wat`
 - Test: `./examples/p3-runtime/test_rust_recursive_producer.sh`
 
 **Interfaces:**
+
 - Consumes: the test-only `host-result-allocation-failure` case from Task 1.
 - Produces: `$host-result-allocation-begin`, `$host-result-allocation-commit`, and `$host-result-allocation-rollback` behavior in the recursive producer template.
 
@@ -68,6 +72,7 @@
 ### Task 3: Update evidence, run full gates, and publish
 
 **Files:**
+
 - Modify: `docs/roadmap_status.md`
 - Modify: `docs/superpowers/specs/2026-12-04-recursive-producer-allocation-rollback-design.md`
 - Modify: `docs/superpowers/plans/2026-12-04-recursive-producer-allocation-rollback.md`
@@ -78,6 +83,7 @@
 - Verify: `git diff --check`
 
 **Interfaces:**
+
 - Consumes: the passing focused gate and rollback behavior from Task 2.
 - Produces: an updated current producer status record, passing repository verification, and a pushed commit.
 

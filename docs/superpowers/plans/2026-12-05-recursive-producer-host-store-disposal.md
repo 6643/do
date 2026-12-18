@@ -28,11 +28,13 @@
 ### Task 1: Observe host resource disposal after Store destruction
 
 **Files:**
+
 - Modify: `examples/p3-runtime/test_rust_recursive_producer.sh`
 - Modify: `examples/p3-runtime/rust-host-runner/src/bin/recursive_producer_abi.rs`
 - Test: `./examples/p3-runtime/test_rust_recursive_producer.sh`
 
 **Interfaces:**
+
 - Consumes: `AllocatorFailureSurface::HostResultCanonicalLowering`, `Ticket::host_drop_probe`, and the existing post-trap Store destruction path.
 - Produces: a `host-lowering-failure` assertion requiring `table-empty=false host-drop-count=1` after the Store is destroyed.
 

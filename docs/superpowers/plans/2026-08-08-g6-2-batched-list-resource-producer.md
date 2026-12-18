@@ -36,6 +36,7 @@
 ### Task 1: Write the design contract and freeze the baseline
 
 **Files:**
+
 - Create: `docs/superpowers/specs/2026-08-08-g6-2-batched-list-resource-producer-design.md`
 - Create: `examples/p3-runtime/wit/g6-2-batched-list-resource-producer.wit`
 - Create: `examples/p3-runtime/g6-2-batched-list-resource-producer.do`
@@ -44,6 +45,7 @@
 - Verify: `docs/pending_blocked.md`
 
 **Interfaces:**
+
 - Probe WIT package: `do:g6-2-batched-list-producer@0.1.0`.
 - Probe world: `batched-list-producer`.
 - Source import: `make-ticket: func(seed: u32) -> own<ticket>`.
@@ -135,6 +137,7 @@
 ### Task 2: Measure the canonical ABI and ownership cleanup
 
 **Files:**
+
 - Create: `examples/p3-runtime/g6-2-batched-list-resource-producer-canonical.wat`
 - Create: `examples/p3-runtime/rust-host-runner/src/bin/g6_2_batched_list_resource_producer_abi.rs`
 - Modify: `examples/p3-runtime/test_g6_2_batched_list_resource_producer_abi.sh`
@@ -142,6 +145,7 @@
 - Verify: `examples/p3-runtime/g6-2-c-min-dynamic-list-producer-canonical.wat`
 
 **Interfaces:**
+
 - The Core module must import the source ticket constructor, ticket drop,
   async sink call, stream new/read/write/cancel/drop, and the standard root
   task/waitable callbacks under the new package namespace.
@@ -218,6 +222,7 @@
 ### Task 3: Add fail-closed manifest and sema admission
 
 **Files:**
+
 - Modify: `src/build/p3_async_manifest.zig`
 - Modify: `src/build/p3_async_registry.json`
 - Modify: `src/build/sema_imports.zig`
@@ -226,6 +231,7 @@
 - Test: `src/build/sema_imports.zig`
 
 **Interfaces:**
+
 - New lowering effect: `record-resource-list-stream-batched-producer`.
 - New target identity: `Target.record_resource_list_stream_batched_producer`.
 - New analyzer error: `error.UnsupportedP3BatchedListResourceProducer`.
@@ -287,6 +293,7 @@
 ### Task 4: Implement the isolated Do compiler adapter
 
 **Files:**
+
 - Create: `src/build/cmin_batched_list_resource_producer_template.wat`
 - Create: `src/build/codegen_component_batched_list_resource_producer.zig`
 - Modify: `src/build/codegen_component_async.zig`
@@ -295,6 +302,7 @@
 - Test: `src/build/codegen_component_batched_list_resource_producer.zig`
 
 **Interfaces:**
+
 - Analyzer: `BatchedListResourceProducerPlan.analyze(tokens, registry) !BatchedListResourceProducerPlan`.
 - WAT emitter: `emit_component_wat(allocator, plan) ![]u8`.
 - WIT emitter: `emit_component_wit(allocator, plan) ![]u8`.
@@ -359,11 +367,13 @@
 ### Task 5: Add compiler-generated Component/Rust/Wasmtime cleanup gates
 
 **Files:**
+
 - Create: `examples/p3-runtime/rust-host-runner/src/bin/g6_2_batched_list_resource_producer.rs`
 - Create: `examples/p3-runtime/test_rust_g6_2_batched_list_resource_producer.sh`
 - Modify: `examples/p3-runtime/rust-host-runner/Cargo.toml`
 
 **Interfaces:**
+
 - Runner input: `<component.wasm> <mode>` with modes `ready`, `pending`,
   `sink-error-first`, `sink-error-second`, `cancel-before-first`, and
   `cancel-after-first`.
@@ -375,14 +385,14 @@
 
   Assert this matrix:
 
-  | Mode | Sink entries | Ownership assertion |
-  | --- | --- | --- |
-  | `ready` | `[111,222]`, `[333]` | both batches transferred; all three handles dropped by host exactly once |
-  | `pending` | `[111,222]`, `[333]` | one pending poll/wake; same cleanup as ready |
-  | `sink-error-first` | `[111,222]` | batch 0 host-owned; batch 1 guest-owned and dropped once |
-  | `sink-error-second` | `[111,222]`, `[333]` | both batches host-owned and dropped once |
-  | `cancel-before-first` | `[]` | no transfer; all guest handles dropped once |
-  | `cancel-after-first` | `[111,222]` | batch 0 host-owned; batch 1 guest-owned and dropped once |
+  | Mode                  | Sink entries         | Ownership assertion                                                      |
+  | --------------------- | -------------------- | ------------------------------------------------------------------------ |
+  | `ready`               | `[111,222]`, `[333]` | both batches transferred; all three handles dropped by host exactly once |
+  | `pending`             | `[111,222]`, `[333]` | one pending poll/wake; same cleanup as ready                             |
+  | `sink-error-first`    | `[111,222]`          | batch 0 host-owned; batch 1 guest-owned and dropped once                 |
+  | `sink-error-second`   | `[111,222]`, `[333]` | both batches host-owned and dropped once                                 |
+  | `cancel-before-first` | `[]`                 | no transfer; all guest handles dropped once                              |
+  | `cancel-after-first`  | `[111,222]`          | batch 0 host-owned; batch 1 guest-owned and dropped once                 |
 
   Every row must end with `resource-created=3`, `list-releases=2`,
   `stream-drops=1`, `future-drops=1`, and `table-empty=true`.
@@ -421,6 +431,7 @@
 ### Task 6: Lock negative fixtures and synchronize status
 
 **Files:**
+
 - Create: `src/build/test/check/454_g6_2_batched_list_resource_producer.do`
 - Create: `src/build/test/compile_err/454_g6_2_batched_list_producer_unregistered.do`
 - Create: `src/build/test/compile_err/454_g6_2_batched_list_producer_unregistered.expect`
@@ -435,6 +446,7 @@
 - Modify after the green gates: `docs/roadmap_status.md`, `docs/pending_blocked.md`, `docs/start_here.md`, `README.md`, `CHANGELOG.md`
 
 **Interfaces:**
+
 - Positive checker fixture uses only the exact new locator and declaration
   shape; all compile-error fixtures fail before WAT with
   `UnsupportedP3BatchedListResourceProducer` or the stable wrapper
@@ -481,10 +493,12 @@
 ### Task 7: Run the full verification and close the phase
 
 **Files:**
+
 - Verify all files from Tasks 1-6.
 - Modify no source files during verification.
 
 **Interfaces:**
+
 - Consumes the probe, registry, adapter, negative fixtures, and runtime matrix.
 - Produces a status report separating verified, pending, blocked, deferred, and
   unexecuted external-write items.

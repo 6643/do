@@ -23,10 +23,12 @@
 ### Task 1: Add The Pure Consumer State Machine
 
 **Files:**
+
 - Create: `src/build/codegen_component_record_stream.zig`
 - Test: `src/build/codegen_component_record_stream.zig` unit tests
 
 **Interfaces:**
+
 - Consumes: no compiler globals; later tasks pass a validated descriptor plan into it.
 - Produces: `Consumer`, `Phase`, `Event`, `Effect`, and `Transition` types that encode one-in-flight-read and idempotent terminal cleanup.
 
@@ -89,11 +91,13 @@ EOF, error, and idempotence assertions must pass.
 ### Task 2: Generalize Manifest Record Metadata
 
 **Files:**
+
 - Modify: `src/build/p3_async_manifest.zig`
 - Modify: `src/build/p3_async_registry.json`
 - Test: `src/build/p3_async_manifest.zig`
 
 **Interfaces:**
+
 - Consumes: existing `Canonical.record_layout` and pinned filesystem source mirror.
 - Produces: validated source-field encodings for scalar fields and UTF-8 pointer/length pairs, plus a private `do:record-stream-probe@0.1.0` descriptor.
 
@@ -146,12 +150,14 @@ and all existing cases remain green.
 ### Task 3: Parse The Generic Dynamic Consumer Source
 
 **Files:**
+
 - Modify: `src/build/codegen_component_record_stream.zig`
 - Modify: `src/build/codegen_pipeline.zig`
 - Create: `examples/p3-runtime/record-stream-probe-component.do`
 - Test: `src/build/codegen_component_record_stream.zig`
 
 **Interfaces:**
+
 - Consumes: lexer tokens, `Registry`, and `RecordStreamReaderShape` from Task 2.
 - Produces: `RecordStreamSourcePlan.analyze(tokens, registry)` for a loop with one explicit `@next`/`await` per iteration and a generic `@is(item, Ok)` guard.
 
@@ -219,6 +225,7 @@ cd .. && ./src/build/test/run_tests.sh
 ### Task 4: Emit Generic Record-Stream WAT
 
 **Files:**
+
 - Modify: `src/build/codegen_component_record_stream.zig`
 - Modify: `src/build/codegen_pipeline.zig`
 - Modify: `src/build/codegen_component_wasi_filesystem_read_directory.zig`
@@ -226,6 +233,7 @@ cd .. && ./src/build/test/run_tests.sh
 - Test: `src/build/codegen_component_record_stream.zig`
 
 **Interfaces:**
+
 - Consumes: `RecordStreamSourcePlan`, `RecordStreamConsumer`, descriptor import names, and source-field encodings.
 - Produces: Core WAT/WIT with a shared frame, resumable read loop, record decode, completion await, and terminal cleanup.
 
@@ -275,6 +283,7 @@ filesystem lowering gates remain green.
 ### Task 5: Execute Pending/Ready Runtime And Close The Consumer Milestone
 
 **Files:**
+
 - Create: `examples/p3-runtime/wit/record-stream-probe.wit`
 - Create: `examples/p3-runtime/test_rust_record_stream_probe.sh`
 - Modify: existing Rust/Wasmtime probe runner or add a focused runner under `examples/p3-runtime/rust-host-runner/`
@@ -284,6 +293,7 @@ filesystem lowering gates remain green.
 - Modify: `CHANGELOG.md`
 
 **Interfaces:**
+
 - Consumes: generic WAT/WIT from Task 4 and the pinned async Component adapter.
 - Produces: pending and immediately-ready runtime evidence with an empty resource table and exact cleanup counts.
 

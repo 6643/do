@@ -55,12 +55,12 @@ ownership model.
 
 The root record is measured as 20 bytes with 4-byte alignment:
 
-| Field | Offset | Size | Alignment |
-| --- | ---: | ---: | ---: |
-| `code` | 0 | 4 | 4 |
-| `label.ptr` / `label.len` | 4 / 8 | 8 | 4 |
-| `payload.ptr` / `payload.len` | 12 / 16 | 8 | 4 |
-| record total | 0 | 20 | 4 |
+| Field                         |  Offset | Size | Alignment |
+| ----------------------------- | ------: | ---: | --------: |
+| `code`                        |       0 |    4 |         4 |
+| `label.ptr` / `label.len`     |   4 / 8 |    8 |         4 |
+| `payload.ptr` / `payload.len` | 12 / 16 |    8 |         4 |
+| record total                  |       0 |   20 |         4 |
 
 The text child uses pointer offset `0`, length offset `4`, byte size `8`,
 4-byte alignment, and `cabi_realloc` allocation/free. The `list<u32>` child

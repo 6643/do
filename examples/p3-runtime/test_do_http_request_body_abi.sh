@@ -3,7 +3,6 @@ set -euo pipefail
 
 repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 toolchain_bin="$repo_root/bin/do-toolchain"
-export DO_TOOLCHAIN_LOCK="$repo_root/toolchain/toolchain.lock.json"
 wit="$repo_root/examples/p3-runtime/wit/http-request-body-probe.wit"
 tmp_dir=$(mktemp -d "${TMPDIR:-/tmp}/do-p3-http-request-body-abi.XXXXXX")
 trap 'rm -rf -- "$tmp_dir"' EXIT

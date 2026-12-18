@@ -163,14 +163,14 @@ Registry 只注册一个 resource action, `resource=ticket`, `path=["some"]`, `d
 
 下表为 proposed measurement, 目前只有 WIT parse 证据. `wasm-tools component wit` 的 JSON 确认 source result 类型包含 `option` 与 `own<ticket>` handle.
 
-| Fact | Proposed measurement |
-| --- | --- |
-| Root layout | variant, tag offset `0`, payload offset `4`, byte size `8`, alignment `4` |
-| Cases | `none` tag `0`, no payload; `some` tag `1`, own resource payload |
-| `some` payload | offset `4`, size `4`, alignment `4`, core type `i32` |
-| Flattened words | `[i32, i32]` |
-| Source Core signature | `(i32, i32) -> []`, seed and result-area pointer |
-| Resource drop | `[resource-drop]ticket` from the package `types` interface |
+| Fact                  | Proposed measurement                                                      |
+| --------------------- | ------------------------------------------------------------------------- |
+| Root layout           | variant, tag offset `0`, payload offset `4`, byte size `8`, alignment `4` |
+| Cases                 | `none` tag `0`, no payload; `some` tag `1`, own resource payload          |
+| `some` payload        | offset `4`, size `4`, alignment `4`, core type `i32`                      |
+| Flattened words       | `[i32, i32]`                                                              |
+| Source Core signature | `(i32, i32) -> []`, seed and result-area pointer                          |
+| Resource drop         | `[resource-drop]ticket` from the package `types` interface                |
 
 这些值必须由 pinned `wasm-tools 1.263.0` Component ABI probe 和 Wasmtime Rust runner `50.0.0` gate 独立确认. 若任一实测布局或 signature 不同, 暂停实现, 更新本设计和 registry proposal 后再审批.
 

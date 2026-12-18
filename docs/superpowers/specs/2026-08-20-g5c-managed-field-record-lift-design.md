@@ -25,12 +25,12 @@ signature, source hash, and measured layout before emitting Core WAT.
 
 Measured result-area layout:
 
-| field | offset | size | alignment |
-| --- | ---: | ---: | ---: |
-| `code` | 0 | 4 | 4 |
-| `label.ptr` | 4 | 4 | 4 |
-| `label.len` | 8 | 4 | 4 |
-| `reading` | 0 | 12 | 4 |
+| field       | offset | size | alignment |
+| ----------- | -----: | ---: | --------: |
+| `code`      |      0 |    4 |         4 |
+| `label.ptr` |      4 |    4 |         4 |
+| `label.len` |      8 |    4 |         4 |
+| `reading`   |      0 |   12 |         4 |
 
 The canonical import remains `(i32) ->` through a single result-area pointer.
 The pointer/length payload is copied into a GC `do_u8` array and then a

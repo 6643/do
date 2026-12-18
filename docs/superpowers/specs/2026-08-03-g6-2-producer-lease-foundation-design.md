@@ -58,13 +58,13 @@ the writer as a copyable scalar.
 
 The analysis uses the following per-binding states:
 
-| State | Meaning | Valid next operations |
-| --- | --- | --- |
-| `owned` | The binding is the unique live owner. | write, same-typed transfer, registered helper transfer, close, abort, register `defer close` |
-| `owned_deferred` | The binding is still the live owner and a cleanup is registered for the current lexical scope. | write, same-typed transfer only if the defer scope moves with the owner, scope exit |
-| `moved` | Ownership was transferred to another binding or approved helper. | no use of the source binding |
-| `finalized` | `close` or `abort` has consumed the owner, or the registered defer ran on an exit path. | no use |
-| `maybe` | Different incoming paths disagree about the state. | no writer operation; report a path-sensitive diagnostic |
+| State            | Meaning                                                                                        | Valid next operations                                                                        |
+| ---------------- | ---------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `owned`          | The binding is the unique live owner.                                                          | write, same-typed transfer, registered helper transfer, close, abort, register `defer close` |
+| `owned_deferred` | The binding is still the live owner and a cleanup is registered for the current lexical scope. | write, same-typed transfer only if the defer scope moves with the owner, scope exit          |
+| `moved`          | Ownership was transferred to another binding or approved helper.                               | no use of the source binding                                                                 |
+| `finalized`      | `close` or `abort` has consumed the owner, or the registered defer ran on an exit path.        | no use                                                                                       |
+| `maybe`          | Different incoming paths disagree about the state.                                             | no writer operation; report a path-sensitive diagnostic                                      |
 
 `owned_deferred` is still writable before scope exit. A second finalizer for
 the same lease is invalid. A transfer out of a deferred scope is rejected in

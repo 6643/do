@@ -46,6 +46,7 @@ evidence for the implemented behavior.
 ### Task 1: Add a mutually exclusive v2 Component profile
 
 **Files:**
+
 - Modify: `src/build/cli.zig`
 - Modify: `src/build/run.zig`
 - Modify: `src/build/codegen_model.zig`
@@ -54,6 +55,7 @@ evidence for the implemented behavior.
 - Test: CLI parser unit tests in `src/build/cli.zig`
 
 **Interfaces:**
+
 - Produces `Args.p3_async_component_v2: bool` and
   `EmitOptions.p3_async_component_v2: bool`.
 - `--p3-async-component-v2` is a special target eligible for
@@ -115,11 +117,13 @@ evidence for the implemented behavior.
 ### Task 2: Implement fail-closed v2 adapter dispatch
 
 **Files:**
+
 - Modify: `src/build/codegen_component_async.zig`
 - Modify: `src/build/diag.zig`
 - Test: unit tests in `src/build/codegen_component_async.zig`
 
 **Interfaces:**
+
 - Add:
 
   ```zig
@@ -189,6 +193,7 @@ evidence for the implemented behavior.
 ### Task 3: Exercise the profile through Component/Rust/Wasmtime gates
 
 **Files:**
+
 - Modify: `src/build/run.zig`
 - Modify: `examples/p3-runtime/test_do_variant_resource_stream_lowering.sh`
 - Modify: `examples/wit-bindgen-do/test_generic_abi_v2_scalar_i64.sh`
@@ -196,6 +201,7 @@ evidence for the implemented behavior.
 - Test: `examples/wit-bindgen-do/test_generated_async_scalar_lowering.sh`
 
 **Interfaces:**
+
 - Existing variant and scalar-i64 scripts accept an optional target flag through
   a shell variable, defaulting to their current flags.
 - The new promotion script calls those gates with
@@ -255,12 +261,14 @@ evidence for the implemented behavior.
 ### Task 4: Record promotion truthfully and run the regression matrix
 
 **Files:**
+
 - Modify: `docs/superpowers/plans/2026-08-05-generic-wit-component-abi-v2.md`
 - Modify: `docs/pending_blocked.md`
 - Modify: `docs/roadmap_status.md`
 - Modify: `docs/start_here.md`
 
 **Interfaces:**
+
 - Mark only the registry/runtime promotion checkpoint complete.
 - Preserve open entries for nested borrowed stream/future reevaluation and
   generic producer/payload expansion.

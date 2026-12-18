@@ -18,6 +18,7 @@
 ### Task 1: Add the failing gate and WIT contract
 
 **Files:**
+
 - Create: `examples/p3-runtime/test_list_borrow_canonical_abi.sh`
 - Create: `examples/p3-runtime/wit/list-borrow-canonical.wit`
 
@@ -33,6 +34,7 @@ Expected: FAIL because the canonical Core WAT, Component, or Rust runner is not 
 ### Task 2: Add the minimal Core canonical ABI fixture
 
 **Files:**
+
 - Create: `examples/p3-runtime/list-borrow-canonical.wat`
 
 - [x] **Step 1: Implement the exact synchronous path**
@@ -47,6 +49,7 @@ Expected: FAIL only on missing/incomplete Rust host bindings, not on WIT assembl
 ### Task 3: Add the Rust/Wasmtime host oracle
 
 **Files:**
+
 - Modify: `examples/p3-runtime/rust-host-runner/Cargo.toml`
 - Create: `examples/p3-runtime/rust-host-runner/src/bin/list_borrow_canonical_abi.rs`
 
@@ -62,6 +65,7 @@ Expected: PASS for empty, one, and three borrowed handles; no resource is droppe
 ### Task 4: Document capability without promotion
 
 **Files:**
+
 - Modify: `docs/host_abi_blockers.md`
 - Modify: `docs/pending_blocked.md`
 

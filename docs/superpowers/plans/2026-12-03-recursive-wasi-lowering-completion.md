@@ -32,12 +32,14 @@
 ### Task 57: Represent Generic Recursive Producer Payload Metadata
 
 **Files:**
+
 - Modify: `src/build/p3_async_manifest.zig`
 - Modify: `src/build/p3_async_registry.json`
 - Modify: `src/build/p3_async_manifest.zig` (manifest parsing and its unit tests)
 - Test: the manifest unit tests in `src/build/p3_async_manifest.zig`
 
 **Interfaces:**
+
 - Consumes: `wit_abi_types.AbiType`, `marshal_types.MeasuredNode`, and canonical descriptor hashes.
 - Produces: an owned recursive payload type/layout tree that can be converted to an `AbiType` and `MeasuredNode` without descriptor-specific emitter code.
 
@@ -51,12 +53,14 @@
 ### Task 58: Analyze Registered Producer Calls From Their Measured Descriptors
 
 **Files:**
+
 - Modify: `src/build/codegen_component_recursive_producer.zig`
 - Modify: `src/build/codegen_component_producer_expression.zig` only if required by the existing expression contract
 - Modify: `src/build/codegen_component_recursive_producer_wat.zig`
 - Test: recursive producer analysis tests and source fixtures
 
 **Interfaces:**
+
 - Consumes: Task 57's recursive descriptor payload metadata and `producer_contract.MeasuredPayload` validation.
 - Produces: producer plans for any registered supported scalar/record/tuple/list/map payload, including explicitly measured owned-resource leaves.
 
@@ -71,11 +75,13 @@
 ### Task 59: Support Measured Indirect Producer Payload Slots
 
 **Files:**
+
 - Modify: `src/build/codegen_component_producer_payload_wat.zig`
 - Modify: `src/build/codegen_component_producer_payload_wat_test.zig`
 - Test: generated producer Component validation and Wasmtime host execution
 
 **Interfaces:**
+
 - Consumes: Task 58's generic `ValuePlan` and indirect `LinearAsset` entries.
 - Produces: producer lower/cleanup WAT that reads and releases indirect slots using measured pointer words, result-area offsets, size, and alignment.
 
@@ -89,6 +95,7 @@
 ### Task 60: Generalize Async Resource Payload Adapters Around The Measured Tree
 
 **Files:**
+
 - Modify: `src/build/codegen_component_resource_async.zig`
 - Modify: `src/build/codegen_component_resource_plan.zig`
 - Modify: `src/build/codegen_component_async_plan.zig` only where its payload contract is incomplete
@@ -96,6 +103,7 @@
 - Test: Wasmtime resource success, error, cancellation, and early-drop cases
 
 **Interfaces:**
+
 - Consumes: Task 57's recursive measured metadata and existing `ValuePlan`/resource ownership plans.
 - Produces: async/resource payload adaptation that traverses measured aggregate paths and derives resource transfers and cleanup from explicit ownership facts.
 
@@ -109,12 +117,14 @@
 ### Task 61: Verify Composed Finite Aggregate Trees And Failure Cleanup
 
 **Files:**
+
 - Modify: `src/build/codegen_component_marshal_wat.zig`
 - Modify: `src/build/codegen_component_marshal_module.zig`
 - Modify: `src/build/codegen_component_marshal_ops.zig` only for a reproduced rejection
 - Test: generated lower/lift modules and producer Wasmtime cases
 
 **Interfaces:**
+
 - Consumes: Tasks 51-53's recursive sync traversal, indirect layouts, and runtime cleanup semantics.
 - Produces: composed-tree regression evidence beyond the single-edge transition matrix.
 
@@ -128,6 +138,7 @@
 ### Task 62: Revalidate G5c And Publish The Accurate Completion Boundary
 
 **Files:**
+
 - Modify: this plan and `docs/roadmap_status.md`
 - Verify: residual, inventory, dependency-firewall, equivalence, default-route, and full integration gates
 

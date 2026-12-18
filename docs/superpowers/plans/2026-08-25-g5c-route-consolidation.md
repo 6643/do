@@ -103,8 +103,9 @@ pub fn validate_loaded_host_boundary(
 pub fn descriptor_id_for_host(locator: []const u8, member: []const u8) ?[]const u8
 ```
 
-  The table contains only the currently admitted descriptor IDs and their
-  canonical locator/member pairs. It contains no field layout or emitter data.
+The table contains only the currently admitted descriptor IDs and their
+canonical locator/member pairs. It contains no field layout or emitter data.
+
 - Add a descriptor allowlist predicate used by explicit marshal dispatch:
 
 ```zig

@@ -11,7 +11,6 @@ ZIG_BIN="${ZIG_BIN:-$(command -v zig || true)}"
 DO_BIN="$ROOT_DIR/bin/do"
 TOOLCHAIN_BIN="${DO_TOOLCHAIN_BIN:-$ROOT_DIR/bin/do-toolchain}"
 NODE_BIN="${NODE_BIN:-$(command -v node || true)}"
-export DO_TOOLCHAIN_LOCK="${DO_TOOLCHAIN_LOCK:-$ROOT_DIR/toolchain/toolchain.lock.json}"
 
 pass_count=0
 fail_count=0

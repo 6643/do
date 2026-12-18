@@ -52,7 +52,7 @@ For a write to `outer.inner.leaf.value`, codegen emits:
    emit the rebuilt `outer`.
 
 For a read, codegen follows the same chain with `struct.get` and returns the
-   final field value.
+final field value.
 
 ## Verification
 

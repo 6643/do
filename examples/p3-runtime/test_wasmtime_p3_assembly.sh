@@ -3,7 +3,6 @@ set -euo pipefail
 
 repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 toolchain_bin="${DO_TOOLCHAIN_BIN:-$repo_root/bin/do-toolchain}"
-export DO_TOOLCHAIN_LOCK="$repo_root/toolchain/toolchain.lock.json"
 work_dir=$(mktemp -d "${TMPDIR:-/tmp}/do-wasmtime-p3.XXXXXX")
 trap 'rm -rf "$work_dir"' EXIT
 

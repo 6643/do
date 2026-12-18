@@ -70,11 +70,11 @@ identity or layout facts.
 
 The manifest fixes these facts:
 
-| Field | Offset | Size | Alignment | Child shape |
-| --- | ---: | ---: | ---: | --- |
-| `code` | 0 | 4 | 4 | scalar `u32` / canonical `i32` |
-| `first` | 4 | 8 | 4 | `list<u32>`, pointer `0`, length `4`, capacity `3`, stride `4` |
-| `second` | 12 | 8 | 4 | `list<u32>`, pointer `0`, length `4`, capacity `2`, stride `4` |
+| Field    | Offset | Size | Alignment | Child shape                                                    |
+| -------- | -----: | ---: | --------: | -------------------------------------------------------------- |
+| `code`   |      0 |    4 |         4 | scalar `u32` / canonical `i32`                                 |
+| `first`  |      4 |    8 |         4 | `list<u32>`, pointer `0`, length `4`, capacity `3`, stride `4` |
+| `second` |     12 |    8 |         4 | `list<u32>`, pointer `0`, length `4`, capacity `2`, stride `4` |
 
 The root record is `20` bytes with alignment `4`. Accepted list lengths are
 `first: 0..3` and `second: 0..2`; every other length traps or rejects before

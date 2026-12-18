@@ -160,16 +160,16 @@ write was rolled back.
 
 ## Test matrix
 
-| Case | Required evidence |
-| --- | --- |
-| ready | bounded bytes accepted, completion observed, writer/future/descriptor each dropped once |
-| pending write | wake and resume, then the same exactly-once cleanup |
-| sink error | `StreamError` observed by the controlled host, writer and method state released once |
-| method completion error | `FileError` observed by the controlled host, no duplicate writer or descriptor cleanup |
-| cancel before write completion | task cancellation reaches live state, no use-after-drop |
-| cancel after writer close | completion state is released correctly; no rollback claim |
-| early store drop | no post-disposal access; assertions stop at store disposal boundary |
-| repeat | two independent invocations have independent frames and cleanup counts |
+| Case                           | Required evidence                                                                       |
+| ------------------------------ | --------------------------------------------------------------------------------------- |
+| ready                          | bounded bytes accepted, completion observed, writer/future/descriptor each dropped once |
+| pending write                  | wake and resume, then the same exactly-once cleanup                                     |
+| sink error                     | `StreamError` observed by the controlled host, writer and method state released once    |
+| method completion error        | `FileError` observed by the controlled host, no duplicate writer or descriptor cleanup  |
+| cancel before write completion | task cancellation reaches live state, no use-after-drop                                 |
+| cancel after writer close      | completion state is released correctly; no rollback claim                               |
+| early store drop               | no post-disposal access; assertions stop at store disposal boundary                     |
+| repeat                         | two independent invocations have independent frames and cleanup counts                  |
 
 ## Files expected during implementation
 

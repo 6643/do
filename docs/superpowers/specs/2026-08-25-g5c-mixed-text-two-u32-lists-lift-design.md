@@ -65,23 +65,23 @@ sha256:518edd667347a947c1bb3b912b4cf3579be0288567086b7e4b45dc6345964e75
 
 The measured result area is 28 bytes with 4-byte alignment:
 
-| Field | Offset | Size | Alignment |
-| --- | ---: | ---: | ---: |
-| `code` | 0 | 4 | 4 |
-| `label.ptr` / `label.len` | 4 / 8 | 8 | 4 |
-| `first.ptr` / `first.len` | 12 / 16 | 8 | 4 |
-| `second.ptr` / `second.len` | 20 / 24 | 8 | 4 |
-| record total | 0 | 28 | 4 |
+| Field                       |  Offset | Size | Alignment |
+| --------------------------- | ------: | ---: | --------: |
+| `code`                      |       0 |    4 |         4 |
+| `label.ptr` / `label.len`   |   4 / 8 |    8 |         4 |
+| `first.ptr` / `first.len`   | 12 / 16 |    8 |         4 |
+| `second.ptr` / `second.len` | 20 / 24 |    8 |         4 |
+| record total                |       0 |   28 |         4 |
 
 The `label` child is a text span with byte size `1`, alignment `1`, and
 `cabi_realloc` allocation/free. Both list children are `list<u32>` spans with
 element byte size/alignment/stride `4/4/4` and `cabi_realloc` allocation/free.
 The fixed capacities and accepted lengths are:
 
-| Field | Capacity | Accepted lengths |
-| --- | ---: | --- |
-| `first` | 3 | `0, 1, 2, 3` |
-| `second` | 2 | `0, 1, 2` |
+| Field    | Capacity | Accepted lengths |
+| -------- | -------: | ---------------- |
+| `first`  |        3 | `0, 1, 2, 3`     |
+| `second` |        2 | `0, 1, 2`        |
 
 The canonical Core import receives one result-area pointer and returns no Core
 value:

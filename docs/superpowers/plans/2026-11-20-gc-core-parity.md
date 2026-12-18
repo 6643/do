@@ -28,6 +28,7 @@
 ### Task 1: Variadic Numeric Core
 
 **Files:**
+
 - Modify: `src/build/codegen_gc_sync.zig`
 - Modify: `src/build/test/compile_ok/02_scalar_numeric_lower.expect`
 - Modify: `src/build/test/compile_ok/12_at_builtin_numeric_lower.expect`
@@ -41,6 +42,7 @@
 ### Task 2: Integer Core Operations And Casts
 
 **Files:**
+
 - Modify: `src/build/codegen_gc_sync.zig`
 - Modify: `src/build/test/compile_ok/13_at_builtin_wasm_type_lower.expect`
 - Modify: `src/build/test/compile_ok/15_at_builtin_bitwise_lower.expect`
@@ -56,6 +58,7 @@
 ### Task 3: Boolean And Floating Point Core
 
 **Files:**
+
 - Modify: `src/build/codegen_gc_sync.zig`
 - Modify: `src/build/test/compile_ok/18_at_builtin_bool_short_circuit_lower.expect`
 - Modify: `src/build/test/compile_ok/19_at_builtin_float_ops_lower.expect`
@@ -69,6 +72,7 @@
 ### Task 4: Whole Branch Verification And Status Sync
 
 **Files:**
+
 - Modify: `docs/roadmap_status.md`
 - Modify: `docs/start_here.md`
 - Modify: `CHANGELOG.md`

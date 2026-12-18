@@ -127,11 +127,11 @@ completion shape is admitted by this target.
 The offsets are private measured ABI facts, not source-visible layout
 guarantees:
 
-| Offset | Meaning | Cleanup rule |
-| ---: | --- | --- |
-| `+12` | canonical future payload destination | clear after transfer |
-| `+16` | owned `ticket` representation | valid even when `0` |
-| `+20` | independent presence bit | set only after successful creation |
+| Offset | Meaning                              | Cleanup rule                       |
+| -----: | ------------------------------------ | ---------------------------------- |
+|  `+12` | canonical future payload destination | clear after transfer               |
+|  `+16` | owned `ticket` representation        | valid even when `0`                |
+|  `+20` | independent presence bit             | set only after successful creation |
 
 ## Lowering Architecture
 

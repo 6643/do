@@ -6,7 +6,6 @@ wit_dir="$repo_root/src/build/p3_wit/wasi-http-0.3.0-rc-2025-09-16"
 minimal_core_wat="$repo_root/examples/p3-runtime/http-service-minimal-async.wat"
 do_bin="$repo_root/bin/do"
 toolchain_bin="${DO_TOOLCHAIN_BIN:-$repo_root/bin/do-toolchain}"
-export DO_TOOLCHAIN_LOCK="${DO_TOOLCHAIN_LOCK:-$repo_root/toolchain/toolchain.lock.json}"
 http_service_source="$repo_root/examples/p3-runtime/http-service.do"
 runner_dir="$repo_root/examples/p3-runtime/rust-host-runner"
 tmp_dir=$(mktemp -d "${TMPDIR:-/tmp}/do-http-service-abi.XXXXXX")

@@ -56,13 +56,13 @@ than inferred from that earlier probe.
 
 ## Required matrix
 
-| Input/mode | List | Terminal result | Required cleanup |
-| ---: | --- | --- | --- |
-| `0` | `[]` | `Ok(())` | empty table |
-| `1` | `[1]` | `Ok(())` | empty table |
-| `2` | `[1, 2]` | `Ok(())` | empty table |
-| `3` | `[1, 2, 3]` | `Ok(())` | empty table |
-| `4` | `[]` | `Err(invalid-mode)` | zero created tickets |
+| Input/mode | List        | Terminal result     | Required cleanup     |
+| ---------: | ----------- | ------------------- | -------------------- |
+|        `0` | `[]`        | `Ok(())`            | empty table          |
+|        `1` | `[1]`       | `Ok(())`            | empty table          |
+|        `2` | `[1, 2]`    | `Ok(())`            | empty table          |
+|        `3` | `[1, 2, 3]` | `Ok(())`            | empty table          |
+|        `4` | `[]`        | `Err(invalid-mode)` | zero created tickets |
 
 The runner also exercises a pending sink, sink error, early drop, partial
 source creation failure, cancellation before transfer, and cancellation after

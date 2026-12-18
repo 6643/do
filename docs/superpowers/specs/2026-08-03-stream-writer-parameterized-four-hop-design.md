@@ -17,8 +17,7 @@ Every forwarding helper passes `(writer, count, value)` unchanged and awaits one
 same-typed result. `finish_stream` retains the existing `u64` countdown,
 `StreamWriter<u8>` pump, sink callback, and `defer close(writer)` cleanup.
 
-Component lowering still emits only `produce`, and frame offsets remain 52 and
-60. Pending, ready, and `Err(pipe)` runtime gates cover counts `0/1/3` and value
+Component lowering still emits only `produce`, and frame offsets remain 52 and 60. Pending, ready, and `Err(pipe)` runtime gates cover counts `0/1/3` and value
 `90`, with one host callback and one stream drop per run.
 
 ## Rejection Boundary

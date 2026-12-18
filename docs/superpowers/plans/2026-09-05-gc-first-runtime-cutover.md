@@ -51,6 +51,7 @@
 ## Task 1: GC-C0 Contract And Exhaustive ARC Inventory
 
 **Files:**
+
 - Create: `docs/gc_arc_inventory.tsv`
 - Create: `src/build/test/check_gc_arc_inventory.sh`
 - Modify: `src/build/test/test_cases.zig`
@@ -58,6 +59,7 @@
 - Verify: `src/build/runtime_arc_wat.zig`, `src/build/runtime_prelude_wat.zig`, `src/build/codegen_ownership.zig`, `src/build/ownership.zig`, `src/build/ownership_facts.zig`, `src/build/wat_payload.zig`, `src/build/wat_storage.zig`, `src/build/codegen_emit_storage_operations.zig`, `src/build/codegen_emit_tuple.zig`, and all `src/build/codegen_component_*resource*.zig` files
 
 **Interfaces:**
+
 - The inventory uses TSV columns `path`, `symbol_pattern`, `domain`, and `normal_action`.
 - `domain` is one of `do_managed_value`, `wit_resource`, or `test_oracle`.
 - `normal_action` is one of `replace_with_gc`, `retain_explicit_resource_plan`, or `isolate_test_only`.
@@ -106,6 +108,7 @@
 ## Task 2: Backend Selection Firewall And Fail-Closed Default Route
 
 **Files:**
+
 - Modify: `src/build/codegen_model.zig`
 - Modify: `src/build/codegen_pipeline.zig`
 - Modify: `src/build/test/check_gc_backend_firewall.sh`
@@ -115,6 +118,7 @@
 - Create: `src/build/test/compile_err/760_gc_default_async_lowering_unavailable.expect`
 
 **Interfaces:**
+
 - Add `pub const ManagedBackend = enum { gc, arc_equivalence_oracle };` to `codegen_model.zig`.
 - Add `backend: ManagedBackend = .gc` to `EmitOptions`.
 - Keep `emit_wat` and `emit_wat_with_options` on `.gc`; expose the oracle only through a private/test-only `emit_arc_equivalence_wat` entry that accepts the same parsed program and token inputs.
@@ -187,6 +191,7 @@
 ## Task 3: GC Runtime, Storage, And Do-Value Semantics
 
 **Files:**
+
 - Modify: `src/build/codegen_gc_sync.zig`
 - Modify: `src/build/gc_sync_probe.zig`
 - Modify: `src/build/codegen_pipeline.zig`
@@ -205,6 +210,7 @@
 - Modify: `src/build/codegen_gc_emit_test.zig` and `src/build/codegen_gc_plans_test.zig`
 
 **Interfaces:**
+
 - `runtime_gc_prelude_wat.emit_gc_sync_prelude(...)` is the only normal managed-value prelude entry.
 - GC storage emitters use typed `(ref null $do_*)`, `struct.new`, `struct.set`, `array.new`, `array.set`, and `array.copy` fragments; no Do-value operation emits `__arc_alloc`, `__arc_inc`, `__arc_dec`, or `__arc_payload`.
 - `codegen_ownership` retains only WIT resource `OwnershipPlan` helpers. Do-value scope exit returns an empty release plan and does not emit a scope cleanup call.
@@ -292,6 +298,7 @@
 ## Task 4: GC Roots And Existing Bounded Async Frames
 
 **Files:**
+
 - Modify: `src/build/codegen_gc_roots.zig`
 - Modify: `src/build/codegen_gc_async_frame.zig`
 - Modify: `src/build/codegen_component_async_call_plan.zig`
@@ -302,6 +309,7 @@
 - Verify: `examples/gc-p3-runtime/gc-frame.wat`, `examples/gc-p3-runtime/async-gc-component.wat`, and the existing bounded Future/Stream/resource fixtures
 
 **Interfaces:**
+
 - `gc_roots.RootPoint` remains `local_bind`, `overwrite`, `branch_join`, `loop_join`, `return_value`, `suspend_frame`, `resume_frame`, `cancel_frame`, and `terminal`.
 - `build_root_plan` rejects WIT resources as GC roots with `error.ResourceCannotBeGcRoot`; `build_suspendable_root_plan` stores only GC-managed values and separately records explicit resource handles.
 - Every bounded frame layout emitted by `gc_async_frame` declares a GC root field and an explicit resource-state field; `terminal` clears both exactly once.
@@ -380,6 +388,7 @@
 ## Task 5: Component Boundary And WIT Resource Cleanup Gate
 
 **Files:**
+
 - Modify: `src/build/codegen_gc_wit_marshal.zig`
 - Modify: `src/build/codegen_gc_wit_host_boundary.zig`
 - Modify: `src/build/codegen_component_manifest_route.zig`
@@ -390,6 +399,7 @@
 - Modify: `src/build/codegen_gc_wit_marshal.zig` tests and `src/build/test/test_harness.zig`
 
 **Interfaces:**
+
 - Every admitted lower/lift plan exposes linear `ptr`/`len` temporaries and a `resource_state` plan; it never exposes a `(ref null $do_*)` Component parameter or result.
 - Lowering frees each compiler-owned temporary exactly once after the host call; lifting validates the result-area span, copies into GC storage, and frees the temporary exactly once.
 - Resource ownership state remains `transferred`, `host_owned`, `guest_owned`, `dropped`, or `terminal`; the resource table must be empty after ready, error, cancel, and Store-disposal cases.
@@ -483,6 +493,7 @@
 ## Task 6: ARC Isolation, Full Verification, And Documentation
 
 **Files:**
+
 - Modify: `src/build/codegen_pipeline.zig`, `src/build/codegen_model.zig`, `src/build/codegen_gc_sync.zig`, `src/build/run.zig`, and normal emitter imports to remove ARC from the production dependency graph
 - Create: `src/build/codegen_runtime_api.zig`, `src/build/codegen_gc_generics.zig`, `src/build/codegen_gc_diagnostic_compat.zig`, and `src/build/codegen_layout.zig` for the GC-only production boundary
 - Create: `src/build/test/gc_arc_equivalence_oracle.zig`
@@ -494,6 +505,7 @@
 - Verify: `src/build/runtime_arc_wat.zig`, `src/build/runtime_prelude_wat.zig`, and all files listed as `test_oracle` in `docs/gc_arc_inventory.tsv`
 
 **Interfaces:**
+
 - The installed compiler links only the GC backend and the explicit WIT resource plan. `runtime_arc_wat.zig` and Do-value ARC helpers are either removed or reachable only from `gc_arc_equivalence_oracle.zig`.
 - `check_gc_migration_inventory.sh` retains `complete_rows=15 pending_rows=15` and continues to return `1` for capability rows that are still pending; a separate ARC-normal-route check returns `0` only when no production ARC reference remains.
 - `check_gc_semantic_equivalence.sh` invokes the oracle through the explicit `arc_equivalence_oracle` path and compares the existing snapshot rows against the GC route; it does not make ARC available to `emit_wat`.

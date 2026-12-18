@@ -28,9 +28,11 @@
 ### Task 1: Add Dynamic-Depth Unit Tests
 
 **Files:**
+
 - Modify: `src/build/codegen_gc_sync.zig`
 
 **Interfaces:**
+
 - Consumes: `emit_test_source(allocator, source)` and the existing `GenericNestedFieldPath` parser/emitter.
 - Produces: tests proving `@get` and `@set` lower paths with 6 and 12 managed links, plus invalid path rejection.
 
@@ -46,9 +48,11 @@ Expected: failure from the current five-link guard, not a parse or test-construc
 ### Task 2: Replace Fixed Path Storage
 
 **Files:**
+
 - Modify: `src/build/codegen_gc_sync.zig`
 
 **Interfaces:**
+
 - Consumes: the new tests from Task 1.
 - Produces: dynamically sized `layouts` and `managed_fields` in `GenericNestedFieldPath`, with explicit cleanup in both `@get` and `@set` callers.
 
@@ -64,6 +68,7 @@ Expected: both 6-link and 12-link cases pass and malformed paths still reject.
 ### Task 3: Add GC Runtime and Admission Coverage
 
 **Files:**
+
 - Create: `src/build/test/ok/420_unbounded_nested_field_path.do`
 - Create: `src/build/test/ok/420_unbounded_nested_field_path.compiled_must_pass`
 - Create: `examples/gc-p3-runtime/unbounded-nested-field-path.do`
@@ -75,6 +80,7 @@ Expected: both 6-link and 12-link cases pass and malformed paths still reject.
 - Modify: `CHANGELOG.md`
 
 **Interfaces:**
+
 - Consumes: dynamic nested path lowering from Task 2.
 - Produces: default GC build admission and compiled GC execution coverage for a 12-link update/read path.
 
@@ -98,6 +104,7 @@ Expected: the test executes on the GC route and the build gate accepts the 12-li
 ### Task 4: Full Verification
 
 **Files:**
+
 - No additional files.
 
 - [ ] Run `./src/build/test/run_tests.sh`.

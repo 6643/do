@@ -9,7 +9,9 @@ import { fileURLToPath } from "node:url";
 const args = process.argv.slice(2);
 const parsedArgs = parseArgs(args);
 if (!parsedArgs) {
-  console.error("usage: validate_wasi_bind_manifest.mjs [--registry file.json] [--json|--component-plan|--wit|--wit-dir dir|--core-imports|--core-shims|--component-input-dir dir|--component-wasm file.wasm] <file.wat>");
+  console.error(
+    "usage: validate_wasi_bind_manifest.mjs [--registry file.json] [--json|--component-plan|--wit|--wit-dir dir|--core-imports|--core-shims|--component-input-dir dir|--component-wasm file.wasm] <file.wat>",
+  );
   process.exit(2);
 }
 
@@ -28,7 +30,8 @@ const {
 const witRegistry = loadRegistry(registryPath);
 const wat = fs.readFileSync(watPath, "utf8");
 const lines = wat.split(/\r?\n/);
-const bindRe = /^\s*;; wasi-bind source="([^"]+)" alias="([^"]+)" target="([^"]+)" params="([^"]*)" result="([^"]+)"\s*$/;
+const bindRe =
+  /^\s*;; wasi-bind source="([^"]+)" alias="([^"]+)" target="([^"]+)" params="([^"]*)" result="([^"]+)"\s*$/;
 const identities = new Set();
 const bindings = [];
 let count = 0;
@@ -612,7 +615,10 @@ function emitComponentWasm(plan, outputPath, coreWat) {
       "wasm-tools component embed",
     );
     runToolchain(["new-component", embeddedPath, "-o", componentPath], "wasm-tools component new");
-    runToolchain(["validate-component", componentPath, "--features", "none"], "wasm-tools validate");
+    runToolchain(
+      ["validate-component", componentPath, "--features", "none"],
+      "wasm-tools validate",
+    );
 
     fs.mkdirSync(path.dirname(outputPath), { recursive: true });
     fs.copyFileSync(componentPath, outputPath);
@@ -623,11 +629,10 @@ function emitComponentWasm(plan, outputPath, coreWat) {
 
 function runToolchain(args, label) {
   const scriptDir = path.dirname(fileURLToPath(import.meta.url));
-  const toolchainBin = process.env.DO_TOOLCHAIN_BIN || path.resolve(scriptDir, "../../../bin/do-toolchain");
-  const toolchainLock = process.env.DO_TOOLCHAIN_LOCK || path.resolve(scriptDir, "../../../toolchain/toolchain.lock.json");
+  const toolchainBin =
+    process.env.DO_TOOLCHAIN_BIN || path.resolve(scriptDir, "../../../bin/do-toolchain");
   const result = spawnSync(toolchainBin, args, {
     encoding: "utf8",
-    env: { ...process.env, DO_TOOLCHAIN_LOCK: toolchainLock },
   });
   if (result.error) {
     failPlan(`${label} failed: ${result.error.message}`);
@@ -749,7 +754,10 @@ function emitCoreShims(plan) {
   lines.push("");
   for (const shim of plan.shims) {
     lines.push(coreShimHeader(shim));
-    const paramNames = coreShimParamNames(shim.lowering.core_import.params, shim.lowering.do_result);
+    const paramNames = coreShimParamNames(
+      shim.lowering.core_import.params,
+      shim.lowering.do_result,
+    );
     for (const name of paramNames) {
       lines.push(`    local.get $${name}`);
     }
@@ -769,9 +777,7 @@ function coreImportLines(plan) {
 
     const coreImport = shim.lowering.core_import;
     const symbol = coreImportSymbol(shim.lowering.component_import);
-    const pieces = [
-      `  (import "${coreImport.module}" "${coreImport.name}" (func $${symbol}`,
-    ];
+    const pieces = [`  (import "${coreImport.module}" "${coreImport.name}" (func $${symbol}`];
     if (coreImport.params.length !== 0) {
       pieces.push(` (param ${coreImport.params.join(" ")})`);
     }
@@ -799,18 +805,19 @@ function coreShimHeader(shim) {
 
 function coreShimParamNames(coreParams, doResult) {
   const names = coreParams.map((_, index) => `p${index}`);
-  if ((doResult.kind === "record" || doResult.kind === "list" || doResult.kind === "result") && names.length !== 0) {
+  if (
+    (doResult.kind === "record" || doResult.kind === "list" || doResult.kind === "result") &&
+    names.length !== 0
+  ) {
     names[names.length - 1] = "__result_area";
   }
   return names;
 }
 
 function coreShimSymbol(shim) {
-  return [
-    "__wasi_shim",
-    sanitizeWatIdentPart(shim.source),
-    sanitizeWatIdentPart(shim.alias),
-  ].join("_");
+  return ["__wasi_shim", sanitizeWatIdentPart(shim.source), sanitizeWatIdentPart(shim.alias)].join(
+    "_",
+  );
 }
 
 function coreImportSymbol(componentImport) {
@@ -932,7 +939,9 @@ function emitResourceInterfaceBody(lines, items, shimsByTarget) {
       if (!shim) failPlan(`missing shim for import: ${item.target}`);
       const method = item.member.slice("descriptor.".length);
       ensureWitIdent(method, "resource method");
-      lines.push(`    ${method}: func(${witResourceMethodParams(item)}) -> ${witFunctionResultType(shim)};`);
+      lines.push(
+        `    ${method}: func(${witResourceMethodParams(item)}) -> ${witFunctionResultType(shim)};`,
+      );
     }
     lines.push("  }");
   }
@@ -945,7 +954,9 @@ function emitResourceInterfaceBody(lines, items, shimsByTarget) {
       if (!shim) failPlan(`missing shim for import: ${item.target}`);
       const method = item.member.slice("input-stream.".length);
       ensureWitIdent(method, "resource method");
-      lines.push(`    ${method}: func(${witResourceMethodParams(item)}) -> ${witFunctionResultType(shim)};`);
+      lines.push(
+        `    ${method}: func(${witResourceMethodParams(item)}) -> ${witFunctionResultType(shim)};`,
+      );
     }
     lines.push("  }");
   }
@@ -958,7 +969,9 @@ function emitResourceInterfaceBody(lines, items, shimsByTarget) {
       if (!shim) failPlan(`missing shim for import: ${item.target}`);
       const method = item.member.slice("output-stream.".length);
       ensureWitIdent(method, "resource method");
-      lines.push(`    ${method}: func(${witResourceMethodParams(item)}) -> ${witFunctionResultType(shim)};`);
+      lines.push(
+        `    ${method}: func(${witResourceMethodParams(item)}) -> ${witFunctionResultType(shim)};`,
+      );
     }
     lines.push("  }");
   }
@@ -1007,57 +1020,119 @@ function wasiFilesystemErrorCodeVariants() {
 }
 
 function isResourceMethodImport(item) {
-  return isDescriptorDropImport(item) || isDescriptorMethodImport(item) || isInputStreamMethodImport(item) || isOutputStreamMethodImport(item);
+  return (
+    isDescriptorDropImport(item) ||
+    isDescriptorMethodImport(item) ||
+    isInputStreamMethodImport(item) ||
+    isOutputStreamMethodImport(item)
+  );
 }
 
 function isDescriptorMethodImport(item) {
-  return item.package === "filesystem" && item.interface === "types" && item.member.startsWith("descriptor.") && !isDescriptorDropImport(item);
+  return (
+    item.package === "filesystem" &&
+    item.interface === "types" &&
+    item.member.startsWith("descriptor.") &&
+    !isDescriptorDropImport(item)
+  );
 }
 
 function isDescriptorDropImport(item) {
-  return item.package === "filesystem" && item.interface === "types" && item.member === "descriptor.drop";
+  return (
+    item.package === "filesystem" && item.interface === "types" && item.member === "descriptor.drop"
+  );
 }
 
 function isInputStreamMethodImport(item) {
-  return item.package === "io" && item.interface === "streams" && item.member.startsWith("input-stream.");
+  return (
+    item.package === "io" && item.interface === "streams" && item.member.startsWith("input-stream.")
+  );
 }
 
 function isOutputStreamMethodImport(item) {
-  return item.package === "io" && item.interface === "streams" && item.member.startsWith("output-stream.");
+  return (
+    item.package === "io" &&
+    item.interface === "streams" &&
+    item.member.startsWith("output-stream.")
+  );
 }
 
 function witResourceMethodParams(item) {
-  if (item.package === "filesystem" && item.interface === "types" && item.member === "descriptor.sync") {
+  if (
+    item.package === "filesystem" &&
+    item.interface === "types" &&
+    item.member === "descriptor.sync"
+  ) {
     return "";
   }
-  if (item.package === "filesystem" && item.interface === "types" && item.member === "descriptor.write") {
+  if (
+    item.package === "filesystem" &&
+    item.interface === "types" &&
+    item.member === "descriptor.write"
+  ) {
     return "buffer: list<u8>, offset: filesize";
   }
-  if (item.package === "filesystem" && item.interface === "types" && item.member === "descriptor.read") {
+  if (
+    item.package === "filesystem" &&
+    item.interface === "types" &&
+    item.member === "descriptor.read"
+  ) {
     return "length: filesize, offset: filesize";
   }
-  if (item.package === "filesystem" && item.interface === "types" && item.member === "descriptor.link-at") {
+  if (
+    item.package === "filesystem" &&
+    item.interface === "types" &&
+    item.member === "descriptor.link-at"
+  ) {
     return "old-flags: path-flags, old-path: string, new-descriptor: borrow<descriptor>, new-path: string";
   }
-  if (item.package === "filesystem" && item.interface === "types" && item.member === "descriptor.create-directory-at") {
+  if (
+    item.package === "filesystem" &&
+    item.interface === "types" &&
+    item.member === "descriptor.create-directory-at"
+  ) {
     return "path: string";
   }
-  if (item.package === "filesystem" && item.interface === "types" && item.member === "descriptor.open-at") {
+  if (
+    item.package === "filesystem" &&
+    item.interface === "types" &&
+    item.member === "descriptor.open-at"
+  ) {
     return "path-flags: path-flags, path: string, open-flags: open-flags, descriptor-flags: descriptor-flags";
   }
-  if (item.package === "filesystem" && item.interface === "types" && item.member === "descriptor.remove-directory-at") {
+  if (
+    item.package === "filesystem" &&
+    item.interface === "types" &&
+    item.member === "descriptor.remove-directory-at"
+  ) {
     return "path: string";
   }
-  if (item.package === "io" && item.interface === "streams" && item.member === "input-stream.read") {
+  if (
+    item.package === "io" &&
+    item.interface === "streams" &&
+    item.member === "input-stream.read"
+  ) {
     return "len: u64";
   }
-  if (item.package === "io" && item.interface === "streams" && item.member === "output-stream.check-write") {
+  if (
+    item.package === "io" &&
+    item.interface === "streams" &&
+    item.member === "output-stream.check-write"
+  ) {
     return "";
   }
-  if (item.package === "io" && item.interface === "streams" && item.member === "output-stream.write") {
+  if (
+    item.package === "io" &&
+    item.interface === "streams" &&
+    item.member === "output-stream.write"
+  ) {
     return "contents: list<u8>";
   }
-  if (item.package === "io" && item.interface === "streams" && item.member === "output-stream.flush") {
+  if (
+    item.package === "io" &&
+    item.interface === "streams" &&
+    item.member === "output-stream.flush"
+  ) {
     return "";
   }
   failPlan(`unsupported resource method WIT emitter: ${item.target}`);
@@ -1314,7 +1389,8 @@ function isResultUnitErrorCodeSignature(resolved) {
   if (
     resolved.package === "filesystem" &&
     resolved.interface === "types" &&
-    (resolved.member === "descriptor.create-directory-at" || resolved.member === "descriptor.remove-directory-at") &&
+    (resolved.member === "descriptor.create-directory-at" ||
+      resolved.member === "descriptor.remove-directory-at") &&
     resolved.params.length === 2 &&
     resolved.params[0] === "descriptor" &&
     resolved.params[1] === "string" &&
@@ -1377,7 +1453,8 @@ function isResultSocketErrorCodeSignature(resolved) {
     (resolved.member === "tcp-socket.create" || resolved.member === "udp-socket.create") &&
     resolved.params.length === 1 &&
     resolved.params[0] === "ip-address-family" &&
-    (resolved.result === "result<tcp-socket,error-code>" || resolved.result === "result<udp-socket,error-code>")
+    (resolved.result === "result<tcp-socket,error-code>" ||
+      resolved.result === "result<udp-socket,error-code>")
   );
 }
 
@@ -1500,18 +1577,26 @@ function coreImportName(resolved) {
   ) {
     return `[method]${resolved.member}`;
   }
-  if (resolved.package === "filesystem" && resolved.interface === "types" && resolved.member.startsWith("descriptor.")) {
+  if (
+    resolved.package === "filesystem" &&
+    resolved.interface === "types" &&
+    resolved.member.startsWith("descriptor.")
+  ) {
     return `[method]${resolved.member}`;
   }
-  if (resolved.package === "io" && resolved.interface === "streams" &&
-    (resolved.member.startsWith("input-stream.") || resolved.member.startsWith("output-stream."))) {
+  if (
+    resolved.package === "io" &&
+    resolved.interface === "streams" &&
+    (resolved.member.startsWith("input-stream.") || resolved.member.startsWith("output-stream."))
+  ) {
     return `[method]${resolved.member}`;
   }
   return resolved.member;
 }
 
 function isLowerableParamWitType(type) {
-  return isScalarWitType(type) ||
+  return (
+    isScalarWitType(type) ||
     type === "descriptor" ||
     type === "input-stream" ||
     type === "output-stream" ||
@@ -1525,7 +1610,8 @@ function isLowerableParamWitType(type) {
     type === "tcp-socket" ||
     type === "udp-socket" ||
     type === "ip-address-family" ||
-    type === "ip-socket-address";
+    type === "ip-socket-address"
+  );
 }
 
 function coreTypesForParamWit(type) {

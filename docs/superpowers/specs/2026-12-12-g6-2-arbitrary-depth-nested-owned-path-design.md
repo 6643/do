@@ -26,8 +26,8 @@ traverses those segments iteratively.
   each path independently ends in its registered owned-resource leaf.
 - Preserve existing one-through-six-level WIT, Core ABI, resource-slot layout,
   output, and lifecycle behavior.
-- Prove a deep descriptor through the pinned Component toolchain and
-  Rust/Wasmtime lifecycle runner.
+- Prove a deep descriptor through the configured Component tools and
+  Rust/Wasmtime lifecycle runner, recording the versions resolved for the run.
 
 ## Non-goals
 

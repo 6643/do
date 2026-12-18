@@ -41,6 +41,7 @@
 ## Task 1: Freeze The Boundary Contract And Negative Surface
 
 **Files:**
+
 - Modify: `docs/host_abi_blockers.md`
 - Modify: `docs/host-binding-design.md`
 - Modify: `src/build/host_export_abi.zig`
@@ -49,6 +50,7 @@
 - Modify: `src/build/test/run_tests.sh`
 
 **Interfaces:**
+
 - Produces: a documented `host-callback-v1` contract with `static-id` and `subscription` modes; no `retained closure` mode.
 - Produces: `error.HostExportCallbackParamUnsupported` as a permanent public-export boundary.
 - Produces: the host-signature-only callback grammar `(Event) -> nil`; it is never a stored resource or public callback type.
@@ -94,6 +96,7 @@ git commit -m "docs: freeze host callback boundary"
 ## Task 2: Unify Concrete ABI Expansion For Generic Value Structs
 
 **Files:**
+
 - Create: `src/build/host_abi_types.zig`
 - Modify: `src/build/host_export_abi.zig`
 - Modify: `src/build/host_export_manifest.zig`
@@ -103,6 +106,7 @@ git commit -m "docs: freeze host callback boundary"
 - Create: `src/build/test/compile_ok/341_host_export_generic_struct.host_manifest.expect`
 
 **Interfaces:**
+
 - Produces: `append_concrete_wasm_types(allocator, out, type_name, bindings, tokens, ctx)`.
 - Consumes: post-monomorphization generic bindings used by normal WAT function emission.
 - Produces: exactly one scalar sequence used by both emitted WAT signatures and manifest `wasm_params`/`wasm_results`.
@@ -153,6 +157,7 @@ git commit -m "feat: expand concrete generic host ABI values"
 ## Task 3: Version The Canonical JavaScript Value ABI
 
 **Files:**
+
 - Modify: `src/build/host_export_manifest.zig`
 - Modify: `docs/host-binding-design.md`
 - Create: `src/build/test/compile_ok/342_host_value_ownership.do`
@@ -161,6 +166,7 @@ git commit -m "feat: expand concrete generic host ABI values"
 - Modify: `examples/ui-signal/runtime.test.ts`
 
 **Interfaces:**
+
 - Produces: manifest `abi: "core-wasm-v2"` entries with `value_mode` for every parameter/result: `scalar`, `flat-value`, `copy-text`, `copy-list-u8`, or `resource-own`.
 - Produces: TypeScript `liftValue` and `lowerValue` that consume the manifest and never expose a Do ARC handle as a JavaScript value.
 
@@ -198,6 +204,7 @@ git commit -m "feat: define canonical host value ownership"
 ## Task 4: Lower Guest-To-Host Non-Capturing Callbacks To Static IDs
 
 **Files:**
+
 - Create: `src/build/host_callback_abi.zig`
 - Modify: `src/build/codegen_context.zig`
 - Modify: `src/build/codegen_host_imports.zig`
@@ -209,6 +216,7 @@ git commit -m "feat: define canonical host value ownership"
 - Create: `src/build/test/compile_ok/343_host_static_callback.host_manifest.expect`
 
 **Interfaces:**
+
 - Produces: `HostCallbackRecord { id: u32, signature_id: u32, target_name: []const u8 }`.
 - Produces: generated internal export `__do_callback_invoke_v1(signature_id: i32, callback_id: i32, ...) -> status`.
 - Consumes: a registered host import descriptor declaring `callback_mode: "static-id"`; unregistered imports with a callback parameter remain rejected.
@@ -263,6 +271,7 @@ git commit -m "feat: lower host callbacks as static ids"
 ## Task 5: Implement Subscription And Instance Disposal In The Browser Adapter
 
 **Files:**
+
 - Create: `examples/ui-signal/host-runtime.ts`
 - Create: `examples/ui-signal/host-runtime.test.ts`
 - Modify: `examples/ui-signal/demo.ts`
@@ -270,6 +279,7 @@ git commit -m "feat: lower host callbacks as static ids"
 - Modify: `examples/ui-signal/README.md`
 
 **Interfaces:**
+
 - Produces: `instantiateDo(wasm, manifest): Promise<DoHostInstance>`.
 - Produces: `DoHostInstance.dispose(): void` and `DoHostInstance.unsubscribe(id: number): void`.
 - Consumes: `static-id` callback manifest entries and Task 3 value converters.
@@ -277,10 +287,18 @@ git commit -m "feat: lower host callbacks as static ids"
 - [ ] **Step 1: Write adapter lifecycle tests first**
 
 ```ts
-it("removes a listener before invalidating its callback id", () => { /* ... */ });
-it("does not dispatch after unsubscribe", () => { /* ... */ });
-it("does not dispatch after instance.dispose", () => { /* ... */ });
-it("releases copied text when callback dispatch throws", () => { /* ... */ });
+it("removes a listener before invalidating its callback id", () => {
+  /* ... */
+});
+it("does not dispatch after unsubscribe", () => {
+  /* ... */
+});
+it("does not dispatch after instance.dispose", () => {
+  /* ... */
+});
+it("releases copied text when callback dispatch throws", () => {
+  /* ... */
+});
 ```
 
 Use a fake event target and fake Wasm exports so each assertion observes listener removal and dispatcher status handling.
@@ -317,6 +335,7 @@ git commit -m "feat: add lifecycle-safe browser host adapter"
 ## Task 6: Align The Existing WIT/Component Pipeline Without Replacing The Core Path
 
 **Files:**
+
 - Modify: `docs/wit/wasi_p3_lowering.md`
 - Modify: `docs/host-binding-design.md`
 - Create: `src/build/test/compile_ok/344_host_subscription_component.do`
@@ -324,6 +343,7 @@ git commit -m "feat: add lifecycle-safe browser host adapter"
 - Modify: `src/build/test/README.md`
 
 **Interfaces:**
+
 - Produces: a documented WIT mapping: subscription is `resource subscription`, callback delivery becomes future stream/poll work, and `static-id` remains an internal Core adapter detail.
 - Produces: a component-plan rejection for callback imports until the future/stream lowering exists; no misleading partial component output.
 

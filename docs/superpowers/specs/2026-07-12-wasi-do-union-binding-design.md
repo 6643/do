@@ -9,39 +9,39 @@ Bind WASI host imports to **do types** in signatures (not WIT-only literals), us
 
 ## Decisions
 
-| Topic | Decision |
-|-------|----------|
-| Option | `T \| nil` |
-| Result (fallible) | `Ok \| Err` (exclusive; never multi-return `Ok, Err`) |
-| Unit ok + fail | `nil \| i32` (not `result<_, error-code>` as the long-term do form) |
-| Payload ok + fail | e.g. `Dir \| i32`, `u64 \| i32` |
-| Infallible | single type or `nil` (`() -> Datetime`, `(Dir) -> nil`) |
-| Err arm (phase 1) | `i32` = WASI **status** (0 never appears as err arm; ok only via Ok/`nil`) |
-| Public API | still `Dir \| DirError` etc.; wrappers map status → coarse error |
-| Resource params | `Dir` / `File` (`@wasi_resource`) → handle via `.id` |
-| Record results | keep `Datetime` (`@wasi_record`) |
-| Structures in params | do `Tuple<…>` / multi-arg flatten / `@wasi_record`; **no** `@wasi_tuple` |
-| Type wrappers | **no** `wasi_result`, `wasi_option`, `wasi_list`, `wasi_tuple` |
-| Keep `@wasi_*` | `wasi_func`, `wasi_resource`, `wasi_record`, optional later `wasi_enum` |
-| Multi-return as result | **forbidden** as source model (no zero values; dual presence invalid) |
-| Statement discard | whole `Ok\|Err` / `nil\|i32` value discardable (fixture 100 behavior) |
-| Transition | existing `result<…>` / WIT sugar still accepted until stdlib+fixtures migrated |
+| Topic                  | Decision                                                                       |
+| ---------------------- | ------------------------------------------------------------------------------ |
+| Option                 | `T \| nil`                                                                     |
+| Result (fallible)      | `Ok \| Err` (exclusive; never multi-return `Ok, Err`)                          |
+| Unit ok + fail         | `nil \| i32` (not `result<_, error-code>` as the long-term do form)            |
+| Payload ok + fail      | e.g. `Dir \| i32`, `u64 \| i32`                                                |
+| Infallible             | single type or `nil` (`() -> Datetime`, `(Dir) -> nil`)                        |
+| Err arm (phase 1)      | `i32` = WASI **status** (0 never appears as err arm; ok only via Ok/`nil`)     |
+| Public API             | still `Dir \| DirError` etc.; wrappers map status → coarse error               |
+| Resource params        | `Dir` / `File` (`@wasi_resource`) → handle via `.id`                           |
+| Record results         | keep `Datetime` (`@wasi_record`)                                               |
+| Structures in params   | do `Tuple<…>` / multi-arg flatten / `@wasi_record`; **no** `@wasi_tuple`       |
+| Type wrappers          | **no** `wasi_result`, `wasi_option`, `wasi_list`, `wasi_tuple`                 |
+| Keep `@wasi_*`         | `wasi_func`, `wasi_resource`, `wasi_record`, optional later `wasi_enum`        |
+| Multi-return as result | **forbidden** as source model (no zero values; dual presence invalid)          |
+| Statement discard      | whole `Ok\|Err` / `nil\|i32` value discardable (fixture 100 behavior)          |
+| Transition             | existing `result<…>` / WIT sugar still accepted until stdlib+fixtures migrated |
 
 ## Mapping table (source → WIT manifest)
 
-| do signature fragment | WIT (manifest) |
-|----------------------|----------------|
-| `Dir` / `File` | `descriptor` |
-| `i32` (descriptor sugar) | `descriptor` (known targets) |
-| `text` | `string` / `text` |
-| `[u8]` | `list<u8>` |
-| `Tuple<A,B>` | `tuple<A',B'>` |
-| `nil \| i32` | `result<_, error-code>` (or stream-error analog) |
-| `Dir \| i32` | `result<descriptor, error-code>` |
-| `u64 \| i32` | `result<filesize, error-code>` etc. |
-| `[u8] \| i32` | `result<list<u8>, …>` |
-| `Datetime` | record path already known |
-| `nil` | unit / no result |
+| do signature fragment    | WIT (manifest)                                   |
+| ------------------------ | ------------------------------------------------ |
+| `Dir` / `File`           | `descriptor`                                     |
+| `i32` (descriptor sugar) | `descriptor` (known targets)                     |
+| `text`                   | `string` / `text`                                |
+| `[u8]`                   | `list<u8>`                                       |
+| `Tuple<A,B>`             | `tuple<A',B'>`                                   |
+| `nil \| i32`             | `result<_, error-code>` (or stream-error analog) |
+| `Dir \| i32`             | `result<descriptor, error-code>`                 |
+| `u64 \| i32`             | `result<filesize, error-code>` etc.              |
+| `[u8] \| i32`            | `result<list<u8>, …>`                            |
+| `Datetime`               | record path already known                        |
+| `nil`                    | unit / no result                                 |
 
 Codegen continues result-area / status strategies internally; **source types** are unions, not multi-lhs ABI.
 

@@ -23,11 +23,13 @@
 ### Task 0: Restore The Current G5a Green Baseline
 
 **Files:**
+
 - Modify: `src/build/codegen_gc_sync.zig`
 - Test: `src/build/codegen_gc_sync.zig`
 - Verify: `src/build/gc_sync_probe.zig`, `examples/gc-p3-runtime/test_do_gc_*.sh`
 
 **Interfaces:**
+
 - Consumes: the already admitted parsed list, text, nested-struct, and tuple slices.
 - Produces: a green focused GC sync suite with the exact rejection class for non-`u8` list updates.
 
@@ -78,6 +80,7 @@
 ### Task 1: Make Probe And Ledger Evidence Fail Closed
 
 **Files:**
+
 - Modify: `src/build/gc_sync_probe.zig`
 - Modify: `src/build/test/check_gc_migration_inventory.sh`
 - Test: `src/build/gc_sync_probe.zig`
@@ -85,6 +88,7 @@
 - Modify: `docs/host_abi_blockers.md`, `docs/roadmap_status.md`, `examples/gc-p3-runtime/README.md`
 
 **Interfaces:**
+
 - Consumes: parsed declaration/layout facts and the current 13-row migration manifest.
 - Produces: probe classification that cannot fabricate `$box`/field names, plus ledger evidence validation that distinguishes linked artifacts from prose.
 
@@ -121,6 +125,7 @@
 ### Task 2: Admit One Pure GC Payload-Union Carrier
 
 **Files:**
+
 - Modify: `src/build/codegen_gc_representation.zig`
 - Modify: `src/build/codegen_gc_layout.zig`
 - Modify: `src/build/codegen_gc_emit.zig`
@@ -130,6 +135,7 @@
 - Create: `examples/gc-p3-runtime/test_do_gc_payload_union.sh`
 
 **Interfaces:**
+
 - Consumes: existing parsed payload-enum declarations and `UnionLayout`/`UnionBranch` facts from `codegen_collect_declarations.zig` and `codegen_union_layout.zig`.
 - Produces: one complete-program GC slice for a payload enum with exactly one managed `[u8]` arm and one inline unit/scalar arm; all other union shapes remain rejected.
 
@@ -168,6 +174,7 @@
 ### Task 3: Close Typed Aggregate Layout And Tuple/Storage Boundaries
 
 **Files:**
+
 - Modify: `src/build/codegen_gc_layout.zig`
 - Modify: `src/build/codegen_gc_roots.zig`
 - Modify: `src/build/codegen_gc_emit.zig`
@@ -179,6 +186,7 @@
 - Test: `src/build/codegen_gc_layout.zig`, `src/build/codegen_gc_sync.zig`, `src/build/codegen_gc_emit_test.zig`
 
 **Interfaces:**
+
 - Consumes: the bounded payload union and existing nested managed struct facts.
 - Produces: topologically collected GC layouts and an explicit admission matrix for nested structs, Tuple construction/indexing, and storage updates.
 
@@ -220,6 +228,7 @@
 ### Task 4: Route Resolved Generic Managed Calls
 
 **Files:**
+
 - Modify: `src/build/codegen_generics.zig`
 - Modify: `src/build/codegen_gc_sync.zig`
 - Modify: `src/build/codegen_gc_sync_adapter.zig`
@@ -229,6 +238,7 @@
 - Create: `examples/gc-p3-runtime/test_do_gc_generic_managed_identity.sh`
 
 **Interfaces:**
+
 - Consumes: resolved generic type bindings and typed `GcStructLayout`/`ValueRep` facts.
 - Produces: one generic identity/return and one generic managed field update slice with unresolved/resource/generic-union bindings rejected pre-WAT.
 
@@ -266,12 +276,14 @@
 ### Task 5: Aggregate Gate And Migration Handoff
 
 **Files:**
+
 - Modify: `src/build/test/check_gc_migration_inventory.sh`
 - Modify: `docs/roadmap_status.md`
 - Modify: `docs/host_abi_blockers.md`
 - Create: `.superpowers/sdd/2026-08-13-gc-g5a-aggregate-closure/task-5-report.md`
 
 **Interfaces:**
+
 - Consumes: all focused tests/probes from Tasks 0-4.
 - Produces: a reviewed G5a aggregate checkpoint; G5b remains explicitly pending and default routing remains unchanged.
 

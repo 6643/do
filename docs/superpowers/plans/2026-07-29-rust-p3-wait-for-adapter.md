@@ -13,18 +13,18 @@ resources, Stream/Future lowering, or removal of `AsyncLoweringUnavailable`.
 ## Steps
 
 - [x] Add a shell regression script requiring explicit duration, pending-poll,
-  and completion output markers.
+      and completion output markers.
 - [x] Confirm red state: the script fails before the Cargo project exists.
 - [x] Add a standalone Rust package pinned to `wasmtime = 47.0.2` with a
-  checked-in lockfile.
+      checked-in lockfile.
 - [x] Configure component model, component async, more async builtins, and
-  concurrency support.
+      concurrency support.
 - [x] Register `wait-for` with `Linker::instance(...).func_wrap_concurrent`.
 - [x] Use `Store::run_concurrent` and `TypedFunc::call_concurrent` to invoke
-  exported async `run`.
+      exported async `run`.
 - [x] Assert one `27815` call, one intentional `Pending`, and one completion.
 - [x] Preserve the existing C probe and document that its WIT async-type
-  limitation remains C-API-specific.
+      limitation remains C-API-specific.
 
 ## Verification
 

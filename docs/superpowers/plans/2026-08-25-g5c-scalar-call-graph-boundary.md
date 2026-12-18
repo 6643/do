@@ -24,11 +24,13 @@
 ### Task 1: Capture the current boundary and RED test
 
 **Files:**
+
 - Read: `src/build/codegen_pipeline.zig`
 - Read: `docs/superpowers/specs/2026-08-25-g5c-scalar-call-graph-boundary-design.md`
 - Modify: `src/build/codegen_pipeline.zig`
 
 **Interfaces:**
+
 - Consumes: the current scalar-leaf predicate and default route.
 - Produces: a regression test proving mutual recursion is not a GC candidate.
 
@@ -74,10 +76,12 @@
 ### Task 2: Implement bounded cycle detection
 
 **Files:**
+
 - Modify: `src/build/codegen_pipeline.zig`
 - Test: `src/build/codegen_pipeline.zig`
 
 **Interfaces:**
+
 - Consumes: token helpers `find_matching`, `find_top_level_block_open`,
   `is_top_level_decl_head`, and the existing scalar predicates.
 - Produces: `gc_sync_scalar_call_graph_reaches` and
@@ -155,12 +159,14 @@
 ### Task 3: Lock positive and negative fixture gates
 
 **Files:**
+
 - Create: `examples/gc-p3-runtime/scalar-call-graph.do`
 - Create: `examples/gc-p3-runtime/test_do_gc_scalar_call_graph.sh`
 - Modify: `src/build/test/check_gc_default_build_gate.sh`
 - Test: `src/build/codegen_pipeline.zig`
 
 **Interfaces:**
+
 - Consumes: the cycle detector and existing scalar call emitter.
 - Produces: one real acyclic-chain GC fixture and structural WAT/toolchain
   evidence; mutual recursion remains covered by the unit test.
@@ -215,11 +221,13 @@
 ### Task 4: Synchronize current-state documentation
 
 **Files:**
+
 - Modify: `docs/start_here.md`
 - Modify: `docs/roadmap_status.md`
 - Modify: `examples/gc-p3-runtime/README.md`
 
 **Interfaces:**
+
 - Consumes: verified positive fixture and cycle-negative test.
 - Produces: one consistent description of acyclic scalar calls and the
   unchanged pending inventory.
@@ -251,6 +259,7 @@
 ### Task 5: Run phase-wide verification and hand off
 
 **Files:**
+
 - Read/verify: `src/build/test/run_tests.sh`
 - Read/verify: `src/build/test/run_release_smoke.sh`
 - Read/verify: `src/build/test/check_gc_g5c_residual_gate.sh`

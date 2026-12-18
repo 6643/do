@@ -39,11 +39,13 @@
 ### Task 1: 提取 production immutable facts 并保持 probe 兼容
 
 **Files:**
+
 - Create: `src/build/codegen_component_producer_facts.zig`
 - Modify: `src/build/codegen_component_producer_mapping_probe.zig`
 - Modify: `src/build/codegen_component_producer_mapping_probe_test.zig`
 
 **Interfaces:**
+
 - Consumes: 现有 `TemplateFact`/`FrameFact`/`BindingFact`/`OwnershipFact`/`LifecycleFact`/`MarkerFact` 字段和 `ProducerContract` identity。
 - Produces:
 
@@ -106,11 +108,13 @@ pub fn validate_route_facts(facts: RouteFrameFacts) FactError!void;
 ### Task 2: Build and validate bounded `CanonicalFrameMap`
 
 **Files:**
+
 - Create: `src/build/codegen_component_producer_state_ir.zig`
 - Create: `src/build/codegen_component_producer_state_ir_test.zig`
 - Modify: `src/main.zig: test root imports`
 
 **Interfaces:**
+
 - Consumes: `facts.RouteFrameFacts`, `producer_contract.ProducerContract`, and the pilot route facts assembled by the route adapter.
 - Produces:
 
@@ -152,7 +156,7 @@ pub fn build_frame_map(input: FrameMapInput) MapError!CanonicalFrameMap;
 pub fn validate_frame_map(map: CanonicalFrameMap, contract: producer_contract.ProducerContract) MapError!void;
 ```
 
-  `FrameMapInput` is the allocation-free, route-local input used by this module. Task 5's `PilotFacts` must construct it by value from its borrowed `contract` and `frame_facts`; it must not introduce a second fact table or make the state-IR module import the emitter module.
+`FrameMapInput` is the allocation-free, route-local input used by this module. Task 5's `PilotFacts` must construct it by value from its borrowed `contract` and `frame_facts`; it must not introduce a second fact table or make the state-IR module import the emitter module.
 
 - [x] **Step 1: Write RED map tests.**
 
@@ -186,10 +190,12 @@ pub fn validate_frame_map(map: CanonicalFrameMap, contract: producer_contract.Pr
 ### Task 3: Construct static `LifecycleStateIR` and enforce cleanup invariants
 
 **Files:**
+
 - Modify: `src/build/codegen_component_producer_state_ir.zig`
 - Modify: `src/build/codegen_component_producer_state_ir_test.zig`
 
 **Interfaces:**
+
 - Consumes: `CanonicalFrameMap`, `ProducerContract`, and the bounded ownership/list topology from existing contracts.
 - Produces:
 
@@ -241,7 +247,7 @@ pub fn build_lifecycle_ir(contract: producer_contract.ProducerContract, map: Can
 pub fn validate_lifecycle_ir(contract: producer_contract.ProducerContract, map: CanonicalFrameMap, ir: LifecycleStateIR) LifecycleError!void;
 ```
 
-  The fixed arrays and count fields are intentional: they keep the static plan allocation-free and prevent slices from escaping a stack builder. The cleanup array length must equal the current `CleanupStage` enum field count; if that count changes, update the declaration and its compile-time assertion in the same change.
+The fixed arrays and count fields are intentional: they keep the static plan allocation-free and prevent slices from escaping a stack builder. The cleanup array length must equal the current `CleanupStage` enum field count; if that count changes, update the declaration and its compile-time assertion in the same change.
 
 - [x] **Step 1: Add RED tests for valid state plans and direct failure guards.**
 
@@ -275,11 +281,13 @@ pub fn validate_lifecycle_ir(contract: producer_contract.ProducerContract, map: 
 ### Task 4: Add named fragment coverage and bounded assembly
 
 **Files:**
+
 - Create: `src/build/codegen_component_producer_fragments.zig`
 - Create: `src/build/codegen_component_producer_fragments_test.zig`
 - Modify: `src/main.zig: test root imports`
 
 **Interfaces:**
+
 - Consumes: immutable template bytes and route-specific `CanonicalFrameMap`/`LifecycleStateIR` marker names.
 - Produces:
 
@@ -339,12 +347,14 @@ pub fn assemble(allocator: std.mem.Allocator, template: []const u8, fragments: [
 ### Task 5: Wire the private direct-route pilot emitter
 
 **Files:**
+
 - Create: `src/build/codegen_component_producer_emitter.zig`
 - Create: `src/build/codegen_component_producer_emitter_test.zig`
 - Modify: `src/build/codegen_component_owned_record_stream_producer.zig`
 - Modify: `src/main.zig: test root imports`
 
 **Interfaces:**
+
 - Consumes: `ProducerContract`, `RouteFrameFacts`, `CanonicalFrameMap`, `LifecycleStateIR`, named fragments and the descriptor's WIT hash.
 - Produces:
 
@@ -379,7 +389,7 @@ pub const PilotInput = struct {
 pub fn emit_pilot_wat(allocator: std.mem.Allocator, input: PilotInput) PilotError![]u8;
 ```
 
-  The direct route adapter must expose only a private-by-convention `emit_component_wat_pilot` entry from `OwnedRecordStreamProducerPlan`; it must reject any descriptor/source/sink shape other than the measured direct route. Existing `emit_component_wat` and `emit_component_wit` remain the old route and are not routed through the pilot.
+The direct route adapter must expose only a private-by-convention `emit_component_wat_pilot` entry from `OwnedRecordStreamProducerPlan`; it must reject any descriptor/source/sink shape other than the measured direct route. Existing `emit_component_wat` and `emit_component_wit` remain the old route and are not routed through the pilot.
 
 - [x] **Step 1: Add RED pilot parity and admission tests.**
 
@@ -409,11 +419,13 @@ pub fn emit_pilot_wat(allocator: std.mem.Allocator, input: PilotInput) PilotErro
 ### Task 6: Execute artifact/runtime/repository gates and close the pilot
 
 **Files:**
+
 - Modify: `docs/superpowers/specs/2026-09-13-g6-2-shared-emitter-state-ir-pilot-design.md`
 - Modify: `docs/superpowers/plans/2026-09-13-g6-2-shared-emitter-state-ir-pilot.md`
 - Modify: `src/build/codegen_component_producer_emitter_test.zig` only if a gate exposes a confirmed pilot defect.
 
 **Interfaces:**
+
 - Consumes: Tasks 1-5's focused tests and the existing direct route golden/runtime harness.
 - Produces: verified gate evidence, updated status/checklists, and no route promotion.
 

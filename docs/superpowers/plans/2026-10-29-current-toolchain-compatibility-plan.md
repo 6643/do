@@ -4,11 +4,15 @@
 
 **Goal:** 让项目在当前现场的 Zig 0.17.0、wasm-tools 1.261.0、Wasmtime 50.0.0 和 Rust/Cargo 1.99.1 下可构建、可验证，并将工具检查从精确版本/hash 锁定改为能力兼容检查。
 
-**Architecture:** 保留 Zig harness 和现有 WAT/WIT/Component 验证边界，把工具链配置改为描述当前能力而不是固定安装路径和 SHA256。先修复 Zig 0.17 的 Build API 兼容性，再用当前 wasm-tools/Wasmtime/Rust 跑静态、组装和真实 host gate; 历史设计文档保留其当时的版本证据，不做机械重写。
+**Architecture:** 保留 Zig harness 和现有 WAT/WIT/Component 验证边界，把工具解析改为显式环境覆盖优先、PATH 回退，并记录版本观察。先修复 Zig 0.17 的 Build API 兼容性，再用当前 wasm-tools/Wasmtime/Rust 跑静态、组装和真实 host gate；历史设计文档保留其当时的版本证据，不做机械重写。
 
 **Tech Stack:** Zig 0.17.0, wasm-tools 1.261.0, Wasmtime 50.0.0, Rust/Cargo 1.99.1, Bash, Node.js, WAT/WIT, existing Zig test harness.
 
 **Spec:** 用户确认的方案 1: 使用当前工具版本, 不强制锁定精确版本/hash, 但保留能力探测和真实 smoke 验证。
+
+> Historical plan. The repository manifest-based implementation has been
+> removed. Active wasm-tools and Wasmtime resolution now uses environment
+> overrides followed by PATH.
 
 ## Global Constraints
 
@@ -29,10 +33,12 @@
 ### Task 1: Migrate the Zig build entrypoint to Zig 0.17
 
 **Files:**
+
 - Modify: `src/build.zig:3-6`.
 - Test: `src/build/test/run_tests.sh` and the installed binary path used by the harness.
 
 **Interfaces:**
+
 - Consumes: Zig 0.17 `std.Build` API.
 - Produces: `bin/do`, `bin/do-toolchain`, and the existing `test` step with unchanged names and environment wiring.
 
@@ -44,12 +50,14 @@
 ### Task 2: Replace exact tool lock enforcement with capability discovery
 
 **Files:**
-- Modify: `toolchain/toolchain.lock.json`.
+
+- Historical implementation used the repository tool manifest.
 - Modify: `src/build/test/test_harness.zig` and the toolchain adapter/validation code identified by the existing lock consumers.
 - Modify: `src/build/test/check_toolchain_adapter_test.sh` and related toolchain tests as needed.
 - Test: tool version/capability preflight and component assembly smoke.
 
 **Interfaces:**
+
 - Consumes: PATH-resolved `zig`, `wasm-tools`, `wasmtime`, `rustc`, and `cargo`.
 - Produces: a schema-compatible toolchain capability record with observed versions, executable paths, and required command/feature checks; no exact SHA equality requirement.
 
@@ -61,12 +69,14 @@
 ### Task 3: Migrate runtime and Cargo gates to current tools
 
 **Files:**
+
 - Modify: `examples/p3-runtime/rust-host-runner/Cargo.toml` or runner source only if Wasmtime 50 API/feature changes require it.
 - Modify: `examples/p3-runtime/*.sh`, `examples/wit-bindgen-do/*.sh`, and GC gate scripts only where current command/API behavior requires a change.
-- Modify: `toolchain/toolchain.lock.json` observed Rust/Cargo/Wasmtime records.
+- Historical implementation recorded Rust/Cargo/Wasmtime observations in the repository tool manifest.
 - Test: focused Rust host runner gates, core Wasmtime gates, and generated async/component gates.
 
 **Interfaces:**
+
 - Consumes: Task 2 capability record and current Wasmtime/wasm-tools executables.
 - Produces: unchanged host runner observable contracts: result values, pending/ready/cancel behavior, resource/drop counters, and empty resource tables.
 
@@ -78,11 +88,13 @@
 ### Task 4: Update current-tool documentation and complete verification
 
 **Files:**
+
 - Modify: `README.md` and current toolchain documentation that claims exact active versions.
 - Modify: current toolchain capability schema/tests if Task 2 changes its fields.
 - Do not modify: historical design/planning evidence whose versions describe past runs.
 
 **Interfaces:**
+
 - Consumes: observed results from Tasks 1-3.
 - Produces: documentation that distinguishes current environment capability from historical pinned evidence.
 

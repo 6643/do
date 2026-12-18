@@ -20,6 +20,7 @@
 ### Task 1: Add red tests for strict marker/effect separation
 
 **Files:**
+
 - Modify: `src/build/sema_imports.zig` (unit tests near existing host import tests)
 - Modify: `src/wit/tests.zig` (WIT emitter expectations)
 - Create: `src/build/test/compile_ok/host_func_sync_marker.do`
@@ -38,6 +39,7 @@
 ### Task 2: Make parser and semantic admission strict
 
 **Files:**
+
 - Modify: `src/build/sema_tokens.zig`
 - Modify: `src/build/sema_imports.zig`
 - Modify: `src/build/parser.zig`
@@ -54,6 +56,7 @@
 ### Task 3: Align codegen and component probe recognizers
 
 **Files:**
+
 - Modify: `src/build/codegen_host_imports.zig`
 - Modify: `src/build/codegen_wasi_registry.zig`
 - Modify: `src/build/codegen_component_async*.zig`
@@ -73,6 +76,7 @@
 ### Task 4: Migrate WIT generation and checked-in fixtures
 
 **Files:**
+
 - Modify: `src/wit/emit_do.zig`
 - Modify: `src/wit/tests.zig`
 - Modify: all checked-in `*.do` fixtures and examples containing `@host(` or async `@host_func(`

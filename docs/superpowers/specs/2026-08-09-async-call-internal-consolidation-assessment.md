@@ -19,12 +19,12 @@ dispatch changes, or changes to `@async`, `@await`, or `@cancel`.
 
 ## Evidence Sources
 
-| Family | Implementation | Measured source span | Distinguishing contract |
-| --- | --- | ---: | --- |
-| unit/scalar child | `src/build/codegen_component_async_call.zig:108-279` | 172 lines | one root-owned helper continuation; optional `u32` argument substitution |
-| inline unit/scalar | `src/build/codegen_component_async_call.zig:280-583` | 304 lines | sequential inline and child phases; explicit root resume/cancel |
-| host scalar argument | `src/build/async_host_scalar_argument_component_template.wat:1-253` | 253 lines | fixed `u32` argument at frame `+12`; host-specific cleanup and task return |
-| host scalar emitter | `src/build/codegen_component_async_host_arg.zig:6-23` | 18 lines | template substitution only; admission is in the separate host plan |
+| Family               | Implementation                                                      | Measured source span | Distinguishing contract                                                    |
+| -------------------- | ------------------------------------------------------------------- | -------------------: | -------------------------------------------------------------------------- |
+| unit/scalar child    | `src/build/codegen_component_async_call.zig:108-279`                |            172 lines | one root-owned helper continuation; optional `u32` argument substitution   |
+| inline unit/scalar   | `src/build/codegen_component_async_call.zig:280-583`                |            304 lines | sequential inline and child phases; explicit root resume/cancel            |
+| host scalar argument | `src/build/async_host_scalar_argument_component_template.wat:1-253` |            253 lines | fixed `u32` argument at frame `+12`; host-specific cleanup and task return |
+| host scalar emitter  | `src/build/codegen_component_async_host_arg.zig:6-23`               |             18 lines | template substitution only; admission is in the separate host plan         |
 
 The unit/scalar child emitter has one template with conditional substitutions;
 the inline family has a second template. The host scalar template is a third
@@ -50,11 +50,11 @@ collapsing whitespace, and comparing sorted unique lines. This is a similarity
 signal only; sorting removes control-flow order and cannot prove semantic
 equivalence.
 
-| Comparison | Normalized shared unique lines | Shared lifecycle markers |
-| --- | ---: | ---: |
-| unit vs inline | 63 | 6 |
-| unit vs host | 59 | 4 |
-| inline vs host | 56 | 4 |
+| Comparison     | Normalized shared unique lines | Shared lifecycle markers |
+| -------------- | -----------------------------: | -----------------------: |
+| unit vs inline |                             63 |                        6 |
+| unit vs host   |                             59 |                        4 |
+| inline vs host |                             56 |                        4 |
 
 The marker sets contain 6, 10, and 10 unique markers respectively. All three
 families retain the terminal/cancellation boundary markers `[task-return]` and

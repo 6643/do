@@ -32,6 +32,7 @@
 ### Task 1: Add the bounded failure probe and runtime gate
 
 **Files:**
+
 - Create: `examples/p3-runtime/http-request-body-producer-write-error.do`
 - Create: `examples/p3-runtime/test_do_http_request_body_producer_write_error_lowering.sh`
 - Create: `examples/p3-runtime/test_rust_http_request_body_producer_write_error.sh`
@@ -46,6 +47,7 @@
 - Modify: `examples/p3-runtime/README.md`
 
 **Interfaces:**
+
 - Consumes: the existing request-body producer matcher, WAT emitter, pinned `request.new` and `client.send` ABI, and `StreamError` union lowering.
 - Produces: a private `http-request-body-producer-write-error-probe` route whose `run` export reports `result<_, producer-error>`; `producer-error` distinguishes the existing HTTP error case and both Do `StreamError` cases.
 

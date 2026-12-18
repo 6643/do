@@ -40,6 +40,7 @@ trailers require the same future/stream runtime.
 ### Task 1: Bind Async Frame Metadata To Parsed Functions
 
 **Files:**
+
 - Create: `src/build/codegen_emit_async.zig`
 - Modify: `src/build/codegen_async_model.zig`
 - Modify: `src/build/codegen_collect_functions.zig`
@@ -85,6 +86,7 @@ the normal synchronous function emitter does not emit a body for those plans.
 ### Task 2: Emit One Descriptor-Driven Scalar Async Operation
 
 **Files:**
+
 - Modify: `src/build/codegen_emit_async.zig`
 - Modify: `src/build/codegen_p3_wait_for.zig`
 - Modify: `src/build/p3_async_manifest.zig`
@@ -131,6 +133,7 @@ until this path produces equivalent component artifacts.
 ### Task 3: Make Cancellation And Defers Use The Generic Frame Exit
 
 **Files:**
+
 - Modify: `src/build/codegen_emit_async.zig`
 - Modify: `src/build/codegen_p3_wait_for.zig`
 - Modify: `src/build/codegen_ownership.zig`
@@ -172,6 +175,7 @@ resource cleanup once, then invalidates/releases the frame.
 ### Task 4: Admit Resource Descriptors To The Canonical ABI Layer
 
 **Files:**
+
 - Modify: `src/build/resource_abi_registry.zig`
 - Modify: `src/build/codegen_emit_wasi.zig`
 - Modify: `src/build/codegen_component_resource_probe.zig`
@@ -215,6 +219,7 @@ paths through Task 3 cleanup.
 ### Task 5: Lower The HTTP Request/Response Construction Graph
 
 **Files:**
+
 - Modify: `src/build/resource_abi_registry.json`
 - Modify: `src/build/p3_http_wit_manifest.zig`
 - Create: `src/build/codegen_component_wasi_http.zig`
@@ -326,6 +331,7 @@ and general `client.send` execution remain open.
 ### Task 6: Add Stream, Trailer, And HTTP Client Send Execution
 
 **Files:**
+
 - Modify: `src/build/codegen_emit_async.zig`
 - Modify: `src/build/codegen_component_wasi_http.zig`
 - Modify: `src/build/codegen_emit_wasi.zig`
@@ -368,6 +374,7 @@ ordering under a Rust host runner.
 ### Task 7: Documentation And Compatibility Closure
 
 **Files:**
+
 - Modify: `docs/host_abi_blockers.md`
 - Modify: `docs/wit/wasi_p3_lowering.md`
 - Modify: `docs/spec_rules.md`

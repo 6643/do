@@ -4,7 +4,6 @@ set -euo pipefail
 repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 runner_dir="$repo_root/examples/p3-runtime/rust-host-runner"
 toolchain_bin="${DO_TOOLCHAIN_BIN:-$repo_root/bin/do-toolchain}"
-export DO_TOOLCHAIN_LOCK="${DO_TOOLCHAIN_LOCK:-$repo_root/toolchain/toolchain.lock.json}"
 tmp_dir=$(mktemp -d "${TMPDIR:-/tmp}/do-p3-read-directory-runtime.XXXXXX")
 trap 'rm -rf -- "$tmp_dir"' EXIT
 

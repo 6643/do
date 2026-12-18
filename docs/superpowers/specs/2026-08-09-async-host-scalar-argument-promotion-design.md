@@ -54,20 +54,20 @@ same locator is not an async binding.
 The registry entry consumed by the future implementation is private and must
 validate all of the following fields before source admission:
 
-| Field | Required value |
-| --- | --- |
-| locator | `do:async-call-arg-probe/host@0.1.0` |
-| member | `work` |
-| effect | `async-host-scalar-argument` |
-| params | `[u32]` |
-| result | `nil` |
-| WIT package | `do:async-call-arg-probe@0.1.0` |
-| WIT world | `probe` |
-| WIT interface/member | `host.work` |
-| WIT SHA-256 | `b9f5f8355e87231317ec05cccf692ee465c6f339bd509640aedc196e58f81e61` |
-| canonical core params/results | `[i32]` / `[]` |
-| completion | `task-return` with no completion parameters |
-| async import | module `do:async-call-arg-probe/host@0.1.0`, name `[async-lower]work` |
+| Field                         | Required value                                                        |
+| ----------------------------- | --------------------------------------------------------------------- |
+| locator                       | `do:async-call-arg-probe/host@0.1.0`                                  |
+| member                        | `work`                                                                |
+| effect                        | `async-host-scalar-argument`                                          |
+| params                        | `[u32]`                                                               |
+| result                        | `nil`                                                                 |
+| WIT package                   | `do:async-call-arg-probe@0.1.0`                                       |
+| WIT world                     | `probe`                                                               |
+| WIT interface/member          | `host.work`                                                           |
+| WIT SHA-256                   | `b9f5f8355e87231317ec05cccf692ee465c6f339bd509640aedc196e58f81e61`    |
+| canonical core params/results | `[i32]` / `[]`                                                        |
+| completion                    | `task-return` with no completion parameters                           |
+| async import                  | module `do:async-call-arg-probe/host@0.1.0`, name `[async-lower]work` |
 
 The source WIT is the checked-in `examples/p3-runtime/wit/async-call-arg-probe.wit`:
 
@@ -94,13 +94,13 @@ The hand-authored canonical module
 `examples/p3-runtime/async-call-arg-probe-canonical.wat` measures one
 root-owned frame with 4-byte alignment and 20 bytes of storage:
 
-| Offset | Slot | Contract |
-| ---: | --- | --- |
-| `@0` | waitable-set | one root waitable-set handle |
-| `@4` | active host subtask | encoded Component subtask/future handle; sentinel means none |
-| `@8` | helper phase | continuation state used by the root callback |
-| `@12` | argument | one flat `u32` represented as Core `i32` |
-| `@16` | reserved tail | padding/unused tail required by the measured 20-byte frame |
+| Offset | Slot                | Contract                                                     |
+| -----: | ------------------- | ------------------------------------------------------------ |
+|   `@0` | waitable-set        | one root waitable-set handle                                 |
+|   `@4` | active host subtask | encoded Component subtask/future handle; sentinel means none |
+|   `@8` | helper phase        | continuation state used by the root callback                 |
+|  `@12` | argument            | one flat `u32` represented as Core `i32`                     |
+|  `@16` | reserved tail       | padding/unused tail required by the measured 20-byte frame   |
 
 The emitter must preserve this measured layout and its marker words. It must
 not treat `@12` as a general argument area, infer other scalar types, or reuse
@@ -137,18 +137,18 @@ The planner exposes one public target error,
 diagnostic stability and future tests, it also assigns the following stable
 reason identifiers before mapping to that umbrella error:
 
-| Boundary | Stable reason identifier | Required behavior |
-| --- | --- | --- |
-| locator/member absent from the pinned registry | `UnknownP3AsyncHostDescriptor` | reject before WAT; never infer a host ABI |
-| `@host_func` marker or synchronous effect | `P3AsyncHostArgMarkerMismatch` | reject; do not reinterpret as async |
-| host parameter is not exactly `u32` | `P3AsyncHostArgTypeUnsupported` | reject any conversion or inferred flat type |
-| host has two or more arguments | `P3AsyncHostArgArityUnsupported` | reject; M1 has one argument only |
-| root argument is dynamic/non-literal | `P3AsyncHostArgDynamicRoot` | reject before frame materialization |
-| helper returns a payload or non-`nil` result | `P3AsyncHostArgHelperPayload` | reject; helper remains unit-only |
-| nested helper/async helper topology | `P3AsyncHostArgNestedHelper` | reject; only one internal helper continuation |
-| second child or second live host operation | `P3AsyncHostArgMultipleChildren` | reject; no overlap or fan-out |
-| resource, list, or stream payload (including nested forms) | `P3AsyncHostArgPayloadUnsupported` | reject before WAT; requires a separate canonical ownership design |
-| legacy `async` declaration | `P3AsyncHostArgLegacyAsyncDecl` (front-end `InvalidAsyncReturn`) | reject; ordinary declarations stay colorless |
+| Boundary                                                   | Stable reason identifier                                         | Required behavior                                                 |
+| ---------------------------------------------------------- | ---------------------------------------------------------------- | ----------------------------------------------------------------- |
+| locator/member absent from the pinned registry             | `UnknownP3AsyncHostDescriptor`                                   | reject before WAT; never infer a host ABI                         |
+| `@host_func` marker or synchronous effect                  | `P3AsyncHostArgMarkerMismatch`                                   | reject; do not reinterpret as async                               |
+| host parameter is not exactly `u32`                        | `P3AsyncHostArgTypeUnsupported`                                  | reject any conversion or inferred flat type                       |
+| host has two or more arguments                             | `P3AsyncHostArgArityUnsupported`                                 | reject; M1 has one argument only                                  |
+| root argument is dynamic/non-literal                       | `P3AsyncHostArgDynamicRoot`                                      | reject before frame materialization                               |
+| helper returns a payload or non-`nil` result               | `P3AsyncHostArgHelperPayload`                                    | reject; helper remains unit-only                                  |
+| nested helper/async helper topology                        | `P3AsyncHostArgNestedHelper`                                     | reject; only one internal helper continuation                     |
+| second child or second live host operation                 | `P3AsyncHostArgMultipleChildren`                                 | reject; no overlap or fan-out                                     |
+| resource, list, or stream payload (including nested forms) | `P3AsyncHostArgPayloadUnsupported`                               | reject before WAT; requires a separate canonical ownership design |
+| legacy `async` declaration                                 | `P3AsyncHostArgLegacyAsyncDecl` (front-end `InvalidAsyncReturn`) | reject; ordinary declarations stay colorless                      |
 
 The same fail-closed rule applies to extra awaits, an independent helper task
 endpoint, public `own<T>`/`borrow<T>`/`ref<T>`/pointer/reference/lifetime

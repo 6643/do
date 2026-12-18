@@ -49,12 +49,12 @@ interface api {
 
 WIT ABI layout 必须由当前 pinned `wit_abi_layout`/`wasm-tools` 实测并写入 descriptor/probe，而不是由源码字符串推断。预期布局为：
 
-| record | size | alignment | nested field offset |
-| --- | ---: | ---: | --- |
-| `leaf` | 16 | 8 | `code@0`, `count@8` |
-| `header` | 24 | 8 | `leaf@0`, `status@16` |
-| `detail` | 32 | 8 | `header@0`, `marker@24` |
-| `reading` | 40 | 8 | `detail@0`, `tail@32` |
+| record    | size | alignment | nested field offset     |
+| --------- | ---: | --------: | ----------------------- |
+| `leaf`    |   16 |         8 | `code@0`, `count@8`     |
+| `header`  |   24 |         8 | `leaf@0`, `status@16`   |
+| `detail`  |   32 |         8 | `header@0`, `marker@24` |
+| `reading` |   40 |         8 | `detail@0`, `tail@32`   |
 
 Canonical result-area leaf offsets are `code@0`, `count@8`, `status@16`, `marker@24`, `tail@32`.
 

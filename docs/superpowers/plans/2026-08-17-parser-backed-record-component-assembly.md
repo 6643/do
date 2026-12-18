@@ -20,6 +20,7 @@
 ### Task 1: Add a parser-backed WAT generator test entry
 
 **Files:**
+
 - Create: `src/build/gc_marshal_record_probe.zig`
 - Create: `src/gc_marshal_record_probe_main.zig`
 - Test: `src/build/gc_marshal_record_probe.zig`
@@ -32,6 +33,7 @@
 ### Task 2: Add the assembly-only fixture and gate
 
 **Files:**
+
 - Create: `examples/gc-p3-runtime/marshal-record-assembly.wit`
 - Create: `examples/gc-p3-runtime/test_gc_marshal_record_component.sh`
 
@@ -43,6 +45,7 @@
 ### Task 3: Synchronize evidence and verify
 
 **Files:**
+
 - Modify: `docs/roadmap_status.md`
 - Modify: `docs/host_abi_blockers.md`
 

@@ -34,11 +34,13 @@ plan may consume its recorded ABI facts but may not infer them.
 ### Task 1: Freeze WIT and the Current Do Rejection
 
 **Files:**
+
 - Create: `examples/p3-runtime/wit/record-resource-list-stream-probe.wit`
 - Create: `examples/p3-runtime/record-resource-list-stream-probe-component.do`
 - Create: `examples/p3-runtime/test_do_record_resource_list_stream_boundary.sh`
 
 **Interfaces:**
+
 - Consumes the existing `Ticket = @wasi_resource("do:record-resource-list-stream-probe/source/ticket", { .id i64 })` resource-shell pattern.
 - Produces a private WIT world `record-resource-list-stream-probe` whose source
   operation returns `tuple<stream<list<resource-entry>>, future<result<_, error-code>>>`.
@@ -118,11 +120,13 @@ plan and must not be inferred here.
 ### Task 2: Establish the Canonical List ABI in a Hand-Written Component
 
 **Files:**
+
 - Create: `examples/p3-runtime/record-resource-list-stream-canonical.wat`
 - Create: `examples/p3-runtime/test_record_resource_list_stream_abi.sh`
 - Create: `examples/p3-runtime/wit/record-resource-list-stream-canonical.wit`
 
 **Interfaces:**
+
 - Consumes Task 1's `resource-entry { ticket: own<ticket> }` and list stream
   world.
 - Produces an embedded Component whose Core module exports memory and
@@ -190,11 +194,13 @@ every created ticket is dropped once and no `ResourceTable` entry remains.
 ### Task 3: Add Pending, Terminal, and Negative Ownership Modes
 
 **Files:**
+
 - Create: `examples/p3-runtime/rust-host-runner/src/bin/record_resource_list_stream_abi.rs`
 - Modify: `examples/p3-runtime/rust-host-runner/Cargo.toml`
 - Modify: `examples/p3-runtime/test_record_resource_list_stream_abi.sh`
 
 **Interfaces:**
+
 - Consumes the component produced by Task 2 and imports
   `source.read-via-stream` from Task 1's WIT world.
 - Produces mode-specific counters for stream reads/drops, completion polls/drops,
@@ -257,12 +263,14 @@ malformed/duplicate modes trap only at their pinned boundary.
 ### Task 4: Record the Result Without Enabling Lowering
 
 **Files:**
+
 - Modify: `docs/design/2026-08-03-g6-2-general-resource-ownership.md`
 - Modify: `docs/pending_blocked.md`
 - Modify: `docs/host_abi_blockers.md`
 - Modify: `docs/superpowers/specs/2026-08-04-g6-2-list-resource-stream-design.md`
 
 **Interfaces:**
+
 - Consumes the exact offsets, stride, ownership order, and runtime counters from
   Tasks 2 and 3.
 - Produces a pinned ABI record and an explicit statement that Do lowering is

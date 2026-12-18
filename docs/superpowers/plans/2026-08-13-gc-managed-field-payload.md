@@ -8,12 +8,12 @@ synchronous GC entry while preserving immutable outer-struct semantics.
 ## Tasks
 
 - [x] Add the positive and negative parsed-emitter tests and observe RED before
-  implementation.
+      implementation.
 - [x] Admit only managed `[u8]` fields with a direct `[u8]` local replacement;
-  preserve scalar-field rebuild behavior and reject other managed payloads.
+      preserve scalar-field rebuild behavior and reject other managed payloads.
 - [x] Add the test-only probe shape, fixture, and Wasmtime gate.
 - [x] Run the 12-probe GC oracle, default regression, GC regression, formatting,
-  and diff checks; synchronize status documents with exact results.
+      and diff checks; synchronize status documents with exact results.
 
 Verification on 2026-08-13:
 

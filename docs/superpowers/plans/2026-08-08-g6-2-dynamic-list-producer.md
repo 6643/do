@@ -47,12 +47,14 @@ plan.
 ### Task 0: Freeze the post-C-min baseline
 
 **Files:**
+
 - Read: `docs/roadmap_status.md`
 - Read: `docs/pending_blocked.md`
 - Read: `docs/start_here.md`
 - Read: `docs/superpowers/specs/2026-08-07-g6-2-c-min-list-resource-producer-design.md`
 
 **Interfaces:**
+
 - Baseline input: merged C-min PR and pinned toolchain versions.
 - Baseline output: a clean, reproducible C-min gate before any new descriptor is added.
 
@@ -83,6 +85,7 @@ not copy them from the old C-min package.
 ### Task 1: Measure the dynamic producer canonical ABI
 
 **Files:**
+
 - Create: `docs/superpowers/specs/2026-08-08-g6-2-c-min-dynamic-list-producer-design.md`
 - Create: `examples/p3-runtime/wit/g6-2-c-min-dynamic-list-producer.wit`
 - Create: `examples/p3-runtime/g6-2-c-min-dynamic-list-producer-canonical.wat`
@@ -91,6 +94,7 @@ not copy them from the old C-min package.
 - Inspect: `examples/p3-runtime/test_g6_2_c_min_list_resource_producer_abi.sh`
 
 **Interfaces:**
+
 - Package: `do:g6-2-c-min-dynamic-producer@0.1.0`.
 - World: `dynamic-list-producer`.
 - Producer export: `produce: async func(count: u32) -> result<_, error-code>`.
@@ -142,13 +146,13 @@ Expected: failure naming the absent canonical WAT or Rust runner.
 
 The runner must print machine-checkable rows for:
 
-| Mode | Expected list | Required result |
-| ---: | --- | --- |
-| `0` | `[]` | `Ok(())` |
-| `1` | `[1]` | `Ok(())` |
-| `2` | `[1, 2]` | `Ok(())` |
-| `3` | `[1, 2, 3]` | `Ok(())` |
-| `4` | `[]` | `Err(InvalidMode)`, zero tickets |
+| Mode | Expected list | Required result                  |
+| ---: | ------------- | -------------------------------- |
+|  `0` | `[]`          | `Ok(())`                         |
+|  `1` | `[1]`         | `Ok(())`                         |
+|  `2` | `[1, 2]`      | `Ok(())`                         |
+|  `3` | `[1, 2, 3]`   | `Ok(())`                         |
+|  `4` | `[]`          | `Err(InvalidMode)`, zero tickets |
 
 It must additionally cover pending sink completion, sink error, early drop,
 source failure after partial ticket creation, cancellation before transfer,
@@ -177,6 +181,7 @@ Run `git commit -m "Probe bounded dynamic list producer ABI"`.
 ### Task 2: Generalize the pure bounded list plans
 
 **Files:**
+
 - Modify: `src/build/wit_abi_layout.zig`
 - Test: `src/build/wit_abi_layout.zig`
 - Modify: `src/build/wit_abi_ownership.zig`
@@ -185,6 +190,7 @@ Run `git commit -m "Probe bounded dynamic list producer ABI"`.
 - Test: `src/build/wit_abi_async.zig`
 
 **Interfaces:**
+
 - Preserve `ListLayoutPlan.init(...)` and all C-min accepted-length behavior.
 - Add `ListLayoutPlan.validate_runtime_length(length: u32)`, returning
   `LayoutError.InvalidListLength` when `length > capacity`.
@@ -241,6 +247,7 @@ Run `git commit -m "Generalize bounded list producer plans"`.
 ### Task 3: Register the new descriptor and exact sema admission
 
 **Files:**
+
 - Modify: `src/build/p3_async_registry.json`
 - Modify: `src/build/p3_async_manifest.zig`
 - Modify: `src/build/sema_imports.zig`
@@ -248,6 +255,7 @@ Run `git commit -m "Generalize bounded list producer plans"`.
 - Test: `src/build/sema_imports.zig`
 
 **Interfaces:**
+
 - New locator: `do:g6-2-c-min-dynamic-producer@0.1.0`.
 - New member: `consume-via-stream`.
 - New lowering shape: `record_resource_list_stream_dynamic_producer`.
@@ -297,6 +305,7 @@ Run `git commit -m "Admit bounded dynamic list producer descriptor"`.
 ### Task 4: Add the isolated compiler adapter
 
 **Files:**
+
 - Create: `src/build/cmin_dynamic_list_resource_producer_template.wat`
 - Create: `src/build/codegen_component_dynamic_list_resource_producer.zig`
 - Modify: `src/build/codegen_component_async.zig`
@@ -306,6 +315,7 @@ Run `git commit -m "Admit bounded dynamic list producer descriptor"`.
 - Test: `src/build/codegen_component_dynamic_list_resource_producer.zig`
 
 **Interfaces:**
+
 - Adapter entry: `DynamicListResourceProducerPlan.analyze(tokens, registry)`.
 - Emitter entries: `emit_component_wat(...)` and `emit_component_wit(...)`.
 - Dispatcher input: the new exact registry shape only.
@@ -374,11 +384,13 @@ Run `git commit -m "Lower bounded dynamic list producer"`.
 ### Task 5: Add the compiler-generated Component/Rust/Wasmtime gate
 
 **Files:**
+
 - Create: `examples/p3-runtime/rust-host-runner/src/bin/g6_2_c_min_dynamic_list_producer.rs`
 - Create: `examples/p3-runtime/test_rust_g6_2_c_min_dynamic_list_producer.sh`
 - Modify: `examples/p3-runtime/rust-host-runner/Cargo.toml` only for the binary target
 
 **Interfaces:**
+
 - Runner input: `<component.wasm> <count> <mode>` where mode selects ready,
   pending, sink-error, early-drop, source-failure, cancel-before-transfer, or
   cancel-after-transfer.
@@ -389,16 +401,16 @@ Run `git commit -m "Lower bounded dynamic list producer"`.
 
 The gate must assert:
 
-| Case | Entries | Resource rule |
-| --- | --- | --- |
-| ready `0/1/2/3` | exact `[1..count]` | all transferred entries end with an empty table |
-| invalid `4` | empty | zero ticket creation |
-| pending | exact entries | one pending poll and one terminal cleanup |
-| sink error | exact entries | no guest double-drop after transfer |
-| early drop | exact entries | one stream drop and empty table |
-| source failure | prefix only | every created guest ticket released once |
-| cancel before transfer | empty or partial prefix | guest-owned tickets released once |
-| cancel after transfer | exact entries | transferred tickets not guest-dropped |
+| Case                   | Entries                 | Resource rule                                   |
+| ---------------------- | ----------------------- | ----------------------------------------------- |
+| ready `0/1/2/3`        | exact `[1..count]`      | all transferred entries end with an empty table |
+| invalid `4`            | empty                   | zero ticket creation                            |
+| pending                | exact entries           | one pending poll and one terminal cleanup       |
+| sink error             | exact entries           | no guest double-drop after transfer             |
+| early drop             | exact entries           | one stream drop and empty table                 |
+| source failure         | prefix only             | every created guest ticket released once        |
+| cancel before transfer | empty or partial prefix | guest-owned tickets released once               |
+| cancel after transfer  | exact entries           | transferred tickets not guest-dropped           |
 
 - [x] **Step 2: Run the runtime gate red.**
 
@@ -433,6 +445,7 @@ Run `git commit -m "Test dynamic list producer runtime cleanup"`.
 ### Task 6: Add fail-closed Do fixtures and documentation
 
 **Files:**
+
 - Create: `src/build/test/check/450_g6_2_c_min_dynamic_list_resource_producer.do`
 - Create: `src/build/test/compile_err/450_g6_2_c_min_dynamic_list_producer_unregistered.do`
 - Create: `src/build/test/compile_err/450_g6_2_c_min_dynamic_list_producer_unregistered.expect`
@@ -445,6 +458,7 @@ Run `git commit -m "Test dynamic list producer runtime cleanup"`.
 - Modify after green gates: `docs/roadmap_status.md`, `docs/pending_blocked.md`, `docs/start_here.md`, `CHANGELOG.md`
 
 **Interfaces:**
+
 - Positive fixture uses only the exact new locator and `produce(count u32)`.
 - Negative fixtures must report the established unsupported descriptor diagnostic
   before WAT emission; they must not degrade into generic parser errors.
@@ -490,6 +504,7 @@ Run `git commit -m "Document bounded dynamic list producer gate"`.
 ### Task 7: Full verification and handoff
 
 **Files:**
+
 - Read: all plan/spec files above
 - Verify: compiler, runtime, and documentation gates
 

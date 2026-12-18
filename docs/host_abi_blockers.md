@@ -9,8 +9,10 @@
 
 ### Current toolchain and harness boundary (2026-09-02)
 
-The active Component toolchain is current-only through `bin/do-toolchain`, pinned
-by `toolchain/toolchain.lock.json` to `wasm-tools 1.258.0` and Wasmtime `48.0.1`.
+The active Component toolchain is resolved by `bin/do-toolchain` from
+`WASM_TOOLS_BIN` / `WASMTIME_BIN` overrides or `PATH`. The recorded 2026-09-02
+baseline was `wasm-tools 1.258.0` and Wasmtime `48.0.1`. Those observations are
+not enforced as repository version or hash constraints.
 Task 9 Step 1's adapter gate and negative scans pass from the repository root and
 an unrelated `/tmp` cwd. Task 8 Step 3 Rust host adapter batches are closed by
 their scoped reports; Task 8 Steps 4/5 are closed by the thin `run_tests.sh`
@@ -907,7 +909,7 @@ expected by the earlier design. The gate checks the six-arm advice order,
 descriptor drop, result area, and cancel imports. It uses PATH
 `wasm-tools 1.263.0` with SHA-256
 `c8b33fa4abc6b2cc85a68a10779c1968f1a98725e5d462ffbc5a71a4a8c8fb87`; this
-task-specific measurement does not change the repository-wide toolchain pin.
+task-specific observation does not set a repository-wide tool version.
 The probe is ABI-only and does not execute a host method or admit compiler
 lowering. See
 `examples/p3-runtime/test_d2_wasi_filesystem_advise_abi.sh` and
@@ -2861,6 +2863,7 @@ release.
 generated manifest, universal canonical ABI lowering and per-interface
 Wasmtime execution/ownership/cancellation fixtures. Only a fully passing matrix
 permits the corresponding complete-WASI release claim.
+
 # Host ABI Blockers
 
 ## Verified Private Resource Probe
@@ -3108,6 +3111,7 @@ Component/Rust/Wasmtime ready/pending/error/early-drop/invalid-mode and
 transfer-boundary cancellation matrix with an empty `ResourceTable`.
 Generic producer/list lowering, arbitrary producer expressions, borrowed
 payloads, public ownership syntax, and root hard-cancel remain blocked.
+
 ## G6.2 Variant Resource Stream Closeout (2026-08-05)
 
 The private `do:variant-resource-stream-canonical@0.1.0` descriptor is now
@@ -3527,6 +3531,7 @@ multiple managed fields, text/list record lower, default host/WIT routing,
 async/resource paths, and G5c cutover remain pending. The migration inventory
 therefore keeps this row G5c-pending even though its independent host and
 equivalence evidence is green.
+
 ### G5c C15-C explicit compiler host/WIT wiring (2026-08-21)
 
 The real compiler entry point now has a private, explicit opt-in:

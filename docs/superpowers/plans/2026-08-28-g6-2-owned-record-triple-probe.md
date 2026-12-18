@@ -83,6 +83,7 @@ flowchart TD
 ### Task 1: Complete and validate the canonical WAT
 
 **Files:**
+
 - Modify: `examples/p3-runtime/g6-2-owned-record-triple-producer-canonical.wat`
 - Test: `examples/p3-runtime/wit/g6-2-owned-record-triple-producer.wit`
 
@@ -148,6 +149,7 @@ canonical boundary.
 ### Task 2: Add the observable Rust/Wasmtime runner
 
 **Files:**
+
 - Create: `examples/p3-runtime/rust-host-runner/src/bin/g6_2_owned_record_triple_producer_abi.rs`
 - Create: `examples/p3-runtime/rust-host-runner/src/bin/g6_2_owned_record_triple_producer.rs`
 - Test: `examples/p3-runtime/test_rust_g6_2_owned_record_triple_producer.sh`
@@ -226,6 +228,7 @@ cleanup, and `table-empty=true`.
 ### Task 3: Add canonical ABI and lifecycle shell gates
 
 **Files:**
+
 - Create: `examples/p3-runtime/test_g6_2_owned_record_triple_producer_abi.sh`
 - Create: `examples/p3-runtime/test_rust_g6_2_owned_record_triple_producer.sh`
 
@@ -268,6 +271,7 @@ assembly, validation, counter, or table-cleanup drift.
 ### Task 4: Run release verification and update evidence
 
 **Files:**
+
 - Modify after green gates: `docs/roadmap_status.md`,
   `docs/pending_blocked.md`, `examples/p3-runtime/README.md`,
   `docs/start_here.md`, `docs/master_plan.md`, `CHANGELOG.md`
@@ -339,6 +343,7 @@ keeps the generic/public ownership and GC migration boundaries explicit.
 ### Task 5: Admission decision and handoff
 
 **Files:**
+
 - Modify only on a measured failure: `docs/pending_blocked.md`
 - Create only on explicit approval after a green probe: a separate
   implementation plan under `docs/superpowers/plans/`

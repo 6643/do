@@ -26,6 +26,7 @@
 ### Task 1: Freeze the source contract and add red tests
 
 **Files:**
+
 - Modify: `examples/p3-runtime/async-call-component.do`
 - Modify: `src/build/codegen_component_async_call_plan_test.zig`
 - Modify: `src/build/codegen_component_async_call_test.zig`
@@ -36,6 +37,7 @@
 - Create: `src/build/test/compile_err/476_async_call_component_inline_helper_payload.expect`
 
 **Interfaces:**
+
 - Consumes: the existing `GuestAsyncCallPlan`, `async-call-component.do`, and colorless `@await` semantic rules.
 - Produces: a positive source fixture whose `run` body starts with `helper()`, plus negative fixtures that prove the bounded target does not silently generalize.
 
@@ -90,11 +92,13 @@ git commit -m "test: define inline colorless async-call shape"
 ### Task 2: Extend the bounded call plan without async contagion
 
 **Files:**
+
 - Modify: `src/build/codegen_component_async_call_plan.zig`
 - Modify: `src/build/codegen_component_async_call_plan_test.zig`
 - Modify: `src/build/diag.zig` only if a distinct stable plan error is required; otherwise retain `UnsupportedP3AsyncCallComponent`.
 
 **Interfaces:**
+
 - Consumes: lexer tokens and the registered `do:generic-async-call-probe/host@0.1.0` async descriptor.
 - Produces: `GuestAsyncCallPlan.inline_helper_call: bool`, with `false` for the existing source shape and `true` for the new leading-inline shape.
 
@@ -133,11 +137,13 @@ git commit -m "feat: admit bounded inline colorless async calls"
 ### Task 3: Lower the inline phase in the root-owned frame
 
 **Files:**
+
 - Modify: `src/build/codegen_component_async_call.zig`
 - Modify: `src/build/codegen_component_async_call_test.zig`
 - Modify: `src/build/codegen_component_async.zig` only if dispatcher plumbing must expose the plan field.
 
 **Interfaces:**
+
 - Consumes: `GuestAsyncCallPlan.inline_helper_call` and the existing root-owned frame template.
 - Produces: WAT with an inline helper phase followed by the existing explicit child phase, no helper export, and exactly-once cleanup for each active host Future.
 
@@ -174,12 +180,14 @@ git commit -m "feat: lower inline colorless async-call phase"
 ### Task 4: Close the Component/Rust runtime matrix
 
 **Files:**
+
 - Modify: `examples/p3-runtime/test_do_async_call_component.sh`
 - Modify: `examples/p3-runtime/test_rust_async_call_component.sh`
 - Modify: `examples/p3-runtime/rust-host-runner/src/bin/async_call_component.rs`
 - Keep unchanged: `examples/p3-runtime/async-call-component.wit`
 
 **Interfaces:**
+
 - Consumes: the inline-enabled Component WAT and the existing `work: async func()` host runner.
 - Produces: ready, pending, cancellation-during-inline, and cancellation-during-explicit-child observations with exact host-Future completion/drop counts.
 
@@ -221,6 +229,7 @@ git commit -m "test: verify inline async-call cleanup phases"
 ### Task 5: Synchronize specifications and close the regression gate
 
 **Files:**
+
 - Modify: `docs/superpowers/specs/2026-08-07-general-async-call-lowering-design.md`
 - Modify: `docs/superpowers/plans/2026-08-07-general-async-call-lowering.md`
 - Modify: `docs/spec_rules.md`
@@ -229,6 +238,7 @@ git commit -m "test: verify inline async-call cleanup phases"
 - Modify: `examples/p3-runtime/README.md`
 
 **Interfaces:**
+
 - Consumes: the verified plan field, frame phases, and runtime matrix from Tasks 2-4.
 - Produces: a truthful source/lowering boundary: colorless ordinary functions are permitted semantically, one inline unit helper is admitted only under the opt-in Component target, and general async-call composition remains pending.
 

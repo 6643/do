@@ -3,12 +3,15 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 INVENTORY_SCRIPT="$ROOT/src/build/test/check_gc_migration_inventory.sh"
-LOCK_FILE="$ROOT/toolchain/toolchain.lock.json"
 TOOLCHAIN_BIN="$ROOT/bin/do-toolchain"
-WASM_TOOLS_BIN="$(jq -r '.wasm_tools.path' "$ROOT/toolchain/toolchain.lock.json" 2>/dev/null || true)"
+WASM_TOOLS_REQUESTED="${WASM_TOOLS_BIN:-wasm-tools}"
+WASMTIME_REQUESTED="${WASMTIME_BIN:-wasmtime}"
+ZIG_REQUESTED="${ZIG_BIN:-zig}"
+RUSTC_REQUESTED="${RUSTC:-rustc}"
+CARGO_REQUESTED="${CARGO_BIN:-cargo}"
 
-if [[ -n "${DO_TOOLCHAIN_BIN+x}" || -n "${DO_TOOLCHAIN_LOCK+x}" ]]; then
-    printf 'toolchain adapter/lock overrides are not permitted\n' >&2
+if [[ -n "${DO_TOOLCHAIN_BIN+x}" ]]; then
+    printf 'toolchain adapter override is not permitted\n' >&2
     exit 2
 fi
 
@@ -54,7 +57,6 @@ case "$profile" in
     *) printf 'unknown profile: %s\n' "$profile" >&2; exit 2 ;;
 esac
 [[ -f "$INVENTORY_SCRIPT" ]] || { printf 'missing inventory script: %s\n' "$INVENTORY_SCRIPT" >&2; exit 2; }
-[[ -f "$LOCK_FILE" ]] || { printf 'missing toolchain lock: %s\n' "$LOCK_FILE" >&2; exit 2; }
 [[ -x "$TOOLCHAIN_BIN" ]] || { printf 'missing toolchain adapter: %s\n' "$TOOLCHAIN_BIN" >&2; exit 2; }
 [[ -d "$evidence_dir" ]] || { printf 'evidence directory does not exist: %s\n' "$evidence_dir" >&2; exit 2; }
 evidence_dir=$(realpath -e -- "$evidence_dir") || {
@@ -64,7 +66,6 @@ evidence_dir=$(realpath -e -- "$evidence_dir") || {
 
 DO_BIN_PIN="$ROOT/bin/do"
 PINNED_RUST_CC="$ROOT/examples/p3-runtime/rust-host-runner/zig-cc.sh"
-WASMTIME_BIN="$(jq -r '.wasmtime.path' "$LOCK_FILE" 2>/dev/null || true)"
 
 resolve_tool() {
     local requested=$1
@@ -94,6 +95,7 @@ validate_tool() {
     local expected_sha=$4
     local version_mode=$5
     local output_name=$6
+    local version_output=${7:-}
     local resolved actual_version actual_sha=''
 
     resolved=$(resolve_tool "$requested") || return 1
@@ -127,24 +129,17 @@ validate_tool() {
         }
     fi
     printf -v "$output_name" '%s' "$resolved"
+    if [[ -n "$version_output" ]]; then
+        printf -v "$version_output" '%s' "$actual_version"
+    fi
 }
 
-load_toolchain() {
-    local zig_path zig_version zig_sha rustc_path rustc_version rustc_sha
-    local cargo_path cargo_version cargo_sha
-    zig_path=$(jq -er '.zig.path' "$LOCK_FILE") || return 1
-    zig_version=$(jq -er '.zig.version' "$LOCK_FILE") || return 1
-    zig_sha=$(jq -er '.zig.sha256' "$LOCK_FILE") || return 1
-    rustc_path=$(jq -er '.rustc.path' "$LOCK_FILE") || return 1
-    rustc_version=$(jq -er '.rustc.version' "$LOCK_FILE") || return 1
-    rustc_sha=$(jq -er '.rustc.sha256' "$LOCK_FILE") || return 1
-    cargo_path=$(jq -er '.cargo.path' "$LOCK_FILE") || return 1
-    cargo_version=$(jq -er '.cargo.version' "$LOCK_FILE") || return 1
-    cargo_sha=$(jq -er '.cargo.sha256' "$LOCK_FILE") || return 1
-
-    validate_tool zig "$zig_path" "$zig_version" "$zig_sha" zig ZIG_BIN_PIN || return 1
-    validate_tool rustc "$rustc_path" "$rustc_version" "$rustc_sha" rust RUSTC_BIN_PIN || return 1
-    validate_tool cargo "$cargo_path" "$cargo_version" "$cargo_sha" rust CARGO_BIN_PIN || return 1
+load_current_toolchain() {
+    validate_tool wasm-tools "$WASM_TOOLS_REQUESTED" '' '' rust WASM_TOOLS_BIN WASM_TOOLS_VERSION || return 1
+    validate_tool wasmtime "$WASMTIME_REQUESTED" '' '' rust WASMTIME_BIN WASMTIME_VERSION || return 1
+    validate_tool zig "$ZIG_REQUESTED" '' '' zig ZIG_BIN_PIN ZIG_VERSION || return 1
+    validate_tool rustc "$RUSTC_REQUESTED" '' '' rust RUSTC_BIN_PIN RUSTC_VERSION || return 1
+    validate_tool cargo "$CARGO_REQUESTED" '' '' rust CARGO_BIN_PIN CARGO_VERSION || return 1
     [[ -x "$DO_BIN_PIN" ]] || {
         printf 'missing do compiler: %s\n' "$DO_BIN_PIN" >&2
         return 1
@@ -192,14 +187,14 @@ esac
     printf 'profile mismatch for row %s: expected %s, got %s\n' "$row" "$expected_profile" "$profile" >&2
     exit 1
 }
-[[ "$g5c_status" == pending && "$g5c_evidence" == - ]] || {
+if ((!self_test)) && [[ "$g5c_status" != pending || "$g5c_evidence" != - ]]; then
     printf 'row is not pending with empty evidence: %s\n' "$row" >&2
     exit 1
-}
-[[ "$g5a_status" == complete && "$g5b_status" == complete ]] || {
+fi
+if ((!self_test)) && [[ "$g5a_status" != complete || "$g5b_status" != complete ]]; then
     printf 'row has incomplete prerequisite status: g5a=%s g5b=%s\n' "$g5a_status" "$g5b_status" >&2
     exit 1
-}
+fi
 
 commands_log="$evidence_dir/commands.log"
 summary_file="$evidence_dir/summary.txt"
@@ -208,23 +203,17 @@ mkdir -p "$evidence_dir/tmp"
 printf 'row=%s\nprofile=%s\n' "$row" "$profile" >> "$commands_log"
 printf 'inventory=%s\n' "$row_line" >> "$commands_log"
 printf 'commit=%s\nbranch=%s\n' "$(git -C "$ROOT" rev-parse HEAD)" "$(git -C "$ROOT" branch --show-current)" >> "$commands_log"
-printf 'toolchain_lock=%s\n' "$LOCK_FILE" >> "$commands_log"
-printf 'toolchain_lock_json<<BEGIN\n' >> "$commands_log"
-cat "$LOCK_FILE" >> "$commands_log"
-printf 'toolchain_lock_json<<END\n' >> "$commands_log"
-if ! load_toolchain; then
+if ! load_current_toolchain; then
     printf 'toolchain validation failed\n' >&2
     exit 1
 fi
-for tool_name in zig rustc cargo; do
-    printf 'tool=%s requested=%s resolved=%s version=%s sha256=%s\n' \
-        "$tool_name" \
-        "$(jq -r ".${tool_name}.path" "$LOCK_FILE")" \
-        "$(case "$tool_name" in zig) printf '%s' "$ZIG_BIN_PIN" ;; rustc) printf '%s' "$RUSTC_BIN_PIN" ;; cargo) printf '%s' "$CARGO_BIN_PIN" ;; esac)" \
-        "$(jq -r ".${tool_name}.version" "$LOCK_FILE")" \
-        "$(jq -r ".${tool_name}.sha256" "$LOCK_FILE")" >> "$commands_log"
-done
-export DO_TOOLCHAIN_LOCK="$LOCK_FILE"
+export WASM_TOOLS_BIN WASMTIME_BIN
+printf 'toolchain_resolution=environment-or-PATH\n' >> "$commands_log"
+printf 'tool=wasm-tools requested=%s resolved=%s version=%s\n' "$WASM_TOOLS_REQUESTED" "$WASM_TOOLS_BIN" "$WASM_TOOLS_VERSION" >> "$commands_log"
+printf 'tool=wasmtime requested=%s resolved=%s version=%s\n' "$WASMTIME_REQUESTED" "$WASMTIME_BIN" "$WASMTIME_VERSION" >> "$commands_log"
+printf 'tool=zig requested=%s resolved=%s version=%s\n' "$ZIG_REQUESTED" "$ZIG_BIN_PIN" "$ZIG_VERSION" >> "$commands_log"
+printf 'tool=rustc requested=%s resolved=%s version=%s\n' "$RUSTC_REQUESTED" "$RUSTC_BIN_PIN" "$RUSTC_VERSION" >> "$commands_log"
+printf 'tool=cargo requested=%s resolved=%s version=%s\n' "$CARGO_REQUESTED" "$CARGO_BIN_PIN" "$CARGO_VERSION" >> "$commands_log"
 
 probe_file="$evidence_dir/toolchain-probe.json"
 printf '%s\n' '+ bin/do-toolchain probe' >> "$commands_log"
@@ -233,14 +222,13 @@ if ! "$TOOLCHAIN_BIN" probe >"$probe_file" 2>"$evidence_dir/toolchain-probe.stde
     exit 1
 fi
 cat "$probe_file" >> "$commands_log"
-if ! jq -n -e --slurpfile lock "$LOCK_FILE" --slurpfile probe "$probe_file" '
-    $probe[0].schema == $lock[0].schema and
-    $probe[0].wasm_tools == ($lock[0].wasm_tools | {path, version, sha256}) and
-    $probe[0].wasmtime == ($lock[0].wasmtime | {path, version, sha256}) and
-    $lock[0].rust_wasmtime.status == "current" and
-    $lock[0].rust_wasmtime.version == $lock[0].rust_wasmtime.target_version
+if ! jq -n -e --arg wasm_tools "$WASM_TOOLS_BIN" --arg wasmtime "$WASMTIME_BIN" --slurpfile probe "$probe_file" '
+    $probe[0].schema == 1 and
+    $probe[0].resolution == "environment-or-PATH" and
+    $probe[0].wasm_tools.path == $wasm_tools and
+    $probe[0].wasmtime.path == $wasmtime
 ' >/dev/null; then
-    printf 'toolchain probe does not match lock configuration\n' >&2
+    printf 'toolchain probe does not match resolved commands\n' >&2
     exit 1
 fi
 
@@ -257,7 +245,6 @@ run_gate_expected() {
         cd "$ROOT"
         DO_BIN="$DO_BIN_PIN" \
         DO_TOOLCHAIN_BIN="$TOOLCHAIN_BIN" \
-        DO_TOOLCHAIN_LOCK="$LOCK_FILE" \
         WASM_TOOLS_BIN="$WASM_TOOLS_BIN" \
         WASMTIME_BIN="$WASMTIME_BIN" \
         ZIG_BIN="$ZIG_BIN_PIN" \
@@ -497,7 +484,7 @@ check_common_artifacts() {
         printf '%s\n' "$file" >> "$evidence_dir/artifact-check.log"
         check_artifact_content "$file" || return 1
     done < <(
-        fd --type f --glob '*.wat' --glob '*.core.wat' --glob '*.wasm' --glob '*.component.wasm' --glob '*.wit' --exclude '*.printed.wat' . "$evidence_dir"
+        fd --type f --exclude '*.printed.wat' '\.(wat|wasm|wit)$' "$evidence_dir"
         [[ -f "$evidence_dir/artifact-paths.log" ]] && sed '/^$/d' "$evidence_dir/artifact-paths.log"
     )
 }
@@ -824,7 +811,7 @@ g5c_artifact_capture_rm() {
                     printf '%s\n' "$file" >> "$paths_file"
                     ;;
             esac
-        done < <(fd --type f --glob '*.wat' --glob '*.core.wat' --glob '*.wasm' --glob '*.component.wasm' --glob '*.wit' --print0 . "$destination")
+        done < <(fd --type f --print0 '\.(wat|wasm|wit)$' "$destination")
     done
 
     command rm "$@"
@@ -844,7 +831,7 @@ install_artifact_capture() {
         printf 'evidence artifact manifest is not empty: %s\n' "$paths_file" >&2
         return 1
     fi
-    if fd --type f --glob '*.wat' --glob '*.core.wat' --glob '*.wasm' --glob '*.component.wasm' --glob '*.wit' --max-results 1 . "$evidence_dir" | rg -q .; then
+    if fd --type f --max-results 1 '\.(wat|wasm|wit)$' "$evidence_dir" | rg -q .; then
         printf 'evidence directory already contains boundary artifacts: %s\n' "$evidence_dir" >&2
         return 1
     fi
@@ -882,7 +869,7 @@ run_self_tests() {
     local self_test_tool_pin=''
     local tracked_arc_artifact="$ROOT/src/build/runtime_arc_wat.zig"
     mkdir -p "$test_dir"
-    if validate_tool self-test "$ZIG_BIN_PIN" "$("$ZIG_BIN_PIN" version)" "" zig self_test_tool_pin; then
+    if validate_tool self-test "$ZIG_BIN_PIN" "$("$ZIG_BIN_PIN" version)" invalid-sha zig self_test_tool_pin; then
         printf 'self-test failed: empty tool hash was accepted\n' >&2
         return 1
     fi
@@ -1243,7 +1230,7 @@ run_path_list g5a "$g5a_probes"
 run_path_list g5b "$g5b_evidence"
 check_profile_artifacts
 
-toolchain_versions=$(jq -r '[.wasm_tools,.wasmtime] | map(.name + "=" + .version + " sha256=" + .sha256) | join("; ")' "$LOCK_FILE")
+toolchain_versions="wasm-tools=$WASM_TOOLS_VERSION; wasmtime=$WASMTIME_VERSION"
 command_results=$(awk '/ expected_exit=/{printf "%s; ", $0}' "$commands_log")
 
 cat > "$summary_file" <<EOF

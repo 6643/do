@@ -19,11 +19,13 @@
 ### Task 1: Audit Public Result Surface
 
 **Files:**
+
 - Inspect: `lib/file.do`, `lib/dir.do`, `lib/io.stream.do`, `lib/tcp.do`, `lib/udp.do`
 - Inspect: `src/build/sema_imports.zig`, `docs/spec_rules.md`, `docs/wit/wasi_p3_lowering.md`
 - Test: `src/build/test/compile_ok/344_result_surface.do`, `src/build/test/compile_ok/345_result_unit_ok.do`, `src/build/test/err/115_duplicate_scalar_union.do`
 
 **Interfaces:**
+
 - Consumes: current public union signatures and registered private Result descriptors.
 - Produces: a classification showing that every remaining public API uses `T | E` and every remaining `Result<...>` occurrence is private/compatibility-only.
 
@@ -62,6 +64,7 @@ Expected: the private Result fixtures compile and duplicate ordinary union input
 ### Task 2: Keep Internal Tagged Result Normalization
 
 **Files:**
+
 - Inspect: `src/build/p3_async_manifest.zig`
 - Inspect: `src/build/codegen_component_async.zig`
 - Inspect: `src/build/codegen_component_wasi_http.zig`
@@ -69,6 +72,7 @@ Expected: the private Result fixtures compile and duplicate ordinary union input
 - Test: `src/build/test/compile_ok/346_wasi_result_open_dir.do`, `src/build/test/compile_ok/357_wasi_result_read.do`, `examples/p3-runtime/test_do_cli_result_lowering.sh`
 
 **Interfaces:**
+
 - Consumes: source unions and registered WIT result descriptors.
 - Produces: the existing internal `Ok/Err` tag, payload, resource transfer, and cleanup behavior.
 
@@ -101,6 +105,7 @@ Expected: all existing Result, union, WIT, and cleanup fixtures pass with no dia
 ### Task 3: Synchronize Result Documentation and Status
 
 **Files:**
+
 - Modify: `docs/superpowers/specs/2026-07-29-result-core-design.md`
 - Modify: `docs/superpowers/plans/2026-08-05-result-union-source-migration.md`
 - Modify: `docs/spec_rules.md`
@@ -108,6 +113,7 @@ Expected: all existing Result, union, WIT, and cleanup fixtures pass with no dia
 - Modify: `docs/start_here.md`, `docs/pending_blocked.md`, `CHANGELOG.md`
 
 **Interfaces:**
+
 - Consumes: the verified public/private classification from Tasks 1-2.
 - Produces: synchronized documentation that names `T | E` as the default source form and keeps private Result compatibility explicit.
 
@@ -131,9 +137,11 @@ Expected: no contradictory public Result recommendation and no whitespace errors
 ### Task 4: Result Closure Gate
 
 **Files:**
+
 - Test: `./src/build/test/run_tests.sh`, `examples/p3-runtime/test_do_cli_result_lowering.sh`, `examples/p3-runtime/test_rust_cli_result.sh`
 
 **Interfaces:**
+
 - Consumes: Tasks 1-3.
 - Produces: a recorded Result policy checkpoint for the next phase.
 

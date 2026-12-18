@@ -17,29 +17,29 @@
 ### Task 1: Add The Failing WAT Contract
 
 - [x] Extend `src/build/codegen_component_resource_async.zig` tests to require
-  `[canonical-buffer-bytes] 8`, an 8-byte reserve in
-  `$result-buffer-for-handle`, rollback on grow failure, and release after both
-  task-return forms.
+      `[canonical-buffer-bytes] 8`, an 8-byte reserve in
+      `$result-buffer-for-handle`, rollback on grow failure, and release after both
+      task-return forms.
 - [x] Run the focused Zig test and observe failure against the current raw
-  `memory.grow` helper.
+      `memory.grow` helper.
 
 ### Task 2: Implement Resource Slot Accounting
 
 - [x] Import `async_byte_budget.zig`, keep the slot size as one named constant,
-  and emit checked metadata from the canonical formula.
+      and emit checked metadata from the canonical formula.
 - [x] Add reserve/rollback to the helper and a zero-argument release helper.
 - [x] Insert release after immediate and resumed `task-return` and before each
-  `$frame-free`.
+      `$frame-free`.
 
 ### Task 3: Verify And Record The Boundary
 
 - [x] Run the resource Zig test, component lowering, assembly, and Rust
-  Wasmtime resource runner.
+      Wasmtime resource runner.
 - [x] Update `docs/host_abi_blockers.md` and the resource probe README text to
-  distinguish checked accounting from a configured quota.
+      distinguish checked accounting from a configured quota.
 
 ### Task 4: Regression Closure
 
 - [x] Run `bash examples/gc-p3-runtime/test_async_frame_table.sh`.
 - [x] Run `./src/build/test/run_tests.sh`, ReleaseSmall build, and
-  `git diff --check`.
+      `git diff --check`.

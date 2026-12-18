@@ -33,9 +33,5 @@
       "params": null
     }
   ],
-  "expect": [
-    "\"code\":\"UnterminatedString\"",
-    "\"line\":0",
-    "\"character\":0"
-  ]
+  "expect": ["\"code\":\"UnterminatedString\"", "\"line\":0", "\"character\":0"]
 }

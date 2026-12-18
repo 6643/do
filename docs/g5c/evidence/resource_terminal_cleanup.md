@@ -45,14 +45,14 @@ All expected outcomes matched the actual outcomes in the run's
 
 The generated GC route and the linear oracle produced identical records:
 
-| Case | Request consumed | Response create | Response drop | Pending polls | Pending future drops | ResourceTable |
-| --- | ---: | ---: | ---: | ---: | ---: | --- |
-| `pending` | 2 | 2 | 2 | - | - | `table-empty=true` |
-| `ready` | 2 | 2 | 2 | - | - | `table-empty=true` |
-| `error` | 2 | 0 | 0 | - | - | `table-empty=true` |
-| `repeat` | 4 | 4 | 4 | - | - | `table-empty=true` |
-| `cancel` | 1 | 0 | 0 | 1 | 1 | `table-empty=true` |
-| `early-drop` | 0 | 0 | 0 | 0 | 0 | `table-empty=true` |
+| Case         | Request consumed | Response create | Response drop | Pending polls | Pending future drops | ResourceTable      |
+| ------------ | ---------------: | --------------: | ------------: | ------------: | -------------------: | ------------------ |
+| `pending`    |                2 |               2 |             2 |             - |                    - | `table-empty=true` |
+| `ready`      |                2 |               2 |             2 |             - |                    - | `table-empty=true` |
+| `error`      |                2 |               0 |             0 |             - |                    - | `table-empty=true` |
+| `repeat`     |                4 |               4 |             4 |             - |                    - | `table-empty=true` |
+| `cancel`     |                1 |               0 |             0 |             1 |                    1 | `table-empty=true` |
+| `early-drop` |                0 |               0 |             0 |             0 |                    0 | `table-empty=true` |
 
 Every case emitted a matching GC and linear record, followed by
 `resource lifecycle equivalence case=<case> passed`. The host runner also
@@ -97,7 +97,7 @@ fd4ee07a50b94ef77d6c80415e20fb4141f8243e4142202d135dcd41447f0a17  examples/p3-ru
 
 ## Toolchain
 
-The run used the pinned entries in `toolchain/toolchain.lock.json`:
+The run recorded these observed tool versions and executable hashes:
 
 - `wasm-tools 1.258.0`, SHA-256 `282e0014d38daf233cb10fb92815813b339e2b7f8b4734f6698f0176c7d99424`
 - `wasmtime 48.0.1`, SHA-256 `5a61e28214e31c2a52154103407bae5265a36732b3af502609e5ffe19f249463`
@@ -105,7 +105,7 @@ The run used the pinned entries in `toolchain/toolchain.lock.json`:
 - `rustc 1.97.1`, SHA-256 `d3a664c970a9fd8361b64194861bebc1ae37b9054e5ee3400dc1c9e691797eea`
 - `cargo 1.97.1`, SHA-256 `828980723df339d62434390e9fb8ef8831036583343ae2316b7ab5646b5c1953`
 
-The complete lock snapshot and probe output remain in `commands.log` and
+The probe output and run log remain in `commands.log` and
 `toolchain-probe.json`.
 
 ## Closure Decision

@@ -56,12 +56,12 @@ ARC fallback or fail-closed path.
 
 The result-area root is measured as 20 bytes with 4-byte alignment:
 
-| Field | Offset | Size | Alignment |
-| --- | ---: | ---: | ---: |
-| `code` | 0 | 4 | 4 |
-| `label.ptr` / `label.len` | 4 / 8 | 8 | 4 |
-| `payload.ptr` / `payload.len` | 12 / 16 | 8 | 4 |
-| record total | 0 | 20 | 4 |
+| Field                         |  Offset | Size | Alignment |
+| ----------------------------- | ------: | ---: | --------: |
+| `code`                        |       0 |    4 |         4 |
+| `label.ptr` / `label.len`     |   4 / 8 |    8 |         4 |
+| `payload.ptr` / `payload.len` | 12 / 16 |    8 |         4 |
+| record total                  |       0 |   20 |         4 |
 
 The `label` child is a text span with pointer/length offsets `0/4`, byte size
 `8`, alignment `4`, and `cabi_realloc` allocation/free. The `payload` child is

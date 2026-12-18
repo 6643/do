@@ -39,10 +39,9 @@
 26. 第一版不承诺 `std` 通用 `Struct/Union` 展示；若诊断、文档工具或某个显式具体重载需要展示结构体，可采用字段构造风格并只按结构体声明顺序展示 public 字段。枚举分支值的诊断展示直接使用源码里的分支原名，例如 `NotFound`、`FileClosed`；不额外拼接所属枚举类型名，也不引入 `Type:Branch` 这类额外展示格式。合成 `Error` 只用于诊断/工具视图。该格式只是文本输出，不是源码构造语法。
 27. 函数名和签名可用于编译器诊断、文档或调试工具输出；普通源码里的函数值文本化只通过用户显式定义的具体函数签名 `to_text(f F) -> text` 重载获得，不由语言或 `std` 默认提供。
 28. `@await`、`await_all`、`await_any` 是公开并发操作；`Future<T>`、`Stream<T>` 是公开的内建泛型类型。用户函数统一写普通声明，例如 `run() -> nil`；`async name(...) -> T` 已弃用，不是新的公共函数模型，正常编译报告 `DeprecatedAsyncFunctionDecl`。普通同步调用通过 `Future<T> = @async(call(...))` 显式创建独立任务；已登记的异步 host binding 直接产生 `Future<T>`，不能再包成 `Future<Future<T>>`。`@await(future)` 或 `@await(future, timeout_ms)` 消费一个 Future；`@await` 和 `@cancel` 只能出现在包含异步操作的普通函数体中。timeout 参数是一个由 runtime 解释为毫秒的表达式；超时时自动取消任务，并等待异步 ABI 到达终态后返回，以结束任务对借用内存的访问。owner 仍有未消费的借用 Future 属于编译错误，不隐式取消；GC 不按词法块释放普通对象，但 Future frame、buffer 和外部 resource state 必须在任务终态前保持可达。无 timeout 的 await 返回任务的 `T | E`；带 timeout 时返回 `T | E | FutureTimeoutError`，其中 `FutureTimeoutError` 是标准单分支错误枚举 `FutureTimeoutError error = FutureTimedOut`，表示任务已取消并清理到终态。`await_all` 和 `await_any` 至少消费两个 Future；`@cancel(future)` 也消费一个 Future。已 pinned 的 Component async lowering 将取消直接映射为 `subtask.cancel`，在 ABI 终态后 drop subtask；它没有 operation ID、`CancelledAck` 或源码可见 `Cancelled` 结果，且不承诺回滚外部副作用。取消、超时和资源收尾由 async runtime 处理。`do` 不再是任务创建关键字，可以作为普通名字。`defer` 是已落地 statement 关键字，不能作为普通名字；语义是离开当前词法作用域时执行 cleanup。
-28a. 普通函数的异步语义不向调用者传染：函数声明仍使用普通签名，函数体中的显式 `@await`/`@cancel` 不会把普通调用改成 `Future<T>`。普通 `helper()` 是 inline 调用；只有显式 `@async(helper())` 才创建用户函数 Future。`--p3-async-call-component` 当前收窄四个 root-owned 形状：child-only 的 `@async(helper())`、其前恰好一个零参数 `helper()` 的 inline 形状、child-only 的 `@async(helper(u32_literal))`，以及其前恰好一个 `helper(u32_literal)` 的 inline 形状。scalar 形状只接受一个 `u32` 参数和每个调用点独立的整数字面量；inline 与 child phase 顺序执行并复用 root frame 的单个参数槽。所有形状都不公开 helper WIT export；inline host phase、explicit child phase 和 terminal phase 都由 root frame 管理。它们不引入 `own<T>`、`borrow<T>`、`ref<T>`、指针、引用或生命周期语法。第二个 inline call、非 `nil` helper payload、非单一 `u32` literal 参数、分支、循环、递归、多个 child、资源/Stream/list 或任意 producer expression 在 WAT 前报告 `UnsupportedP3AsyncCallComponent`；v1/default dispatch 与更一般 async-call composition 仍保持原边界。
+    28a. 普通函数的异步语义不向调用者传染：函数声明仍使用普通签名，函数体中的显式 `@await`/`@cancel` 不会把普通调用改成 `Future<T>`。普通 `helper()` 是 inline 调用；只有显式 `@async(helper())` 才创建用户函数 Future。`--p3-async-call-component` 当前收窄四个 root-owned 形状：child-only 的 `@async(helper())`、其前恰好一个零参数 `helper()` 的 inline 形状、child-only 的 `@async(helper(u32_literal))`，以及其前恰好一个 `helper(u32_literal)` 的 inline 形状。scalar 形状只接受一个 `u32` 参数和每个调用点独立的整数字面量；inline 与 child phase 顺序执行并复用 root frame 的单个参数槽。所有形状都不公开 helper WIT export；inline host phase、explicit child phase 和 terminal phase 都由 root frame 管理。它们不引入 `own<T>`、`borrow<T>`、`ref<T>`、指针、引用或生命周期语法。第二个 inline call、非 `nil` helper payload、非单一 `u32` literal 参数、分支、循环、递归、多个 child、资源/Stream/list 或任意 producer expression 在 WAT 前报告 `UnsupportedP3AsyncCallComponent`；v1/default dispatch 与更一般 async-call composition 仍保持原边界。
 29. 网络库属于 `std`；本版只定义地址、TCP listener/stream、UDP socket 等值形态。真实 `listen/connect/accept/read/write/send/receive/close` 等 host ABI 能承载 buffer 和资源句柄后再由标准库封装；源码层的 `recv` 已保留给消费循环 special form，不作为普通库函数名。
 30. `lib/_.do` 是 builtin/core 声明总表，编译器隐式加载，不作为 local import 目标，也不需要在普通源码中引用；它记录默认可见的 builtin special form、core primitive 声明和 core 普通函数签名，不承载 `std` 实现。
-
 
 ## 2. 词法与命名
 
@@ -51,6 +50,7 @@
 词法 token 形态与 parser 可执行主文法统一维护在 `docs/grammar.peg`；本节只保留命名约束与字面量语义规则。
 
 规则:
+
 1. 丢弃位只写 `_`；普通标识符使用 `LowerIdent`、`UpperIdent` 或 `ReadonlyIdent`。
 2. 只读标识符写作前置 `_` 加 `LowerIdent` 主体，例如 `_name`、`_ready2`、`_file_name`。`ReadonlyIdent` 只检查整个 token 是否满足该形态，不再对主体追加 `ReservedName`、`BuiltinSpecialName`、`ReservedCoreAccessName` 或 `BaseTypeName` 排除；因此 `_if`、`_add`、`_bool` 合法，`_Name`、`_GameName`、`_Error` 非法。
 3. `UpperIdent` 用于类型名、类型参数名和枚举分支值，命名风格采用 UpperCamel；缩写按普通词处理，例如 `HttpServer`、`UserId`。
@@ -136,7 +136,6 @@ Future Stream StreamReader StreamWriter
 
 其中 `Error` 继续列在这个展示块里，只表示该名字被语言/编译器占用；它进入 `ReservedTypeName` / `ReservedName`，但不是 `BaseTypeName`，不能作为源码类型位直接使用。`Future`、`Stream`、`StreamReader` 和 `StreamWriter` 是公开的保留内建泛型类型，只能以单参数形式写作 `Name<T>`，不能被用户声明为类型或作为普通名字使用。当前前端把普通函数参数中的 `Stream<T>` / `StreamReader<T>` 作为仿射 reader：以同类型局部绑定接收时转移所有权，不能再次从原绑定转移。`@next(reader)` 只能位于包含异步操作的普通函数体，唯一形态是 `pending Future<Result<T, nil>> = @next(reader)`；reader 保持当前 owner，Result 的 `T` 必须与 reader 的 `T` 一致，`Ok` 是 item，`Err(nil)` 是 EOF。只有 `@next` 是 intrinsic，裸 `next` 不保留，仍可作为普通用户名称。`new_stream<T>(capacity)` 的双绑定 `reader StreamReader<T>, writer StreamWriter<T> = new_stream<T>(capacity)` 会登记一个 reader 和一个 affine writer lease；`writer(value)` 只能绑定为 `Future<Result<nil, E>>`，且 value 的类型必须与 writer 的 `T` 一致。`StreamWriter<T>` 是 producer lease；同类型绑定会转移 lease，最终 owner 必须调用保留终结原语 `close(writer)`、`abort(writer, err)` 或写 `defer close(writer)`；这些调用只能出现在包含异步操作的普通函数体，且第一个参数必须是当前被跟踪的 writer owner。受限的 descriptor-specific producer gate 还允许根级 `Future<Result<nil, E>> = async_helper(writer)` 转移 lease；最多允许一个只有同类型 `StreamWriter<T>` 参数的私有 forwarding helper，再由最终 helper 在自身普通函数体中用 `defer close(writer)`（或其它保留终结原语）收尾。对于已登记的参数化 `do:stream-probe` 形状，还允许根级把 `(writer, count u64, value u8)` 原样传给一个三参数私有 helper；该 helper 只复用有界 countdown pump，仍不等于一般 async 函数 lowering。该 helper 形态只用于已登记的 `StreamWriter<u8>` descriptor，不等于一般 async 函数 lowering。`close` 恰好接受 1 个参数，`abort` 恰好接受 2 个参数，不接受尾逗号。路径敏感的 producer-lease 检查覆盖 if/else 合流、loop `break`/`continue`、词法 `defer`、同类型 transfer、helper transfer、writer write、终结和函数 exit；每条可达路径必须给出一致状态。状态不一致产生 `maybe` 并报 `StreamWriterLeasePathConflict`，带着当前 defer cleanup 转移 writer 报 `StreamWriterDeferredTransfer`。`@next` 和 `new_stream` 的 source validation 已实现；已登记的 `Stream<u8>` descriptor-specific Component lowering 和 Rust/Wasmtime 探针也已实现，包括 pinned CLI forwarding/guest-producer、私有 `do:stream-probe` producer、helper-mediated producer lease 和 HTTP body producer slices。通用元素布局、任意 WIT stream、动态 producer endpoint、任意 payload、abort 到外部 WIT 错误值的映射及一般 resumable lowering 仍未开放；旧 `async` 声明则由 `DeprecatedAsyncFunctionDecl` 明确拒绝。`text` 是普通源码基础类型。`char` 当前只作为 WIT ABI 签名里的类型 token 使用，不是 Do 普通源码类型名，并按 WIT-only 保留名处理，不能作为普通 lower 名、字段名、普通 lower 导入别名或函数名。
 
-
 已登记的参数化 `do:stream-probe` producer 允许一个私有、最多五跳的 forwarding helper 链：根
 `produce` 必须按 `(writer, count, value)` 原样调用 forwarding helper，每个 forwarder 再按同名同序
 参数调用下一个 helper，最终 helper 才执行 countdown；forwarder 不得写入、终结 writer、创建
@@ -151,7 +150,6 @@ forwarding edge、参数错位、任意 producer expression、借用/嵌套/vari
 4. `.{` 保持为 `.` 与 `{` 两个 token，避免与字段段混淆。
 5. 文法中的 `PathSeg`、`FlatFileSeg` 与 import 路径规则属于 import 位专用解析，不参与普通表达式 token 解释。import 文件名只有遇到 `.do/` 时结束；`.do.` 不结束文件名。
 6. `ErrorEnumName` 是完整 lexeme 谓词：该 token 必须满足 `UpperIdent`，以 `Error` 结尾，并且不等于 `Error` 本身；`DotErrorEnumName` 按去点后的 lexeme 使用同一判断。
-
 
 ## 3. 模块、导入与可见性
 
@@ -177,7 +175,7 @@ forwarding edge、参数错位、任意 producer expression、借用/嵌套/vari
 7. 保留词、builtin special form 名、core 路径 primitive 名、声明专用名与保留类型名只用于语言保留位置；普通 lower 名不得使用这些实际 name。字段名、字段初始化名和字段路径段只排除字段保留集合；`len/add/popcnt` 等 `@` core 名在字段位合法。循环标签名是独立命名空间，只按循环标签规则排除 `ReservedWord`。
 8. import 只允许出现在顶层连续前置区块；一旦开始出现 `TypeDecl`、`FuncDecl`、`ValueDecl`、`start` 或 `test`，后面就不能再出现 import。
 9. import 左侧只有 alias；local import 左侧没有额外私有前缀规则。`UpperImportDecl` 左侧使用 upper alias，统一承载 public 类型、public enum 类型与 public enum 分支值 import；`ReadonlyImportDecl` 左侧使用 `ReadonlyIdent`，`ValueImportDecl` 左侧使用 `LowerIdent`，`HostImportDecl` 左侧使用 `LowerIdent` 或私有 `.LowerIdent`。alias 只负责在当前模块里提供一个可用名字；真正的目标声明类别仍由右侧导入目标决定。`*Error` 后缀 alias 只允许指向实际 `ErrorEnumDecl` 错误枚举类型，不允许指向普通类型、value enum 类型或 enum 分支值；例如 `FileError = @lib("./fs_error.do", FileError)` 合法，`UserError = @lib("./user.do", User)` 与 `NotFoundError = @lib("./fs_error.do", NotFound)` 非法。`ValueImportDecl` 导入 public lower 符号：包括普通函数族和 public 模块级可变变量。host import 左侧允许普通 lower 名或私有 lower 名，例如 `console_log = @host_func("env", "console_log", (i32, i32) -> nil)` 与 `.host_now = @host_func("wasi:clocks/system-clock@0.3.0", "now", () -> u64)` 合法，`_console_log = @host_func("env", "console_log", (i32, i32) -> nil)` 与 `ConsoleLog = @host_func("env", "console_log", (i32, i32) -> nil)` 非法。host import alias 在同一 source module 内唯一；入口模块和递归导入模块可以各自使用同名 alias，因为 WASI binding identity 是 `source + alias`。core 固定函数名不能作为 local function import alias 或 host import alias；若目标模块或 host 也有同名符号，当前文件必须选择非 core alias，例如 `host_add = @host_func("env", "add", (i32, i32) -> i32)`。
-9a. `@lib("./...")` 的 local 路径可以包含项目子目录，例如 `@lib("./wit/generated.do", Type)`；目录段、文件 stem 必须是安全的相对名称，拒绝绝对路径、空段、`.`、`..` 和路径穿越。标准库与 `~/` 依赖 import 仍使用各自的扁平文件名规则。WIT 生成的 host alias 仍是来源模块的直接声明，不能通过 local import 重新导出；需要 host 函数的模块必须按当前 host binding 规则直接声明。
+   9a. `@lib("./...")` 的 local 路径可以包含项目子目录，例如 `@lib("./wit/generated.do", Type)`；目录段、文件 stem 必须是安全的相对名称，拒绝绝对路径、空段、`.`、`..` 和路径穿越。标准库与 `~/` 依赖 import 仍使用各自的扁平文件名规则。WIT 生成的 host alias 仍是来源模块的直接声明，不能通过 local import 重新导出；需要 host 函数的模块必须按当前 host binding 规则直接声明。
 10. import alias 是当前模块可见的顶层 alias，可用于当前模块源码里的类型引用或调用引用，但它不是新的 import target，也不是对外导出的新声明；其他文件不能把这个 alias 再当作 local import 目标。local import 右侧只能指向目标文件中直接声明的原始 public 顶层声明，不能指向 `LocalImportDecl` 或 `HostImportDecl` 引入的 alias。
 11. imported public type 可以出现在当前文件的 public API 源码签名中；无论源码里通过哪个 alias 引用，对外 API 模型、文档和诊断都展示来源文件的 canonical source 与原始 public 类型名，不展示当前模块的本地 import alias。同一个 canonical source 经不同 alias 导入后仍是同一个类型，可直接互相赋值、传参和返回。
     ```do program ok
@@ -292,6 +290,7 @@ Dir = @wasi_resource("filesystem/types/descriptor", { .id i64 })
 Datetime = @wasi_record("…", { seconds i64, nanoseconds u32 })
 .host_now = @host_func("wasi:clocks/system-clock@0.3.0", "now", () -> Datetime)
 ```
+
     正例:
     ```do fragment ok
     console_log = @host_func("env", "console_log", (i32, i32) -> nil)
@@ -318,6 +317,7 @@ Datetime = @wasi_record("…", { seconds i64, nanoseconds u32 })
     host_file_write = @host_func("wasi:filesystem/types@0.3.0", "descriptor.write", (descriptor, list<u8>, filesize) -> result<filesize, error-code>)
     host_file_write = @host_func("wasi:filesystem/types@0.3.0", "descriptor.write", (descriptor, list<u8>, filesize) -> result<filesize, error-code>)
     ```
+
 22. `@host_func("env", member, sig)` 的 member 遵循 `PathSeg`；WASI locator 使用 `wasi:package/interface@version`，member 使用 WIT 名字，可用 `.` 表示平级分段，也可用 `-` 表达外部名字，例如 `system-clock`、`descriptor.write`、`descriptor.link-at`。WASI 版本显式写在 locator 中，便于 manifest 和组件绑定一致解析。
 23. host import 签名是 ABI 声明，必须 inline 写在导入语句里。host marker 参数只允许 `i32/i64/f32/f64`，不支持 `bool`；返回只允许 `nil` 或单个 `i32/i64/f32/f64`，同样不支持 `bool`，也不支持 `@host_func("env", "pair", () -> i32, i32)` 这类多返回签名。`do build` 当前输出 core WAT 时会把 host marker 函数导入降成普通 Wasm import，例如 `(import "env" "add" (func $host_add ...))`。当普通字符串字面量直接作为 host marker 调用实参出现，且该位置正好对应连续两个 `i32` ABI 参数时，`do build` 会把字面量解码为 UTF-8 data segment，导出 linear memory，并在调用位传入 `ptr,len`。`do build` 也支持 `s text = "..."` 这类 typed text literal binding，并把 `text` 局部、参数和返回值作为 Wasm GC managed value 传递；底层 payload 复用 `[u8]` 布局并保持有效 UTF-8 语义，但这仍不是完整文本 runtime，例如 Unicode 操作和任意表达式位置的字符串字面量 lowering 仍要按具体能力逐步落地。当单个 `[u8]` 或 `text` storage local/参数作为 host marker 调用实参出现，且该位置同样对应连续两个 `i32` ABI 参数时，`do build` 会把它展开为 storage payload 的 data pointer 与当前 `len`；这用于标准库 wrapper 把字节缓冲或文本传给宿主，不表示源码层暴露裸 pointer。该展开不适用于 `[i32]`、结构体或任意标量 local。direct `@lib(...)` 导入函数内部出现的 host 字符串字面量、`text` storage wrapper 和 `[u8]` wrapper 调用也按同一规则参与当前 WAT 模块的 data segment 与 host call lowering。host marker 签名优先写 **do 类型**：resource/record 名（`Dir`/`File`/`Datetime` 等，`@wasi_resource`/`@wasi_record`）、do 侧糖（`[u8]`、`text`、已知 target 下的 `i32` 句柄糖）、以及排他联合 `Ok | Err` / `T | nil`（可失败形态：优先 `Dir | DirError`、`FileError | nil`、`[u8] | StreamError` 等粗错误枚举 err 臂；过渡仍接受 status `i32`，0 不会出现在 err 臂；`[Tuple<Dir, text>]` 等嵌套 list 糖合法）。**禁止**把 WASI `result` 建模成 host 多返回（`-> Ok, Err` 或把多左值当作源码结果类型）；结构体用 do `Tuple<…>`、多参数 flatten 或 `@wasi_record`，**不**引入 `@wasi_tuple` / `wasi_result` / `wasi_option` 类型包装。过渡期：已知 target 仍接受源码 `result<T, E>` 与 WIT 字面糖（`list<T>`、`tuple<…>`、`option<T>`、`borrow`/`own`、`_`、WIT 名字）；codegen 把 manifest 的 `params`/`result` 规范为 WIT。`Datetime` 等 public do 结构体名在签名里表示 WIT `record` 镜像（字段名/顺序/类型须可校验）；resource 壳名表示 handle，不是 WIT record 字段对齐。host marker 只是外部签名声明；标准库公开 API 仍包装成 do 类型与错误枚举（如 `Dir | DirError`、`usize | FileError`），不把 WIT `result<...>` 当作普通源码类型传播。当前 `do build` 已允许入口模块和递归导入模块中的合法 host marker 声明进入私有 binding manifest，并在 core WAT 中输出 `;; wasi-bind source="entry" alias="name" target="package/interface/member" params="..." result="..."` 或 `;; wasi-bind source="module-path" alias="name" target="package/interface/member" params="..." result="..."` 记录，供后续 component/WIT lowering 消费；`params` 是逗号分隔的 WIT 参数类型文本，空参数写成空字符串，`result` 是单个 WIT 返回类型文本。`source="entry"` 固定表示编译入口模块，导入模块使用解析后的模块路径。host marker alias 仍是模块内局部名字，因此后续 binding generator 必须同时使用 `source + alias` 定位声明，不能只看 `alias`。当前语义层只对已经进入最小 registry 的 WASI target 做精确 `params/result` 校验；如果已知 target 的返回是已登记的 WIT record 镜像，例如 `clocks/system-clock/now -> Datetime`，还会检查 Do struct 字段名、顺序和字段类型；未知 target 只做 WIT 类型语法校验，不能视为可执行绑定。P3 lowering 细节见 `docs/wit/wasi_p3_lowering.md`。`validate_wasi_bind_manifest.mjs --json` 会输出已知 binding 的 `resolved` 和 `shim` 信息；其中 scalar 参数 + scalar 返回、已登记 record 返回、已登记 `list<u8>` 返回或已登记 `descriptor.sync` / `descriptor.write` / `descriptor.read` / `descriptor.link-at` result-area 形态会带 `shim.lowering`，记录 component import 身份、concrete cm32p2 core import、canonical ABI core 参数/返回，以及 Do 结果布局。`--component-plan` 只接受全部已知且可 lower 的 binding，并输出 component builder 可消费的 imports/shims 计划；遇到未知 target 或复杂 WIT 签名会失败。`--wit` 复用同一严格入口，为单个 WIT package 生成 imports world；当前覆盖普通函数 imports 和已登记的 `descriptor.sync` / `descriptor.write` / `descriptor.read` / `descriptor.link-at` resource-method WIT 输出用例；如果输出跨多个 WIT package 或遇到尚未登记的 resource-method 形态，则先失败，直到后续支持目录/package graph 和更多 method 输出。`--core-imports` 也复用同一严格入口，生成去重后的 `cm32p2` core import WAT 片段，用于锁定后续 component builder 要嵌入的导入 ABI。`--core-shims` 在此基础上生成按 `source + alias` 命名的 canonical ABI shim 片段。源码若写 do 联合（`nil | DirError` / `Dir | DirError` / `[u8] | StreamError` / 过渡 `nil | i32` 等），调用位优先绑定单一联合值或整值 statement discard；manifest 仍记录对应 WIT `result<…>`。过渡期与内部 lowering 仍可保留多左值形态。当前 `do build` 已把已登记的 scalar/record/list<u8> 子集和 `result<_,error-code>` / `result<filesize,error-code>` / `result<tuple<list<u8>,bool>,error-code>` 裸调用接入 direct codegen：scalar result 直接接 core result；`Datetime` 这类 record-result 使用预留 result-area scratch 调用 `cm32p2` import，再按字段 load 成 Do 的 flattened struct 返回；`descriptor.sync` 的 `result<_,error-code>` 允许 statement position 忽略结果，也允许显式多左值读取为 `_, status = host_file_sync(...)`，其中 `status i32 == 0` 表示 ok，非 0 表示 `error-code` 枚举索引加 1；`descriptor.write` 的 `result<filesize,error-code>` 允许 statement position 忽略结果，也允许显式多左值读取为 `written, status = host_file_write(...)`，其中 `written u64` 接收 ok payload，`status i32 == 0` 表示 ok，非 0 表示 `error-code` 枚举索引加 1；`descriptor.read` 的 `result<tuple<list<u8>,bool>,error-code>` 允许显式三左值读取为 `data, done, status = host_file_read(...)`，其中 `data [u8]` 接收 ok payload 的 `list<u8>` 拷贝，`done bool` 接收 ok payload 的 bool，`status i32 == 0` 表示 ok，非 0 表示 `error-code` 枚举索引加 1；`descriptor.link-at` 的 `result<_,error-code>` 允许显式多左值读取为 `_, status = host_file_link_at(old_file, flags, old_path, new_file, new_path)`，两个 WIT `string` 参数接受直接字符串字面量或 Do `text` local/param 并降成 canonical ABI `ptr,len`；`[u8]` 不会被当作 WIT `string`。`status i32 == 0` 表示 ok，非 0 表示 `error-code` 枚举索引加 1。源码声明为 do 联合时，优先 `r FileError | nil = host_file_sync(...)` / `r Dir | DirError = host_dir_open_at(...)` / `r [u8] | StreamError = host_input_read(...)` 或 statement discard；过渡多左值仍可 lower，但不是新的 WASI result 源码模型。这个能力不表示所有 WASI 都已可执行；未知 target 或 `result/resource/variant/flags` 等复杂签名在源码直接调用 host marker alias，或经由导入的标准库 wrapper 调用链触达该 alias 时，仍会报 `UnsupportedWasiHostImport`，避免把 WIT resource/result 错误生成为普通 core call。第一版不支持先声明 `#F = (...) -> ...`，再写 `name F = @host_func("env", "foo")` 或 `name F = @host_func("...")` 这种 host import 缩写。
     补充: 当前 `cm32p2` canonical ABI 下，WIT record 返回值使用间接结果区；例如 `clocks/system-clock/now -> Datetime` 的 core import 形态是 `params = ["i32"], results = []`，由调用方传入结果区指针，再按 Do record layout 读取字段。scalar 返回值仍直接映射到 core result，例如 `u64 -> i64`。当前 build 子集里，非托管结构体参数按字段 flatten，例如 `File{ .id i64 }` 参数降成 `$file.id i64`；单值 union 返回、union 局部和多返回列表中的 union 类型使用统一 payload+tag lowering: 先按分支顺序输出各分支 payload slot, 最后跟一个 `i32` runtime tag；`nil` tag 固定为 0, 非 `nil` 分支按源码分支顺序从 1 开始。标量、错误枚举和 managed storage 分支各占一个 payload slot；非 managed struct 分支按字段 flatten 后占多个 payload slot。例如 `FileError | nil` lowering 为错误 payload 加 tag, `File | FileError` lowering 为 `File.id` payload、错误 payload 和 tag。`@is(value, TypeExpr)` 读取 tag 判断类型分支；`@eq(value, nil)` / `@ne(value, nil)` 读取 tag 判断 `nil` 值分支。显式多返回 `return` 和同 ABI 函数调用透传都按展开后的 ABI slots 对齐。
@@ -354,81 +354,80 @@ Datetime = @wasi_record("…", { seconds i64, nanoseconds u32 })
 
 26. import 路径段使用 `PathSeg`；路径段由小写字母开头，可含数字，单词之间用单个 `_` 分隔。文件 stem 使用最后一个 `.do/` 作为扩展名边界；`FlatFileSeg` / `DepNameSeg` 中的 `!FileExtSlash` 用于避免把最终 `.do/` 扩展名边界误解析成普通平级分段。只有 `.do/` 结束文件名，`.do.` 仍只是文件名里的普通平级分段。
 
-
 ## 4. 类型系统
 
 本章定义类型位可出现的形态、类型声明、结构体、enum/error enum、union/nil、函数类型边界和类型大小约束。
 
 1. `List/HashMap` 等库类型由 `std` 或用户库定义，并按普通 `StructRefType` 解析；`[u8]` 是 core storage 类型表达式 `[T]` 的具体实例，不是可声明或可导入的命名类型。
 2. 只有 `StructDecl` 支持前置 `#T` 声明泛型类型参数；`StructDecl` 的类型参数只表达数据类型，不接受函数类型约束；`EnumDecl` 不支持泛型声明；源码没有顶层类型别名声明。`TypeArgs` 按声明顺序绑定类型参数，数量必须与声明的类型参数数量完全一致；没有前置类型参数的本地 `StructDecl` 不接受 `TypeArgs`。`Result<T, E>` 是编译器提供的私有 WIT/ABI 兼容例外，不是可声明的 generic struct 或 payload enum，也不是普通 Do API；它总是有两个参数，内部模型为 `Ok(T)` 或 `Err(E)`。
-    ```do program ok
-    #T
-    #U
-    Pair {
-        left T
-        right U
-    }
+   ```do program ok
+   #T
+   #U
+   Pair {
+       left T
+       right U
+   }
 
-    test "generic type args arity" {
-        p = Pair<i32, bool>{left = 1, right = true}
-        return
-    }
+   test "generic type args arity" {
+       p = Pair<i32, bool>{left = 1, right = true}
+       return
+   }
 
-    User {
-        id i32
-    }
+   User {
+       id i32
+   }
 
-    test "direct nullable type" {
-        u User | nil = nil
-        return
-    }
+   test "direct nullable type" {
+       u User | nil = nil
+       return
+   }
 
-    FileError error = NotFound | PermissionDenied
-    OrderStatus i8 = OrderCreated(1) | OrderPaid(2)
+   FileError error = NotFound | PermissionDenied
+   OrderStatus i8 = OrderCreated(1) | OrderPaid(2)
 
-    test "enum type no type args" {
-        err FileError = NotFound
-        status OrderStatus = OrderCreated
-        return
-    }
-    ```
-    反例:
-    ```do program err
-    #T
-    #U
-    Pair {
-        left T
-        right U
-    }
+   test "enum type no type args" {
+       err FileError = NotFound
+       status OrderStatus = OrderCreated
+       return
+   }
+   ```
+   反例:
+   ```do program err
+   #T
+   #U
+   Pair {
+       left T
+       right U
+   }
 
-    test "generic type args missing" {
-        p = Pair<i32>{left = 1, right = 2}
-        return
-    }
+   test "generic type args missing" {
+       p = Pair<i32>{left = 1, right = 2}
+       return
+   }
 
-    test "generic type args extra" {
-        p = Pair<i32, bool, i64>{left = 1, right = true}
-        return
-    }
+   test "generic type args extra" {
+       p = Pair<i32, bool, i64>{left = 1, right = true}
+       return
+   }
 
-    User {
-        id i32
-    }
+   User {
+       id i32
+   }
 
-    test "non generic struct type args" {
-        u = User<i32>{id = 1}
-        return
-    }
+   test "non generic struct type args" {
+       u = User<i32>{id = 1}
+       return
+   }
 
-    FileError error = NotFound | PermissionDenied
-    OrderStatus i8 = OrderCreated(1) | OrderPaid(2)
+   FileError error = NotFound | PermissionDenied
+   OrderStatus i8 = OrderCreated(1) | OrderPaid(2)
 
-    test "enum type args" {
-        err FileError<i32> = NotFound
-        status OrderStatus<i32> = OrderCreated
-        return
-    }
-    ```
+   test "enum type args" {
+       err FileError<i32> = NotFound
+       status OrderStatus<i32> = OrderCreated
+       return
+   }
+   ```
 3. 普通类型位写类型特征本身，不接受外层无意义括号；写 `x i32`、`f F`、`#F = (i32) -> i32`，不写 `x (i32)`、`f (F)`、`#F = ((i32) -> i32)`。普通固定数据参数使用 `ParamTypeExpr`，可写平铺 union/nullable；变参元素、lambda 参数、`FuncType` 参数和接口约束参数不接收 union/nullable。返回位、字段、局部绑定、storage 元素和 type args 使用 `ValueTypeExpr`。函数类型只在前置类型约束 RHS、绑定函数参数位和接口函数约束参数位使用；源码没有顶层函数类型别名声明，`ValueDecl`、字段、局部绑定、storage 和函数返回位不直接承载函数类型。
    ```do decl ok name=callback_param_only
    #F = (i32) -> i32
@@ -464,42 +463,43 @@ Datetime = @wasi_record("…", { seconds i64, nanoseconds u32 })
    - 泛型字段需要空分支时，在字段声明位写 `value T | nil`，实例化仍写 `Box<i32>`；构造值可写 `Box<i32>{value = nil}`。
 6. 联合返回位要求右侧表达式自身先定型到唯一分支。
 7. 普通 distinct result 使用 `T | E`，由 `@is(value, T)` / `@is(value, E)` 做 payload 类型收窄；unit-success 使用 `nil | E` 并通过 `@eq(value, nil)` 判断。`Ok`/`Err` 和 `Result<T, E>` 只保留给已登记的私有或同型 WIT/ABI 兼容形态，不是普通 Do API。
-7a. 当前没有源码可见的通用分配 API 或统一 `AllocationError`。Wasm GC 对象分配失败遵循 runtime 行为；若未来增加可恢复的显式分配 API，必须另行定义结果类型和错误传播规则。
+   7a. 当前没有源码可见的通用分配 API 或统一 `AllocationError`。Wasm GC 对象分配失败遵循 runtime 行为；若未来增加可恢复的显式分配 API，必须另行定义结果类型和错误传播规则。
 8. 结构体值必须有有限静态大小；非空值字段不能形成结构体布局闭环。`T | nil`、`[T]` 和普通索引/id 字段会打断结构体大小依赖；直接字段 `next Node` 或互相嵌套字段 `A.b B` / `B.a A` 不会打断。源码没有顶层类型别名声明，不能通过别名间接打断或隐藏布局闭环。
-    ```do decl ok
-    Node {
-        next Node | nil
-    }
+   ```do decl ok
+   Node {
+       next Node | nil
+   }
 
-    GraphNode {
-        next_index usize | nil
-    }
+   GraphNode {
+       next_index usize | nil
+   }
 
-    Graph {
-        nodes [GraphNode]
-    }
-    ```
-    反例:
-    ```do decl err
-    Node {
-        next Node
-    }
+   Graph {
+       nodes [GraphNode]
+   }
+   ```
+   反例:
+   ```do decl err
+   Node {
+       next Node
+   }
 
-    A {
-        b B
-    }
+   A {
+       b B
+   }
 
-    B {
-        a A
-    }
-    ```
-8. `ErrorEnumDecl` 声明 public 错误枚举，名称使用 `ErrorEnumName`，允许 `CError` 这类一字母前缀名，不支持私有 `.XxxError error = ...` 声明；`ErrorEnumName` 只能用于错误枚举声明，不能用于 `StructDecl` 或 `ValueEnumDecl`；右侧分支使用裸 `EnumBranchName` 值名，例如 `FileError error = FileNotFound | FilePermissionDenied`。错误枚举右侧分支是值，不是类型。
-9. `ValueEnumDecl` 声明带整数承载值的 enum，名称使用普通 `DeclTypeName`，承载类型只接收 `BaseIntType`；public value enum 写 `OrderStatus i8 = OrderCreated(1) | OrderPaid(2)`，private value enum 写 `.InternalStatus i8 = Ready(1) | .Hidden(2)`。private value enum 类型和 private enum 分支值只能在当前模块文件内使用，不能导入，也不能通过 import alias 间接导出；同模块内引用 private 类型或 private 分支时使用去点后的实际名，例如 `InternalStatus` 与 `Hidden`。右侧每个分支都必须显式给出整数值，承载值必须落在该 `BaseIntType` 的范围内，且同一 enum 内承载值唯一。enum 分支实际 name 不得与当前可见类型名、enum 类型名、其他 enum 分支名或同类 import alias 重名。
-10. enum 类型可出现在类型位、返回位、字段、局部绑定、storage 元素、type args、`is` 目标和函数参数位。enum 类型没有隐式默认值；carrier 的 `0` 不提供默认语义，即使 enum 存在数值为 `0` 的分支也必须显式初始化。需要空状态时，使用 `Enum | nil` 并显式写 `nil`。enum 分支值只出现在值位，可赋值、返回或用 `eq/ne` 精确比较；源码只写裸 `UpperIdent`，不支持 `Type.Branch` 或其他 `xxx.xxx` 限定名写法（字段路径段除外）。
-11. 错误枚举不能聚合已知错误枚举或 enum 类型；例如 `AppError error = FileError | NetworkError` 非法，因为错误枚举右侧只接收分支值。源码没有顶层类型别名声明。需要组合多个错误来源时，在返回、字段、局部绑定、普通固定数据参数或 storage/type args 里直接写具体来源，例如 `[u8] | FileError | NetworkError`。
-12. 源码类型位不能直接写合成 `Error`；返回、字段、局部绑定、type args、storage 元素和类型约束都使用具体错误枚举类型。Primitive trap / safety failure 不属于 `Error`，不能通过返回 `Error` 捕获。
-13. public enum 分支值是可导入的 public 值；private enum 分支值只能在声明所在模块文件内使用。跨文件构造或精确比较 public 分支值时导入该分支值。enum 分支值导入时可以改名以避免冲突，本地 alias 仍写 `UpperImportName`，但 alias 不能使用 `*Error` 后缀；例如 `FileMissing = @lib("fs.do", FileNotFound)` 合法，`file_missing = @lib("fs.do", FileNotFound)` 与 `FileNotFoundError = @lib("fs.do", FileNotFound)` 非法。
-14. union 不做展开规范化，也不能嵌套。源码没有顶层类型别名声明。需要组合类型时，在返回、字段、局部绑定、普通固定数据参数、storage 元素或 type args 里直接写平铺 union；需要给外部声明改名时，只能在 import 左侧直接改名；需要 `UserId` 与 `OrderId` 这类强类型时，用单字段 struct 等显式数据结构表达。源码直接写出的重复分支仍非法，例如 `User | User`、`User | nil | nil` 非法。
+   B {
+       a A
+   }
+   ```
+9. `ErrorEnumDecl` 声明 public 错误枚举，名称使用 `ErrorEnumName`，允许 `CError` 这类一字母前缀名，不支持私有 `.XxxError error = ...` 声明；`ErrorEnumName` 只能用于错误枚举声明，不能用于 `StructDecl` 或 `ValueEnumDecl`；右侧分支使用裸 `EnumBranchName` 值名，例如 `FileError error = FileNotFound | FilePermissionDenied`。错误枚举右侧分支是值，不是类型。
+10. `ValueEnumDecl` 声明带整数承载值的 enum，名称使用普通 `DeclTypeName`，承载类型只接收 `BaseIntType`；public value enum 写 `OrderStatus i8 = OrderCreated(1) | OrderPaid(2)`，private value enum 写 `.InternalStatus i8 = Ready(1) | .Hidden(2)`。private value enum 类型和 private enum 分支值只能在当前模块文件内使用，不能导入，也不能通过 import alias 间接导出；同模块内引用 private 类型或 private 分支时使用去点后的实际名，例如 `InternalStatus` 与 `Hidden`。右侧每个分支都必须显式给出整数值，承载值必须落在该 `BaseIntType` 的范围内，且同一 enum 内承载值唯一。enum 分支实际 name 不得与当前可见类型名、enum 类型名、其他 enum 分支名或同类 import alias 重名。
+11. enum 类型可出现在类型位、返回位、字段、局部绑定、storage 元素、type args、`is` 目标和函数参数位。enum 类型没有隐式默认值；carrier 的 `0` 不提供默认语义，即使 enum 存在数值为 `0` 的分支也必须显式初始化。需要空状态时，使用 `Enum | nil` 并显式写 `nil`。enum 分支值只出现在值位，可赋值、返回或用 `eq/ne` 精确比较；源码只写裸 `UpperIdent`，不支持 `Type.Branch` 或其他 `xxx.xxx` 限定名写法（字段路径段除外）。
+12. 错误枚举不能聚合已知错误枚举或 enum 类型；例如 `AppError error = FileError | NetworkError` 非法，因为错误枚举右侧只接收分支值。源码没有顶层类型别名声明。需要组合多个错误来源时，在返回、字段、局部绑定、普通固定数据参数或 storage/type args 里直接写具体来源，例如 `[u8] | FileError | NetworkError`。
+13. 源码类型位不能直接写合成 `Error`；返回、字段、局部绑定、type args、storage 元素和类型约束都使用具体错误枚举类型。Primitive trap / safety failure 不属于 `Error`，不能通过返回 `Error` 捕获。
+14. public enum 分支值是可导入的 public 值；private enum 分支值只能在声明所在模块文件内使用。跨文件构造或精确比较 public 分支值时导入该分支值。enum 分支值导入时可以改名以避免冲突，本地 alias 仍写 `UpperImportName`，但 alias 不能使用 `*Error` 后缀；例如 `FileMissing = @lib("fs.do", FileNotFound)` 合法，`file_missing = @lib("fs.do", FileNotFound)` 与 `FileNotFoundError = @lib("fs.do", FileNotFound)` 非法。
+15. union 不做展开规范化，也不能嵌套。源码没有顶层类型别名声明。需要组合类型时，在返回、字段、局部绑定、普通固定数据参数、storage 元素或 type args 里直接写平铺 union；需要给外部声明改名时，只能在 import 左侧直接改名；需要 `UserId` 与 `OrderId` 这类强类型时，用单字段 struct 等显式数据结构表达。源码直接写出的重复分支仍非法，例如 `User | User`、`User | nil | nil` 非法。
+
     ```do program ok
     // user.do
     User {
@@ -512,10 +512,10 @@ Datetime = @wasi_record("…", { seconds i64, nanoseconds u32 })
         return nil
     }
     ```
+
     上例合法；type import alias 可以直接参与返回、字段、局部绑定、storage 元素和 type args 里的 union。如果想给外部声明换名，必须在 import 左侧直接给出最终名字。
 
-15. 泛型结构体声明的每个类型参数至少出现在一个字段类型里；不支持没有字段承载的 phantom type 参数。能力约束放在使用该类型的函数上。
-
+16. 泛型结构体声明的每个类型参数至少出现在一个字段类型里；不支持没有字段承载的 phantom type 参数。能力约束放在使用该类型的函数上。
 
 ## 5. 表达式、字面量与定型
 
@@ -639,58 +639,70 @@ Datetime = @wasi_record("…", { seconds i64, nanoseconds u32 })
 14. `_` 为丢弃位；在赋值左侧通过 `DiscardTarget` 出现，在 loop 绑定位按 loop 语法出现；函数参数和 lambda 参数不能使用 `_`。`_` 不进入 `BindName`、`ParamName` 或 `ExprIdent`，不创建绑定，不能作为值表达式读取，也不能 `return _`。多个 `_` 彼此独立，只表示逐位丢弃。
 15. 局部绑定采用块作用域；`if`、`loop`、lambda 体内创建的绑定只在该块内可见。
 16. 函数参数是只读借用绑定；普通赋值不能把参数作为左值，不能通过语句形式 `@set` 修改参数对象；需要更新时返回新值并由调用方接收。`loop` 头部绑定是只读循环绑定，循环体内不能给该绑定赋值；需要修改元素时更新源集合，或先声明新的局部绑定承接计算结果。`_name` 仍是只读绑定；参数名和 loop 绑定位不能写 `_name`。lambda 参数不支持 `_name`，并按 lambda 当前支持的函数体子集处理。
-   ```do decl ok
-   make() -> i32 {
-       return 1
-   }
 
-   pair() -> i32, bool {
-       return 1, true
-   }
+```do decl ok
+make() -> i32 {
+    return 1
+}
 
-   use() {
-       _ = make()
-       _, _ = pair()
-       return
-   }
-   ```
-   反例:
-   ```do decl err
-   make() -> i32 {
-       return 1
-   }
+pair() -> i32, bool {
+    return 1, true
+}
 
-   bad() -> i32 {
-       _ = make()
-       return _
-   }
-   ```
+use() {
+    _ = make()
+    _, _ = pair()
+    return
+}
+```
+
+反例:
+
+```do decl err
+make() -> i32 {
+    return 1
+}
+
+bad() -> i32 {
+    _ = make()
+    return _
+}
+```
+
 17. 函数参数和 lambda 参数必须使用 `LowerIdent`，不能使用 `_` 丢弃参数，也不能使用 `_name` 这类 `ReadonlyIdent`；参数名不得与当前可见普通函数族名、函数 import alias 或 host import alias 同名。
-   ```do decl ok
-   use(x i32) -> i32 {
-       return x
-   }
-   ```
-   反例:
-   ```do fragment err
-   use(_x i32) -> i32 {
-       return _x
-   }
 
-   result = map(xs, (_x i32) -> i32 => _x)
-   ```
+```do decl ok
+use(x i32) -> i32 {
+    return x
+}
+```
+
+反例:
+
+```do fragment err
+use(_x i32) -> i32 {
+    return _x
+}
+
+result = map(xs, (_x i32) -> i32 => _x)
+```
+
 18. loop 绑定位使用 `LowerIdent` 或 `_`，不能使用 `_name` 这类 `ReadonlyIdent`；非 `_` 的 loop 绑定名不得与当前可见普通函数族名、函数 import alias 或 host import alias 同名；`_name` 用于顶层常量和局部只读绑定。
-   ```do stmt ok
-   loop value, index = xs {
-       consume(index, value)
-   }
-   ```
-   反例:
-   ```do stmt err
-   loop _value, _index = xs {
-       consume(_index, _value)
-   }
-   ```
+
+```do stmt ok
+loop value, index = xs {
+    consume(index, value)
+}
+```
+
+反例:
+
+```do stmt err
+loop _value, _index = xs {
+    consume(_index, _value)
+}
+```
+
 19. 顶层 `ValueDecl` 分两类: `ReadonlyIdent` 顶层常量和模块级可变变量。模块级可变变量声明位可写 public `LowerIdent` 或 private `DotLowerIdent`；private 只影响导入可见性，声明后的实际 name 去点，同模块内读写不写点。顶层值都必须显式写类型标注；写 `_name Type = expr`、`name Type = expr` 或 `.name Type = expr`，不支持由 RHS 反推顶层值类型。
 20. `ReadonlyIdent` 顶层常量可出现在值表达式位，但不可被重新赋值；模块级可变变量在其可见范围内可被赋值。`ReadonlyIdent` 主体不参与 `ReservedName` 排除，因此 `_if`、`_add`、`_bool` 这类顶层常量名也合法；`_Error` 不是合法 `ReadonlyIdent`。public 模块级可变变量使用普通非保留 `LowerIdent`，private 模块级可变变量在声明位使用非保留 `DotLowerIdent`，使用位仍写去点后的普通 `LowerIdent`。
 21. 函数参数是只读借用绑定, 不接管调用方的内存管理责任, 也不能在函数体内作为赋值目标。参数可以读取, 可以作为 `@set` 表达式的输入并返回新值; 调用方取得结果后再更新自己的绑定。参数不能通过单独的 `@set(parameter, path..., value)` 语句修改调用方对象。GC 路径不生成参数的 `move/copy/inc/dec` ownership 操作; 参数的 Wasm GC reference 只在调用和局部存活期间保持为 root。`loop` 头部绑定同样是只读绑定。
@@ -708,104 +720,104 @@ Datetime = @wasi_record("…", { seconds i64, nanoseconds u32 })
 7. 块体 lambda 内的 `return` 只返回当前 lambda，不返回外层函数或测试体。
 8. 调用表达式的 callee 只接受 `LowerIdent`；函数声明名、函数 import alias 和 host import alias 也使用 `LowerIdent`，私有函数调用时去掉声明位的前置 `.`。语义上，callee 必须解析为当前可见函数族名字、当前可见 host import alias，或当前静态类型已经确定为命名函数类型 `F` 的局部名；局部绑定名、函数参数名、lambda 参数名和 loop 绑定位不得与当前可见普通函数族名、函数 import alias 或 host import alias 同名，因此 callee 不存在“局部函数值”和“顶层可调用 lower 符号”同名优先级规则。函数类型约束必须作为单一形参类型 `F` 使用，不支持 `F | nil` 形参或可选回调 callee 规则；需要回调时直接传入已定型为 `F` 的函数值。例如 `.double(...)` 是声明写法，调用写 `double(...)`；`.double(...)` 调用非法。host import alias 只支持这种直接调用形态，不进入普通函数值解析。
 9. 函数族唯一性由去掉声明位前置 `.` 后的函数名与参数类型序列决定；返回类型不参与重载身份，不能通过不同返回类型构成重载；普通函数重载只在当前模块的普通函数声明之间形成。同一实际函数名不能混合 public 与 private overload；若存在 `convert(...)`，就不能再声明 `.convert(...)`，反之亦然。带接口函数签名约束 `#name(...) -> Return` 的接口函数不参与普通函数重载，也不和其他接口函数彼此重载；接口函数的实际函数名在当前模块内必须唯一，不能和普通函数声明、函数 import alias 或 host import alias 共用同名。函数 import alias 不参与本地重载拼装；`alias = @lib("./file.do", name)` 绑定的是目标模块里实际函数名 `name` 对应的 public 普通函数族，它可以是单个声明，也可以是目标模块内已经存在的同名 public 普通重载族，但不包含目标模块内同名 private overload 或同名接口函数。但同一个 alias 仍只能指向一个来源模块里的这一个实际函数名，不能靠多个 import 把不同来源或不同实际名字的人为拼成同名重载族。函数 import alias 也不能和当前模块的普通函数声明同名共存；若需要同时保留两者，必须改其中一方的名字。host import alias 同样不能和当前模块的普通函数声明、函数 import alias 或其他 host import alias 同名共存。同一实际函数名配合同一参数类型序列对应唯一定义。普通固定数据参数使用 `ParamTypeExpr`，可写平铺 union/nullable；变参元素、函数类型约束参数和接口约束参数仍不接收 union/nullable。enum 类型是普通参数类型，可参与重载；enum 分支值不是类型，不能写在参数类型位。调用时只按实参的静态参数类型序列精确选择，不做 nullable/union 包含关系扩展。
-    ```do program ok
-    pick(x i32) -> i32 {
-        return x
-    }
+   ```do program ok
+   pick(x i32) -> i32 {
+       return x
+   }
 
-    pick(x i64) -> i64 {
-        return x
-    }
+   pick(x i64) -> i64 {
+       return x
+   }
 
-    test "overload by input type" {
-        a i32 = 1
-        b = pick(a)
-        return
-    }
+   test "overload by input type" {
+       a i32 = 1
+       b = pick(a)
+       return
+   }
 
-    to_json(user User) -> [u8] {
-        return "{}"
-    }
+   to_json(user User) -> [u8] {
+       return "{}"
+   }
 
-    to_json(game Game) -> [u8] {
-        return "{}"
-    }
+   to_json(game Game) -> [u8] {
+       return "{}"
+   }
 
-    // ops.do
-    format(x i32) -> [u8] {
-        return "i32"
-    }
+   // ops.do
+   format(x i32) -> [u8] {
+       return "i32"
+   }
 
-    format(x i64) -> [u8] {
-        return "i64"
-    }
+   format(x i64) -> [u8] {
+       return "i64"
+   }
 
-    // main.do
-    format = @lib("./ops.do", format)
+   // main.do
+   format = @lib("./ops.do", format)
 
-    show_i32(x i32) -> [u8] {
-        return format(x)
-    }
-    ```
-    反例:
-    ```do program err
-    pick(x i32) -> i32 {
-        return x
-    }
+   show_i32(x i32) -> [u8] {
+       return format(x)
+   }
+   ```
+   反例:
+   ```do program err
+   pick(x i32) -> i32 {
+       return x
+   }
 
-    pick(x i32) -> bool {
-        return @gt(x, 0)
-    }
+   pick(x i32) -> bool {
+       return @gt(x, 0)
+   }
 
-    test "return type is not overload key" {
-        v = pick(1)
-        return
-    }
+   test "return type is not overload key" {
+       v = pick(1)
+       return
+   }
 
-    from_json(bytes [u8]) -> User {
-        return User{}
-    }
+   from_json(bytes [u8]) -> User {
+       return User{}
+   }
 
-    from_json(bytes [u8]) -> Game {
-        return Game{}
-    }
+   from_json(bytes [u8]) -> Game {
+       return Game{}
+   }
 
-    format_i32 = @lib("./ops_i32.do", format)
-    format_i32 = @lib("./ops_i64.do", format)
+   format_i32 = @lib("./ops_i32.do", format)
+   format_i32 = @lib("./ops_i64.do", format)
 
-    clamp_i32 = @lib("./math_i32.do", clamp_i32)
-    clamp_i64 = @lib("./math_i64.do", clamp_i64)
+   clamp_i32 = @lib("./math_i32.do", clamp_i32)
+   clamp_i64 = @lib("./math_i64.do", clamp_i64)
 
-    clamp_i32 = @lib("./math_i32.do", clamp_i32)
-    clamp_i64(x i64, low i64, high i64) -> i64 {
-        if @lt(x, low) return low
-        if @gt(x, high) return high
-        return x
-    }
+   clamp_i32 = @lib("./math_i32.do", clamp_i32)
+   clamp_i64(x i64, low i64, high i64) -> i64 {
+       if @lt(x, low) return low
+       if @gt(x, high) return high
+       return x
+   }
 
-    FileError error = FileNotFound | FilePermissionDenied
-    NetworkError error = NetworkTimeout | NetworkClosed
+   FileError error = FileNotFound | FilePermissionDenied
+   NetworkError error = NetworkTimeout | NetworkClosed
 
-    handle(err FileError) -> [u8] {
-        return "file"
-    }
+   handle(err FileError) -> [u8] {
+       return "file"
+   }
 
-    handle(err NetworkError) -> [u8] {
-        return "network"
-    }
-    ```
-    推荐:
-    ```do decl ok
-    #T
-    from_json(bytes [u8]) -> T | JsonError {
-        return .{}
-    }
+   handle(err NetworkError) -> [u8] {
+       return "network"
+   }
+   ```
+   推荐:
+   ```do decl ok
+   #T
+   from_json(bytes [u8]) -> T | JsonError {
+       return .{}
+   }
 
-    read_user(bytes [u8]) -> User | JsonError {
-        return from_json<User>(bytes)
-    }
-    ```
-    `to_json(User) -> [u8]` / `to_json(Game) -> [u8]` 这类接口已经可以靠参数重载表达；真正想借返回类型区分的通常只有 `from_json([u8]) -> User` / `from_json([u8]) -> Game` 这类同输入不同输出接口。规范仍不让返回值参与重载，也不靠左侧目标类型反推普通调用；这类泛型解码入口应写成单个 `#T from_json(bytes [u8]) -> T | JsonError`，调用点用显式类型实参 `from_json<User>(bytes)` 绑定 `T`。这样目标类型仍在调用表达式内可见，不把 `x = from_json(text)`、`save(from_json(text))`、`return from_json(text)` 这类调用扩展成上下文敏感候选选择。
+   read_user(bytes [u8]) -> User | JsonError {
+       return from_json<User>(bytes)
+   }
+   ```
+   `to_json(User) -> [u8]` / `to_json(Game) -> [u8]` 这类接口已经可以靠参数重载表达；真正想借返回类型区分的通常只有 `from_json([u8]) -> User` / `from_json([u8]) -> Game` 这类同输入不同输出接口。规范仍不让返回值参与重载，也不靠左侧目标类型反推普通调用；这类泛型解码入口应写成单个 `#T from_json(bytes [u8]) -> T | JsonError`，调用点用显式类型实参 `from_json<User>(bytes)` 绑定 `T`。这样目标类型仍在调用表达式内可见，不把 `x = from_json(text)`、`save(from_json(text))`、`return from_json(text)` 这类调用扩展成上下文敏感候选选择。
 10. 不定参数参与函数族唯一性；`rest ...T` 的签名尾部记作 `...T`，不同于单个 `T`。
 11. 重载调用先让输入实参定型，再用实参的静态参数类型序列精确挑选候选；参数类型必须完全一致才匹配，不按 union/nullable 包含关系扩展候选。同名同 arity 下，具体参数签名与泛型 fallback 可以共存；存在精确具体签名时优先选择具体签名，只有没有具体匹配时才实例化泛型 fallback。两个泛型声明若同名且同 arity，直接视为重复或歧义并在声明期拒绝。
 12. 若函数名与参数个数只对应唯一候选，该候选的参数类型可为实参字面量提供上下文。
@@ -814,7 +826,7 @@ Datetime = @wasi_record("…", { seconds i64, nanoseconds u32 })
 15. lambda 实参参与重载选择时，只提供参数个数、显式参数类型和显式返回类型；lambda body 不参与重载候选选择。
 16. 调用候选唯一确定后，lambda body 才进入类型检查；省略的 lambda 参数类型从目标 `FuncType` 补齐。省略的 lambda 返回类型只在目标返回类型已经完全确定时可由 body 检查推出；若省略返回类型会绑定目标函数类型中的泛型返回参数，必须显式写 `-> Return`。
 17. 不定参数候选匹配固定前缀实参数量后，剩余实参逐个按 `...T` 的 `T` 定型；`rest ...T` 接收 0 个或多个尾部实参，函数体内的 `rest` 绑定类型为 `[T]`；第一版只支持同类型不定参数。同名函数族中固定 arity 候选和不定参数候选同时匹配时，固定 arity 候选优先；多个不定参数候选同时匹配时，固定前缀更长的候选优先。同名不定参数声明若固定前缀长度和参数类型序列相同，则签名重复，声明非法；返回类型不参与区分。
-   变参元素类型同样属于参数位，实际类型不得是 union/nullable；`collect(rest ...User | nil)` 非法。若 `...F` 中的 `F` 解析为函数类型约束名，语法可进入 `VariadicElemType` 的名字分支，但语义上会形成 `[F]` rest 绑定；由于函数类型不能作为 storage 元素类型，该声明按 storage/function-type 规则拒绝，不为变参入口额外设计特判。接口约束里的变参元素复用同一参数位规则。
+    变参元素类型同样属于参数位，实际类型不得是 union/nullable；`collect(rest ...User | nil)` 非法。若 `...F` 中的 `F` 解析为函数类型约束名，语法可进入 `VariadicElemType` 的名字分支，但语义上会形成 `[F]` rest 绑定；由于函数类型不能作为 storage 元素类型，该声明按 storage/function-type 规则拒绝，不为变参入口额外设计特判。接口约束里的变参元素复用同一参数位规则。
 18. `...expr` 只在函数调用实参位生效，只能出现在实参列表最后，一次调用最多一个展开。
 19. `...expr` 的表达式必须定型为 `[T]` 或库定义同类型连续序列，且目标函数的对应实参位必须落在 `...T` 尾部；固定参数、host import 固定 ABI 参数和非变参 import 目标都不能接收展开实参。`@add/@sub/@mul/@div/@rem` 的 core 原始数值调用接收尾部展开时，展开前必须已有两个固定实参；这些 core 名不接受用户或标准库补充的同名变参重载。非 core 普通变参函数仍按普通变参规则匹配。
 20. 展开调用只匹配被调函数最后一个不定参数位；展开后不能再接普通实参。
@@ -842,6 +854,7 @@ Datetime = @wasi_record("…", { seconds i64, nanoseconds u32 })
 41. host import、接口约束和其他显式签名位置都要求显式返回类型。
 42. 省略返回类型的表达式体函数仍按 `-> nil` 检查，右侧若产生非 `nil` 值则报错。
 43. 普通函数声明有显式返回类型时必须写 `->`；`f() T { ... }` 和 `f() T => expr` 这类 no-arrow 返回写法非法。
+
     ```do decl ok
     inc(x i32) -> i32 {
         return @add(x, 1)
@@ -849,7 +862,9 @@ Datetime = @wasi_record("…", { seconds i64, nanoseconds u32 })
 
     ready() -> bool => true
     ```
+
     反例:
+
     ```do fragment err
     inc_bad(x i32) i32 => @add(x, 1)
 
@@ -868,80 +883,82 @@ Datetime = @wasi_record("…", { seconds i64, nanoseconds u32 })
 
 1. 类型声明与 type import alias 按去掉声明位前置 `.` 后的实际 name 唯一；例如 `.InternalUser` 与 `InternalUser` 不能同时作为类型名出现。函数或结构体前置约束块里的局部约束名共享一个局部名字空间；同一约束块内不得重复声明同名 `#T` 或 `#F = ...`，也不得和当前可见的类型声明名、错误枚举类型名、type import alias 或枚举分支值同名。约束块局部名不提供遮蔽规则；需要泛型类型参数时使用不冲突的 `T/U/F/Q` 这类局部名。
 2. 只有 `StructDecl` 支持前置 `#T` 声明泛型类型参数；`StructDecl` 的类型参数只表达数据类型，不接受函数类型约束；`EnumDecl` 不支持泛型声明；源码没有顶层类型别名声明。`TypeArgs` 按声明顺序绑定类型参数，数量必须与声明的类型参数数量完全一致；没有前置类型参数的本地 `StructDecl` 不接受 `TypeArgs`。
-    ```do program ok
-    #T
-    #U
-    Pair {
-        left T
-        right U
-    }
+   ```do program ok
+   #T
+   #U
+   Pair {
+       left T
+       right U
+   }
 
-    test "generic type args arity" {
-        p = Pair<i32, bool>{left = 1, right = true}
-        return
-    }
+   test "generic type args arity" {
+       p = Pair<i32, bool>{left = 1, right = true}
+       return
+   }
 
-    User {
-        id i32
-    }
+   User {
+       id i32
+   }
 
-    test "direct nullable type" {
-        u User | nil = nil
-        return
-    }
+   test "direct nullable type" {
+       u User | nil = nil
+       return
+   }
 
-    FileError error = NotFound | PermissionDenied
-    OrderStatus i8 = OrderCreated(1) | OrderPaid(2)
+   FileError error = NotFound | PermissionDenied
+   OrderStatus i8 = OrderCreated(1) | OrderPaid(2)
 
-    test "enum type no type args" {
-        err FileError = NotFound
-        status OrderStatus = OrderCreated
-        return
-    }
-    ```
-    反例:
-    ```do program err
-    #T
-    #U
-    Pair {
-        left T
-        right U
-    }
+   test "enum type no type args" {
+       err FileError = NotFound
+       status OrderStatus = OrderCreated
+       return
+   }
+   ```
+   反例:
+   ```do program err
+   #T
+   #U
+   Pair {
+       left T
+       right U
+   }
 
-    test "generic type args missing" {
-        p = Pair<i32>{left = 1, right = 2}
-        return
-    }
+   test "generic type args missing" {
+       p = Pair<i32>{left = 1, right = 2}
+       return
+   }
 
-    test "generic type args extra" {
-        p = Pair<i32, bool, i64>{left = 1, right = true}
-        return
-    }
+   test "generic type args extra" {
+       p = Pair<i32, bool, i64>{left = 1, right = true}
+       return
+   }
 
-    User {
-        id i32
-    }
+   User {
+       id i32
+   }
 
-    test "non generic struct type args" {
-        u = User<i32>{id = 1}
-        return
-    }
+   test "non generic struct type args" {
+       u = User<i32>{id = 1}
+       return
+   }
 
-    FileError error = NotFound | PermissionDenied
-    OrderStatus i8 = OrderCreated(1) | OrderPaid(2)
+   FileError error = NotFound | PermissionDenied
+   OrderStatus i8 = OrderCreated(1) | OrderPaid(2)
 
-    test "enum type args" {
-        err FileError<i32> = NotFound
-        status OrderStatus<i32> = OrderCreated
-        return
-    }
-    ```
+   test "enum type args" {
+       err FileError<i32> = NotFound
+       status OrderStatus<i32> = OrderCreated
+       return
+   }
+   ```
+
 ```do decl ok name=callback_param_only
 #F = (i32) -> i32
 apply(f F) -> i32 {
     return f(1)
 }
 ```
+
 ```do decl err name=optional_callback_param
 #F = (i32) -> i32
 maybe_apply(f F | nil) -> i32 | nil {
@@ -949,12 +966,14 @@ maybe_apply(f F | nil) -> i32 | nil {
     return f(1)
 }
 ```
+
 ```do fragment err name=callback_struct_field
 #F = (i32) -> i32
 Handler {
     f F | nil
 }
 ```
+
 3. `#T` 是普通数据类型参数声明，只声明未知数据类型参数名，不提供能力约束；普通类型参数的实际绑定结果必须是数据类型，不能是 `#F = FuncType` 声明出的函数类型，也不能是接口约束本身。当前不支持受限数据类型参数或派生候选集合；需要具体 union 时，直接在返回位、字段、局部绑定、storage 元素或 type args 里写平铺 union；依赖未知类型参数的派生 union 第一版不提供局部命名语法。`#F = FuncType` 是函数声明前的函数类型约束，RHS 只接收匿名函数类型，不接收普通具体类型、联合类型或已有函数类型约束名。结构体声明前只支持 `#T` 这类普通数据类型参数，不支持 `= ...` 形式或函数类型约束。`#name(...) -> Return` 是函数声明前的接口函数签名约束。
 4. 约束块绑定紧随其后的一个函数或结构体；绑定完成后不继续作用于后续声明，后续声明若需要同名约束必须重复写约束块。同名约束在不同绑定声明中是局部名；同一约束块内普通类型参数名和函数类型约束名共享局部名字空间，不能重复，也不能遮蔽当前可见类型名、错误枚举类型名、type import alias 或 enum 分支值。顶层不支持共享函数类型 alias；只写 `#F = (...) -> ...` 不会把 `F` 带到下一个声明，后续声明必须重新写自己的紧贴约束块。约束块内不允许给已有函数类型约束再起局部别名、可选别名或 storage 包装别名；`#F = (...) -> ...` 之后不能再写 `#G = F`、`#G = F | nil` 或 `#G = [F]`。函数类型约束必须在绑定函数的参数类型里至少出现一次，且只能以单一参数类型 `F` 出现，不能作为 nullable/union 参数出现。每条函数类型约束都必须至少有一个对应函数参数在函数体里按该函数类型签名被实际调用，或被传给另一个同签名且自身合法的函数；这里的同签名按实际 `FuncType` 签名比较，不按两个声明里的局部约束名字符串比较。唯一例外是用户显式为具体命名函数类型定义的函数值文本化重载 `to_text(f F) -> text`；只有这个签名可把函数值当作不透明值处理而不调用。`debug_func(f F) -> text`、`inspect(f F) -> text` 这类名字没有例外，必须调用或转发。若回调返回值携带类型参数，返回值必须被返回、赋值、传参，或用 `_ = f(...)` 显式丢弃，裸调用后隐式丢弃不算实际使用；多返回回调的显式丢弃仍按多左值赋值规则逐位匹配，不能用单个 `_` 丢弃整个多返回结果。绑定函数时，每个无等号普通数据类型参数都必须能从参数侧信息唯一求解；普通数据泛型可以只做传递、包装或返回，不要求虚构接口能力约束。绑定结构体时，每个无等号普通数据类型参数都必须在该结构体字段类型里至少出现一次；未被字段实际使用的结构体类型参数非法。普通类型参数只是局部泛型名，不参与函数名唯一性判断。接口函数约束只绑定函数声明，不能绑定结构体；接口函数约束前必须至少已有一个同块普通类型参数声明，且每条接口函数约束都必须引用同块里更早声明的至少一个普通类型参数名；不支持纯具体签名断言。具体函数直接按普通可见函数规则调用。约束块不能绑定 alias、enum、value 或 import 声明。
 5. 同一约束块内约束名唯一；同一个名字一旦在当前约束块里声明，就不能再以另一种约束形态重复声明。接口函数约束按函数名和参数类型序列唯一，返回类型不参与唯一性判断；同名但参数类型序列不同的接口函数约束允许并存，表示同一次接口实例化要求当前可见普通函数族里同时存在这些参数签名；这只是能力要求，不让绑定出来的接口函数参与普通重载。因此同名同参数的接口约束不能只靠返回值不同并存，这种约束组合本身就不存在。普通类型参数名和函数类型约束名不得与当前可见具体类型名、错误枚举类型名、type import alias 或 enum 分支值重名；若当前已可见 `User` 这类结构体、`FileError` 这类错误枚举、`Profile` 这类 type import alias，或 `FileNotFound` 这类 enum 分支值，都不能再写成 `#User`、`#User = (...) -> ...`、`#FileError`、`#FileError = (...) -> ...`、`#Profile`、`#Profile = (...) -> ...`、`#FileNotFound` 或 `#FileNotFound = (...) -> ...`。若同一约束块内有多个函数类型约束，且它们按实际 `FuncType` 参数类型序列与返回签名完全一致，也视为重复声明，非法。
@@ -1010,9 +1029,7 @@ Handler {
 20. `ErrorEnumName` 类型名可出现在类型位或 `@is(value, FileError)` 这类条件位中。
 21. enum 分支名是值，可用于赋值、返回和 `@eq/@ne` 比较；右侧分支值不是类型，不能写进 union 类型表达式。
 
-
 ## 10. 数值函数族
-
 
 1. `add/sub/mul/div/rem` 属于 `core` 固定调用名，默认可见；用户和标准库不能为这些名字定义同名重载，也不能声明、导入、遮蔽或重写这些名字。向量、集合或领域数值能力必须使用非 core 名，例如 `vec_add(a Vec2, b Vec2) -> Vec2` 或 `list_add(xs List<T>, value T, rest ...T) -> List<T>`。
 2. core 原始数值调用只接受同类型参数，参数个数为 2 个及以上；尾部使用 `...rest` 展开时，展开前也必须已有至少两个固定实参，例如 `@add(a, b, ...rest)`。展开后仍按二参左结合规约；不存在用户补充的同名函数分支。
@@ -1025,7 +1042,6 @@ Handler {
 9. 浮点 `div/rem` 不用错误枚举表达非有限结果；`nan/inf/-inf` 作为浮点值进入后续计算和 `to_text` 输出规则。
 10. 需要 wrapping、saturating 或 checked 数值语义时，后续由普通库函数族显式提供，不改变 `add/sub/mul/div/rem` 的默认语义。
 11. 数值 core 名不能作为接口函数约束名；泛型若需要加法能力，使用非 core 普通函数名，例如 `#combine(T, T) -> T`，并由当前可见普通函数族提供完全一致的实现签名。`#add(T, T) -> T`、`#add(T, T, ...T) -> T`、`#mul(T, T) -> T` 这类约束都非法。
-
 
 ## 11. 路径 primitive: get/set
 
@@ -1076,11 +1092,11 @@ item = @get(user, .abc, @add(i, 1), .name)
 
 1. `@get(target, path)` 返回路径终点值类型 `V`。
 2. `@set(target, path, value)` 返回原始目标类型 `T`。
-2a. 在 GC-first 值语义下，`@set` 作为赋值右值时生成新逻辑值；单独作为语句调用时原地修改当前
-    作用域中的可变变量。写路径采用路径复制；目标存储唯一且未逃逸时可以原地复用，存在
-    仍可观察的旧值时只复制从对象根到修改位置的路径。函数参数是只读借用，只能读取并返回
-    新值；调用方取得结果后可以显式执行 `@set`。不提供 `mut` 参数、`ref<T>` 或核心库特权
-    来绕过只读规则。GC object 的物理共享、路径复制和原地复用是不可观察的实现优化。
+   2a. 在 GC-first 值语义下，`@set` 作为赋值右值时生成新逻辑值；单独作为语句调用时原地修改当前
+   作用域中的可变变量。写路径采用路径复制；目标存储唯一且未逃逸时可以原地复用，存在
+   仍可观察的旧值时只复制从对象根到修改位置的路径。函数参数是只读借用，只能读取并返回
+   新值；调用方取得结果后可以显式执行 `@set`。不提供 `mut` 参数、`ref<T>` 或核心库特权
+   来绕过只读规则。GC object 的物理共享、路径复制和原地复用是不可观察的实现优化。
 3. 字段段直接返回字段值类型；字段不存在在编译期报类型错误。
 4. 含索引段时，`get/set` 的索引段是前置条件操作；直接可知长度的聚合字面量配非负十进制整数字面量索引，以及 Tuple 的整数字面量索引，若越界则编译报错。普通变量、函数返回和更新后的长度不做数据流推导；无法静态诊断的越界在运行时触发 trap / safety failure，不作为源码可见错误返回。
 5. `value` 位置不接收多返回调用；若需要使用多返回结果，先用多左值赋值拆出单值，再作为 `value` 传入。
@@ -1107,7 +1123,6 @@ item = @get(user, .abc, @add(i, 1), .name)
 11. `@field_set(target, field, value)` 在每一次编译期展开后直接 lower 成具体字段写入，`value` 必须能定型为该字段静态类型。当前 build lowering 只支持 `target = @field_set(target, field, value)` 这种同名自赋值语句形态。对具体 `fields(User)` 循环里的 `@field_set` 使用点，value 必须能写入当前 guard 过滤后的所有候选字段；未 guard 的异构字段写入只有在 value 同时匹配全部候选字段类型时才成立。
 12. 处理异构字段时，推荐先用具体类型重载承接 `@field_get`，或用 `@field_name` / `@field_index` 写可静态判定的分支，再在分支内绑定字段值或执行 `@field_set`。不要把不同字段类型统一塞进一个无类型 `value` 绑定。
 13. v1 不提供 `@field_type`、`@field_default_value` 或 `@field_default_type`。需要序列化时，使用 `fields(TypeOrTypeParam)` 枚举字段，再通过 `@field_get` 调用具体类型编码函数；泛型序列化函数可以写成 `#T stringify(value T) -> [u8] | JsonError` 并在函数体内使用 `fields(T)`。
-
 
 ## 12. 控制流
 
@@ -1210,7 +1225,7 @@ item = @get(user, .abc, @add(i, 1), .name)
    - 集合循环：`loop value, index = source { ... }`；第一绑定位是值，第二绑定位是 `usize` 位置，二者都可写 `_` 丢弃，也可同时写 `loop _, _ = source` 表示只按元素数量执行循环体。
    - 消费循环：`loop value = recv(source) { ... }` 或 `loop value, count = recv(source) { ... }`；右侧使用专用 `recv(...)` 形态，`recv` 不是普通函数名。当前 build lowering 只覆盖 `[T]` source 的 storage-backed receive 形态，按 `0..@len(source)` 顺序消费已有元素；`Stream<T>` 不使用 `recv`，需等待独立的 async endpoint lowering。第二绑定位是 `usize` 接收计数，只对进入循环体的 receive 结果计数，从 0 开始；正常结束不进入循环体，也不绑定计数。
    - 字段反射循环：`loop field = fields(User) { ... }` 或泛型函数实例内的 `loop field = fields(T) { ... }`；右侧使用专用 `fields(TypeOrTypeParam)` 形态，`fields` 不是普通函数名。循环体按可见字段做编译期展开，不是运行时 iterator。
-   v1 不提供单独的条件循环关键字、`for-in` 语法或通用 iterator 协议；条件循环用 `loop { if @not(cond) break ... }` 表达，库集合通过返回 `[T]` 的显式视图参与集合循环。集合循环使用 `=` 连接绑定与源。
+     v1 不提供单独的条件循环关键字、`for-in` 语法或通用 iterator 协议；条件循环用 `loop { if @not(cond) break ... }` 表达，库集合通过返回 `[T]` 的显式视图参与集合循环。集合循环使用 `=` 连接绑定与源。
 5. 集合循环源类型第一版只接受 `[T]`；循环按 `0..@len(source)` 的索引顺序读取值，并在该范围内用 core 路径 primitive `@get([T], usize) -> T` 取得元素。该范围由语言生成，不越界，因此循环体内的元素绑定类型是 `T`。`List<T>`、`HashMap<K, V>` 等标准库结构体不直接作为集合循环源，需要通过 `items(list)`、`keys(m)`、`values(m)` 或 `entries(m)` 这类返回 `[T]` 的视图函数。这个限制按 canonical type identity 判断，不按当前文件的 import alias 文本判断；`MyList = @lib("list.do", List)` 后，`MyList<T>` 仍不能直接循环。`range(...)` 这类标准库函数若返回 `[T]`，即可直接用于集合循环。
 6. 集合循环的右侧表达式在进入循环前求值一次，后续循环使用该源值。
 7. 集合循环中的 `v` 是 `[T]` 的元素类型 `T`；若 `T` 本身包含 `nil`，循环中的 `nil` 是业务值。
@@ -1222,7 +1237,6 @@ item = @get(user, .abc, @add(i, 1), .name)
 13. `else if` 跟在块体 `if` 后；guard `if` 不接 `else`。
 14. 循环标签使用独立前置行 `#name`，标注紧随其后的 `loop`。标签名是独立命名空间，只排除 `ReservedWord`；`#add`、`#len`、`#test`、`#i32`、`#bool` 这类名字可作为标签，不参与内建调用名、声明专用名或保留类型名解析。
 15. `:=` 不是当前语法；`if Type(x) := expr` 这类模式绑定写法已删除，不能出现在源码中。
-
 
 ## 13. 编译期、入口与运行时边界
 
@@ -1252,7 +1266,6 @@ private WIT/ABI compatibility, including same-type arms; it is not a public API
 or a replacement for the union source form.
 
 WIT resource 不是 GC value. `own`, `borrow`, drop 和 async terminal cleanup 是显式 Component ABI ownership contract; GC 不能关闭或 drop host resource, ARC test oracle 也不改变该规则.
-
 
 1. `std` 只通过显式 local import 使用，例如 `path_join = @lib("path.do", join)`；标准库函数仍是普通函数，不进入 `core` 固定调用名集合，也不能补充或遮蔽 `get/set/eq/ne/lt/le/gt/ge/add/sub/mul/div/rem/and/or/xor/shl/shr/rotl/rotr/clz/ctz/popcnt/abs/neg/sqrt/ceil/floor/trunc/nearest/min/max/copysign/len/put/load_*` 这些 core 名。集合或领域能力必须使用非 core 名，例如 `list_add`、`hash_put`、`url_encode`。
 2. 已落地的纯 do 基础库不依赖 host ABI，可在当前版本直接实现和测试。当前基础组包括：`lib/math.do` 数学/位运算辅助，`lib/binary.do` 定宽整数大小端读写，`lib/mem.do` `[u8]` 缓冲区读写/复制/填充辅助，`lib/atomic.do` 基于 `[u8]` 的 u32 原子语义辅助，`lib/bytes.do` 字节序列处理，`lib/text.do` 的 `text`/`[u8]` 边界与文本辅助，`lib/utf8.do`、`lib/utf16.do` 编码校验与编解码，`lib/hex.do`、`lib/base64.do`、`lib/url.do`、`lib/json.do` 编码/转义库，`lib/path.do` 路径字符串辅助，`lib/range.do` 范围生成，`lib/slice.do` checked storage 切片，`lib/fp.do` 高阶组合函数，`lib/list.do`、`lib/set.do`、`lib/hash_map.do` 集合封装，以及 `lib/md5.do`、`lib/sha1.do`、`lib/sha256.do` 这类纯计算库。
@@ -1286,12 +1299,10 @@ WIT resource 不是 GC value. `own`, `borrow`, drop 和 async terminal cleanup �
         return host_now()
     }
     ```
-22. 这与 Go/Rust/Zig 的标准库分层方向一致：地址类型、TCP listener/stream 和 UDP socket 分离；差异是 `do` 的最终目标是 wasm，因此系统调用能力必须由宿主桥接提供。
-23. host resource 使用不透明句柄值表达，不暴露指针或引用；第一版不新增 `opaque` 顶层语法，标准库用 public struct + private fields 封装句柄，例如 `File { .id i64 }`。外部模块可以持有和传递 `File`，但不能读取、改写或构造 `.id`，也不能通过 `File{}` 或 `file File = .{}` 伪造空句柄，只能通过定义模块提供的函数获得有效值；需要空状态时写 `File | nil`。若暂时通过 host marker 标量 ABI 承载句柄，字段可用 `i64` 表达，但定义模块必须保证存入 public 句柄值的 id 满足非负且有效的不变量，host 返回的负数或 invalid sentinel 必须在模块边界转成具体错误枚举分支值，不能进入 `File`。WIT resource-drop 没有普通错误结果, 因此 `close_file` / `close_dir` 这类 close/drop wrapper 固定返回 `nil`, 可以作为显式 cleanup；必须由业务处理的失败仍放在显式 `flush_*`、`sync_*`、`write_*`、`read_*`、`open_*`、`create_*`、`remove_*` 等有 status/result 的函数里返回具体错误枚举。`defer` 不隐式传播、丢弃、聚合或覆盖原返回错误；body error 与 cleanup 调用顺序仍由源码显式保存和判断。对返回错误枚举的 resource API，closed handle 是普通 enum 分支值；enum 分支值仍是顶层裸 `UpperIdent`，因此标准库应直接使用足以区分领域的分支原名，例如 `FileClosed`、`TcpClosed`。
-
+21. 这与 Go/Rust/Zig 的标准库分层方向一致：地址类型、TCP listener/stream 和 UDP socket 分离；差异是 `do` 的最终目标是 wasm，因此系统调用能力必须由宿主桥接提供。
+22. host resource 使用不透明句柄值表达，不暴露指针或引用；第一版不新增 `opaque` 顶层语法，标准库用 public struct + private fields 封装句柄，例如 `File { .id i64 }`。外部模块可以持有和传递 `File`，但不能读取、改写或构造 `.id`，也不能通过 `File{}` 或 `file File = .{}` 伪造空句柄，只能通过定义模块提供的函数获得有效值；需要空状态时写 `File | nil`。若暂时通过 host marker 标量 ABI 承载句柄，字段可用 `i64` 表达，但定义模块必须保证存入 public 句柄值的 id 满足非负且有效的不变量，host 返回的负数或 invalid sentinel 必须在模块边界转成具体错误枚举分支值，不能进入 `File`。WIT resource-drop 没有普通错误结果, 因此 `close_file` / `close_dir` 这类 close/drop wrapper 固定返回 `nil`, 可以作为显式 cleanup；必须由业务处理的失败仍放在显式 `flush_*`、`sync_*`、`write_*`、`read_*`、`open_*`、`create_*`、`remove_*` 等有 status/result 的函数里返回具体错误枚举。`defer` 不隐式传播、丢弃、聚合或覆盖原返回错误；body error 与 cleanup 调用顺序仍由源码显式保存和判断。对返回错误枚举的 resource API，closed handle 是普通 enum 分支值；enum 分支值仍是顶层裸 `UpperIdent`，因此标准库应直接使用足以区分领域的分支原名，例如 `FileClosed`、`TcpClosed`。
 
 ## 15. 测试声明模型
-
 
 1. 测试写作顶层声明，语法只允许 `test "name" { ... }`；`test` 是声明专用名，不接受普通函数的显式 `-> nil` 或表达式体写法。
    ```do program ok
@@ -1315,7 +1326,6 @@ WIT resource 不是 GC value. `own`, `borrow`, drop 和 async terminal cleanup �
 6. 执行模型由测试 runner 决定；runner 可支持“同环境连续执行”和“每例新环境执行”两种模式。
 7. `test` 声明不参与模块 public API 导出。
 
-
 ## 16. PEG 主文法
 
 parser 可执行 PEG 单独维护在 `docs/grammar.peg`。该文件按 token 流定义主文法; lexer 层剔除空格、制表符和换行; `DeclSep` / `LineGap` / `StmtGap` / `SoftGap` 都是相邻 token line metadata 的关系谓词或空隙谓词, 不是实体 token, 也不能写成可重复消费项。
@@ -1325,7 +1335,6 @@ parser 可执行 PEG 单独维护在 `docs/grammar.peg`。该文件按 token 流
 `ReservedWord` 是语言控制流与字面量保留词，不能作为普通 `LowerIdent` 名字使用。`BuiltinSpecialName` 是编译器 special form 名，只能按对应 `@name(...)` 内建形态、`RecvExpr` 形态或 `fields(TypeOrTypeParam)` 循环源形态调用，不能作为裸函数值，不能进入普通 `CallExpr` 候选集，也不能参与普通函数重载；它也不能用于普通函数声明名、普通 lower 导入别名、普通参数名或普通 lower 局部绑定名。`ReservedCoreAccessName` 当前只包含 `get/set`，它们只在 `@get/@set` 路径 primitive 调用形态中使用，不是普通函数族。`FieldReflectFuncName` 是字段反射内建调用名，只能通过 `@field_name/@field_index/@field_has_default/@field_get/@field_set` 固定形态使用，字段元数据来源必须是 `fields(TypeOrTypeParam)` 循环绑定。`CoreFixedFuncName` 是 core 固定函数调用名，只能在 `CoreFixedCallExpr` 中通过 `@name(...)` 调用，不能作为普通函数声明名、普通 lower 导入别名、普通参数名、普通 lower 局部绑定名或接口函数约束名，也不能参与普通函数重载；但它不进入字段保留集合，字段可使用 `len/add/popcnt` 这类实际 name。`update/del/to_text` 不属于 `CoreFixedFuncName`，仍是普通库函数名。`FieldReservedName` 是字段名、字段初始化名和字段路径段的保留集合，只排除关键字、`get/set`、声明专用名和保留类型名。`recv` 只在消费循环的 `RecvExpr` 中使用，不是普通函数名；`fields` 只在字段反射循环源中使用，不是普通函数名。`DeclOnlyName` 属于声明专用名，只能分别作为顶层入口声明 `start() { ... }` 与顶层测试声明 `test "name" { ... }`，不能出现在普通值位或调用位。`ReservedTypeName` 属于保留类型名，不能作为普通 lower 名、字段名、普通 lower 导入别名或函数名；其中 `text` 是源码基础类型，`Error` 是编译器内部合成视图名，不进入 `BaseTypeName`，也不能作为源码类型位；`char` 当前只在 WIT ABI 签名里可用，不进入普通源码类型系统，但作为 WIT-only 名字仍在普通源码名字空间保留。循环标签名按独立命名空间处理。以上这些保留规则都不追溯到 `ReadonlyIdent` 主体，因此 `_if`、`_add`、`_bool` 仍可作为只读名字；`_Error` 不是 `_` + `LowerIdent`，非法。
 
 `lib/_.do` 只放默认可见的 builtin/core 声明表。`std` 类型与库函数继续放在各自模块里，不写入这张表。
-
 
 ## 17. 诊断与测试约定
 
@@ -1348,9 +1357,7 @@ parser 可执行 PEG 单独维护在 `docs/grammar.peg`。该文件按 token 流
 3. 错误回归放在 `src/build/test/err` 或 `src/build/test/compile_err`；合法示例放在 `src/build/test/ok` 或 `src/build/test/compile_ok`。本文新增 `do err` 反例进入实现主干前，应同步为对应错误回归或明确标记为文档反例。
 4. 新增或修改示例必须使用显式层级标签与状态标签，例如 `do program ok`、`do decl err`、`do stmt ok`；遗留 `do ok` 仅作存量兼容，并在触达时迁移。
 
-
 ## 18. 非目标
-
 
 同步 canonical marshal 目前覆盖 measured scalar `list<T>` 子集、纯标量 Tuple，以及 Tuple 中标量元素 list 子槽的 lower/lift:
 `bool`, `u8`, `u16`, `u32`, `u64`, `i8`, `i16`, `i32`, `i64`, `f32`, `f64`。lower/lift 固定使用
@@ -1382,3 +1389,6 @@ Do 签名和 measured layout；例如把 lower 的第二个 Tuple 字段改成 `
 Tuple list 形状，不覆盖 async/resource payload 或任意 indirect layout。
 
 1. 本版不承诺 timezone、calendar、duration 类型或本地化时间格式化；`lib/time.do` 当前只提供已声明的基础时间戳、单调时钟和毫秒换算辅助。
+
+2. `alias = @core_import("wasi_snapshot_preview1", "member", sig)` 仅允许 `args_sizes_get`, `args_get`, `path_open`, `fd_read`, `fd_write`, `fd_close` 和 `proc_exit` 的固定 Core 参数与结果签名。该声明直接生成 Core import, 不进入 WIT Component registry。namespace、member、参数或结果偏离固定签名时, `do build` 报 `InvalidImportDecl`。
+3. Core linear-memory intrinsic 只访问 Core module 的 memory 0, 地址和页数使用 wasm32 `usize`。`@linear_memory_grow` 返回 Wasm `memory.grow` 的旧页数和成功标志; grow 失败时旧页数为全 1 sentinel 且成功标志为 `false`。`u8`/`u32` load/store 使用 Core memory bounds trap, 不提供 GC `[u8]` 数组访问的替代语义。

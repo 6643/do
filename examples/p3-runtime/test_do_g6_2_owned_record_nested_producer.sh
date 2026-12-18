@@ -4,7 +4,6 @@ set -euo pipefail
 repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 do_bin="$repo_root/bin/do"
 toolchain_bin="$repo_root/bin/do-toolchain"
-export DO_TOOLCHAIN_LOCK="$repo_root/toolchain/toolchain.lock.json"
 source="$repo_root/examples/p3-runtime/g6-2-owned-record-nested-producer.do"
 probe_wit="$repo_root/examples/p3-runtime/wit/g6-2-owned-record-nested-producer.wit"
 canonical_wat="$repo_root/examples/p3-runtime/g6-2-owned-record-nested-producer-canonical.wat"

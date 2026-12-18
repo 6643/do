@@ -26,6 +26,7 @@
 ### Task 1: Add the schema 2 lowering model and WIT emitter contract
 
 **Files:**
+
 - Create: `src/wit/async_lowering.zig`
 - Modify: `src/wit/model.zig`
 - Modify: `src/wit/emit_manifest.zig`
@@ -34,6 +35,7 @@
 - Modify: `src/wit/tests.zig`
 
 **Interfaces:**
+
 - `src/wit/async_lowering.zig` exports:
 
 ```zig
@@ -55,7 +57,8 @@ pub fn detect(allocator: std.mem.Allocator, binding: model.BindingModel) ![]Capa
 pub fn deinit(allocator: std.mem.Allocator, capabilities: []Capability) void;
 ```
 
-  `detect` returns exactly one capability only for the pinned package/world/interface/member and the unit async shape, and returns an empty slice for every other WIT model.
+`detect` returns exactly one capability only for the pinned package/world/interface/member and the unit async shape, and returns an empty slice for every other WIT model.
+
 - `manifest.Parsed` gains `async_lowerings: []const AsyncLowering`; schema 1 parses with an empty slice, schema 2 requires the array, and unknown capability names are rejected.
 
 - [x] **Step 1: Add red tests for schema 2 and capability detection.**
@@ -137,6 +140,7 @@ git commit -m "Add generated async manifest capability"
 ### Task 2: Carry validated generated async metadata through the import graph
 
 **Files:**
+
 - Modify: `src/build/module_graph.zig`
 - Modify: `src/build/generated_wit_manifest.zig`
 - Modify: `src/build/import_resolution.zig`
@@ -144,6 +148,7 @@ git commit -m "Add generated async manifest capability"
 - Test: `src/build/generated_wit_manifest.zig` if focused unit tests are added there
 
 **Interfaces:**
+
 - `module_graph.ModuleGraph` gains `generated_async_lowerings: []const GeneratedAsyncLowering` and frees all owned strings in `deinit`.
 - `GeneratedAsyncLowering` contains the validated locator/member, source signature, WIT identity, Core async import module/name, completion, and WIT hash; it contains no parsed JSON value or borrowed manifest buffer.
 - `generated_wit_manifest.load_and_validate(io, allocator, module_path, tokens) !ValidatedManifest` returns parsed lowerings after validating sibling module hashes and host declarations. The existing `validate` wrapper remains for callers that only need a boolean validation.
@@ -214,6 +219,7 @@ git commit -m "Carry generated async metadata through imports"
 ### Task 3: Admit manifest-backed unit async in generic analyzers
 
 **Files:**
+
 - Modify: `src/build/codegen_generic_async_plan.zig`
 - Modify: `src/build/codegen_component_async_plan.zig`
 - Modify: `src/build/codegen_component_async.zig`
@@ -225,6 +231,7 @@ git commit -m "Carry generated async metadata through imports"
 - Create: `src/build/test/compile_err/431_generated_async_manifest_missing_capability.expect`
 
 **Interfaces:**
+
 - `codegen_generic_async_plan.analyze` continues to accept `module_graph: ?*const imports.ModuleGraph` and checks graph lowerings before the pinned registry fallback.
 - `codegen_component_async_plan.analyze_generic_async_component` gains the same `module_graph` argument and returns the existing `GenericAsyncComponentPlan` with `source_mode = .descriptor_async` and the validated canonical import strings.
 - `target_for_tokens` accepts `module_graph` so a generated binding cannot be admitted using tokens alone.
@@ -311,6 +318,7 @@ git commit -m "Admit generated unit async manifests"
 ### Task 4: Add the generated binding Component/Rust/Wasmtime gate
 
 **Files:**
+
 - Create: `examples/wit-bindgen-do/generic-async-runtime.wit`
 - Create: `examples/wit-bindgen-do/test_generated_async_lowering.sh`
 - Create: `examples/wit-bindgen-do/project/generic_async_main.do`
@@ -318,6 +326,7 @@ git commit -m "Admit generated unit async manifests"
 - Modify: `examples/p3-runtime/README.md` only for the new gate reference
 
 **Interfaces:**
+
 - The WIT source is the exact private package/world used by the pinned runtime: `do:generic-async-runtime-probe@0.1.0`, world `probe`, interface `host`, `work: async func()`, and `export run: async func()`.
 - The shell gate generates into a temporary project-root `wit/` directory and uses the existing `do-p3-generic-async-runtime-host-runner` binary; it does not check in generated build output.
 - The caller imports the generated `work` binding and uses the three-operation source shape from Task 3.
@@ -389,6 +398,7 @@ git commit -m "Gate generated async manifest runtime"
 ### Task 5: Close documentation and verification gates
 
 **Files:**
+
 - Modify: `docs/pending_blocked.md`
 - Modify: `docs/roadmap_status.md`
 - Modify: `docs/start_here.md`
@@ -396,6 +406,7 @@ git commit -m "Gate generated async manifest runtime"
 - Modify: `docs/superpowers/specs/2026-08-06-generated-async-lowering-design.md`
 
 **Interfaces:**
+
 - Documentation records only the verified `component-async-unit-v1` capability.
 - Existing generic payload/Stream/resource, G6.2 residual, and `AsyncLoweringUnavailable` boundaries remain explicit.
 

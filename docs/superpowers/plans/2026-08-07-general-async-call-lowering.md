@@ -36,6 +36,7 @@ helper export or a second `task.return` endpoint.
 ### Task 1: Probe the Component ABI before compiler changes
 
 **Files:**
+
 - Create: `examples/p3-runtime/async-call-component-probe.wat`
 - Create: `examples/p3-runtime/async-call-component-local-frame-probe.wat`
 - Create: `examples/p3-runtime/test_async_call_component_probe.sh`
@@ -43,6 +44,7 @@ helper export or a second `task.return` endpoint.
 - Verify: `examples/p3-runtime/assemble_wasmtime_p3_legacy.sh`
 
 **Interfaces:**
+
 - Consumes: the existing `do:generic-async-runtime-probe@0.1.0` `probe` world and the legacy async callback assembler.
 - Produces: a pinned answer to whether one exported async root can contain an internal helper continuation and preserve root-owned cleanup.
 
@@ -107,6 +109,7 @@ observations. Keep independent guest child-task creation explicitly deferred.
 ### Task 2: Add the bounded call-graph analyzer with red tests
 
 **Files:**
+
 - Create: `src/build/codegen_component_async_call_plan.zig`
 - Modify: `src/build/codegen_component_async.zig`
 - Modify: `src/build/diag.zig`
@@ -119,6 +122,7 @@ observations. Keep independent guest child-task creation explicitly deferred.
 - Create: `src/build/test/compile_err/443_async_call_component_nested_helper.expect`
 
 **Interfaces:**
+
 - Consumes: the Task 1 ABI result, `parser.Program`, `lexer.Token`, existing generated async plan records, and the pinned generic host descriptor.
 - Produces: `GuestAsyncCallPlan` with `root_name`, `helper_name`, `host_locator`, `host_member`, `child_state`, `parent_resume_state`, and exact terminal actions.
 
@@ -177,6 +181,7 @@ match `helper`, `run`, `work`, `child_state=host-pending`, and
 ### Task 3: Add the opt-in dispatcher and guest frame emitter
 
 **Files:**
+
 - Create: `src/build/codegen_component_async_call.zig`
 - Modify: `src/build/cli.zig`
 - Modify: `src/build/run.zig`
@@ -187,6 +192,7 @@ match `helper`, `run`, `work`, `child_state=host-pending`, and
 - Test: CLI, pipeline, frame-emitter, and dispatcher unit tests
 
 **Interfaces:**
+
 - Consumes: `GuestAsyncCallPlan` and the Task 1 ABI result.
 - Produces: `emit_component_wat_async_call(...) ![]u8` and
   `EmitOptions.p3_async_call_component: bool`, selected only by
@@ -232,6 +238,7 @@ old target/diagnostic path and that v2 still rejects it before WAT.
 ### Task 4: Add Component/Rust/Wasmtime runtime gates
 
 **Files:**
+
 - Create: `examples/p3-runtime/async-call-component.wit`
 - Create: `examples/p3-runtime/async-call-component.do`
 - Create: `examples/p3-runtime/test_do_async_call_component.sh`
@@ -239,6 +246,7 @@ old target/diagnostic path and that v2 still rejects it before WAT.
 - Create or modify: `examples/p3-runtime/rust-host-runner/src/bin/async_call_component.rs`
 
 **Interfaces:**
+
 - Consumes: the Task 3 WAT/WIT emitter and the Task 1 pinned assembly contract.
 - Produces: a real `ready`/`pending`/`cancel` cleanup matrix with one child
   continuation and an empty resource table after every terminal path.
@@ -280,6 +288,7 @@ bash examples/p3-runtime/test_rust_async_call_component.sh /tmp/async-call.compo
 ### Task 5: Close the boundary and regression gates
 
 **Files:**
+
 - Modify: `docs/pending_blocked.md`
 - Modify: `docs/roadmap_status.md`
 - Modify: `docs/master_plan.md`
@@ -288,6 +297,7 @@ bash examples/p3-runtime/test_rust_async_call_component.sh /tmp/async-call.compo
 - Modify: `docs/superpowers/specs/2026-08-07-general-async-call-lowering-design.md`
 
 **Interfaces:**
+
 - Consumes: all prior probe, analyzer, codegen, and runtime evidence.
 - Produces: truthful status for the one admitted async-call shape and explicit
   residual boundaries.

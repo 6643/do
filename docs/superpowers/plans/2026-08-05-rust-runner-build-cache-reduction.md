@@ -31,21 +31,23 @@ the existing private Component ABI gate as the functional proof.
 
 ## File Structure
 
-| File | Responsibility |
-| --- | --- |
-| `examples/p3-runtime/rust-host-runner/Cargo.toml` | Package-local dev-profile storage policy. |
-| `docs/superpowers/specs/2026-08-05-rust-runner-build-cache-design.md` | Records exact before/after measurements and verification result. |
-| `docs/superpowers/plans/2026-08-05-rust-runner-build-cache-reduction.md` | Tracks this bounded cleanup and validation sequence. |
+| File                                                                     | Responsibility                                                   |
+| ------------------------------------------------------------------------ | ---------------------------------------------------------------- |
+| `examples/p3-runtime/rust-host-runner/Cargo.toml`                        | Package-local dev-profile storage policy.                        |
+| `docs/superpowers/specs/2026-08-05-rust-runner-build-cache-design.md`    | Records exact before/after measurements and verification result. |
+| `docs/superpowers/plans/2026-08-05-rust-runner-build-cache-reduction.md` | Tracks this bounded cleanup and validation sequence.             |
 
 ---
 
 ### Task 1: Verify The Exact Deletion Boundary And Configure The Dev Profile
 
 **Files:**
+
 - Modify: `examples/p3-runtime/rust-host-runner/Cargo.toml`
 - Uses: `examples/p3-runtime/rust-host-runner/target`
 
 **Interfaces:**
+
 - Consumes Cargo metadata for the runner manifest.
 - Produces the same `target/debug` output path with native debug information
   and incremental compilation disabled.
@@ -91,10 +93,12 @@ the existing private Component ABI gate as the functional proof.
 ### Task 2: Clean Only The Runner Cache And Prove A Cold Rebuild
 
 **Files:**
+
 - Generated/deleted only: `examples/p3-runtime/rust-host-runner/target/**`
 - Test: `examples/p3-runtime/test_variant_resource_stream_abi.sh`
 
 **Interfaces:**
+
 - Consumes the confirmed target path and package-local dev profile from Task 1.
 - Produces freshly rebuilt `target/debug/do-p3-variant-resource-stream-abi`
   with no incremental compilation files.
@@ -152,10 +156,12 @@ the existing private Component ABI gate as the functional proof.
 ### Task 3: Record The Measured Result
 
 **Files:**
+
 - Modify: `docs/superpowers/specs/2026-08-05-rust-runner-build-cache-design.md`
 - Modify: `docs/superpowers/plans/2026-08-05-rust-runner-build-cache-reduction.md`
 
 **Interfaces:**
+
 - Consumes the two measured byte counts, dry-run target, Cargo clean output,
   and cold-gate result.
 - Produces an auditable record that this is a runner-only cache policy, not a

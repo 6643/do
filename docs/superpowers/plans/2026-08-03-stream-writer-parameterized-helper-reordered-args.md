@@ -22,6 +22,7 @@
 ### Task 1: Add red and negative parser tests
 
 **Files:**
+
 - Modify: `src/build/codegen_component_async_plan.zig` near the parameterized helper tests
 
 - [x] **Step 1: Add a positive reordered direct-helper test.**
@@ -51,6 +52,7 @@ test remains green.
 ### Task 2: Implement typed helper parameter-order parsing
 
 **Files:**
+
 - Modify: `src/build/codegen_component_async_plan.zig` around `ParameterizedStreamWriterFunction` and `find_parameterized_stream_writer_function_named`
 
 - [x] **Step 1: Add an internal parameter-kind enum and order field.**
@@ -82,6 +84,7 @@ forwarding, and third-hop tests remain green.
 ### Task 3: Add reordered forwarding lowering/runtime evidence
 
 **Files:**
+
 - Modify: `src/build/codegen_component_async_plan.zig`
 - Modify: `src/build/codegen_component_stream_writer.zig`
 - Create: `examples/p3-runtime/stream-probe-guest-producer-parameterized-reordered-helper.do`
@@ -123,6 +126,7 @@ pass.
 ### Task 4: Synchronize boundary documentation and run release gates
 
 **Files:**
+
 - Modify: `docs/host_abi_blockers.md`
 - Modify: `docs/pending_blocked.md`
 - Modify: `docs/start_here.md`

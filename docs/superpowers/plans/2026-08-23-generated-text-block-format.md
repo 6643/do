@@ -20,15 +20,15 @@ and WIT/Component regression harness.
 
 - [x] Shared helpers and named-format migration are implemented.
 - [x] Single-line raw templates and positional generated-text arguments are
-  rejected by `src/build/test/check_generated_text_api.sh`.
+      rejected by `src/build/test/check_generated_text_api.sh`.
 - [x] Structured-template audit is clean; static blocks without format
-  arguments use `append_block`.
+      arguments use `append_block`.
 - [x] The WIT-to-Do generated header now uses `append_block`, and the source
-  gate rejects quoted `appendSlice` literals containing multiple output lines.
+      gate rejects quoted `appendSlice` literals containing multiple output lines.
 - [x] Full compiler, regression, release, and project-gate verification passed
-  on 2026-08-24. The three remaining single-effective-line formatted blocks
-  were converted to `append_fmt`/`alloc_fmt`, and the GC field-symbol `$`
-  regression introduced during migration was corrected.
+      on 2026-08-24. The three remaining single-effective-line formatted blocks
+      were converted to `append_fmt`/`alloc_fmt`, and the GC field-symbol `$`
+      regression introduced during migration was corrected.
 
 ## Global Constraints
 
@@ -42,6 +42,7 @@ and WIT/Component regression harness.
 ### Task 1: Inventory and output baseline
 
 **Files:**
+
 - Read: `src/**/*.zig`, especially all files containing `\\n" ++` or multiline templates.
 - Read: `src/main.zig`, `src/build/test/run_tests.sh`, and relevant WAT/WIT gates.
 - Record: candidate file list and current test/build status in the execution log.
@@ -77,6 +78,7 @@ Record exit codes and the existing pass/skip counts before source edits.
 ### Task 2: Add shared helper and unit tests
 
 **Files:**
+
 - Create: `src/build/codegen_text.zig`
 - Modify: `src/main.zig` test import list
 - Test: `src/build/codegen_text.zig` unit tests
@@ -110,6 +112,7 @@ cd src && zig test main.zig --test-filter 'text block'
 ### Task 3: Migrate representative structured generators
 
 **Files:**
+
 - Modify: `src/build/codegen_gc_wit_marshal.zig`
 - Modify: `src/build/codegen_component_marshal_wat.zig`
 - Modify: `src/build/codegen_component_record_stream.zig`
@@ -148,6 +151,7 @@ the `codegen_component_wasi_*` emitters,
 ### Task 5: Full verification and documentation audit
 
 **Files:**
+
 - Modify: `docs/roadmap_status.md` or the applicable style/design record with the completed scope and exclusions.
 - Inspect: all files changed by Tasks 1-4 and current dirty-worktree status.
 

@@ -44,12 +44,12 @@ Core WAT 在 host call 返回后覆盖原 pair-list，专门验证 host 已经�
 
 async frame 独立持有 waitable、subtask 和 result area。终态处理固定如下：
 
-| 终态 | 预期 |
-| --- | --- |
-| `ready` | host completion 一次，future drop 一次，pending drop 为零，结果 `42` |
-| `pending` | 至少一次挂起后完成一次，future drop 一次，结果 `42` |
-| `cancel` | subtask cancel/drop 各一次，completion 为零，pending future drop 一次 |
-| `drop` | Store/根调用 drop 触发同样的未完成 future 清理，completion 为零 |
+| 终态      | 预期                                                                  |
+| --------- | --------------------------------------------------------------------- |
+| `ready`   | host completion 一次，future drop 一次，pending drop 为零，结果 `42`  |
+| `pending` | 至少一次挂起后完成一次，future drop 一次，结果 `42`                   |
+| `cancel`  | subtask cancel/drop 各一次，completion 为零，pending future drop 一次 |
+| `drop`    | Store/根调用 drop 触发同样的未完成 future 清理，completion 为零       |
 
 所有终态都必须满足：
 

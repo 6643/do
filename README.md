@@ -7,9 +7,9 @@ write-error probe，并完成 Component lowering/validation 与 Rust/Wasmtime li
 并通过 12 层合成 WAT/Wasmtime oracle。oracle 不扩大普通 Do 源码 route 的 struct
 producer 准入，也不新增 ARC/GC equivalence row。具体边界见 `docs/start_here.md`。
 
-> 当前仓库状态: v1 子集发布候选已收口; 后续默认只处理发布阻断回归、文档漂移或已确认的 G6 / 运行时决策项。
+> 当前仓库状态为 v1 子集发布候选已收口。自托管 Phase 0、Core WASI prerequisite gate 和 Stage 1 lexer/parser/module-graph/sema probes 均已通过 Wasmtime AOT。Stage 1 driver 和固定 smoke codegen 路径已通过, source-driven binary emitter 与 bootstrap fixed point 仍待完成。token parser 的 SoA/flat-state 写法已通过, nested-branch spelling 和 `[Token]` arrays 仍被拒绝。
 
-`do` 是一种面向 wasm 环境的值语义编程语言，当前仓库已收口第二版编译器的 v1 可验证子集，后续功能按本文的下一阶段计划推进。
+`do` 是一种面向 wasm 环境的值语义编程语言，当前仓库的 Zig 编译器已收口 v1 可验证子集。下一目标是用 Do 编写并自编译 compiler 子集，分阶段计划见本文和 `docs/master_plan.md`。
 
 ## 核心理念
 
@@ -82,14 +82,10 @@ src/lsp/        do lsp diagnostics + formatting + semantic tokens + hover + comp
 
 默认推进顺序与接手细则见 `docs/start_here.md` 与 `docs/master_plan.md` §4。摘要:
 
-1. **发布候选维护**: `./src/build/test/run_tests.sh`、`./src/build/test/run_release_smoke.sh`、必要时 `RUN_WASM=1 ./src/build/test/run_tests.sh`; 只修阻断发布的回归或文档漂移。
-2. **G6.2 producer/resource 扩展**: 现有 bounded gates 已闭环；当前没有已选定的下一个 exact shape。只有明确具体用例和 producer/resource shape 后，才为它单独建立 design、pinned probe、正反例、Component parity 和 Rust/Wasmtime lifecycle gate。
-3. **D2 通用 host runtime**: 本地 file/dir/CLI/socket smoke 和已登记私有 descriptor gates 已完成；通用 filesystem async 与 external HTTP 各自需要明确 target/design 后再推进。相关 skip 按各自 host 前置条件处理。
-4. **JSON / 序列化扩展**: 以字段反射与已验证 struct JSON 为基础, 再定 error/enum/union/storage 自动序列化边界。
-5. **Ownership 深化**: runtime 边界稳定后再重开完整 ownership IR、跨函数唯一性证明、escape analysis、基于分析的区域推断与更激进 move/reuse。该项是可选编译器优化分析，不改变 GC-first 生命周期契约；当前状态见 `docs/memory.md`。
-6. **编辑器与格式化增强**: LSP rename/references、import-aware definition、range/on-type formatting、语法感知 formatter — v1 后单独推进。
-7. **后端输出实验**: direct wasm binary emitter 仅作并行评估, 不替换 WAT 主输出与 golden 基线。
-8. **可选 (需单独授权)**: 见 `docs/pending_blocked.md` — 如 codegen 垂直再拆、ownership/JSON/LSP 等 deferred 项。
+1. **自托管 compiler subset** 执行 [Stage 1 实施计划](docs/superpowers/plans/2026-12-14-wasm-gc-self-hosting-stage-1.md), 复用已通过的 [Core WASI gate](docs/superpowers/specs/2026-12-14-wasm-gc-self-hosting-core-wasi-design.md)、SoA token arrays 和 flat-state parser。
+2. **编译器自举验收** 完成 Stage 0 编译、Stage 1 AOT 自编译和 Stage 2 固定点验证, 记录 normalized WAT 比较规则和可运行 smoke。
+3. **发布候选维护** 继续运行 `./src/build/test/run_tests.sh` 和 `./src/build/test/run_release_smoke.sh`, 修复真实回归。
+4. **其他能力扩展** G6.2 producer/resource、D2 通用 host runtime、JSON、Ownership、LSP 和 formatter 继续按独立设计与验收门禁推进。
 
 ## 构建
 
@@ -119,7 +115,7 @@ zig build --prefix .. -Doptimize=ReleaseSmall
 ../bin/do run app.do
 
 # do run 第一版依赖本机 current-only toolchain adapter 与 node
-# 当前边界: build -> WAT -> do-toolchain parse-core -> node 执行 core wasm smoke 子集
+# 当前边界: build -> WAT -> do-toolchain parse-core -> node 执行 core wasm smoke 子集; 工具从显式环境变量或 PATH 解析
 
 # 格式化并输出到 stdout
 ../bin/do fmt app.do
@@ -168,7 +164,7 @@ RUN_WASM=1 ./src/build/test/run_tests.sh
 - [x] **后端 IR 和 codegen 稳定化**: 已完成 backend instruction model、基础控制流优化、copy fold、trivial inline、runtime prelude / function body / component metadata writer 拆分和 direct wasm binary emitter 重新评估；当前继续保留 WAT 文本作为主输出和 golden 基线。
 - [x] **测试入口**: `do build`、`do test` 和 `do test --compiled` 作为用户侧黑盒入口已落地；仓库级完整回归入口是 `./src/build/test/run_tests.sh`，它只负责进入 `src` 并调用 `zig build test --summary all`，由 Zig harness 统一编排 compiler/WIT/Component/Rust/GC/structural 路由。`RUN_WASM=1` 与 `RUN_GC_CORE=1` 作为 opt-in 环境开关由 harness 继承处理。
 - [x] **`do check` 第一版**: `do check <input.do>...` 已落地为前端诊断命令; 当前复用 LSP diagnostics collector, 覆盖 lexer/parser/sema/import diagnostics, 支持按命令行顺序检查多个文件, 不编译、不运行、不要求 `start()` 或 `test` 声明。
-- [x] **`do run` 第一版桥接**: `do run <input.do>` 已落地为产品命令，当前走 `do build` 同源 WAT 编译、`bin/do-toolchain parse-core` 转 wasm、`node src/run/run_wasm_program.mjs` 执行；覆盖当前 core wasm smoke 子集，不包含 WASI / Component Model / 自定义 host runtime。
+- [x] **`do run` 第一版桥接**: `do run <input.do>` 已落地为产品命令，当前走 `do build` 同源 WAT 编译、`bin/do-toolchain parse-core` 转 wasm、`node src/run/run_wasm_program.mjs` 执行；wasm-tools 和 Wasmtime 由 `WASM_TOOLS_BIN` / `WASMTIME_BIN` 覆盖，默认从 `PATH` 解析；覆盖当前 core wasm smoke 子集，不包含 WASI / Component Model / 自定义 host runtime。
 - [x] **`do fmt` 第一版**: `do fmt <input.do>`、`do fmt --check <input.do>` 和 `do fmt --write <input.do>` 已落地; 当前支持 stdout 输出、检查和单文件原地写回; 回归覆盖 stdout、write、idempotence 和 `error[FormatMismatch]`。
 - [x] **`do lsp` 第一版**: `do lsp [--stdio]` 已落地为 diagnostics + formatting + semantic tokens + hover + completion + definition LSP stdio server; 当前发布 lexer/parser/sema/import diagnostics, 支持 formatting、semantic tokens、当前文件函数 hover、当前文件函数/类型/字段段 completion、当前文件函数/类型 definition、initialize workspace root 记录和 workspace 顶层符号扫描; completion / definition 已复用 workspace 顶层函数/类型 index, 仍不提供 rename。
 

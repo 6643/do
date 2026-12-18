@@ -81,6 +81,7 @@ flowchart TD
 ### Task 1: Revalidate the parameterized codegen contract
 
 **Files:**
+
 - Modify only if the assertion is still stale:
   `src/build/codegen_component_async.zig:2031-2056`
 - Test: `src/build/codegen_component_parameterized_owned_record_pair_stream_producer.zig`
@@ -129,6 +130,7 @@ hash changes are allowed.
 ### Task 2: Close the parameterized Do admission boundary
 
 **Files:**
+
 - Create: `examples/p3-runtime/g6-2-owned-record-pair-parameterized-producer.do`
 - Create: `examples/p3-runtime/test_do_g6_2_owned_record_pair_parameterized_producer.sh`
 - Create: `examples/p3-runtime/test_do_g6_2_owned_record_pair_parameterized_producer_negative.sh`
@@ -192,6 +194,7 @@ may fall through to the normal ARC route.
 ### Task 3: Prove generated lifecycle and canonical equivalence
 
 **Files:**
+
 - Create: `examples/p3-runtime/test_rust_g6_2_owned_record_pair_parameterized_producer.sh`
 - Create: `examples/p3-runtime/test_g6_2_owned_record_pair_parameterized_producer_equivalence.sh`
 - Use: `examples/p3-runtime/rust-host-runner/src/bin/g6_2_owned_record_pair_parameterized_producer_abi.rs`
@@ -225,6 +228,7 @@ counters, ticket creation/drop counts, and final `table-empty=true`.
 ### Task 4: Release-candidate and status recheck
 
 **Files:**
+
 - Modify only after green gates: `examples/p3-runtime/README.md`,
   `docs/roadmap_status.md`, `docs/pending_blocked.md`, `docs/master_plan.md`,
   `docs/start_here.md`, `CHANGELOG.md`.
@@ -274,11 +278,11 @@ authorization to implement a new public language feature.
 
 - [x] **Step 1: Compare the three candidate shapes.**
 
-  | Candidate | Evidence needed | Decision |
-  | --- | --- | --- |
+  | Candidate                                                            | Evidence needed                                                                                                                                                                      | Decision                                                                                                       |
+  | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
   | Fixed `ResourceTriple { left, middle, right: own<ticket> }` producer | Independent WIT hash, measured 12-byte/4-byte layout, offsets `0/4/8`, four producer input words `(mode,left-seed,middle-seed,right-seed)`, presence-mask transfer, ten-mode cleanup | **Recommended**: extends the proven mask/layout contract with a small isolated ABI change and no public syntax |
-  | Nested owned-resource record producer | Independent probe for nested field offsets, recursive cleanup and transfer ordering, plus new analyzer/layout facts | Not recommended now: more compiler branches before a direct triple-field invariant is measured |
-  | Generic producer or public `own<T>`/`borrow<T>`/`ref<T>` | Generic IR, ownership/escape rules, async cancellation/lifetime contract, broad regression migration | Defer: architectural scope exceeds G6.2 bounded evidence and remains a documented blocker |
+  | Nested owned-resource record producer                                | Independent probe for nested field offsets, recursive cleanup and transfer ordering, plus new analyzer/layout facts                                                                  | Not recommended now: more compiler branches before a direct triple-field invariant is measured                 |
+  | Generic producer or public `own<T>`/`borrow<T>`/`ref<T>`             | Generic IR, ownership/escape rules, async cancellation/lifetime contract, broad regression migration                                                                                 | Defer: architectural scope exceeds G6.2 bounded evidence and remains a documented blocker                      |
 
 - [x] **Step 2: Apply the admission criteria.**
 

@@ -21,6 +21,7 @@
 ### Task 1: Add The Red Generic Struct Fixture
 
 **Files:**
+
 - Create: `src/build/test/compile_ok/341_host_export_generic_struct.do`
 - Create: `src/build/test/compile_ok/341_host_export_generic_struct.host_export.expect`
 - Create: `src/build/test/compile_ok/341_host_export_generic_struct.host_manifest.expect`
@@ -50,6 +51,7 @@ Expected: failure with `HostExportGenericStructAbiUnsupported`.
 ### Task 2: Share Concrete Generic Field Expansion With Host ABI
 
 **Files:**
+
 - Modify: `src/build/host_export_abi.zig`
 
 - [x] **Step 1: Add a recursive concrete-struct field helper.**
@@ -68,6 +70,7 @@ one `i32` parameter.
 ### Task 3: Regression And Boundary Record
 
 **Files:**
+
 - Modify: `docs/host_abi_blockers.md`
 - Modify: `docs/superpowers/plans/2026-08-02-host-export-generic-struct.md`
 

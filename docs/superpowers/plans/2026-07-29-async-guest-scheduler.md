@@ -19,11 +19,13 @@ implemented.
 ### Task 1: Guest Ready Queue Model
 
 **Files:**
+
 - Create: `src/build/async_guest_scheduler.zig`
 - Test: Zig unit tests in `src/build/async_guest_scheduler.zig`
 - Modify: `docs/host_abi_blockers.md`
 
 **Interfaces:**
+
 - Consumes: `async_host_drive.OperationId`.
 - Produces: `GuestScheduler.init`, `deinit`, `spawn`, `next_ready`, `park_on_operation`, `finish_turn`, and `accept_terminal`.
 

@@ -1,21 +1,19 @@
 # Gen 域按功能竖切 Implementation Plan
 
-
 ## Status (2026-07-13)
 
 **Done (evidence-backed):** Tasks 1–6 vertical domain split landed.
 
-| Check | Result |
-|-------|--------|
-| `cd src && zig build -Doptimize=Debug` | OK |
-| `zig test src/build/codegen_api.zig` | 69 passed |
-| `./src/build/test/run_tests.sh` | pass=933 fail=0 skip=3 |
-| Leaf `@import("codegen_pipeline")` | none |
-| `codegen_pipeline` size | ~3029 lines (was ~19.3k) |
-| Cycle break | `gen_hooks` late-bound emit/collect |
+| Check                                  | Result                              |
+| -------------------------------------- | ----------------------------------- |
+| `cd src && zig build -Doptimize=Debug` | OK                                  |
+| `zig test src/build/codegen_api.zig`   | 69 passed                           |
+| `./src/build/test/run_tests.sh`        | pass=933 fail=0 skip=3              |
+| Leaf `@import("codegen_pipeline")`     | none                                |
+| `codegen_pipeline` size                | ~3029 lines (was ~19.3k)            |
+| Cycle break                            | `gen_hooks` late-bound emit/collect |
 
 Domain files: `gen_collect`, `gen_wasi_emit`, `codegen_ownership`, `gen_storage`, `gen_struct`, `gen_union_emit`, `gen_expr`, `gen_ctrl`, `gen_hooks`.
-
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -42,29 +40,29 @@ Domain files: `gen_collect`, `gen_wasi_emit`, `codegen_ownership`, `gen_storage`
 
 ## 现状基线（2026-07-13）
 
-| 文件 | 约行 | 职责 |
-|------|------|------|
-| `codegen_api.zig` | 668 | 公开入口 + 单测 |
-| `codegen_pipeline.zig` | **19326** | 主 lowering（待削） |
-| `gen_types.zig` | 1118 | LocalSet / CodegenContext / free* / ExprCallHead |
-| `codegen_imports.zig` | 802 | 模块解析 / reach / string-data |
-| `gen_util.zig` | 555 | token/scan / core-func 名 / mangled |
-| `gen_wasi.zig` | 451 | WASI 表 / parse / lowerability |
-| `gen_payload_wat` / `gen_storage_wat` | 418 / 246 | 纯 WAT |
-| `codegen_host_imports.zig` | 189 | `@host("env", member, sig)` host |
-| `gen_union.zig` | 57 | UnionLayout 类型与 clone/free |
+| 文件                                  | 约行      | 职责                                             |
+| ------------------------------------- | --------- | ------------------------------------------------ |
+| `codegen_api.zig`                     | 668       | 公开入口 + 单测                                  |
+| `codegen_pipeline.zig`                | **19326** | 主 lowering（待削）                              |
+| `gen_types.zig`                       | 1118      | LocalSet / CodegenContext / free* / ExprCallHead |
+| `codegen_imports.zig`                 | 802       | 模块解析 / reach / string-data                   |
+| `gen_util.zig`                        | 555       | token/scan / core-func 名 / mangled              |
+| `gen_wasi.zig`                        | 451       | WASI 表 / parse / lowerability                   |
+| `gen_payload_wat` / `gen_storage_wat` | 418 / 246 | 纯 WAT                                           |
+| `codegen_host_imports.zig`            | 189       | `@host("env", member, sig)` host                 |
+| `gen_union.zig`                       | 57        | UnionLayout 类型与 clone/free                    |
 
 `codegen_pipeline` 内粗分（跨域调用已密，不可“整文件剪切即完事”）：
 
-| 域 | 约行 | 代表符号（行号随改动漂移，以符号名为准） |
-|----|------|------------------------------------------|
-| WASI emit | ~1.6k | `emitWasiHostImportExpr`, `emitWasi*Result*`, multi-assignment |
-| collect/parse | ~2.6k | `collectStructDecls`, `collectFuncDecls`, layouts, generic instance collect |
-| storage/tuple | ~2.5k | `emitStorageBinding`, `emitTuple*`, agg literal |
-| struct | ~1.8k | `emitStructBinding`, field set/meta, literal |
-| union | ~1.7k | `emitUnionValue`, `emitUnionBinding`, payload-enum layout |
-| ownership | ~0.5–0.8k release + last-use 缠绕 | `emitOwnershipReleasePlan`, `directManagedLastUseMoveSource*` |
-| expr/ctrl/编排 | 其余 | `emitExpr*`, `emitBody`, `emitIf*`, `emitLoop*`, `emit_wat*` |
+| 域             | 约行                              | 代表符号（行号随改动漂移，以符号名为准）                                    |
+| -------------- | --------------------------------- | --------------------------------------------------------------------------- |
+| WASI emit      | ~1.6k                             | `emitWasiHostImportExpr`, `emitWasi*Result*`, multi-assignment              |
+| collect/parse  | ~2.6k                             | `collectStructDecls`, `collectFuncDecls`, layouts, generic instance collect |
+| storage/tuple  | ~2.5k                             | `emitStorageBinding`, `emitTuple*`, agg literal                             |
+| struct         | ~1.8k                             | `emitStructBinding`, field set/meta, literal                                |
+| union          | ~1.7k                             | `emitUnionValue`, `emitUnionBinding`, payload-enum layout                   |
+| ownership      | ~0.5–0.8k release + last-use 缠绕 | `emitOwnershipReleasePlan`, `directManagedLastUseMoveSource*`               |
+| expr/ctrl/编排 | 其余                              | `emitExpr*`, `emitBody`, `emitIf*`, `emitLoop*`, `emit_wat*`                |
 
 ---
 
@@ -104,15 +102,15 @@ Domain files: `gen_collect`, `gen_wasi_emit`, `codegen_ownership`, `gen_storage`
 
 ## 成功度量
 
-| 里程碑 | `codegen_pipeline` 行数（目标） | 新增/加厚模块 | 验收 |
-|--------|--------------------------|---------------|------|
-| M0 基线冻结 | ~19326 | — | 回归绿（本计划开始前） |
-| M1 叶与 collect | **≤ 16k**（实际 ~16946 + `gen_collect` ~2595） | `gen_collect` | 回归绿 + 文档 |
-| M2 WASI emit | **≤ 14k** | `gen_wasi_emit` | 同上；WASI fixtures 不退化 |
-| M3 struct + storage | **≤ 10k** | `gen_struct`, `gen_storage` | 同上 |
-| M4 ownership + union emit | **≤ 7k** | `codegen_ownership`, `gen_union_emit` | 同上 |
-| M5 expr/ctrl 收口 | **编排核 ≤ 3k**（理想）或过渡 **≤ 5k** | `gen_expr`, `gen_ctrl` | 同上 |
-| 终态 | `codegen_pipeline` 仅 `emit_wat*` / 组装 `CodegenContext` / 调域入口 | 各域 1–3k | 全绿 |
+| 里程碑                    | `codegen_pipeline` 行数（目标）                                      | 新增/加厚模块                         | 验收                       |
+| ------------------------- | -------------------------------------------------------------------- | ------------------------------------- | -------------------------- |
+| M0 基线冻结               | ~19326                                                               | —                                     | 回归绿（本计划开始前）     |
+| M1 叶与 collect           | **≤ 16k**（实际 ~16946 + `gen_collect` ~2595）                       | `gen_collect`                         | 回归绿 + 文档              |
+| M2 WASI emit              | **≤ 14k**                                                            | `gen_wasi_emit`                       | 同上；WASI fixtures 不退化 |
+| M3 struct + storage       | **≤ 10k**                                                            | `gen_struct`, `gen_storage`           | 同上                       |
+| M4 ownership + union emit | **≤ 7k**                                                             | `codegen_ownership`, `gen_union_emit` | 同上                       |
+| M5 expr/ctrl 收口         | **编排核 ≤ 3k**（理想）或过渡 **≤ 5k**                               | `gen_expr`, `gen_ctrl`                | 同上                       |
+| 终态                      | `codegen_pipeline` 仅 `emit_wat*` / 组装 `CodegenContext` / 调域入口 | 各域 1–3k                             | 全绿                       |
 
 中间里程碑允许停在 M2/M3 做功能开发；**不要**在 M5 未设计回调前硬拆 `emitExpr`。
 
@@ -120,21 +118,21 @@ Domain files: `gen_collect`, `gen_wasi_emit`, `codegen_ownership`, `gen_storage`
 
 ## File map（计划创建/修改）
 
-| 路径 | 动作 | 职责 |
-|------|------|------|
-| `src/build/gen_collect.zig` | **Create** | struct/enum/func/layout/generic-instance **collect** + 相关 parse 叶 |
-| `src/build/gen_wasi_emit.zig` | **Create** | WASI host **emit**（result/union/multi-assign/record），不拥有表 parse |
-| `src/build/gen_struct.zig` | **Create** | struct bind / field set / literal / field-meta emit |
-| `src/build/gen_storage.zig` | **Create** | storage/tuple bind、agg literal、与 pack 编排（调用 `gen_*_wat`） |
-| `src/build/codegen_ownership.zig` | **Create** | release plan emit；last-use 能搬则搬，不能则留 lower 并写明 |
-| `src/build/gen_union_emit.zig` | **Create** | union value/binding/branch emit（layout 类型仍在 `gen_union`） |
-| `src/build/gen_expr.zig` | **Create（后期）** | `emitExpr*` 与 call/path/get/set 主分发 |
-| `src/build/gen_ctrl.zig` | **Create（后期）** | body/if/loop/defer/guard |
-| `src/build/codegen_pipeline.zig` | Modify | 删除已迁出符号；`const x = gen_*.x` 或 `pub const` re-export |
-| `src/build/codegen_api.zig` | Modify | 仅当单测需要的符号改为 `pub` re-export 路径变化时 |
-| `src/build/gen_types.zig` | Modify | 仅当跨域共享类型/小纯函数必须上移时 |
-| `src/build/gen_util.zig` | Modify | 仅当发现新的纯扫描/名表重复时上移 |
-| `AGENTS.md`, `docs/start_here.md`, `CHANGELOG.md` | Modify | 每里程碑同步 |
+| 路径                                              | 动作               | 职责                                                                   |
+| ------------------------------------------------- | ------------------ | ---------------------------------------------------------------------- |
+| `src/build/gen_collect.zig`                       | **Create**         | struct/enum/func/layout/generic-instance **collect** + 相关 parse 叶   |
+| `src/build/gen_wasi_emit.zig`                     | **Create**         | WASI host **emit**（result/union/multi-assign/record），不拥有表 parse |
+| `src/build/gen_struct.zig`                        | **Create**         | struct bind / field set / literal / field-meta emit                    |
+| `src/build/gen_storage.zig`                       | **Create**         | storage/tuple bind、agg literal、与 pack 编排（调用 `gen_*_wat`）      |
+| `src/build/codegen_ownership.zig`                 | **Create**         | release plan emit；last-use 能搬则搬，不能则留 lower 并写明            |
+| `src/build/gen_union_emit.zig`                    | **Create**         | union value/binding/branch emit（layout 类型仍在 `gen_union`）         |
+| `src/build/gen_expr.zig`                          | **Create（后期）** | `emitExpr*` 与 call/path/get/set 主分发                                |
+| `src/build/gen_ctrl.zig`                          | **Create（后期）** | body/if/loop/defer/guard                                               |
+| `src/build/codegen_pipeline.zig`                  | Modify             | 删除已迁出符号；`const x = gen_*.x` 或 `pub const` re-export           |
+| `src/build/codegen_api.zig`                       | Modify             | 仅当单测需要的符号改为 `pub` re-export 路径变化时                      |
+| `src/build/gen_types.zig`                         | Modify             | 仅当跨域共享类型/小纯函数必须上移时                                    |
+| `src/build/gen_util.zig`                          | Modify             | 仅当发现新的纯扫描/名表重复时上移                                      |
+| `AGENTS.md`, `docs/start_here.md`, `CHANGELOG.md` | Modify             | 每里程碑同步                                                           |
 
 **不创建：** `src/build/gen/` 目录、`gen_iface.zig`、`codegen_backend.zig`。
 
@@ -172,10 +170,12 @@ Domain files: `gen_collect`, `gen_wasi_emit`, `codegen_ownership`, `gen_storage`
 ### Task 0: 冻结基线与依赖规则（只读 + 文档锚点）
 
 **Files:**
+
 - Modify: `docs/superpowers/plans/2026-07-13-gen-domain-split.md`（本文件，执行时勾选）
 - 不改业务代码
 
 **Interfaces:**
+
 - Consumes: 无
 - Produces: 可复现的基线数字（行数、回归 summary）
 
@@ -203,12 +203,14 @@ Expected: build ok；`All 69 tests passed`；`pass=933 fail=0 skip=3`（或当�
 ### Task 1: 提取 `gen_collect.zig`（声明收集叶） — DONE 2026-07-13
 
 **Files:**
+
 - Create: `src/build/gen_collect.zig` (~2595)
 - Modify: `src/build/codegen_pipeline.zig` (~19326 → ~16946)
 - Modify: `AGENTS.md`, `docs/start_here.md`, `CHANGELOG.md`
 - Test: `zig test src/build/codegen_api.zig` 69/69；`run_tests.sh` pass=933 fail=0 skip=3
 
 **Interfaces:**
+
 - Consumes: `gen_types` / `gen_util` / `codegen_imports` / `gen_union` / `gen_wasi` / `type_name` / `lexer` / `imports` / `test_runner`
 - Produces: struct/enum/func/layout collect、parse helpers 闭包、`findStruct*`、pack leaf (`isPackManagedHandleLeaf` / `leafPayloadBytesForPack`) 等；**无** `emit*`；**不** import `codegen_pipeline`
 - **本刀未搬**: `collectGenericFuncInstances*`（除被 collectFunc 闭包拖入的部分外的大块 generic instance emit 侧）、body locals collect
@@ -282,6 +284,7 @@ EOF
 ### Task 2: 提取 `gen_wasi_emit.zig`（WASI 发射域）
 
 **Files:**
+
 - Create: `src/build/gen_wasi_emit.zig`
 - Modify: `src/build/codegen_pipeline.zig`
 - Modify: `src/build/gen_wasi.zig`（仅当发现 emit 误放在表模块时下移/上移，保持“表 vs emit”分离）
@@ -289,6 +292,7 @@ EOF
 - Test: 同上全量；额外留意 `compile_ok` 中 wasi / preopen / stream fixtures
 
 **Interfaces:**
+
 - Consumes: `gen_wasi`（`WasiHostImport`, `wasiLowering`, coarse error helpers）、`gen_types`、`gen_util`、`gen_union`、`gen_storage_wat` / `gen_payload_wat`（若直接拼 WAT）、**可选** `EmitExprFn` 回调
 - Produces:
   - `emitWasiHostImportExpr`
@@ -344,12 +348,14 @@ Expected: `gen_wasi_emit` ~1.2–1.8k 行；`codegen_pipeline` ≤ 约 16k→14k
 ### Task 3: 提取 `gen_struct.zig` 与 `gen_storage.zig`
 
 **Files:**
+
 - Create: `src/build/gen_struct.zig`
 - Create: `src/build/gen_storage.zig`
 - Modify: `src/build/codegen_pipeline.zig`
 - Modify: docs 三件套
 
 **Interfaces:**
+
 - `gen_struct` Consumes: `gen_types`, `gen_util`, `gen_payload_wat`/`gen_storage_wat`（若需要）, `gen_collect` 仅 **查找** API（`findStructDecl` 若仍在 lower 则先把 find* 纯函数迁 `gen_types` 或 `gen_collect`）
 - `gen_storage` Consumes: 同上 + `type_name`；可被 struct 调用的 **仅限 pub**（例如 pack width）；**禁止** storage↔struct 私有互通——共享逻辑上移 `gen_types` 或小 `gen_pack.zig`（仅当重复 ≥2 次且稳定时才建 pack 文件，YAGNI）
 - Produces struct: `emitStructBinding`, `emitStructLiteralExpr`, `emitManagedStruct*`, `emitStructField*`, …
@@ -365,7 +371,7 @@ Expected: `gen_wasi_emit` ~1.2–1.8k 行；`codegen_pipeline` ≤ 约 16k→14k
 
 优先把共享纯函数移到：
 
-1. `gen_types` / `type_name` / 已有 `gen_*_wat`  
+1. `gen_types` / `type_name` / 已有 `gen_*_wat`
 2. 仍不够再抽 `gen_pack.zig`（纯宽度/叶子，**无 emit**）
 
 - [ ] **Step 4: 全量验证 + 文档 + commit**
@@ -380,13 +386,15 @@ wc -l src/build/codegen_pipeline.zig src/build/gen_struct.zig src/build/gen_stor
 ### Task 4: 提取 `codegen_ownership.zig` 与 `gen_union_emit.zig`
 
 **Files:**
+
 - Create: `src/build/codegen_ownership.zig`
 - Create: `src/build/gen_union_emit.zig`
 - Modify: `src/build/codegen_pipeline.zig`, docs
 
 **Interfaces:**
+
 - `codegen_ownership` Consumes: `ownership`, `ownership_facts`, `gen_types`；**尽量不**依赖 emitExpr
-  - **优先搬:** `emitReleaseManagedLocals*`, `build*OwnershipPlan`, `emitOwnershipReleasePlan`, `collectManagedOwnershipLocals`, `hasManagedLocals`, reachability of body end helpers **若闭包干净**  
+  - **优先搬:** `emitReleaseManagedLocals*`, `build*OwnershipPlan`, `emitOwnershipReleasePlan`, `collectManagedOwnershipLocals`, `hasManagedLocals`, reachability of body end helpers **若闭包干净**
   - **可后置:** `directManagedLastUseMoveSource*`（闭包常拖入 findFunc/infer/call 匹配）——若闭包 >~1.5k 外部符号，**本 Task 明确留下 codegen_pipeline**，在文件头注释 `// last-use move stays in codegen_pipeline until gen_expr exists`
 - `gen_union_emit` Consumes: `gen_union`, `gen_types`；Produces: `emitUnionValue`, `emitUnionBinding`, `emitUnionBranch*`, `buildPayloadEnumUnionLayout`（若仍在 lower）
 
@@ -410,12 +418,14 @@ wc -l src/build/codegen_pipeline.zig src/build/codegen_ownership.zig src/build/g
 ### Task 5: `gen_expr` + `gen_ctrl` + 编排核收口（高风险，单独里程碑）
 
 **Files:**
+
 - Create: `src/build/gen_expr.zig`
 - Create: `src/build/gen_ctrl.zig`
 - Modify: `src/build/codegen_pipeline.zig`（应只剩 `emit_wat*`、上下文组装、域调用）
 - Modify: docs；可选 `src/main.zig` 若需 ` _ = @import` 拉单测（通常不需要）
 
 **Interfaces:**
+
 - `gen_expr`：拥有 `emitExpr` / `emitExprWithMoveContext` 及 call 分发；**可以** import `gen_wasi_emit` / `gen_struct` / `gen_storage` / `gen_union_emit` / `codegen_ownership` 的 **pub**
 - `gen_ctrl`：`emitBody`, `emitIf*`, `emitLoop*`, `emitDefer*`, `emitGuard*`；调用 `gen_expr.emitExpr` 与 ownership pub
 - `codegen_pipeline`：`emit_wat` / `emit_test_wat` 组装 imports/collect/layouts 后调 `emitUserFunc` / start
@@ -455,6 +465,7 @@ pub fn emit_wat_with_options(...) ![]u8 {
 ### Task 6: 清理与防回归（拆分收尾）
 
 **Files:**
+
 - Modify: `codegen_pipeline.zig`（删除只转发的无意义 re-export 堆叠——**仅当**无外部/单测引用时）
 - Modify: `AGENTS.md` / `start_here` 标明“编排 vs 域”
 - Optional: `src/build/test/README.md` 若存在拆分说明
@@ -489,13 +500,13 @@ wc -l src/build/gen*.zig | sort -n
 
 ## 风险与回滚
 
-| 风险 | 表现 | 缓解 | 回滚 |
-|------|------|------|------|
-| import 环 | Zig 编译失败 | 回调 / 上移纯函数 / 缩小本刀种子 | `git revert` 单域 commit |
-| pub 丢失 | `zig test codegen_api.zig` 报 not marked pub | `pub const x = mod.x` | 同上 |
-| 静默行为变 | 回归 fail | 禁止“顺手重构”函数体 | 同上 |
-| 闭包爆炸 | 一刀搬半个 lower | 停刀，改种子；勿强行 M5 | 不提交半截 |
-| 文档漂移 | 新人仍改 codegen_pipeline 找 collect | 每刀更新 AGENTS/start_here | 补文档 commit |
+| 风险       | 表现                                         | 缓解                             | 回滚                     |
+| ---------- | -------------------------------------------- | -------------------------------- | ------------------------ |
+| import 环  | Zig 编译失败                                 | 回调 / 上移纯函数 / 缩小本刀种子 | `git revert` 单域 commit |
+| pub 丢失   | `zig test codegen_api.zig` 报 not marked pub | `pub const x = mod.x`            | 同上                     |
+| 静默行为变 | 回归 fail                                    | 禁止“顺手重构”函数体             | 同上                     |
+| 闭包爆炸   | 一刀搬半个 lower                             | 停刀，改种子；勿强行 M5          | 不提交半截               |
+| 文档漂移   | 新人仍改 codegen_pipeline 找 collect         | 每刀更新 AGENTS/start_here       | 补文档 commit            |
 
 ---
 
@@ -538,6 +549,6 @@ Task 0 基线
 Plan complete and saved to `docs/superpowers/plans/2026-07-13-gen-domain-split.md`.
 
 **1. Subagent-Driven（推荐）** — 每 Task 新开 subagent，Task 间 review  
-**2. Inline Execution** — 本会话按 executing-plans 连续做，检查点停顿  
+**2. Inline Execution** — 本会话按 executing-plans 连续做，检查点停顿
 
 **Which approach?**

@@ -25,6 +25,7 @@
 ### Task 1: Reconcile the phase evidence and freeze the baseline
 
 **Files:**
+
 - Modify: `docs/superpowers/specs/2026-08-05-a-g6-2-d2-next-phase-design.md`
 - Modify: `docs/start_here.md`
 - Modify: `docs/pending_blocked.md`
@@ -32,6 +33,7 @@
 - Test: repository status and documentation consistency checks
 
 **Interfaces:**
+
 - Consumes: current G6.2 private `variant-resource-stream` gate and current D2 matrix.
 - Produces: one consistent statement that G6.2 variant-resource-stream and the bounded D2 socket generated target are green, while broad borrowed/list/async expansion remains out of scope.
 
@@ -63,12 +65,14 @@
 ### Task 2: Pin the socket WIT and Component contract
 
 **Files:**
+
 - Create: `src/build/p3_sockets_wit_manifest.zig`
 - Create: `examples/p3-runtime/wit/wasi-sockets-create-bind-drop.wit`
 - Create: `examples/p3-runtime/wasi-sockets-create-bind-drop-component.do`
 - Test: `src/build/p3_sockets_wit_manifest.zig` unit tests and pinned source validation
 
 **Interfaces:**
+
 - Consumes: `src/build/p3_wit/wasi-http-0.3.0-rc-2025-09-16/deps/sockets/types.wit` and `src/build/p3_wit/wasi-http-0.3.0-rc-2025-09-16/deps/sockets/world.wit`.
 - Produces: source hash constants, exact operation names, resource names, address layout, error mapping, and a minimal world used by the generated target and Rust bindgen.
 
@@ -97,6 +101,7 @@
 ### Task 3: Add the compiler-generated socket Component target
 
 **Files:**
+
 - Create: `src/build/codegen_component_wasi_sockets.zig`
 - Create: `examples/p3-runtime/wasi-tcp-create-bind-drop.core.wat`
 - Create: `examples/p3-runtime/wasi-udp-create-bind-drop.core.wat`
@@ -110,6 +115,7 @@
 - Test: `src/build/cli.zig`, `src/build/codegen_component_wasi_sockets.zig`, target fixtures
 
 **Interfaces:**
+
 - Consumes: the pinned manifest from Task 2 and the existing G6.3 host declarations in `lib/tcp.do` and `lib/udp.do`.
 - Produces: `--p3-wasi-sockets-create-bind-drop-component`, `emit_p3_wasi_sockets_create_bind_drop_wit`, and a generated Core WAT with exact socket imports and cleanup.
 
@@ -141,10 +147,12 @@
 ### Task 4: Add the Component assembly and validation gate
 
 **Files:**
+
 - Create: `examples/p3-runtime/test_do_wasi_sockets_create_bind_drop.sh`
 - Test: generated WAT/WIT, Core Wasm, embedded Component, and Component validation
 
 **Interfaces:**
+
 - Consumes: Task 3's CLI flag and `examples/p3-runtime/wit/wasi-sockets-create-bind-drop.wit`.
 - Produces: a reproducible component artifact accepted by pinned `wasm-tools` and ready for Rust bindgen/Wasmtime.
 
@@ -171,12 +179,14 @@
 ### Task 5: Execute real loopback TCP/UDP host smoke
 
 **Files:**
+
 - Create: `examples/p3-runtime/rust-host-runner/src/bin/wasi_sockets_real.rs`
 - Modify: `examples/p3-runtime/rust-host-runner/Cargo.toml`
 - Create: `examples/p3-runtime/test_rust_wasi_sockets_real.sh`
 - Test: Rust/Wasmtime real-host matrix
 
 **Interfaces:**
+
 - Consumes: the Task 4 Component and its pinned WIT world.
 - Produces: `do-p3-wasi-sockets-real` with success and deterministic forced-error modes.
 
@@ -207,6 +217,7 @@
 ### Task 6: Select and pin one additional bounded G6.2 shape
 
 **Files:**
+
 - Create: `docs/superpowers/specs/2026-08-05-g6-2-next-shape-design.md`
 - Create: `examples/p3-runtime/g6-2-next-shape-canonical.wat`
 - Create: `examples/p3-runtime/wit/g6-2-next-shape.wit`
@@ -226,6 +237,7 @@
 - Test: pinned canonical probe, positive/negative fixtures, Component assembly, cleanup matrix
 
 **Interfaces:**
+
 - Consumes: the current G6.2 capability matrix and existing pinned probe conventions.
 - Produces: either one registered, fully gated shape or an explicit blocked record with evidence and recovery conditions; it must never silently widen generic lowering.
 
@@ -257,6 +269,7 @@
 ### Task 7: Close the phase with regression and documentation gates
 
 **Files:**
+
 - Modify: `docs/start_here.md`
 - Modify: `docs/pending_blocked.md`
 - Modify: `examples/p3-runtime/d2-real-host-matrix.md`
@@ -266,6 +279,7 @@
 - Test: complete repository matrix
 
 **Interfaces:**
+
 - Consumes: Task 5's socket real-host result and Task 6's selected-shape result or blocked record.
 - Produces: an auditable phase status that does not claim complete WASI/Component support.
 

@@ -4,7 +4,6 @@ set -euo pipefail
 repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 do_bin=${DO_BIN:-$repo_root/bin/do}
 toolchain_bin="$repo_root/bin/do-toolchain"
-export DO_TOOLCHAIN_LOCK="$repo_root/toolchain/toolchain.lock.json"
 fixture="$repo_root/examples/p3-runtime/two-await-component.do"
 tmp_dir=$(mktemp -d "${TMPDIR:-/tmp}/do-gc-async-frame-component.XXXXXX")
 trap 'rm -rf -- "$tmp_dir"' EXIT

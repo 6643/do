@@ -3,7 +3,6 @@ set -euo pipefail
 
 repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 toolchain_bin=${DO_TOOLCHAIN_BIN:-$repo_root/bin/do-toolchain}
-export DO_TOOLCHAIN_LOCK="${DO_TOOLCHAIN_LOCK:-$repo_root/toolchain/toolchain.lock.json}"
 zig_bin=${ZIG_BIN:-zig}
 wit="$repo_root/examples/gc-p3-runtime/marshal-record-assembly.wit"
 probe="$repo_root/src/gc_marshal_record_probe_main.zig"

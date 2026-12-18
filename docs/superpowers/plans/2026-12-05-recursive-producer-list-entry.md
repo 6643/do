@@ -33,6 +33,7 @@
 ### Task 1: Register and admit the exact measured shape
 
 **Files:**
+
 - Create: `src/build/recursive_producer_list_entry.wit`
 - Create: `src/build/test/check/800_recursive_producer_list_entry.do`
 - Modify: `src/build/p3_async_registry.json`
@@ -40,6 +41,7 @@
 - Test: recursive producer analyzer tests in `src/build/codegen_component_recursive_producer.zig`
 
 **Interfaces:**
+
 - Consumes: the descriptor-driven recursive producer analyzer and the measured `list<u32>` plus owned-resource layout from the spec.
 - Produces: a `RecursiveProducerPlan` for `make-entry(u32) -> ListEntry`, the `recursive-producer-list-entry` WIT fixture, and pinned descriptor facts.
 
@@ -52,6 +54,7 @@
 ### Task 2: Generate and exercise the ten lifecycle modes
 
 **Files:**
+
 - Create: `examples/p3-runtime/wit/recursive-producer-list-entry.wit`
 - Modify: `examples/p3-runtime/test_rust_recursive_producer.sh`
 - Modify: `examples/p3-runtime/rust-host-runner/src/bin/g6_2_list_owned_record_producer_abi.rs`
@@ -59,6 +62,7 @@
 - Test: `./examples/p3-runtime/test_rust_recursive_producer.sh`
 
 **Interfaces:**
+
 - Consumes: Task 1's registered shape and generated Core WAT/WIT.
 - Produces: a validated recursive Component and the existing ready, pending, sink-error, cancellation, early-drop, repeat, and invalid modes under the new package namespace.
 
@@ -70,12 +74,14 @@
 ### Task 3: Verify host canonical-lowering OOB cleanup and Store disposal
 
 **Files:**
+
 - Modify: `examples/p3-runtime/inject_recursive_producer_test_allocator.py`
 - Modify: `examples/p3-runtime/test_rust_recursive_producer.sh`
 - Modify: `examples/p3-runtime/rust-host-runner/src/bin/g6_2_list_owned_record_producer_abi.rs`
 - Test: `./examples/p3-runtime/test_rust_recursive_producer.sh`
 
 **Interfaces:**
+
 - Consumes: Task 2's recursive ListEntry Component and the existing test-only allocator trace.
 - Produces: a first-fresh-allocation OOB case using a non-empty `values` list, with trap-time allocator/resource observations and post-Store host `Drop` observation.
 
@@ -87,12 +93,14 @@
 ### Task 4: Record status and verify the full branch
 
 **Files:**
+
 - Modify: `docs/roadmap_status.md`
 - Modify: `docs/superpowers/specs/2026-12-05-recursive-producer-list-entry-design.md`
 - Modify: `docs/superpowers/plans/2026-12-05-recursive-producer-list-entry.md`
 - Verify: focused recursive producer gate, full repository gate, Rust formatting, shell syntax, Python syntax, and `git diff --check`
 
 **Interfaces:**
+
 - Consumes: analyzer admission, generated Component validation, ten lifecycle cases, and the host OOB result.
 - Produces: current roadmap evidence for the exact descriptor and verified cleanup boundary.
 

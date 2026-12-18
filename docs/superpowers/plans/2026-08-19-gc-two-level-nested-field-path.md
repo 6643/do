@@ -20,9 +20,11 @@
 ### Task 1: Lock the missing behavior with RED unit tests
 
 **Files:**
+
 - Modify: `src/build/codegen_gc_sync.zig`
 
 **Interfaces:**
+
 - Consumes: current `@get`/`@set` nested-path parser and typed GC struct layouts.
 - Produces: failing tests for deep read/write and a preserved deeper-path guard.
 
@@ -41,9 +43,11 @@ Run `cd src && zig test build/codegen_gc_sync.zig`. Expected: the two new tests 
 ### Task 2: Implement exact two-level path lowering
 
 **Files:**
+
 - Modify: `src/build/codegen_gc_sync.zig`
 
 **Interfaces:**
+
 - Consumes: direct-local root and two intermediate `gc_managed` struct fields.
 - Produces: typed GC WAT for exact three-segment field paths.
 
@@ -70,6 +74,7 @@ Run `cd src && zig test build/codegen_gc_sync.zig` and confirm all tests pass wi
 ### Task 3: Add runtime and compiled evidence
 
 **Files:**
+
 - Create: `examples/gc-p3-runtime/two-level-nested-field-path.do`
 - Create: `examples/gc-p3-runtime/test_do_gc_two_level_nested_field_path.sh`
 - Create: `src/build/test/compiled_ok/102_compiled_test_two_level_nested_field_path_gc_migration.do`
@@ -77,6 +82,7 @@ Run `cd src && zig test build/codegen_gc_sync.zig` and confirm all tests pass wi
 - Modify: `src/build/test/check_gc_semantic_equivalence.sh`
 
 **Interfaces:**
+
 - Consumes: deep typed-GC lowering from Task 2.
 - Produces: Wasmtime result `27815`, compiled old/new observation, and one ARC/GC equivalence row.
 
@@ -95,12 +101,14 @@ Run the existing ARC/GC comparison for the fixture and require identical output.
 ### Task 4: Synchronize inventory and release gates
 
 **Files:**
+
 - Modify: `docs/memory.md`
 - Modify: `docs/start_here.md`
 - Modify: `docs/roadmap_status.md`
 - Modify: `docs/pending_blocked.md`
 
 **Interfaces:**
+
 - Consumes: verified unit, compiled, probe, equivalence, and full-regression evidence.
 - Produces: an accurate bounded two-level nested-path status without claiming general nested aggregate or G5c completion.
 

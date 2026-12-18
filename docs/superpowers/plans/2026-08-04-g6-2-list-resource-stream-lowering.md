@@ -75,11 +75,13 @@ wasm-tools 1.254.0, Rust 1.97.1, Wasmtime 47.0.2.
 ## Task 1: Register and Reject the Exact Descriptor
 
 **Files:**
+
 - Modify: `src/build/p3_async_manifest.zig`
 - Modify: `src/build/p3_async_registry.json`
 - Test: `src/build/p3_async_manifest.zig`
 
 **Interfaces:**
+
 - Produces `LoweringShape.record_resource_list_stream_reader` with the method,
   stream/future operations, `resource-entry` layout, `list_result_offset=64`,
   `list_length_offset=68`, `element_stride=4`, `ticket_offset=0`, and
@@ -144,12 +146,14 @@ wasm-tools 1.254.0, Rust 1.97.1, Wasmtime 47.0.2.
 ## Task 2: Prove Source Routing and Preserve the Negative Boundary
 
 **Files:**
+
 - Modify: `src/build/codegen_component_async.zig`
 - Create: `examples/p3-runtime/record-resource-list-stream-unregistered-component.do`
 - Modify: `examples/p3-runtime/test_do_record_resource_list_stream_boundary.sh`
 - Test: `src/build/codegen_component_async.zig`
 
 **Interfaces:**
+
 - Consumes the new manifest shape from Task 1.
 - Produces `Target.record_resource_list_stream`, selected only when the exact
   source binding and a future `ListResourceStreamPlan` both validate.
@@ -195,11 +199,13 @@ wasm-tools 1.254.0, Rust 1.97.1, Wasmtime 47.0.2.
 ## Task 3: Implement Single-Read List Ownership Lowering
 
 **Files:**
+
 - Create: `src/build/codegen_component_record_resource_list_stream.zig`
 - Modify: `src/build/codegen_component_async.zig`
 - Test: `src/build/codegen_component_record_resource_list_stream.zig`
 
 **Interfaces:**
+
 - Consumes `RecordResourceListStreamShape` and the exact Do source program.
 - Produces `emit_component_wat` and `emit_component_wit`, returning
   `UnsupportedP3RecordResourceListStreamComponent` for every other form.
@@ -289,11 +295,13 @@ wasm-tools 1.254.0, Rust 1.97.1, Wasmtime 47.0.2.
 ## Task 4: Execute the Generated Component Matrix
 
 **Files:**
+
 - Create: `examples/p3-runtime/test_do_record_resource_list_stream_lowering.sh`
 - Modify: `examples/p3-runtime/rust-host-runner/src/bin/record_resource_list_stream_abi.rs`
 - Test: `examples/p3-runtime/test_do_record_resource_list_stream_lowering.sh`
 
 **Interfaces:**
+
 - Consumes the compiler-generated component from Task 3.
 - Produces a runtime gate that proves generated, not hand-authored, WAT obeys
   the list ownership ABI and cleanup matrix.
@@ -347,12 +355,14 @@ wasm-tools 1.254.0, Rust 1.97.1, Wasmtime 47.0.2.
 ## Task 5: Document the Narrow Admission and Run the Regression Gate
 
 **Files:**
+
 - Modify: `docs/host_abi_blockers.md`
 - Modify: `docs/pending_blocked.md`
 - Modify: `docs/roadmap_status.md`
 - Test: `src/build/test/run_tests.sh`
 
 **Interfaces:**
+
 - Consumes fresh output from Tasks 1-4.
 - Produces current-state documentation that names the one descriptor and every
   rejected adjacent shape.

@@ -2,6 +2,10 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
+> Historical plan. The manifest-based implementation described here has since
+> been removed. The active adapter now resolves `WASM_TOOLS_BIN` and
+> `WASMTIME_BIN` overrides, then falls back to `PATH`.
+
 **Goal:** 在不改变 Do GC/值语义和 P3 Rust runtime 证据边界的前提下，加入 WIT `map<K,V>` 生命周期支持，集中工具链升级入口，并把仓库自有 Shell 测试编排迁移到 Zig。
 
 **Architecture:** WIT map 在 `src/wit` 中作为独立类型解析，生成 Do `HashMap<K,V>`，canonical ABI 仍使用受 operation frame 约束的 pair-list。Zig 提供 current-only Toolchain Adapter 和 table-driven integration harness；Rust 保留 Wasmtime Component async/resource host runner。
@@ -25,12 +29,14 @@
 ### Task 1: 固化三问题规格和基线
 
 **Files:**
+
 - Create: `docs/superpowers/specs/2026-08-30-map-toolchain-zig-harness-design.md`
 - Create: `docs/superpowers/plans/2026-08-30-map-toolchain-zig-harness.md`
 - Modify: `docs/superpowers/specs/2026-08-30-canonical-abi-operation-lifetime-design.md`
 - Test: `git diff --check`
 
 **Interfaces:**
+
 - Consumes: 当前 WIT model、`lib/hash_map.do`、canonical ABI 生命周期设计。
 - Produces: map、工具链 adapter、Zig harness 的不变量和非目标，供后续任务共同引用。
 
@@ -53,6 +59,7 @@
 ### Task 2: 增加 WIT map model/parser 的失败测试
 
 **Files:**
+
 - Modify: `src/wit/tests.zig`
 - Modify: `src/main.zig` (test aggregator only)
 - Modify: `src/wit/model.zig`
@@ -60,6 +67,7 @@
 - Test: `src/wit/tests.zig`
 
 **Interfaces:**
+
 - Consumes: WIT type parser 的 `TypeKind`、`TypeRef` 和现有 tuple/option/result 测试。
 - Produces: `.map` kind、两参数 map type ref、非法 key/arity 的稳定错误。
 
@@ -80,6 +88,7 @@
 ### Task 3: 实现 WIT map 解析、验证和 Do emitter 映射
 
 **Files:**
+
 - Modify: `src/wit/model.zig`
 - Modify: `src/wit/parser.zig`
 - Modify: `src/wit/emit_do.zig`
@@ -89,6 +98,7 @@
 - Test: `src/wit/tests.zig`
 
 **Interfaces:**
+
 - Consumes: Task 2 的 `.map` model contract。
 - Produces: `map<K,V>` parse result；Do 输出 `HashMap<K,V>`；WIT signature 保留 `map<K,V>`；key/arity guard。
 
@@ -120,6 +130,7 @@ toolchain parse/validate。通用 map Component/WIT lowering 尚不存在，因�
 证据或静态元数据误报为运行时能力。
 
 **Files:**
+
 - Modify: `src/wit/marshal_registry.zig`
 - Modify: `src/wit/manifest.zig`
 - Modify: `src/wit/descriptor_manifest.zig`
@@ -134,6 +145,7 @@ toolchain parse/validate。通用 map Component/WIT lowering 尚不存在，因�
 - Create: `examples/p3-runtime/test_wit_map_lifetime.sh` (temporary gate, later called by Zig harness)
 
 **Interfaces:**
+
 - Consumes: Task 3 map type and `docs/superpowers/specs/2026-08-30-canonical-abi-operation-lifetime-design.md`。
 - Produces: manifest map shape represented as pair-list ABI; sync lift, async copy and Stream owned-buffer assertions。
 
@@ -180,7 +192,8 @@ toolchain parse/validate。通用 map Component/WIT lowering 尚不存在，因�
 ### Task 5: 建立 current-only Zig Toolchain Adapter
 
 **Files:**
-- Create: `toolchain/toolchain.lock.json`
+
+- Historical artifact: the original implementation created a tool manifest.
 - Create: `src/build/toolchain.zig`
 - Create: `src/build/toolchain_cli.zig`
 - Modify: `src/build.zig`
@@ -190,6 +203,7 @@ toolchain parse/validate。通用 map Component/WIT lowering 尚不存在，因�
 - Modify: `examples/p3-runtime/assemble_async_component.sh`
 
 **Interfaces:**
+
 - Consumes: 当前 wasm-tools/Wasmtime CLI、Task 1 的 current-only 决策。
 - Produces: `bin/do-toolchain` 命令和 typed operations：`parse-core`、`strip-core`、`embed-component`、`new-component`、`validate-component`、`component-wit`、`print-component`、`run-wasmtime`、`probe`。
 
@@ -205,13 +219,13 @@ toolchain parse/validate。通用 map Component/WIT lowering 尚不存在，因�
   以遵守 Zig 0.16 的模块路径边界（直接执行
   `build/test/toolchain_adapter_test.zig` 会拒绝其父目录导入）。
 
-- [x] **Step 3: 写单一 lock。**
+- [x] **Step 3: 记录当时的工具链基线。**
 
-  在 `toolchain/toolchain.lock.json` 记录本机实测 `wasm-tools 1.258.0`、`wasmtime 48.0.1`、Zig 0.16.0、Rust/Cargo 版本、revision 和 SHA-256；Rust crate 版本字段在其编译门禁通过前保持显式 pending 状态，不允许隐式混用。
+  原实现记录了本机实测 `wasm-tools 1.258.0`、`wasmtime 48.0.1`、Zig 0.16.0、Rust/Cargo 版本、revision 和 SHA-256；Rust crate 版本字段在其编译门禁通过前保持显式 pending 状态，不允许隐式混用。
 
 - [x] **Step 4: 实现 typed command runner。**
 
-  `src/build/toolchain.zig` 负责读取 lock、解析版本/hash、运行子进程、捕获 stdout/stderr 和退出码；每个命令只接受声明好的参数，不提供任意 passthrough。
+  原 adapter 读取工具清单、解析版本/hash、运行子进程、捕获 stdout/stderr 和退出码；每个命令只接受声明好的参数，不提供任意 passthrough。当前 adapter 从环境覆盖或 PATH 解析可执行文件。
 
 - [x] **Step 5: 安装 Zig CLI。**
 
@@ -230,12 +244,14 @@ toolchain parse/validate。通用 map Component/WIT lowering 尚不存在，因�
 ### Task 6: 升级并收敛 Rust Wasmtime host runner
 
 **Files:**
+
 - Modify: `examples/p3-runtime/rust-host-runner/Cargo.toml`
 - Modify: `examples/p3-runtime/rust-host-runner/Cargo.lock`
 - Modify: only Rust files that fail against the selected Wasmtime API
 - Test: `examples/p3-runtime/rust-host-runner/src/**/*.rs`
 
 **Interfaces:**
+
 - Consumes: Task 5 adapter 的 Wasmtime version/capability record。
 - Produces: 一个明确锁定的 Rust Wasmtime runtime oracle；不改变 host runner 对外 marker 和 cleanup contract。
 
@@ -262,6 +278,7 @@ toolchain parse/validate。通用 map Component/WIT lowering 尚不存在，因�
 ### Task 7: 建立 Zig integration harness
 
 **Files:**
+
 - Create: `src/build/test/process.zig`
 - Create: `src/build/test/test_harness.zig`
 - Create: `src/build/test/test_cases.zig`
@@ -270,6 +287,7 @@ toolchain parse/validate。通用 map Component/WIT lowering 尚不存在，因�
 - Test: `src/build/test/test_harness.zig`
 
 **Interfaces:**
+
 - Consumes: Task 5 `do-toolchain` typed operations和 Task 6 Rust runner binary names。
 - Produces: `zig build test` 集成入口；统一 process result、temporary directory、timeout、cleanup 和 assertion contract。
 
@@ -304,6 +322,7 @@ toolchain parse/validate。通用 map Component/WIT lowering 尚不存在，因�
 ### Task 8: 分批迁移仓库自有 Shell 测试
 
 **Files:**
+
 - Modify: `src/build/test/run_tests.sh`
 - Modify: `examples/gc-p3-runtime/*.sh`（仅当前 GC 测试入口）
 - Modify: `examples/p3-runtime/*.sh`（按批次迁移）
@@ -311,6 +330,7 @@ toolchain parse/validate。通用 map Component/WIT lowering 尚不存在，因�
 - Test: `src/build/test/test_harness.zig`
 
 **Interfaces:**
+
 - Consumes: Task 7 harness；现有脚本中的 fixture、marker、negative diagnostic、Cargo runner 参数。
 - Produces: Zig table-driven cases 覆盖同等验收；Shell 不再重复实现工具调用和清理逻辑。
 
@@ -331,8 +351,8 @@ toolchain parse/validate。通用 map Component/WIT lowering 尚不存在，因�
 
   **实施 checkpoint (2026-08-31 GC adapter):** `test_do_gc_*.sh` 的 59 个
   GC fixture gate 已全部使用 current-only `bin/do-toolchain`；Core parse、GC
-  compile/invoke/run 均由 typed operations 承接，并锁定
-  `toolchain/toolchain.lock.json`。59/59 在仓库根目录和无关 `/tmp` cwd 均通过，
+  compile/invoke/run 均由 typed operations 承接，并使用当时记录的工具路径和版本。
+  59/59 在仓库根目录和无关 `/tmp` cwd 均通过，
   `bash -n`、旧工具调用扫描、adapter 单元测试和 `git diff --check` 均通过。
   报告位于
   `.superpowers/sdd/2026-08-30-map-toolchain-zig-harness/task-8-step1-gc-adapter-report.md`。
@@ -353,21 +373,21 @@ toolchain parse/validate。通用 map Component/WIT lowering 尚不存在，因�
 
   再迁移 `examples/p3-runtime` 中只执行 `do`、parse、embed、new、validate、WIT/hash 检查的脚本；命令全部改为 adapter operation。
 
- **实施 checkpoint (2026-08-30):** Zig harness 已增加 assembly validation
- case，覆盖 `assemble_async_component.sh` 的 current-only marker、产物存在、
- adapter validate 和 probe identity；另增加 WIT snapshot validation，使用 Zig
- 原生 SHA-256 校验 `p3-clocks-manifest.json`，并通过 adapter `component-wit`
- 校验 clocks package/member 与 resource-probe 的 `ticket` resource。
- 首批及后续批次共纳入 23 个 pure lowering case，覆盖 async-call/host、CLI
- streams、HTTP empty request、async/owned-error Result、resource probe、
- record stream、StreamMirror、descriptor-owned reader/writer、filesystem
- preopen/read-directory（含 bounded）以及 G6.2 C-min/dynamic/batched/
- scalar-list producer；对应 Shell gates 已在当前工具链下复跑通过。
- 新增 `do-toolchain validate-core` 固定操作承接 Core GC validation，锁定
- `gc,cm-async,cm-more-async-builtins` feature 集合；
- `test_do_async_host_scalar_argument.sh` 已移除旧版 wasm-tools 断言并改走
- current-only adapter。Step 2 仍未完成，剩余 package-output、variant/nested
- producer 的专用 assembly 脚本待逐批归并。
+**实施 checkpoint (2026-08-30):** Zig harness 已增加 assembly validation
+case，覆盖 `assemble_async_component.sh` 的 current-only marker、产物存在、
+adapter validate 和 probe identity；另增加 WIT snapshot validation，使用 Zig
+原生 SHA-256 校验 `p3-clocks-manifest.json`，并通过 adapter `component-wit`
+校验 clocks package/member 与 resource-probe 的 `ticket` resource。
+首批及后续批次共纳入 23 个 pure lowering case，覆盖 async-call/host、CLI
+streams、HTTP empty request、async/owned-error Result、resource probe、
+record stream、StreamMirror、descriptor-owned reader/writer、filesystem
+preopen/read-directory（含 bounded）以及 G6.2 C-min/dynamic/batched/
+scalar-list producer；对应 Shell gates 已在当前工具链下复跑通过。
+新增 `do-toolchain validate-core` 固定操作承接 Core GC validation，锁定
+`gc,cm-async,cm-more-async-builtins` feature 集合；
+`test_do_async_host_scalar_argument.sh` 已移除旧版 wasm-tools 断言并改走
+current-only adapter。Step 2 仍未完成，剩余 package-output、variant/nested
+producer 的专用 assembly 脚本待逐批归并。
 
 **实施 checkpoint (2026-08-31):** lifecycle pure adapter 子批次完成：
 `test_do_owned_error_result_lowering.sh`、
@@ -387,7 +407,7 @@ TCP/UDP 的 parse、embed、new、validate 全部改走 `bin/do-toolchain`；根
 create/bind/drop marker 和反协议禁止 marker；focused harness 4/4、完整
 `zig build test --summary all` 为 12/12 steps、21/21 tests。该 checkpoint
 仍不代表 Step 2 全部完成，metadata-only `component embed -t` 等 direct-tool
- 路径需要后续新增 typed adapter operation。
+路径需要后续新增 typed adapter operation。
 
 **实施 checkpoint (2026-08-31 filesystem component):**
 `test_do_wasi_filesystem_get_flags.sh` 与 `test_do_wasi_filesystem_stat.sh`
@@ -448,13 +468,13 @@ new 和 validate 已全部改为 current-only `bin/do-toolchain` typed operation
 scan 与 `git diff --check` 均通过。该 checkpoint 仅关闭本两个 probe 子批次，
 Task 8 Step 2 仍有其他 pure/Rust direct-tool gate。
 
-  **实施 checkpoint (2026-08-31 source WIT verification):**
+**实施 checkpoint (2026-08-31 source WIT verification):**
 `verify_p3_wit.sh`、`verify_resource_probe_wit.sh` 与 `test.sh` 的 source-WIT
 读取已统一改为 current-only `bin/do-toolchain component-wit`；WIT hash、package/
 member/resource、C API host-drive queue 与退出码断言保持不变。三脚本在根目录和
 无关 `/tmp` cwd 均通过，`bash -n`、目标 direct-tool scan 与入口完整行为回归均
 通过。本 checkpoint 仅关闭 source-WIT 子批次，Task 8 Step 2 仍有其他 pure/Rust
-  direct-tool gate。
+direct-tool gate。
 
 **实施 checkpoint (2026-08-31 borrow capability matrix):**
 `test_borrow_capability_matrix.sh` 的 Core parse、Component embed/new 及
@@ -583,7 +603,7 @@ Task 8 Step 2 剩余主要为 GC fixture、C API linker 边界和文本/历史�
 
 **实施 checkpoint (2026-08-31 auxiliary smoke):** `src/build/test/run_wasm_smoke.sh` 与
 `src/build/test/run_release_smoke.sh` 的 WAT parse 已统一改用 current-only
-`bin/do-toolchain parse-core`，并导出 `DO_TOOLCHAIN_LOCK`；原有 Node 执行、发布
+`bin/do-toolchain parse-core`，并导出当时的 manifest-path 环境变量；原有 Node 执行、发布
 smoke 阶段、退出码和输出 marker 保持。`run_wasm_smoke.sh` 6/6 通过，
 `run_release_smoke.sh` 全部阶段通过，`bash -n` 和 scoped direct-call scan 均通过。
 该 checkpoint 仅关闭两个辅助 smoke 入口，Task 8 Step 2 仍有 GC/旧
@@ -643,36 +663,36 @@ lowering、GC host/linker、C API 或 Task 8 Step 2 全部完成。
 **实施 checkpoint (2026-08-31 run-tests parse):** 旧 `src/build/test/run_tests.sh`
 中的 5 个 Core WAT parse 路径（compiled must-pass、compiled ok/trap、WASI
 core shims 和 component-input shims）已改用 `bin/do-toolchain parse-core`，并
-继承锁定的 `DO_TOOLCHAIN_LOCK`；其余 component WIT/embed/new/validate 分支仍
+继承当时使用的 manifest-path 环境变量；其余 component WIT/embed/new/validate 分支仍
 保留到 typed operation 能表达原始 world/package 语义后再迁移。完整旧入口以
-  `SKIP_BUILD=1` 运行仍为 `pass=1446 fail=0 skip=3`，因此本批次未改变覆盖。
+`SKIP_BUILD=1` 运行仍为 `pass=1446 fail=0 skip=3`，因此本批次未改变覆盖。
 
-  **实施 checkpoint (2026-09-01 nested/managed GC manifests):** nested record
-  lift/lower 的基础、三层和四层 manifest host/equivalence 共 12 个 gate，及
-  managed-field record lift/lower（含 compiler、manifest、multi-field）共 12 个
-  gate，均统一使用 current-only `bin/do-toolchain` 和锁定的
-  `toolchain/toolchain.lock.json`；parse/embed/new/validate 分别映射到 typed
-  operation，保留 manifest hash、GC/ARC equivalence、WAT layout、Rust host 和
-  cleanup 断言。24/24 脚本在仓库根目录和无关 `/tmp` cwd 通过，`bash -n`、旧
-  工具残留扫描和 scoped `git diff --check` 通过。该 checkpoint 仅关闭本批
-  manifest/managed gate；nested compiler 变体、其余 GC direct-tool 入口及
-  `run_tests.sh` 逻辑收敛仍待后续批次。
+**实施 checkpoint (2026-09-01 nested/managed GC manifests):** nested record
+lift/lower 的基础、三层和四层 manifest host/equivalence 共 12 个 gate，及
+managed-field record lift/lower（含 compiler、manifest、multi-field）共 12 个
+gate，均统一使用 current-only `bin/do-toolchain`；当时记录的工具版本与
+executable provenance 保存在对应报告中。parse/embed/new/validate 分别映射到 typed
+operation，保留 descriptor manifest hash、GC/ARC equivalence、WAT layout、Rust host 和
+cleanup 断言。24/24 脚本在仓库根目录和无关 `/tmp` cwd 通过，`bash -n`、旧
+工具残留扫描和 scoped `git diff --check` 通过。该 checkpoint 仅关闭本批
+manifest/managed gate；nested compiler 变体、其余 GC direct-tool 入口及
+`run_tests.sh` 逻辑收敛仍待后续批次。
 
-  **实施 checkpoint (2026-09-01 nested deeper compiler):** 四层 nested record
-  lift/lower 的 compiler host/equivalence 共 4 个 gate 已统一使用 current-only
-  `bin/do-toolchain`，并固定 `none` feature profile；根目录和无关 `/tmp` cwd
-  各 4/4 通过，保留四层 WAT layout、GC/ARC equivalence、Component validate
-  和 Rust host marker。该 checkpoint 关闭 nested compiler 变体；其余 GC
-  direct-tool 入口、`run_tests.sh` 逻辑收敛和 Task 8 Step 4/5 仍待完成。
+**实施 checkpoint (2026-09-01 nested deeper compiler):** 四层 nested record
+lift/lower 的 compiler host/equivalence 共 4 个 gate 已统一使用 current-only
+`bin/do-toolchain`，并固定 `none` feature profile；根目录和无关 `/tmp` cwd
+各 4/4 通过，保留四层 WAT layout、GC/ARC equivalence、Component validate
+和 Rust host marker。该 checkpoint 关闭 nested compiler 变体；其余 GC
+direct-tool 入口、`run_tests.sh` 逻辑收敛和 Task 8 Step 4/5 仍待完成。
 
-  **实施 checkpoint (2026-09-01 synchronous record gates):** 基础 scalar
-  record lower、mixed text/byte-list lift 和 mixed text/two-u32-list lift 的
-  host/equivalence 共 6 个 gate 已统一使用 current-only `bin/do-toolchain`，
-  固定 `none` profile 并移除旧版本/旧 CLI 调用。根目录和无关 `/tmp` cwd 各
-  6/6 通过，保留 WAT shape、ARC/GC equivalence、Component validation、Rust
-  host 和 allocation/cleanup marker。该 checkpoint 关闭本批同步 record 入口；
-  async-frame、resource-terminal-cleanup、WASI random 和 G5C residual wrapper
-  仍需单独审查或迁移。
+**实施 checkpoint (2026-09-01 synchronous record gates):** 基础 scalar
+record lower、mixed text/byte-list lift 和 mixed text/two-u32-list lift 的
+host/equivalence 共 6 个 gate 已统一使用 current-only `bin/do-toolchain`，
+固定 `none` profile 并移除旧版本/旧 CLI 调用。根目录和无关 `/tmp` cwd 各
+6/6 通过，保留 WAT shape、ARC/GC equivalence、Component validation、Rust
+host 和 allocation/cleanup marker。该 checkpoint 关闭本批同步 record 入口；
+async-frame、resource-terminal-cleanup、WASI random 和 G5C residual wrapper
+仍需单独审查或迁移。
 
 - [x] **Step 3: 迁移 Rust host 批次。**
 
@@ -841,6 +861,7 @@ core shims 和 component-input shims）已改用 `bin/do-toolchain parse-core`�
 ### Task 9: 完成 active 文档、门禁和发布回归
 
 **Files:**
+
 - Modify: `docs/start_here.md`
 - Modify: `docs/roadmap_status.md`
 - Modify: `docs/master_plan.md`
@@ -851,6 +872,7 @@ core shims 和 component-input shims）已改用 `bin/do-toolchain parse-core`�
 - Test: full repository gates
 
 **Interfaces:**
+
 - Consumes: Tasks 1–8 的 lock、probe JSON、map lifecycle evidence、Zig harness 报告和 Rust 48.0.1 结果。
 - Produces: active 文档与实现一致、升级可回滚、current-only 和 map lifecycle 门禁闭环。
 
@@ -884,7 +906,7 @@ core shims 和 component-input shims）已改用 `bin/do-toolchain parse-core`�
 
   回滚边界记录于
   `.superpowers/sdd/2026-08-30-map-toolchain-zig-harness/task-9-step4-rollback-checkpoint.md`。
-  回滚只恢复 `toolchain/toolchain.lock.json`、adapter 和 harness 入口；不得
+  回滚只恢复原工具清单、adapter 和 harness 入口；不得
   通过恢复旧 compiler semantic code 来掩盖工具链或 runtime failure。
 
 - [x] **Step 5: 交付前检查工作区。**

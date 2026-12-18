@@ -31,11 +31,13 @@ implied.
 ### Task 1: Freeze The Pinned Synchronous Method ABI
 
 **Files:**
+
 - Create: `examples/p3-runtime/test_do_wasi_filesystem_read_via_stream_abi.sh`
 - Modify: `examples/p3-runtime/test_wasm_tools_current_only.sh`
 - Test: `examples/p3-runtime/test_do_wasi_filesystem_read_via_stream_abi.sh`
 
 **Interfaces:**
+
 - Consumes: `src/build/p3_wit/wasi-http-0.3.0-rc-2025-09-16/deps/filesystem/types.wit` and `bin/do-toolchain embed-component-template`.
 - Produces: a reproducible import snapshot for `[method]descriptor.read-via-stream` and a current-toolchain drift gate.
 
@@ -90,6 +92,7 @@ git commit -m 'Probe filesystem read stream ABI'
 ### Task 2: Add Fail-Closed Source And Manifest Admission
 
 **Files:**
+
 - Modify: `src/build/p3_async_manifest.zig`
 - Modify: `src/build/p3_async_registry.json`
 - Modify: `src/build/sema_imports.zig`
@@ -102,6 +105,7 @@ fixtures. Negative admission coverage therefore stays in the in-memory Zig
 tests and route-plan analysis instead of introducing conflicting fixture names.
 
 **Interfaces:**
+
 - Consumes: the Task 1 Core method shape and the pinned WIT SHA-256 already recorded by `p3_filesystem_wit_manifest`.
 - Produces: a new `filesystem_byte_stream_reader` lowering shape and `Target.wasi_read_via_stream` selected only for the exact source grammar.
 
@@ -166,6 +170,7 @@ git commit -m 'Admit bounded filesystem byte stream source'
 ### Task 3: Emit The Dedicated Byte-Stream Component Route
 
 **Files:**
+
 - Create: `src/build/codegen_component_wasi_filesystem_read_via_stream.zig`
 - Modify: `src/build/codegen_component_async.zig`
 - Create: `examples/p3-runtime/wasi-filesystem-read-via-stream.do`
@@ -174,6 +179,7 @@ git commit -m 'Admit bounded filesystem byte stream source'
 - Test: `src/build/codegen_component_wasi_filesystem_read_via_stream.zig`
 
 **Interfaces:**
+
 - Consumes: `Target.wasi_read_via_stream` and the Task 2 verified descriptor metadata.
 - Produces: `ReadViaStreamPlan` with `read_count: usize`, `1 <= read_count <= 3`, and Core WAT that synchronously acquires handles then asynchronously consumes them.
 
@@ -224,6 +230,7 @@ git commit -m 'Emit bounded filesystem read stream component'
 ### Task 4: Prove Runtime Ownership And Cancellation
 
 **Files:**
+
 - Create: `examples/p3-runtime/wit/wasi-filesystem-read-via-stream.wit`
 - Create: `examples/p3-runtime/rust-host-runner/src/bin/wasi_filesystem_read_via_stream.rs`
 - Modify: `examples/p3-runtime/rust-host-runner/Cargo.toml`
@@ -231,6 +238,7 @@ git commit -m 'Emit bounded filesystem read stream component'
 - Test: `examples/p3-runtime/rust-host-runner/src/bin/wasi_filesystem_read_via_stream.rs`
 
 **Interfaces:**
+
 - Consumes: the Task 3 assembled component and exported `run(file: own<descriptor>, offset: u64)` probe function.
 - Produces: ready, pending, completion-error, cancel-before-EOF, cancel-after-EOF, early-store-drop, and repeat-call counter assertions.
 
@@ -288,6 +296,7 @@ git commit -m 'Probe filesystem read stream lifecycle'
 ### Task 5: Integrate Gates And Record The Bounded Capability
 
 **Files:**
+
 - Modify: `examples/p3-runtime/test.sh`
 - Modify: `src/build/test/test_harness.zig`
 - Modify: `docs/host_abi_blockers.md`
@@ -296,6 +305,7 @@ git commit -m 'Probe filesystem read stream lifecycle'
 - Modify: `docs/superpowers/plans/2026-09-15-d2-filesystem-read-via-stream.md`
 
 **Interfaces:**
+
 - Consumes: ABI, lowering, and lifecycle scripts from Tasks 1, 3, and 4.
 - Produces: a documented, current-toolchain-tested capability statement that names this route and explicitly leaves every other filesystem stream route unavailable.
 

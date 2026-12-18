@@ -31,11 +31,13 @@ release evidence is recorded below. This completion applies only to this state-I
 ### Task 1: Define lifecycle probe API and RED contract tests
 
 **Files:**
+
 - Create: `src/build/codegen_component_producer_lifecycle_state_probe.zig`
 - Create: `src/build/codegen_component_producer_lifecycle_state_probe_test.zig`
 - Modify: `src/main.zig: test root imports`
 
 **Interfaces:**
+
 - Consumes: `producer_contract.ProducerContract` and `mapping_probe.TemplateFact` as borrowed values.
 - Produces: the public enums/records and `validate_program` signature used by Tasks 2-5.
 
@@ -175,10 +177,12 @@ pub fn run(program: LifecycleProgram) LifecycleError!TraceObservation;
 ### Task 2: Derive the bounded asset model from existing facts
 
 **Files:**
+
 - Modify: `src/build/codegen_component_producer_lifecycle_state_probe.zig`
 - Modify: `src/build/codegen_component_producer_lifecycle_state_probe_test.zig`
 
 **Interfaces:**
+
 - Consumes: `LifecycleProgram`, `ProgramReport`, existing contract/mapping validators from Task 1.
 - Produces: test-visible fixed-size `AssetSpec[64]`, `Model`, `derive_model_for_test`, `asset_bit`, and deterministic group/schema derivation for Task 3.
 
@@ -263,10 +267,12 @@ pub fn asset_bit(model: Model, id: AssetId) LifecycleError!u8;
 ### Task 3: Implement the fail-closed lifecycle event runner
 
 **Files:**
+
 - Modify: `src/build/codegen_component_producer_lifecycle_state_probe.zig`
 - Modify: `src/build/codegen_component_producer_lifecycle_state_probe_test.zig`
 
 **Interfaces:**
+
 - Consumes: `Model`/`asset_bit` from Task 2 and `LifecycleEvent`/`LifecycleProgram` from Task 1.
 - Produces: `run(program) LifecycleError!TraceObservation` and all state transition errors listed in Task 1.
 
@@ -367,9 +373,11 @@ pub fn asset_bit(model: Model, id: AssetId) LifecycleError!u8;
 ### Task 4: Add the checked-in 12-route scenario and negative matrix
 
 **Files:**
+
 - Modify: `src/build/codegen_component_producer_lifecycle_state_probe_test.zig`
 
 **Interfaces:**
+
 - Consumes: `run`, `validate_program`, `ProgramReport`, `LifecycleEvent`, and `TraceObservation` from Tasks 1-3; `p3_async_manifest.Registry` and `producer_contract.producer_contract_from_descriptor` from existing modules.
 - Produces: test-only `RouteIdentity` table and scenario helpers; no production API or route admission.
 
@@ -468,10 +476,12 @@ pub fn asset_bit(model: Model, id: AssetId) LifecycleError!u8;
 ### Task 5: Document evidence and run release gates
 
 **Files:**
+
 - Modify: `docs/superpowers/specs/2026-09-13-g6-2-producer-lifecycle-state-ir-probe-design.md`
 - Modify: `docs/superpowers/plans/2026-09-13-g6-2-producer-lifecycle-state-ir-probe.md`
 
 **Interfaces:**
+
 - Consumes: the complete lifecycle probe and 12-route test matrix from Tasks 1-4.
 - Produces: test-root registration, actual evidence counts, and a completed plan/spec closeout; no capability matrix promotion.
 

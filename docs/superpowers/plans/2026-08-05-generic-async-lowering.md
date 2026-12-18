@@ -62,12 +62,14 @@ regression harness.
 ### Task 1: Close the Task 8 Step 3 runtime baseline
 
 **Files:**
+
 - Create: `examples/p3-runtime/test_task8_step3_baseline.sh`
 - Create: `docs/async-runtime-baseline-2026-08-05.md`
 - Modify: `docs/host_abi_blockers.md`
 - Modify: `docs/pending_blocked.md`
 
 **Interfaces:**
+
 - Consumes: the currently admitted scalar Result, resource Result,
   cancellation, stream, filesystem, and socket Component fixtures.
 - Produces: a reproducible baseline report separating green admitted gates from
@@ -147,6 +149,7 @@ regression harness.
 ### Task 2: Add exact generic async admission analysis
 
 **Files:**
+
 - Create: `src/build/codegen_generic_async_plan.zig`
 - Create: `src/build/test/check/417_generic_async_single_future.do`
 - Create: `src/build/test/compile_err/418_generic_async_payload_unavailable.do`
@@ -159,6 +162,7 @@ regression harness.
 - Create: `src/build/test/compile_err/421_generic_async_function_decl.expect`
 
 **Interfaces:**
+
 - Consumes: parser tokens, `parser.Program`, and the existing module graph.
 - Produces: `GenericAsyncPlan` or a named unsupported-shape error for the
   generic emitter.
@@ -265,11 +269,13 @@ regression harness.
 ### Task 3: Model the generic frame lifecycle
 
 **Files:**
+
 - Create: `src/build/codegen_generic_async_frame.zig`
 - Modify: `src/build/codegen_async_model.zig`
 - Modify: `src/build/codegen_emit_async.zig`
 
 **Interfaces:**
+
 - Consumes: `GenericAsyncPlan` from Task 2 and existing `FrameModel` helpers.
 - Produces: an immutable frame layout and checked lifecycle transitions.
 
@@ -354,6 +360,7 @@ regression harness.
 ### Task 4: Emit the minimal resumable WAT state machine
 
 **Files:**
+
 - Create: `src/build/codegen_emit_generic_async.zig`
 - Modify: `src/build/codegen_pipeline.zig`
 - Modify: `src/build/codegen_model.zig`
@@ -361,6 +368,7 @@ regression harness.
 - Create: `src/build/test/compile_ok/417_generic_async_single_future.expect`
 
 **Interfaces:**
+
 - Consumes: `GenericAsyncPlan` and `GenericAsyncFrame`.
 - Produces: `emit_if_supported(...) !?[]u8`, returning WAT only for the exact
   admitted plan and `null` when no generic async operation exists.
@@ -463,6 +471,7 @@ regression harness.
 ### Task 5: Add the component metadata and host-drive contract
 
 **Files:**
+
 - Create: `examples/p3-runtime/generic-async-single-future.wit`
 - Create: `examples/p3-runtime/generic-async-single-future.do`
 - Create: `examples/p3-runtime/test_do_generic_async_lowering.sh`
@@ -473,6 +482,7 @@ regression harness.
 - Modify: `src/build/codegen_component_async.zig`
 
 **Interfaces:**
+
 - Consumes: the generic WAT and frame markers from Task 4.
 - Produces: a test-only component world and Rust host runner that drive
   pending, immediately-ready, and cancelled terminal paths.
@@ -585,6 +595,7 @@ regression harness.
 ### Task 6: Preserve negative boundaries and regression coverage
 
 **Files:**
+
 - Modify: `src/build/test/run_tests.sh`
 - Modify: `src/build/diag.zig`
 - Modify: `docs/async-design.md`
@@ -594,6 +605,7 @@ regression harness.
 - Modify: `docs/superpowers/plans/2026-08-05-generic-async-lowering.md`
 
 **Interfaces:**
+
 - Consumes: the admitted generic fixture and runtime gate from Tasks 2-5.
 - Produces: an explicit language/compiler contract with all unsupported async
   shapes still rejected.
@@ -649,17 +661,17 @@ regression harness.
 
 ## Verification Matrix
 
-| Gate | Command | Required result |
-| --- | --- | --- |
-| Runtime baseline | `examples/p3-runtime/test_task8_step3_baseline.sh` | Existing admitted gates are reproduced and classified |
-| Admission | `cd src && zig test build/codegen_generic_async_plan.zig` | Exact shape accepted; other shapes rejected |
-| Frame | `cd src && zig test build/codegen_generic_async_frame.zig` | Illegal transitions rejected; cleanup once |
-| Emitter | `cd src && zig test build/codegen_emit_generic_async.zig` | Stable state/frame/cancel markers |
-| WAT | `wasm-tools parse /tmp/generic-async-single.wat` | Valid binary |
-| Runtime | `bash examples/p3-runtime/test_do_generic_async_lowering.sh` | Pending/ready/cancel all pass |
-| Regression | `./src/build/test/run_tests.sh` | 0 failures |
-| Wasm regression | `RUN_WASM=1 SKIP_BUILD=1 ./src/build/test/run_tests.sh` | 0 failures |
-| Release | `./src/build/test/run_release_smoke.sh` | Pass |
+| Gate             | Command                                                      | Required result                                       |
+| ---------------- | ------------------------------------------------------------ | ----------------------------------------------------- |
+| Runtime baseline | `examples/p3-runtime/test_task8_step3_baseline.sh`           | Existing admitted gates are reproduced and classified |
+| Admission        | `cd src && zig test build/codegen_generic_async_plan.zig`    | Exact shape accepted; other shapes rejected           |
+| Frame            | `cd src && zig test build/codegen_generic_async_frame.zig`   | Illegal transitions rejected; cleanup once            |
+| Emitter          | `cd src && zig test build/codegen_emit_generic_async.zig`    | Stable state/frame/cancel markers                     |
+| WAT              | `wasm-tools parse /tmp/generic-async-single.wat`             | Valid binary                                          |
+| Runtime          | `bash examples/p3-runtime/test_do_generic_async_lowering.sh` | Pending/ready/cancel all pass                         |
+| Regression       | `./src/build/test/run_tests.sh`                              | 0 failures                                            |
+| Wasm regression  | `RUN_WASM=1 SKIP_BUILD=1 ./src/build/test/run_tests.sh`      | 0 failures                                            |
+| Release          | `./src/build/test/run_release_smoke.sh`                      | Pass                                                  |
 
 The phase is complete only when every required result above is observed and
 the remaining capability limits are recorded. Passing the generic gate does

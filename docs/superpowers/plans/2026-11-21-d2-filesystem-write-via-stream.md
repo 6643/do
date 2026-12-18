@@ -60,11 +60,11 @@ snapshot is already present in the working tree and is the first gate.
 - Existing: `examples/p3-runtime/wasi-filesystem-write-via-stream-cancel.core.wat`
 
 - [x] Run the script before fixtures and record the expected missing-input
-  failure.
+      failure.
 - [x] Add the pinned WIT mirrors, canonical snapshots, hashes, and exact import
-  assertions.
+      assertions.
 - [x] Run the script and confirm the snapshot passes while explicitly recording
-  standard `stream.forward` assembly as deferred.
+      standard `stream.forward` assembly as deferred.
 
 ## Task 2: Add a fail-closed manifest shape
 
@@ -75,23 +75,23 @@ snapshot is already present in the working tree and is the first gate.
 - Test: `src/build/p3_async_manifest.zig` unit tests
 
 - [x] Add `filesystem_byte_stream_writer` to `LoweringShape` with a dedicated
-  `FilesystemByteStreamWriterShape` record. Store the descriptor receiver,
-  `u64` offset parameter, `stream<u8>` element, measured method operation,
-  measured stream operations, task-return completion, and descriptor-drop
-  import.
+      `FilesystemByteStreamWriterShape` record. Store the descriptor receiver,
+      `u64` offset parameter, `stream<u8>` element, measured method operation,
+      measured stream operations, task-return completion, and descriptor-drop
+      import.
 - [x] Validate the exact locator, member, `async` effect, parameters
-  `[descriptor, stream<u8>, filesize]`, result
-  `Result<nil,error-code>`, upstream WIT hash, method Core types
-  `[i32,i32,i64,i32] -> [i32]`, task-return `(i32,i32)`, and method-scoped
-  import names.
+      `[descriptor, stream<u8>, filesize]`, result
+      `Result<nil,error-code>`, upstream WIT hash, method Core types
+      `[i32,i32,i64,i32] -> [i32]`, task-return `(i32,i32)`, and method-scoped
+      import names.
 - [x] Require stream new/cancel/drop/read/write signatures from the measured
-  registry record. Preserve `stream.forward` as evidence in the registry but
-  do not make the compiler route import it.
+      registry record. Preserve `stream.forward` as evidence in the registry but
+      do not make the compiler route import it.
 - [x] Add one positive descriptor test and negative tests for changed method
-  name, parameter order, non-byte stream, wrong result, missing task-return,
-  and changed operation name.
+      name, parameter order, non-byte stream, wrong result, missing task-return,
+      and changed operation name.
 - [x] Update the JSON registry with only the measured descriptor and run the
-  manifest test to confirm unknown or drifted shapes return no lowering shape.
+      manifest test to confirm unknown or drifted shapes return no lowering shape.
 
 ## Task 3: Add target admission before production lowering
 
@@ -105,11 +105,11 @@ snapshot is already present in the working tree and is the first gate.
 - [x] Detect only `@host_async_func` with the exact `File,
   StreamWriter<u8>,u64` signature and run a method-specific source plan.
 - [x] Route only this target to the new emitter and WIT generator. Keep the
-  default generic async route fail-closed and keep CLI `stream_writer`
-  selection unchanged.
+      default generic async route fail-closed and keep CLI `stream_writer`
+      selection unchanged.
 - [x] Add analyzer tests for the positive fixture and rejection of an alias
-  with the wrong locator/member, `StreamWriter<u32>`, `u32` offset, a second
-  host binding, or an unrelated async function.
+      with the wrong locator/member, `StreamWriter<u32>`, `u32` offset, a second
+      host binding, or an unrelated async function.
 
 ## Task 4: Define the bounded source grammar and write failing compiler fixtures
 
@@ -124,13 +124,13 @@ snapshot is already present in the working tree and is the first gate.
   cases.
 
 - [x] Write the positive fixture before implementing the emitter. It must use
-  one `File` resource, one `u64` offset, one `new_stream<u8>(1)`, one
-  `defer close(writer)`, one literal `u8` write and await, one method await,
-  and `run(...) -> nil`.
+      one `File` resource, one `u64` offset, one `new_stream<u8>(1)`, one
+      `defer close(writer)`, one literal `u8` write and await, one method await,
+      and `run(...) -> nil`.
 - [x] Run the compile fixture and confirm it fails with the unsupported target
-  diagnostic.
+      diagnostic.
 - [x] Add the negative fixtures and confirm each fails for the intended
-  admission reason rather than a parser error.
+      admission reason rather than a parser error.
 
 ## Task 5: Implement the dedicated writer frame and WAT template
 
@@ -142,25 +142,25 @@ snapshot is already present in the working tree and is the first gate.
   template registration.
 
 - [x] Define a frame with waitable set, descriptor, stream reader/writer
-  handles, method completion state, one write future/result slot, offset,
-  result area, phase, and cleanup status.
+      handles, method completion state, one write future/result slot, offset,
+      result area, phase, and cleanup status.
 - [x] Emit the measured method import with Core signature
-  `(i32,i32,i64,i32)->i32`, method-scoped stream new/cancel/drop/read/write
-  imports, descriptor drop, waitable/context imports, task-return, and
-  cancellation imports. Do not emit `stream.forward` or a generic fallback.
+      `(i32,i32,i64,i32)->i32`, method-scoped stream new/cancel/drop/read/write
+      imports, descriptor drop, waitable/context imports, task-return, and
+      cancellation imports. Do not emit `stream.forward` or a generic fallback.
 - [x] Emit the state transitions in this order: acquire stream, register
-  deferred writer close, start the filesystem method, perform the bounded
-  write, await the write result, close the writer exactly once through the
-  deferred cleanup path, await method completion, and finalize descriptor and
-  frame.
+      deferred writer close, start the filesystem method, perform the bounded
+      write, await the write result, close the writer exactly once through the
+      deferred cleanup path, await method completion, and finalize descriptor and
+      frame.
 - [x] Make cancellation phase-aware: cancel a pending stream write or method
-  task, release live stream/future/descriptor handles once, and return through
-  the cancellation task-return path. Do not claim external write rollback.
+      task, release live stream/future/descriptor handles once, and return through
+      the cancellation task-return path. Do not claim external write rollback.
 - [x] Add WAT marker assertions for method argument order, `u64` offset,
-  result-area handling, `defer close` cleanup, no `stream.forward`, and
-  exactly-once drop paths.
+      result-area handling, `defer close` cleanup, no `stream.forward`, and
+      exactly-once drop paths.
 - [x] Run the positive fixture and confirm it now reaches WAT generation; then
-  run the negative fixtures and confirm they remain rejected.
+      run the negative fixtures and confirm they remain rejected.
 
 ## Task 6: Generate and assemble the compiler WIT/Core route
 
@@ -172,15 +172,15 @@ snapshot is already present in the working tree and is the first gate.
   only if the repository convention requires a checked-in WIT snapshot.
 
 - [x] Generate the package with filesystem `types` and `probe` interfaces,
-  resource `descriptor`, method `write-via-stream`, and `run`/`cancel` async
-  exports matching the positive source fixture.
+      resource `descriptor`, method `write-via-stream`, and `run`/`cancel` async
+      exports matching the positive source fixture.
 - [x] Compile the fixture, parse Core WAT, embed the generated WIT, create a
-  component, and run `validate-component --features component-async`.
+      component, and run `validate-component --features component-async`.
 - [x] Assert the assembled component contains the filesystem method import,
-  stream lifecycle imports, task-return and resource-drop, and no
-  `stream.forward` import or instruction.
+      stream lifecycle imports, task-return and resource-drop, and no
+      `stream.forward` import or instruction.
 - [x] Preserve the ABI snapshot script as a separate standard-WIT evidence
-  gate; it must not be replaced by compiler-generated output.
+      gate; it must not be replaced by compiler-generated output.
 
 ## Task 7: Add the controlled Rust/Wasmtime lifecycle gate
 
@@ -192,16 +192,16 @@ snapshot is already present in the working tree and is the first gate.
   feature is required.
 
 - [x] Implement a controlled `Descriptor` provider and a stream consumer that
-  records method calls, offsets, accepted bytes, pending polls, stream write
-  errors, completion errors, stream/future drops, descriptor drops, and
-  `ResourceTable` state.
+      records method calls, offsets, accepted bytes, pending polls, stream write
+      errors, completion errors, stream/future drops, descriptor drops, and
+      `ResourceTable` state.
 - [x] Run ready, pending, sink-error, method-error, cancel-before-completion,
-  cancel-after-close, early store drop, and repeat modes.
+      cancel-after-close, early store drop, and repeat modes.
 - [x] Assert every completed route drops writer state, method completion state,
-  and descriptor exactly once. For early store drop, stop assertions at store
-  disposal and assert no post-disposal access.
+      and descriptor exactly once. For early store drop, stop assertions at store
+      disposal and assert no post-disposal access.
 - [x] Assert the controlled host sees the selected `u64` offset and bounded
-  byte sequence. Do not use these tests to claim real OS file mutation.
+      byte sequence. Do not use these tests to claim real OS file mutation.
 
 ## Task 8: Full regression and documentation synchronization
 
@@ -214,11 +214,11 @@ snapshot is already present in the working tree and is the first gate.
 - Modify: `CHANGELOG.md`
 
 - [x] Record the new private capability, exact WIT hash, measured Core ABI,
-  compiler route status, and the `stream.forward` toolchain limitation.
+      compiler route status, and the `stream.forward` toolchain limitation.
 - [x] Remove this route from the pending list only after the compiler-generated
-  assembly and Rust/Wasmtime lifecycle gate pass.
+      assembly and Rust/Wasmtime lifecycle gate pass.
 - [x] Run the ABI probe, focused Zig tests, focused compile/runtime scripts,
-  `./src/build/test/run_tests.sh`, ReleaseSmall build, and release smoke.
+      `./src/build/test/run_tests.sh`, ReleaseSmall build, and release smoke.
 
 ## Review focus
 
@@ -243,4 +243,4 @@ snapshot is already present in the working tree and is the first gate.
   filesystem lowering.
 - The only unresolved external fact is toolchain support for standard
   `stream.forward`; the plan makes it a measured gate and does not infer
-support from the dummy template.
+  support from the dummy template.

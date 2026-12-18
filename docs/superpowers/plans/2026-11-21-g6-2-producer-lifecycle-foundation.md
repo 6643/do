@@ -402,4 +402,3 @@
 - Unsupported borrowed, variant, arbitrary, shared-lease, sixth-forwarding, and seventh-nesting cases remain rejected.
 - No public ownership syntax, D2 generic async behavior, or ordinary GC semantics changed.
 - Current status documents distinguish this internal foundation from generic G6.2 completion.
-

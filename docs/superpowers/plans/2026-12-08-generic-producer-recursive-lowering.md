@@ -32,6 +32,7 @@
 ### Task 1: Replace optional producer input fields with a typed policy
 
 **Files:**
+
 - Modify: `src/build/codegen_component_producer_contract.zig`
 - Modify: `src/build/codegen_component_producer_contract_test.zig`
 - Modify: `src/build/codegen_component_producer_state_ir.zig`
@@ -43,6 +44,7 @@
 - Modify: `src/build/codegen_component_owned_record_stream_producer.zig`
 
 **Interfaces:**
+
 - Produces `ProducerInputPolicy`, a tagged union with `none`, `runtime_count`, `runtime_mode`, `batch`, and `parameterized_pair` cases. The count case carries `parameter`, `maximum`, and optional `control_modes`, which map to the maximum list length while the original value remains available for cancellation control. The mode case carries `parameter`. The batch case carries `mode_parameter` and `lengths`. The parameterized-pair case carries `mode_parameter`, `left_seed_parameter`, `right_seed_parameter`, `producer_core_params`, and `producer_core_results`.
 - Replaces the flat optional input fields on `ProducerContract` with `input: ProducerInputPolicy`. Source-call arguments parsed from Do remain in the source plan introduced in Task 3.
 - `ProducerContract.input` is the only normalized owner of runtime count, mode, batch, and parameterized-pair facts. Registry-decoding compatibility fields remain behind the descriptor adapter until Task 3.
@@ -77,6 +79,7 @@ git commit -m "refactor: type producer input policy"
 ### Task 2: Normalize payload and ownership from the recursive ABI tree
 
 **Files:**
+
 - Create: `src/build/codegen_component_producer_payload_plan.zig`
 - Modify: `src/build/codegen_component_producer_contract.zig`
 - Modify: `src/build/codegen_component_recursive_producer.zig`
@@ -84,6 +87,7 @@ git commit -m "refactor: type producer input policy"
 - Modify: `src/build/codegen_component_producer_payload_wat_test.zig`
 
 **Interfaces:**
+
 - Produces `producer_contract.PayloadPlan` with `source_type: *const AbiType`, `measured: MeasuredNode`, `value_plan: *const ValuePlan`, and derived `list_allocations`.
 - Produces `NormalizedPayload { payload: PayloadPlan, ownership: OwnershipTransferPlan }`.
 - Produces `normalize(allocator: std.mem.Allocator, input: Input) !NormalizedPayload` in `codegen_component_producer_payload_plan.zig`. `Input` contains the AbiType, MeasuredNode, ValuePlan, registered resource actions, and `allocation_limits: []const AllocationLimit`, where `AllocationLimit` is `{ path: []const []const u8, maximum: u32 }`.
@@ -123,6 +127,7 @@ git commit -m "feat: normalize producer payload recursively"
 ### Task 3: Add one descriptor-driven producer analyzer
 
 **Files:**
+
 - Create: `src/build/codegen_component_producer_plan.zig`
 - Modify: `src/build/codegen_component_producer_contract.zig`
 - Modify: `src/build/p3_async_manifest.zig`
@@ -133,6 +138,7 @@ git commit -m "feat: normalize producer payload recursively"
 - Modify: `src/build/codegen_component_producer_contract_test.zig`
 
 **Interfaces:**
+
 - Produces `ProducerPlan` with an owned arena, descriptor identity/hash, normalized source and sink bindings, source invocation arguments, an ordered producer-entry parameter role map, the producer entry function, and `ProducerContract`. `ProducerPlan.deinit()` releases all owned descriptor normalization, AbiType, MeasuredNode, ValuePlan, and path storage.
 - Produces `ProducerDescriptorView` with descriptor identity/hash, `SourceContract`, `SinkContract`, `ProducerInputPolicy`, the ordered producer-entry role map, terminal facts, and payload evidence. Recursive evidence carries AbiType, measured facts, and resource actions. Legacy evidence borrows current record/list facts for conversion at this boundary.
 - The ordered producer-entry role map comes from `canonical.producer_entry_params`, with a semantic role, Do parameter name, and Core type for each position. The analyzer validates all three against the producer function signature.
@@ -174,6 +180,7 @@ git commit -m "feat: analyze registered producers generically"
 ### Task 4: Emit producer Components from one contract and lifecycle IR
 
 **Files:**
+
 - Create: `src/build/producer_stream_template.wat`
 - Modify: `src/build/p3_async_manifest.zig`
 - Modify: `src/build/p3_async_registry.json`
@@ -188,6 +195,7 @@ git commit -m "feat: analyze registered producers generically"
 - Modify: `src/build/codegen_component_producer_payload_wat_test.zig`
 
 **Interfaces:**
+
 - Produces `producer_facts.route_facts_from_contract(allocator: std.mem.Allocator, contract: ProducerContract) !RouteFrameFacts`. It derives canonical frame facts and payload bindings from the normalized contract and typed producer input policy.
 - Produces `producer_emitter.emit_producer_wat(allocator, plan: *const ProducerPlan) ![]u8` and `producer_emitter.emit_producer_component_wit(allocator, plan: *const ProducerPlan) ![]u8`.
 - The generic WAT entry calls `producer_payload_wat.emit` for payload validation/release and `producer_state_ir.build_frame_map` plus `build_lifecycle_ir` for ownership and terminal cleanup. Payload-kind recursion lives in the visitor. Producer control behavior comes from `ProducerInputPolicy`.
@@ -237,6 +245,7 @@ git commit -m "feat: emit producer Components from shared contract"
 ### Task 5: Route normal Component generation through the generic producer path
 
 **Files:**
+
 - Modify: `src/build/codegen_component_async.zig`
 - Modify: `src/build/codegen_component_async_shape_test.zig`
 - Modify: `src/build/codegen_component_async_plan.zig`
@@ -247,6 +256,7 @@ git commit -m "feat: emit producer Components from shared contract"
 - Modify: `src/build/codegen_component_producer_construction.zig`
 
 **Interfaces:**
+
 - Adds one `.producer_stream` target to the async Component dispatcher. It consumes `ProducerPlan.analyze` and calls `emit_producer_wat` plus `emit_producer_component_wit`.
 - All 12 legacy ProducerContract routes and 8 recursive producer descriptors enter the same target. Other `LoweringShape` and non-producer async targets keep their current dispatch.
 - Every admitted producer descriptor carries or is adapted at the manifest boundary to one validated `OutputConstruction` tree. Construction values and repeated source-call counts are explicit descriptor facts; the emitter does not infer them from resource paths or route identity.
@@ -282,6 +292,7 @@ git commit -m "refactor: route Components through generic producer lowering"
 ### Task 6: Complete the producer conformance matrix and record evidence
 
 **Files:**
+
 - Modify: `src/build/codegen_component_producer_contract_test.zig`
 - Modify: `src/build/codegen_component_producer_payload_wat_test.zig`
 - Modify: `src/build/codegen_component_producer_emitter_test.zig`
@@ -307,6 +318,7 @@ git commit -m "refactor: route Components through generic producer lowering"
 - Modify: `docs/superpowers/specs/2026-12-08-generic-producer-recursive-lowering-design.md`
 
 **Interfaces:**
+
 - Produces one registry-driven conformance table covering every accepted producer descriptor. It includes the 12 current legacy ProducerContract routes and all 8 recursive producer descriptors.
 - The matrix checks each descriptor's `OutputConstruction` tree against its source signature and normalized payload, including scalar values, call cardinality, list lengths, variant tags, and construction-failure cleanup.
 - The existing general producer contract gate covers all legacy routes. Add the currently separate mixed-record, list-owned-record, and two-list routes to the gate. The recursive producer Wasmtime gate covers scalar, tuple/list, list-entry, option, and variant-resource cases.

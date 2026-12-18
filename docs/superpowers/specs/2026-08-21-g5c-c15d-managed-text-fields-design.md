@@ -59,12 +59,12 @@ admitted:
 The canonical parameters are, in order, `code`, `label.ptr`, `label.len`,
 `note.ptr`, and `note.len`. The expected result-area measurement is:
 
-| field | offset | size | alignment |
-| --- | ---: | ---: | ---: |
-| `code` | 0 | 4 | 4 |
-| `label` | 4 | 8 | 4 |
-| `note` | 12 | 8 | 4 |
-| `writing` | 0 | 20 | 4 |
+| field     | offset | size | alignment |
+| --------- | -----: | ---: | --------: |
+| `code`    |      0 |    4 |         4 |
+| `label`   |      4 |    8 |         4 |
+| `note`    |     12 |    8 |         4 |
+| `writing` |      0 |   20 |         4 |
 
 The implementation must compare the measured facts with these values and fail
 closed on any mismatch. No GC reference may occur in the canonical import.

@@ -3,7 +3,6 @@ set -euo pipefail
 
 repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 toolchain_bin="$repo_root/bin/do-toolchain"
-export DO_TOOLCHAIN_LOCK="$repo_root/toolchain/toolchain.lock.json"
 wit_root="$repo_root/src/build/p3_wit/wasi-http-0.3.0-rc-2025-09-16"
 tmp_dir=$(mktemp -d "${TMPDIR:-/tmp}/do-filesystem-read-via-stream-abi.XXXXXX")
 trap 'rm -rf -- "$tmp_dir"' EXIT

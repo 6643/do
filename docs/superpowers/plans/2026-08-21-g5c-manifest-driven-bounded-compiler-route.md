@@ -34,6 +34,7 @@ C15-D/C16-D.
 ### Task 1: Add Manifest `measured_layout` Model and Decoder
 
 **Files:**
+
 - Modify: `src/wit/descriptor_manifest.zig`
 - Modify: `src/wit/descriptor_manifest_test.zig`
 - Modify: `src/build/codegen_component_descriptor_manifest.zig`
@@ -41,6 +42,7 @@ C15-D/C16-D.
 - Modify: `docs/wit/gc_descriptor_manifest.json`
 
 **Interfaces:**
+
 - `descriptor_manifest.Descriptor.measured_layout: ?MeasuredLayout` is optional so existing descriptors remain parseable.
 - `descriptor_manifest.MeasuredLayout` owns a recursively allocated `MeasuredNode`-shaped tree with root kind, byte size, alignment, ordered fields, ordered children, scalar core type, text pointer/length offsets, and allocation/free names.
 - `descriptor_manifest.parse` rejects malformed or inconsistent measurement data before returning `Parsed`.
@@ -75,6 +77,7 @@ test "descriptor manifest rejects measured child count drift" {
 ### Task 2: Derive the Host Boundary from Resolved WIT and Do Tokens
 
 **Files:**
+
 - Modify: `src/build/codegen_gc_wit_host_boundary.zig`
 - Modify: `src/build/codegen_component_descriptor_manifest.zig`
 - Modify: `src/build/codegen_component_manifest_route.zig`
@@ -83,6 +86,7 @@ test "descriptor manifest rejects measured child count drift" {
 - Add or modify: `src/build/test/compile_ok/564_gc_wit_managed_record_host_boundary.do`, `565_gc_wit_managed_record_host_boundary.do`, `566_gc_wit_managed_record_lift_host_boundary.do`, and `581_gc_wit_managed_record_lift_multi_host_boundary.do` only where the current boundary validator requires updated diagnostics.
 
 **Interfaces:**
+
 - Add a validator entry point that consumes the loaded manifest descriptor, resolved `wit_registry.ValueMember`, measured tree, and token slice; it returns a bounded `HostBoundary`/marshal request or a named error.
 - The validator derives field count/order/name and Do scalar/text shapes from the resolved WIT member and the actual `@host_func` declaration.
 - `codegen_gc_wit_host_boundary` no longer switches on descriptor ids to select C15/C16 field tables.
@@ -107,6 +111,7 @@ test "managed record boundary accepts a local Do name from WIT shape" {
 ### Task 3: Migrate the Four Compiler Routes and Keep Probe Compatibility
 
 **Files:**
+
 - Modify: `src/build/codegen_component_descriptor_manifest.zig`
 - Modify: `src/build/codegen_component_manifest_route.zig`
 - Modify: `src/build/codegen_gc_wit_marshal.zig`
@@ -116,6 +121,7 @@ test "managed record boundary accepts a local Do name from WIT shape" {
 - Preserve: standalone `src/build/gc_marshal_*_probe.zig` APIs that explicitly pass `marshal.MeasuredNode`
 
 **Interfaces:**
+
 - Real compiler path: `emit_sync_marshal_module_from_manifest_with_options(io, allocator, root, manifest, descriptor_id, canonical_u64_arg, emit_realloc_counters)` loads measurement from the manifest and validates host boundary from tokens.
 - Standalone probe path: existing `emit_sync_marshal_module_from_manifest(..., measured, canonical_u64_arg)` remains available under a clearly separate name or adapter and is not used as the compiler source of truth.
 - Emitter receives one validated `marshal_route.Request`; no descriptor-id measurement switch remains in the real path.
@@ -133,6 +139,7 @@ test "managed record boundary accepts a local Do name from WIT shape" {
 ### Task 4: Migrate Behavioral Gates Without Changing the Contract
 
 **Files:**
+
 - Modify: `examples/gc-p3-runtime/test_gc_marshal_record_managed_lower_compiler_host.sh`
 - Modify: `examples/gc-p3-runtime/test_gc_marshal_record_managed_lower_compiler_equivalence.sh`
 - Modify: `examples/gc-p3-runtime/test_gc_marshal_record_managed_lift_compiler_host.sh`
@@ -144,6 +151,7 @@ test "managed record boundary accepts a local Do name from WIT shape" {
 - Modify: matching negative/default scripts and `examples/gc-p3-runtime/README.md`
 
 **Interfaces:**
+
 - Host gates continue to observe the current pinned values, including C16-D `value=17`.
 - Equivalence gates continue to report ARC/GC `17/17` where already specified.
 - Negative gates require no WAT artifact on rejection.
@@ -162,6 +170,7 @@ test "managed record boundary accepts a local Do name from WIT shape" {
 ### Task 5: Full Verification, Documentation, and Inventory Audit
 
 **Files:**
+
 - Modify: `CHANGELOG.md`
 - Modify: `docs/start_here.md`
 - Modify: `docs/roadmap_status.md`
@@ -171,6 +180,7 @@ test "managed record boundary accepts a local Do name from WIT shape" {
 - Preserve: `docs/wit/gc_descriptor_manifest.json` measurements and all migration inventory rows
 
 **Interfaces:**
+
 - Documentation states that this route is opt-in, synchronous, bounded to four managed-record descriptors, manifest-measured, and not the full default ARC cutover; the separately gated C15-B/C16-C promotion is called out as the only current default exception.
 - Verification records the exact toolchain `wasm-tools 1.255.0` and the expected migration inventory result.
 

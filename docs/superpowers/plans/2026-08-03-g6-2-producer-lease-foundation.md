@@ -176,13 +176,13 @@ failed on the missing `LeaseState` API, which confirmed the red test.
 
 - `LeaseEnv.apply` enforces the following table:
 
-| Event | Required state | Result |
-| --- | --- | --- |
-| `write` | `owned` or `owned_deferred` | unchanged |
-| `transfer` | `owned` | source `moved`, target `owned` |
-| `helper_transfer` | `owned` | source `moved` |
-| `finalize` | `owned` | `finalized` |
-| `register_defer` | `owned` | `owned_deferred` |
+| Event             | Required state              | Result                         |
+| ----------------- | --------------------------- | ------------------------------ |
+| `write`           | `owned` or `owned_deferred` | unchanged                      |
+| `transfer`        | `owned`                     | source `moved`, target `owned` |
+| `helper_transfer` | `owned`                     | source `moved`                 |
+| `finalize`        | `owned`                     | `finalized`                    |
+| `register_defer`  | `owned`                     | `owned_deferred`               |
 
 - `LeaseError` must include `AlreadyFinalized`, `InvalidState`, `JoinConflict`,
   `Unfinalized`, and `InvalidDeferTransfer`. Existing semantic diagnostics are

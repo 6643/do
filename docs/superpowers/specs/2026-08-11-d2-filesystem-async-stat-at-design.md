@@ -105,14 +105,14 @@ waitable cleanup. Cancellation is cleanup-only and never rolls back host work.
 The Rust/Wasmtime runner owns the UTF-8 path in a `String` before returning its
 future. It exercises one temporary directory descriptor and these rows:
 
-| Row | Required observation |
-| --- | --- |
-| ready | known file path returns the full record and all option payloads |
-| pending | non-ASCII path survives one delayed wake and decodes identically |
-| error | missing path returns `Err(no-entry)` without fabricated record data |
-| cancel | test-only subtask cancellation drops the pending future once |
-| early-drop | whole-Store disposal drops the pending host future once |
-| repeat | two paths complete independently with exactly-once cleanup |
+| Row        | Required observation                                                |
+| ---------- | ------------------------------------------------------------------- |
+| ready      | known file path returns the full record and all option payloads     |
+| pending    | non-ASCII path survives one delayed wake and decodes identically    |
+| error      | missing path returns `Err(no-entry)` without fabricated record data |
+| cancel     | test-only subtask cancellation drops the pending future once        |
+| early-drop | whole-Store disposal drops the pending host future once             |
+| repeat     | two paths complete independently with exactly-once cleanup          |
 
 The generated regular Component covers ready/pending/error/repeat. The
 hand-authored cancel Component covers explicit cancel and Store-disposal

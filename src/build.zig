@@ -80,7 +80,6 @@ pub fn build(b: *std.Build) void {
     run_harness.setEnvironmentVariable("DO_HARNESS_REPO_ROOT", ".");
     run_harness.setEnvironmentVariable("DO_HARNESS_DO_BIN", "bin/do");
     run_harness.setEnvironmentVariable("DO_HARNESS_TOOLCHAIN_BIN", "bin/do-toolchain");
-    run_harness.setEnvironmentVariable("DO_TOOLCHAIN_LOCK", "toolchain/toolchain.lock.json");
     run_harness.setCwd(b.path(".."));
     run_harness.step.dependOn(b.getInstallStep());
 

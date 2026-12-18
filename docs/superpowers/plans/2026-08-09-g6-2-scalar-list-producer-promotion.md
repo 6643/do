@@ -55,19 +55,20 @@ For ready, pending, sink-error, early-drop, cancel-before-transfer, and cancel-a
 
 ## Order And Gates
 
-| Order | Task | Deliverable | Stop condition |
-| --- | --- | --- | --- |
-| 1 | Baseline | Reproducible probe, hashes, and tool versions | Any existing regression blocks promotion |
-| 2 | Manifest | Isolated shape and one pinned registry row | Any malformed descriptor is admitted |
-| 3 | Sema | Exact source-signature admission | A neighboring shape reaches codegen |
-| 4 | Codegen | Independent scalar template and adapter | Cleanup or unsupported-shape guard is missing |
-| 5 | Do fixtures | Positive and negative compiler coverage | Failure occurs after WAT emission or diagnostics drift |
-| 6 | Component/runtime | Generated Component and Rust/Wasmtime matrix | Validation, cancellation, or release invariant fails |
-| 7 | Closeout | Full regressions and truthful roadmap | Any unverified claim remains |
+| Order | Task              | Deliverable                                   | Stop condition                                         |
+| ----- | ----------------- | --------------------------------------------- | ------------------------------------------------------ |
+| 1     | Baseline          | Reproducible probe, hashes, and tool versions | Any existing regression blocks promotion               |
+| 2     | Manifest          | Isolated shape and one pinned registry row    | Any malformed descriptor is admitted                   |
+| 3     | Sema              | Exact source-signature admission              | A neighboring shape reaches codegen                    |
+| 4     | Codegen           | Independent scalar template and adapter       | Cleanup or unsupported-shape guard is missing          |
+| 5     | Do fixtures       | Positive and negative compiler coverage       | Failure occurs after WAT emission or diagnostics drift |
+| 6     | Component/runtime | Generated Component and Rust/Wasmtime matrix  | Validation, cancellation, or release invariant fails   |
+| 7     | Closeout          | Full regressions and truthful roadmap         | Any unverified claim remains                           |
 
 ### Task 1: Re-run the scalar probe and freeze the promotion baseline
 
 **Files:**
+
 - Verify: `docs/superpowers/specs/2026-08-09-g6-2-scalar-list-producer-design.md`
 - Verify: `examples/p3-runtime/wit/g6-2-scalar-list-producer.wit`
 - Verify: `examples/p3-runtime/g6-2-scalar-list-producer-canonical.wat`
@@ -117,6 +118,7 @@ Expected: no compiler admission or registry row exists yet. Commit only a dated 
 ### Task 2: Add an isolated manifest shape and exact registry descriptor
 
 **Files:**
+
 - Modify: `src/build/p3_async_manifest.zig: LoweringShape, Canonical, descriptor parser/free helpers, lowering_shape`
 - Modify: `src/build/p3_async_registry.json: descriptors[]`
 - Test: `src/build/p3_async_manifest.zig`
@@ -187,6 +189,7 @@ git commit -m "feat: register bounded scalar list producer shape"
 ### Task 3: Add exact semantic admission for the Do topology
 
 **Files:**
+
 - Modify: `src/build/sema_imports.zig: p3_async_signature_matches and producer signature helpers`
 - Test: `src/build/sema_imports.zig`
 
@@ -229,6 +232,7 @@ git commit -m "feat: admit bounded scalar list producer signature"
 ### Task 4: Implement the independent scalar-list emitter and opt-in dispatch
 
 **Files:**
+
 - Create: `src/build/codegen_component_scalar_list_stream_producer.zig`
 - Create: `src/build/cmin_scalar_list_stream_producer_template.wat`
 - Modify: `src/build/codegen_component_async.zig: imports, Target, WAT/WIT dispatch, target_for_tokens_with_graph, target_for_descriptor`
@@ -280,6 +284,7 @@ git commit -m "feat: lower bounded scalar list producer"
 ### Task 5: Add Do fixtures and regression coverage
 
 **Files:**
+
 - Create: `examples/p3-runtime/g6-2-scalar-list-producer.do`
 - Create: `examples/p3-runtime/test_do_g6_2_scalar_list_producer.sh`
 - Create: `src/build/test/check/482_g6_2_scalar_list_producer.do`
@@ -373,6 +378,7 @@ git commit -m "test: cover scalar list producer admission"
 ### Task 6: Promote through Component validation and Rust/Wasmtime
 
 **Files:**
+
 - Create: `examples/p3-runtime/rust-host-runner/src/bin/g6_2_scalar_list_producer.rs`
 - Create: `examples/p3-runtime/test_rust_g6_2_scalar_list_producer.sh`
 - Modify: `examples/p3-runtime/test_do_g6_2_scalar_list_producer.sh`
@@ -424,6 +430,7 @@ git commit -m "test: run promoted scalar list producer component"
 ### Task 7: Close out the bounded promotion
 
 **Files:**
+
 - Modify: `docs/start_here.md`
 - Modify: `docs/roadmap_status.md`
 - Modify: `docs/master_plan.md`

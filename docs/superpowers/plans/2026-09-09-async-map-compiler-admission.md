@@ -23,10 +23,12 @@
 ### Task 1: Lock RED source and analyzer contract
 
 **Files:**
+
 - Modify: `examples/p3-runtime/async-map-component.do`
 - Create: `src/build/codegen_component_async_map_plan_test.zig`
 
 **Interfaces:**
+
 - The fixture is the one positive source contract from the spec.
 - The focused test will call `analyze` and expect `UnsupportedP3AsyncMapComponent` until the plan exists.
 
@@ -53,6 +55,7 @@
 ### Task 2: Add the pinned descriptor and strict plan/emitter
 
 **Files:**
+
 - Modify: `src/build/p3_async_registry.json`
 - Modify: `src/build/p3_async_manifest.zig`
 - Create: `src/build/codegen_component_async_map_plan.zig`
@@ -61,6 +64,7 @@
 - Modify: `src/build/codegen_component_async_map_plan_test.zig`
 
 **Interfaces:**
+
 - `pub fn analyze(allocator, tokens) !AsyncMapPlan` returns only the pinned source facts.
 - `pub fn emit_component_wat(allocator, plan) ![]u8` emits the measured template.
 - `pub fn emit_component_wit(allocator) ![]u8` emits the pinned WIT.
@@ -84,6 +88,7 @@
 ### Task 3: Wire the private target through compiler APIs
 
 **Files:**
+
 - Modify: `src/build/codegen_model.zig`
 - Modify: `src/build/codegen_runtime_api.zig`
 - Modify: `src/build/codegen_pipeline.zig`
@@ -94,6 +99,7 @@
 - Modify: `src/build/diag.zig`
 
 **Interfaces:**
+
 - `EmitOptions.p3_async_map_component: bool` selects the route.
 - CLI parses `--p3-async-map-component` and enforces target exclusivity.
 - `run.zig` forwards the flag and writes the plan's WIT sidecar.
@@ -117,6 +123,7 @@
 ### Task 4: Add Component and lifecycle gates
 
 **Files:**
+
 - Modify: `src/build/test/test_cases.zig`
 - Modify: `src/build/test/test_harness.zig`
 - Modify: `docs/roadmap_status.md`
@@ -124,6 +131,7 @@
 - Modify: `docs/pending_blocked.md`
 
 **Interfaces:**
+
 - The pure-lowering matrix compiles the positive Do fixture with the new flag.
 - The route validates current Core/Component assembly and reuses `do-p3-async-map-capability-host-runner` for ready/pending/cancel/drop.
 
@@ -146,11 +154,13 @@
 ### Task 5: Full verification and handoff
 
 **Files:**
+
 - Test: `src/build/codegen_component_async_map_plan_test.zig`
 - Test: `src/build/test/run_tests.sh`
 - Test: `examples/p3-runtime/test_async_map_capability.sh`
 
 **Interfaces:**
+
 - No new public API beyond the explicit private CLI target.
 
 - [x] **Step 1: Run focused and full verification**

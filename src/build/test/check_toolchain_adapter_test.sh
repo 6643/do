@@ -20,6 +20,70 @@ trap 'rm -f -- "$negative_fixture" "$tmp_fixture" "$gc_host_fixture"; rm -rf -- 
 tmp_output="$(cd "$tmp_dir" && "$GATE")"
 rg -Fq '[PASS] toolchain adapter active gate' <<<"$tmp_output"
 
+fake_tools_dir="$tmp_dir/fake tools"
+mkdir -p "$fake_tools_dir"
+for tool_name in wasm-tools wasmtime; do
+    cat >"$fake_tools_dir/$tool_name" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "${1:-}" == --version ]]; then
+    printf '%s test-version\n' "$(basename "$0")"
+else
+    printf '%s\n' "$@" >"$FAKE_TOOL_LOG"
+fi
+EOF
+    chmod +x "$fake_tools_dir/$tool_name"
+done
+
+probe_output="$(
+    WASM_TOOLS_BIN="$fake_tools_dir/wasm-tools" \
+        WASMTIME_BIN="$fake_tools_dir/wasmtime" \
+        "$ROOT_DIR/bin/do-toolchain" probe
+)"
+rg -Fq "\"wasm_tools\":{\"path\":\"$fake_tools_dir/wasm-tools\",\"version\":\"wasm-tools test-version\"}" <<<"$probe_output"
+rg -Fq "\"wasmtime\":{\"path\":\"$fake_tools_dir/wasmtime\",\"version\":\"wasmtime test-version\"}" <<<"$probe_output"
+
+wasm_tools_log="$tmp_dir/wasm-tools-argv.log"
+WASM_TOOLS_BIN="$fake_tools_dir/wasm-tools" \
+    FAKE_TOOL_LOG="$wasm_tools_log" \
+    "$ROOT_DIR/bin/do-toolchain" parse-core input.wat -o output.wasm
+printf '%s\n' parse input.wat -o output.wasm >"$tmp_dir/wasm-tools-expected.log"
+cmp "$tmp_dir/wasm-tools-expected.log" "$wasm_tools_log"
+
+wasmtime_log="$tmp_dir/wasmtime-argv.log"
+WASMTIME_BIN="$fake_tools_dir/wasmtime" \
+    FAKE_TOOL_LOG="$wasmtime_log" \
+    "$ROOT_DIR/bin/do-toolchain" run-core-gc fixture.wat
+printf '%s\n' run -W gc=y fixture.wat >"$tmp_dir/wasmtime-expected.log"
+cmp "$tmp_dir/wasmtime-expected.log" "$wasmtime_log"
+
+preopened_dir="$tmp_dir/compiler workspace::/workspace"
+WASMTIME_BIN="$fake_tools_dir/wasmtime" \
+    FAKE_TOOL_LOG="$wasmtime_log" \
+    "$ROOT_DIR/bin/do-toolchain" run-core-gc compiler.cwasm \
+    --allow-precompiled --dir "$preopened_dir" -- source.do result.wat
+printf '%s\n' run -W gc=y --allow-precompiled --dir "$preopened_dir" compiler.cwasm source.do result.wat \
+    >"$tmp_dir/wasmtime-expected.log"
+cmp "$tmp_dir/wasmtime-expected.log" "$wasmtime_log"
+
+for invalid_run in repeated_preopen malformed_option_order; do
+    case "$invalid_run" in
+        repeated_preopen)
+            invalid_args=(run-core-gc fixture.wasm --dir /tmp/one::/one --dir /tmp/two::/two)
+            ;;
+        malformed_option_order)
+            invalid_args=(run-core-gc fixture.wasm source.do --dir /tmp/work::/workspace)
+            ;;
+    esac
+    if WASMTIME_BIN="$fake_tools_dir/wasmtime" \
+        FAKE_TOOL_LOG="$wasmtime_log" \
+        "$ROOT_DIR/bin/do-toolchain" "${invalid_args[@]}" \
+        >"$tmp_dir/$invalid_run.stdout" 2>"$tmp_dir/$invalid_run.stderr"; then
+        printf '[FAIL] accepted invalid run-core-gc arguments: %s\n' "$invalid_run" >&2
+        exit 1
+    fi
+done
+
 negative_fixture="$(mktemp "$ROOT_DIR/src/build/test/check_toolchain_adapter_negative_fixture.XXXXXX.sh")"
 negative_commands=(
     '"${WASM_TOOLS_BIN}" strip input.wasm -o output.wasm'

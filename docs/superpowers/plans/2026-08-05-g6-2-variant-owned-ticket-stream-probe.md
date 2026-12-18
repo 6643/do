@@ -39,26 +39,28 @@ Rust `1.97.1`, Wasmtime `47.0.2`, Bash, and the repository's Zig toolchain
 
 ## File Structure
 
-| File | Responsibility |
-| --- | --- |
-| `examples/p3-runtime/wit/variant-resource-stream-canonical.wit` | Private WIT package and world used only by the probe. |
-| `examples/p3-runtime/variant-resource-stream-canonical.wat` | Hand-written Core guest: async stream/future coordination, event decoding, and exact-once cleanup. |
-| `examples/p3-runtime/rust-host-runner/src/bin/variant_resource_stream_abi.rs` | Wasmtime source implementation, `ResourceTable` ownership counters, and mode assertions. |
-| `examples/p3-runtime/rust-host-runner/Cargo.toml` | Explicit binary target for the runner. |
-| `examples/p3-runtime/test_variant_resource_stream_abi.sh` | End-to-end parse/embed/new/validate/runtime gate and Core-only mutation builder. |
-| `docs/superpowers/specs/2026-08-05-g6-2-variant-owned-ticket-stream-design.md` | Records measured ABI facts and changes status only after the green gate. |
-| `docs/design/2026-08-03-g6-2-general-resource-ownership.md` | Updates the capability matrix without granting compiler support. |
-| `docs/pending_blocked.md` | Retains generic variant/resource lowering as blocked after the private probe passes. |
+| File                                                                           | Responsibility                                                                                     |
+| ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
+| `examples/p3-runtime/wit/variant-resource-stream-canonical.wit`                | Private WIT package and world used only by the probe.                                              |
+| `examples/p3-runtime/variant-resource-stream-canonical.wat`                    | Hand-written Core guest: async stream/future coordination, event decoding, and exact-once cleanup. |
+| `examples/p3-runtime/rust-host-runner/src/bin/variant_resource_stream_abi.rs`  | Wasmtime source implementation, `ResourceTable` ownership counters, and mode assertions.           |
+| `examples/p3-runtime/rust-host-runner/Cargo.toml`                              | Explicit binary target for the runner.                                                             |
+| `examples/p3-runtime/test_variant_resource_stream_abi.sh`                      | End-to-end parse/embed/new/validate/runtime gate and Core-only mutation builder.                   |
+| `docs/superpowers/specs/2026-08-05-g6-2-variant-owned-ticket-stream-design.md` | Records measured ABI facts and changes status only after the green gate.                           |
+| `docs/design/2026-08-03-g6-2-general-resource-ownership.md`                    | Updates the capability matrix without granting compiler support.                                   |
+| `docs/pending_blocked.md`                                                      | Retains generic variant/resource lowering as blocked after the private probe passes.               |
 
 ---
 
 ### Task 1: Establish The Private WIT Contract
 
 **Files:**
+
 - Create: `examples/p3-runtime/wit/variant-resource-stream-canonical.wit`
 - Test: `wasm-tools component wit` against that exact file
 
 **Interfaces:**
+
 - Produces world `variant-resource-stream-canonical`.
 - Imports `source.read-via-stream: func() -> tuple<stream<event>, future<result<_, error-code>>>`.
 - Exports `probe.run: async func() -> result<_, error-code>`.
@@ -134,11 +136,13 @@ Rust `1.97.1`, Wasmtime `47.0.2`, Bash, and the repository's Zig toolchain
 ### Task 2: Build The Core Candidate And Component Validation Gate
 
 **Files:**
+
 - Create: `examples/p3-runtime/variant-resource-stream-canonical.wat`
 - Create: `examples/p3-runtime/test_variant_resource_stream_abi.sh`
 - Uses: `examples/p3-runtime/wit/variant-resource-stream-canonical.wit`
 
 **Interfaces:**
+
 - Imports exactly these source-side Core symbols from
   `do:variant-resource-stream-canonical/source@0.1.0`:
   `read-via-stream`, `[async-lower][stream-read-0]read-via-stream`,
@@ -274,11 +278,13 @@ Rust `1.97.1`, Wasmtime `47.0.2`, Bash, and the repository's Zig toolchain
 ### Task 3: Add The Wasmtime Event Source And Positive Runtime Matrix
 
 **Files:**
+
 - Create: `examples/p3-runtime/rust-host-runner/src/bin/variant_resource_stream_abi.rs`
 - Modify: `examples/p3-runtime/rust-host-runner/Cargo.toml`
 - Modify: `examples/p3-runtime/test_variant_resource_stream_abi.sh`
 
 **Interfaces:**
+
 - Defines host `Ticket`, WIT `Event`, and `ErrorCode` Rust component types.
 - Defines `EventStream: StreamProducer<State, Item = Event, Buffer = VecBuffer<Event>>`.
 - Defines `Completion: Future<Output = wasmtime::Result<Result<(), ErrorCode>>>`.
@@ -423,6 +429,7 @@ Rust `1.97.1`, Wasmtime `47.0.2`, Bash, and the repository's Zig toolchain
 ### Task 4: Add Negative Core Mutations And Record The Measured Boundary
 
 **Files:**
+
 - Modify: `examples/p3-runtime/variant-resource-stream-canonical.wat`
 - Modify: `examples/p3-runtime/test_variant_resource_stream_abi.sh`
 - Modify: `examples/p3-runtime/rust-host-runner/src/bin/variant_resource_stream_abi.rs`
@@ -431,6 +438,7 @@ Rust `1.97.1`, Wasmtime `47.0.2`, Bash, and the repository's Zig toolchain
 - Modify: `docs/pending_blocked.md`
 
 **Interfaces:**
+
 - Core-only variants are never represented by Rust WIT values; they are
   produced by `sed` mutation of the otherwise-valid canonical WAT.
 - `MalformedTag` and `DuplicateRelease` must be reported as `trap=true` by the

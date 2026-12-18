@@ -5,7 +5,6 @@ set -euo pipefail
 repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 do_bin=${DO_BIN:-$repo_root/bin/do}
 toolchain_bin="$repo_root/bin/do-toolchain"
-export DO_TOOLCHAIN_LOCK="$repo_root/toolchain/toolchain.lock.json"
 fixture="$repo_root/examples/p3-runtime/async-resource-result-component.do"
 expected_wit="$repo_root/src/build/p3_async_resource_probe.wit"
 linear_oracle="$repo_root/examples/gc-p3-runtime/async-resource-result-linear-oracle.wat"

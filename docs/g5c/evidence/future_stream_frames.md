@@ -69,14 +69,14 @@ uses the same WIT contract and is used only for backend-neutral observations.
 
 The GC and linear backends produced identical records for every admitted case:
 
-| Case | Observation |
-| --- | --- |
-| `pending` | `pending-polls=4 external-wakes=4 completions=4` |
-| `error` | `host-errors=1 completions=0` |
-| `cancel` | `host-calls=1 cancelled=1` |
-| `early-drop` | `host-calls=0 cancelled=1` |
-| `repeat` | `runs=2 pending-polls=8 external-wakes=8 completions=8` |
-| `ready` | `status=unsupported-sync-completion` for both GC and linear backends |
+| Case         | Observation                                                          |
+| ------------ | -------------------------------------------------------------------- |
+| `pending`    | `pending-polls=4 external-wakes=4 completions=4`                     |
+| `error`      | `host-errors=1 completions=0`                                        |
+| `cancel`     | `host-calls=1 cancelled=1`                                           |
+| `early-drop` | `host-calls=0 cancelled=1`                                           |
+| `repeat`     | `runs=2 pending-polls=8 external-wakes=8 completions=8`              |
+| `ready`      | `status=unsupported-sync-completion` for both GC and linear backends |
 
 The equivalence gate ended with:
 
@@ -106,7 +106,7 @@ acac12d41ea369f92e2fa64d78c1a18f84cf78a73050d85860f15fa230d7e310  examples/gc-p3
 
 ## Toolchain
 
-The run used the pinned entries in `toolchain/toolchain.lock.json`:
+The run recorded these observed tool versions and executable hashes:
 
 - `wasm-tools 1.258.0`, SHA-256 `282e0014d38daf233cb10fb92815813b339e2b7f8b4734f6698f0176c7d99424`
 - `wasmtime 48.0.1`, SHA-256 `5a61e28214e31c2a52154103407bae5265a36732b3af502609e5ffe19f249463`
@@ -114,7 +114,7 @@ The run used the pinned entries in `toolchain/toolchain.lock.json`:
 - `rustc 1.97.1`, SHA-256 `d3a664c970a9fd8361b64194861bebc1ae37b9054e5ee3400dc1c9e691797eea`
 - `cargo 1.97.1`, SHA-256 `828980723df339d62434390e9fb8ef8831036583343ae2316b7ab5646b5c1953`
 
-The complete lock snapshot and probe output remain in `commands.log` and
+The probe output and run log remain in `commands.log` and
 `toolchain-probe.json`.
 
 ## Closure Decision

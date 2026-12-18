@@ -3,7 +3,6 @@ set -euo pipefail
 
 repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 toolchain_bin="$repo_root/bin/do-toolchain"
-export DO_TOOLCHAIN_LOCK="$repo_root/toolchain/toolchain.lock.json"
 wat=$(mktemp /tmp/do-cli-stream-stdout.XXXXXX.wat)
 wit=$(mktemp /tmp/do-cli-stream-stdout.XXXXXX.wit)
 core=$(mktemp /tmp/do-cli-stream-stdout.XXXXXX.wasm)

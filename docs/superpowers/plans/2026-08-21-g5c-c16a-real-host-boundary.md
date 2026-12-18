@@ -31,6 +31,7 @@ the user explicitly requests delivery.
 ### Task 1: Add the positive C16-A source fixture
 
 **Files:**
+
 - Create: `src/build/test/compile_ok/564_gc_wit_managed_record_host_boundary.do`
 
 **Produces:** A valid `.do` source containing `Writing`, the exact synchronous `@host_func`, and `start() {}` for compiler and shell gates.
@@ -55,10 +56,12 @@ start() {}
 ### Task 2: Lock the declaration validator with red tests
 
 **Files:**
+
 - Create: `src/build/codegen_gc_wit_host_boundary.zig`
 - Modify: `src/main.zig` to import the unit-test module
 
 **Interfaces:**
+
 - `pub const managed_record_lower_multi_descriptor: []const u8`
 - `pub fn validate(tokens: []const lexer.Token, descriptor_id: []const u8) !void`
 
@@ -70,10 +73,12 @@ start() {}
 ### Task 3: Connect validation to the explicit compiler adapter
 
 **Files:**
+
 - Modify: `src/build/codegen_gc_wit_marshal.zig`
 - Modify: `src/build/run.zig`
 
 **Interfaces:**
+
 - `emit_module(io, allocator, repository_root, descriptor_id, entry_tokens) ![]u8`
 - `run` passes `loaded.tokens` only in the `gc_wit_marshal_descriptor` branch.
 - The validator runs for the C15-D descriptor; C15-B keeps its existing private behavior.
@@ -87,11 +92,13 @@ start() {}
 ### Task 4: Add compiler-generated Component ABI and host gates
 
 **Files:**
+
 - Create: `examples/gc-p3-runtime/test_gc_marshal_record_managed_lower_multi_compiler_host.sh`
 - Create: `examples/gc-p3-runtime/test_gc_marshal_record_managed_lower_multi_compiler_equivalence.sh`
 - Modify: `src/build/test/check_gc_migration_inventory.sh` only if the inventory contract changes; current rows remain pending
 
 **Interfaces:**
+
 - Both scripts invoke `./bin/do build` with fixture `564_gc_wit_managed_record_host_boundary.do` and descriptor `demo:marshal-record-managed-lower-multi/api.write@1.0.0/lower`.
 - Host output contains `code=7 label=hello note=world write-calls=1 allocations=2 frees=2`.
 - Equivalence output contains `allocations=2/2 frees=2/2 write-calls=1/1`.
@@ -104,6 +111,7 @@ start() {}
 ### Task 5: Add fail-closed and default-route regression gates
 
 **Files:**
+
 - Create: `src/build/test/compile_err/575_gc_wit_managed_record_host_boundary_async.do`
 - Create: `src/build/test/compile_err/575_gc_wit_managed_record_host_boundary_async.expect`
 - Create: `src/build/test/compile_err/576_gc_wit_managed_record_host_boundary_mismatch.do`
@@ -118,6 +126,7 @@ start() {}
 ### Task 6: Synchronize documentation and run full verification
 
 **Files:**
+
 - Modify: `docs/start_here.md`, `docs/roadmap_status.md`, `docs/host_abi_blockers.md`, `docs/pending_blocked.md`, `examples/gc-p3-runtime/README.md`, `CHANGELOG.md`
 - Modify: this plan to mark completed steps
 

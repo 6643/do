@@ -23,6 +23,7 @@
 ### Task 1: Reserve And Validate The Source Surface
 
 **Files:**
+
 - Modify: `src/build/sema_tokens.zig`, `src/build/sema_type_checks.zig`, `src/build/sema_function_calls.zig`, `src/build/sema_error.zig`, `src/build/diag.zig`, `src/build/sema.zig`
 - Create: `src/build/sema_result.zig`
 - Create: `src/build/test/compile_ok/344_result_surface.do`
@@ -89,6 +90,7 @@ Re-run Step 2, then run `./src/build/test/run_tests.sh`; expect exit code 0.
 ### Task 2: Resolve Context And Normalize Result Layouts
 
 **Files:**
+
 - Modify: `src/build/sema_result.zig`, `src/build/sema_function_calls.zig`, `src/build/sema_shapes.zig`, `src/build/codegen_model.zig`, `src/build/codegen_collect_util.zig`
 - Create: `src/build/test/compile_ok/345_result_contexts.do`
 - Create: `src/build/test/err/347_result_invalid_case_selector.do`, `src/build/test/err/347_result_invalid_case_selector.expect`
@@ -148,6 +150,7 @@ Re-run Step 2, then run `./src/build/test/run_tests.sh`; expect exit code 0.
 ### Task 3: Emit Result Values And Ownership Correctly
 
 **Files:**
+
 - Modify: `src/build/codegen_collect_declarations.zig`, `src/build/codegen_union_layout.zig`, `src/build/codegen_emit_union.zig`, `src/build/codegen_emit_expression.zig`, `src/build/codegen_emit_control.zig`, `src/build/codegen_ownership.zig`
 - Create: `src/build/test/compile_ok/346_result_managed_payload.do`, `src/build/test/compile_ok/346_result_managed_payload.expect`
 - Create: `src/build/test/ok/344_result_runtime_narrowing.do`
@@ -209,6 +212,7 @@ Re-run Step 2, inspect `/tmp/result-managed.wat` for tag and ARC assertions, the
 ### Task 4: Map Pinned WIT Results To Result
 
 **Files:**
+
 - Modify: `src/build/sema_imports.zig`, `src/build/codegen_wasi_registry.zig`, `src/build/codegen_emit_wasi.zig`, `lib/file.do`, `lib/dir.do`
 - Create: `src/build/test/compile_ok/347_wasi_result_open_at.do`, `src/build/test/compile_ok/347_wasi_result_open_at.expect`
 - Create: `src/build/test/compile_err/347_wasi_result_mismatch.do`, `src/build/test/compile_err/347_wasi_result_mismatch.expect`
@@ -253,6 +257,7 @@ Re-run Step 2, then run `./src/build/test/run_tests.sh`; expect exit code 0.
 ### Task 5: Publish The Verified Contract
 
 **Files:**
+
 - Modify: `docs/grammar.peg`, `docs/spec_rules.md`, `docs/wit/wasi_p3_lowering.md`, `docs/host-binding-design.md`, `docs/async-design.md`, `lib/file.do`, `lib/dir.do`
 
 **Interfaces:** Produces a public language specification that distinguishes Result from ordinary unions and documents only implemented WIT behavior.

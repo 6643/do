@@ -27,9 +27,11 @@
 ### Task 1: Red Tests For Variable Backing Pools
 
 **Files:**
+
 - Modify: `src/build/async_byte_budget_test.zig`
 
 **Interfaces:**
+
 - Produce `TextBackingPool.init(budget, header_bytes)`, `acquire(utf8_bytes)`, `release(allocation)`.
 - Produce `ListBackingPool.init(budget, header_bytes, elem_bytes)`, `acquire(capacity)`, `release(allocation)`.
 
@@ -63,9 +65,11 @@ Expected: compile failure naming the missing `TextBackingPool` or `ListBackingPo
 ### Task 2: Implement The Shared Variable Allocation Model
 
 **Files:**
+
 - Modify: `src/build/async_byte_budget.zig`
 
 **Interfaces:**
+
 - `TextBackingPool` computes `bytes_for_text_backing(header_bytes, utf8_bytes)` before reservation.
 - `ListBackingPool` computes `bytes_for_list_backing(header_bytes, elem_bytes, capacity)` before reservation.
 - Both return the existing `Allocation` token and reject foreign or already released tokens through the existing invariant errors.
@@ -81,6 +85,7 @@ The wrappers must set the allocation owner to their own pool, so a release throu
 ### Task 3: Verify And Record The Boundary
 
 **Files:**
+
 - Modify: `docs/host_abi_blockers.md`
 - Modify: `docs/superpowers/plans/2026-08-02-variable-backing-admission.md`
 

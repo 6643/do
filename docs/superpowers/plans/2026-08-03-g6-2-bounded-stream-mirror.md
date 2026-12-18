@@ -39,11 +39,13 @@ Tech Stack: Zig 0.16 compiler/tests, Do source fixtures, WAT/WIT Component assem
 ### Task 1: Add Red Plan And Target Tests
 
 Files:
+
 - Modify: src/build/codegen_component_async_plan.zig
 - Modify: src/build/codegen_component_async.zig
 - Modify: src/build/codegen_component_stream_writer.zig
 
 Interfaces:
+
 - Planned StreamMirrorPlan.analyze(tokens, registry) !StreamMirrorPlan returns the exact source/sink names, one syntactic read/write pair, the literal runtime bound max_reads = 3, capacity, and source completion binding.
 - Planned Target.stream_mirror is selected only when the exact source and sink descriptor pair plus mirror body are present.
 - Planned emitter entrypoints are emit_stream_mirror_component_wat(allocator, program, tokens, module_graph) ![]u8 and emit_stream_mirror_component_wit(allocator, tokens) ![]u8.
@@ -78,9 +80,11 @@ Expected: compilation fails with missing StreamMirrorPlan/Target.stream_mirror o
 ### Task 2: Implement StreamMirrorPlan Source-Shape Analysis
 
 Files:
+
 - Modify: src/build/codegen_component_async_plan.zig
 
 Interfaces:
+
 - pub const max_stream_mirror_reads: usize = 3.
 - pub const StreamMirrorRead = struct { pending_name: []const u8, item_name: []const u8, value_name: []const u8, write_pending_name: []const u8, write_result_name: []const u8 }.
 - pub const StreamMirrorPlan = struct { export_name, source_descriptor, sink_descriptor, source_host_name, sink_host_name, source_handles_name, source_reader_name, source_completion_name, output_reader_name, writer_name, capacity: u32, max_reads: usize, read: StreamMirrorRead }.
@@ -115,11 +119,13 @@ Expected: the positive mirror plan passes and every malformed shape fails with e
 ### Task 3: Add Component Target Classification And WIT Shape
 
 Files:
+
 - Modify: src/build/codegen_component_async.zig
 - Test: src/build/codegen_component_async.zig
 - Create: examples/p3-runtime/wit/stream-probe-stream-mirror.wit
 
 Interfaces:
+
 - Target.stream_mirror is a distinct target, not an alias for stream_reader or stream_writer.
 - target_for_tokens calls StreamMirrorPlan.analyze before generic stream classification and maps only the exact pair to .stream_mirror.
 - emit_component_wat dispatches .stream_mirror to codegen_component_stream_writer.emit_stream_mirror_component_wat.
@@ -172,10 +178,12 @@ Expected: mirror classification and WIT tests pass while all existing target cla
 ### Task 4: Implement Mirror Frame And Callback Lowering
 
 Files:
+
 - Modify: src/build/codegen_component_stream_writer.zig
 - Test: src/build/codegen_component_stream_writer.zig
 
 Interfaces:
+
 - pub const StreamMirrorFrameLayout = struct { source_reader: u32 = 64, source_completion: u32 = 68, source_pending: u32 = 72, source_result_tag: u32 = 76, source_result_payload: u32 = 80, remaining: u32 = 88, size: u32 = 96 }; the existing writer fields remain at offsets 0 through 63.
 - pub fn emit_stream_mirror_component_wat(allocator, program, tokens, module_graph) ![]u8 consumes StreamMirrorPlan and returns Core WAT.
 - pub fn emit_stream_mirror_component_wit(allocator, tokens) ![]u8 returns the combined package/world sidecar.
@@ -216,10 +224,12 @@ Expected: all mirror WAT markers and frame assertions pass; existing writer queu
 ### Task 5: Add Do Fixture And Component Lowering Gate
 
 Files:
+
 - Create: examples/p3-runtime/stream-probe-stream-mirror.do
 - Create: examples/p3-runtime/test_do_stream_mirror_lowering.sh
 
 Interfaces:
+
 - The fixture is the exact source shape from the design document and exports produce() -> Result<nil, ProbeError> only through the Component WIT.
 - The script produces Core WAT, generated WIT, a parsed Core wasm, and a validated Component wasm under a temporary directory.
 
@@ -254,10 +264,12 @@ Expected: WIT comparison, Core parsing, Component assembly, and validation pass;
 ### Task 6: Add Rust/Wasmtime Source And Sink Runtime Matrix
 
 Files:
+
 - Create: examples/p3-runtime/rust-host-runner/src/bin/stream_probe_stream_mirror.rs
 - Create: examples/p3-runtime/test_rust_stream_mirror.sh
 
 Interfaces:
+
 - The runner installs do:stream-probe/source@0.1.0 and do:stream-probe/sink@0.1.0 instances.
 - The source returns [65, 66, 67] through a StreamProducer<u8> and a never-ready completion future; the sink consumes exactly the configured number of values through StreamConsumer<()>; the future drop is the observable @cancel finalization for this descriptor.
 - Runner modes are pending, ready, source-eof, error, cancel, and early-drop; output reports items, source-stream-drops, source-future-drops, sink-callbacks, and sink-stream-drops. The lowering gate, rather than the host, observes the guest writer-close marker.
@@ -290,6 +302,7 @@ Run bash examples/p3-runtime/test_rust_stream_mirror.sh; expected result is six 
 ### Task 7: Documentation And Full Verification
 
 Files:
+
 - Modify: docs/async-design.md
 - Modify: docs/host_abi_blockers.md
 - Modify: docs/pending_blocked.md
@@ -299,6 +312,7 @@ Files:
 - Modify: CHANGELOG.md
 
 Interfaces:
+
 - Documentation names the admitted descriptor pair, the three-read mirror limit, frame size/cleanup contract, and every rejection boundary using the same terms as the compiler diagnostics and fixtures.
 - Documentation must not call this general producer runtime, full G6.2, or complete WASI.
 

@@ -31,16 +31,16 @@ Wasmtime P3 legacy async runtime.
 - [x] Add positive third-hop plan and emitter tests.
 - [x] Add a fourth-hop plan rejection test.
 - [x] Run focused tests and observe the expected failure before changing
-  production code.
+      production code.
 
 ### Task 2: Bounded parser extension
 
 **File:** `src/build/codegen_component_async_plan.zig`
 
 - [x] Replace the hard-coded two-hop loop bound with the named three-hop
-  admission constant.
+      admission constant.
 - [x] Run plan and emitter focused tests; verify both third-hop acceptance and
-  fourth-hop rejection.
+      fourth-hop rejection.
 
 ### Task 3: Component and runtime gates
 
@@ -53,7 +53,7 @@ Wasmtime P3 legacy async runtime.
 - [x] Add the exact three-hop source and WIT sidecar.
 - [x] Validate generated Core/Component shape and reject helper exports.
 - [x] Add an explicit runner shape and verify pending/ready/error behavior for
-  `count=0/1/3`.
+      `count=0/1/3`.
 
 ### Task 4: Documentation and full verification
 
@@ -62,6 +62,6 @@ Wasmtime P3 legacy async runtime.
 `docs/async-design.md`, this plan and its design spec.
 
 - [ ] Record the accepted three-hop boundary and retain fourth-hop/general
-  resource exclusions.
+      resource exclusions.
 - [ ] Run focused gates, full default/WASM regression, ReleaseSmall smoke,
-  formatting, shell syntax, and diff checks.
+      formatting, shell syntax, and diff checks.

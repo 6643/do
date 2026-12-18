@@ -120,17 +120,17 @@ constant is raised merely to make an existing generic path accept the shape.
 
 ## Acceptance Matrix
 
-| Case | Required evidence |
-| --- | --- |
-| WIT embed | passed for the private world |
-| list length `0` | ready completion; zero ticket drops; empty table |
-| list length `1` | one handle is consumed and dropped exactly once; empty table |
-| list length `3` | three handles are consumed and dropped exactly once; empty table |
-| pending completion | two polls, then stream/future and all three tickets release once |
-| completion `Err(io)` | one poll; stream/future and all three tickets release once; result is preserved |
-| early cleanup | completion unpolled; live stream, future, and all three tickets release once |
-| length `4` / malformed ABI | explicit trap before handle ownership; zero ticket drops; table remains nonempty |
-| duplicate release | second release traps after exactly three drops and an empty table |
+| Case                                     | Required evidence                                                                                               |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| WIT embed                                | passed for the private world                                                                                    |
+| list length `0`                          | ready completion; zero ticket drops; empty table                                                                |
+| list length `1`                          | one handle is consumed and dropped exactly once; empty table                                                    |
+| list length `3`                          | three handles are consumed and dropped exactly once; empty table                                                |
+| pending completion                       | two polls, then stream/future and all three tickets release once                                                |
+| completion `Err(io)`                     | one poll; stream/future and all three tickets release once; result is preserved                                 |
+| early cleanup                            | completion unpolled; live stream, future, and all three tickets release once                                    |
+| length `4` / malformed ABI               | explicit trap before handle ownership; zero ticket drops; table remains nonempty                                |
+| duplicate release                        | second release traps after exactly three drops and an empty table                                               |
 | borrowed/list/variant/unregistered shape | `borrow` remains tool-rejected; private Do descriptor is rejected; generic list/variant lowering remains absent |
 
 ## Alternatives and Decision

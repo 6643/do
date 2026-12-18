@@ -34,6 +34,7 @@
 ### Task 1: Register and admit the measured option text descriptor
 
 **Files:**
+
 - Create: `src/build/recursive_producer_option_text.wit`
 - Create: `examples/p3-runtime/wit/recursive-producer-option-text.wit`
 - Create: `src/build/test/check/802_recursive_producer_option_text.do`
@@ -42,6 +43,7 @@
 - Test: `src/build/codegen_component_recursive_producer.zig`
 
 **Interfaces:**
+
 - Consumes the existing recursive payload parser and text value-plan builder.
 - Produces admission for the exact descriptor, source shape, stream shape, measured variant/text tree, and zero resource actions.
 
@@ -56,11 +58,13 @@
 ### Task 2: Emit option tag dispatch into the active text visitor
 
 **Files:**
+
 - Modify: `src/build/codegen_component_producer_payload_wat.zig`
 - Modify: `src/build/codegen_component_recursive_producer.zig`
 - Test: `src/build/codegen_component_recursive_producer.zig`
 
 **Interfaces:**
+
 - Consumes the Task 1 value plan and measured tree.
 - Produces WAT that checks a byte tag, calls the text child for tag `1`, skips the child for tag `0`, and invokes the child cleanup path for transfer and drop.
 
@@ -74,10 +78,12 @@
 ### Task 3: Add the option-text Component runtime gate
 
 **Files:**
+
 - Modify: `examples/p3-runtime/test_rust_recursive_producer.sh`
 - Modify: `examples/p3-runtime/rust-host-runner/src/bin/recursive_producer_abi.rs`
 
 **Interfaces:**
+
 - Consumes generated option-text Core WAT and WIT.
 - Produces Wasmtime coverage for none, empty text, nonempty text, stale-slot reuse, ten lifecycle modes, invalid tag, and malformed span cleanup.
 
@@ -93,6 +99,7 @@
 ### Task 4: Record evidence and run repository verification
 
 **Files:**
+
 - Modify: `docs/roadmap_status.md`
 - Verify all files from Tasks 1-3.
 

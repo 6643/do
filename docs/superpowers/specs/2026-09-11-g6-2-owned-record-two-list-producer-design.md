@@ -24,11 +24,11 @@ not generalize list lowering, ownership syntax, or producer expressions.
 
 ## Alternatives
 
-| Option | Decision | Reason |
-| --- | --- | --- |
+| Option                                           | Decision     | Reason                                                                                                                                       |
+| ------------------------------------------------ | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | A. Two `list<u32>` fields plus one `own<ticket>` | **Selected** | Exercises independent list backing allocations and their cleanup while reusing the measured scalar-list and single-owned-resource contracts. |
-| B. One list plus two owned tickets | Deferred | Multiple owned leaves are already covered by pair/triple routes; it adds less new evidence than a second list allocation. |
-| C. Nested record containing two lists | Deferred | Combines nested paths with multiple allocations and would expand two separate boundaries in one route. |
+| B. One list plus two owned tickets               | Deferred     | Multiple owned leaves are already covered by pair/triple routes; it adds less new evidence than a second list allocation.                    |
+| C. Nested record containing two lists            | Deferred     | Combines nested paths with multiple allocations and would expand two separate boundaries in one route.                                       |
 
 ## Goals
 
@@ -113,15 +113,15 @@ in the new registry row. A changed text or hash must reject admission.
 
 The proposed descriptor identifiers are:
 
-| Item | Exact value |
-| --- | --- |
-| package | `do:g6-2-owned-record-two-list-producer@0.1.0` |
-| source instance | `do:g6-2-owned-record-two-list-producer/source@0.1.0` |
-| sink instance | `do:g6-2-owned-record-two-list-producer/sink@0.1.0` |
-| world | `owned-record-two-list-producer` |
-| source member | `make-ticket` |
-| sink member | `consume-via-stream` |
-| export member | `produce` |
+| Item              | Exact value                                             |
+| ----------------- | ------------------------------------------------------- |
+| package           | `do:g6-2-owned-record-two-list-producer@0.1.0`          |
+| source instance   | `do:g6-2-owned-record-two-list-producer/source@0.1.0`   |
+| sink instance     | `do:g6-2-owned-record-two-list-producer/sink@0.1.0`     |
+| world             | `owned-record-two-list-producer`                        |
+| source member     | `make-ticket`                                           |
+| sink member       | `consume-via-stream`                                    |
+| export member     | `produce`                                               |
 | descriptor effect | `record-resource-two-list-owned-record-stream-producer` |
 
 ## Exact Do adapter shape
@@ -155,21 +155,21 @@ canonical probe with the current pinned toolchain. If any value differs, the
 promotion stops and this design is revised; the emitter must not silently
 adapt to the drift.
 
-| Property | Required measured value |
-| --- | --- |
-| stream element | `two-list-entry` |
-| record alignment | 4 bytes |
-| record byte size | 20 bytes |
-| `first.ptr` / `first.len` | `i32` at offsets 0 / 4 |
-| `second.ptr` / `second.len` | `i32` at offsets 8 / 12 |
-| `ticket` | `i32` at offset 16 |
-| list element type | `u32` for both lists |
-| list element stride | 4 bytes for both lists |
-| list capacity | 3 items for each list |
-| stream capacity | 1 |
-| source core signature | `(i32) -> (i32)` |
-| producer input words | `(i32 mode)` |
-| canonical boundary | no Wasm GC reference type |
+| Property                    | Required measured value   |
+| --------------------------- | ------------------------- |
+| stream element              | `two-list-entry`          |
+| record alignment            | 4 bytes                   |
+| record byte size            | 20 bytes                  |
+| `first.ptr` / `first.len`   | `i32` at offsets 0 / 4    |
+| `second.ptr` / `second.len` | `i32` at offsets 8 / 12   |
+| `ticket`                    | `i32` at offset 16        |
+| list element type           | `u32` for both lists      |
+| list element stride         | 4 bytes for both lists    |
+| list capacity               | 3 items for each list     |
+| stream capacity             | 1                         |
+| source core signature       | `(i32) -> (i32)`          |
+| producer input words        | `(i32 mode)`              |
+| canonical boundary          | no Wasm GC reference type |
 
 The record slot and both list backing spans are in linear memory. The two list
 allocations are distinct cleanup facts, not one combined allocation and not

@@ -5,7 +5,6 @@ repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 toolchain_bin="$repo_root/bin/do-toolchain"
 do_bin="$repo_root/bin/do"
 runner_dir="$repo_root/examples/p3-runtime/rust-host-runner"
-export DO_TOOLCHAIN_LOCK="$repo_root/toolchain/toolchain.lock.json"
 
 tmp_root="${TMPDIR:-$repo_root/.tmp/do-tmp}"
 mkdir -p "$tmp_root"
@@ -20,7 +19,6 @@ trap cleanup EXIT
 
 test -x "$do_bin"
 test -x "$toolchain_bin"
-test -f "$DO_TOOLCHAIN_LOCK"
 test -f "$runner_dir/Cargo.toml"
 
 # Each delegated gate uses typed parse-core/embed-component/new-component/

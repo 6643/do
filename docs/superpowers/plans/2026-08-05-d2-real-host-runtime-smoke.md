@@ -20,11 +20,13 @@
 ### Task 1: Build the Admitted-Shape Matrix
 
 **Files:**
+
 - Create: `examples/p3-runtime/d2-real-host-matrix.md`
 - Inspect: `examples/p3-runtime/test_rust_wasi_filesystem_preopen.sh`, `examples/p3-runtime/test_rust_wasi_filesystem_read_directory.sh`, `examples/p3-runtime/test_rust_cli_stream_stdin.sh`, `examples/p3-runtime/test_rust_http_payload_cancellation.sh`
 - Inspect: `src/build/codegen_component_async.zig`, `src/build/codegen_component_wasi_filesystem_preopen.zig`, `src/build/codegen_component_wasi_filesystem_read_directory.zig`, `src/build/codegen_component_wasi_http.zig`
 
 **Interfaces:**
+
 - Consumes: current generated-target dispatch and existing controlled adapters.
 - Produces: an explicit matrix of shapes that can be generated today and shapes that remain blocked.
 
@@ -49,12 +51,14 @@ The document must distinguish controlled adapter evidence from real OS resource 
 ### Task 2: Real Filesystem Preopen/Open/Sync Runner
 
 **Files:**
+
 - Create: `examples/p3-runtime/rust-host-runner/src/bin/wasi_filesystem_real.rs`
 - Modify: `examples/p3-runtime/rust-host-runner/Cargo.toml`
 - Create: `examples/p3-runtime/test_rust_wasi_filesystem_real.sh`
 - Reuse: `examples/p3-runtime/wasi-filesystem-preopen.do`, `examples/p3-runtime/wit/wasi-filesystem-preopen.wit`
 
 **Interfaces:**
+
 - Consumes: existing `--p3-wasi-filesystem-preopen-component` output.
 - Produces: a runner whose preopen and `open-at` use a temporary directory and whose `sync` validates a real file descriptor/path.
 
@@ -86,11 +90,13 @@ bash examples/p3-runtime/test_rust_wasi_filesystem_real.sh
 ### Task 3: Real Directory Stream Provider
 
 **Files:**
+
 - Modify: `examples/p3-runtime/rust-host-runner/src/bin/wasi_filesystem_read_directory.rs`
 - Create: `examples/p3-runtime/test_rust_wasi_filesystem_read_directory_real.sh`
 - Reuse: `examples/p3-runtime/wasi-filesystem-read-directory.do`, `examples/p3-runtime/wit/wasi-filesystem-read-directory.wit`
 
 **Interfaces:**
+
 - Consumes: existing generated `read-directory` Component.
 - Produces: a `StreamProducer<DirectoryEntry>` backed by `std::fs::read_dir` and a completion future that supports pending-once and ready modes.
 
@@ -115,11 +121,13 @@ existing controlled adapter gate as a separate test.
 ### Task 4: Real OS Pipe Stream Gate
 
 **Files:**
+
 - Modify: `examples/p3-runtime/rust-host-runner/src/bin/cli_stream_stdin.rs`
 - Create: `examples/p3-runtime/test_rust_cli_stream_stdin_real.sh`
 - Reuse: `examples/p3-runtime/cli-stream-stdin-component.do`, `examples/p3-runtime/wit/cli-stream-stdin.wit`
 
 **Interfaces:**
+
 - Consumes: current CLI stdin stream Component.
 - Produces: a stream provider backed by a local pipe or socket pair, with explicit EOF and early-drop accounting.
 
@@ -143,11 +151,13 @@ the platform requirement in the runner.
 ### Task 5: Host Matrix Closeout and Explicit Blockers
 
 **Files:**
+
 - Modify: `examples/p3-runtime/d2-real-host-matrix.md`
 - Modify: `docs/pending_blocked.md`, `docs/start_here.md`, `docs/roadmap_status.md`, `docs/master_plan.md`
 - Test: all D2 scripts from Tasks 2-4 and existing HTTP cancellation gate
 
 **Interfaces:**
+
 - Consumes: real filesystem/stream evidence and current HTTP controlled evidence.
 - Produces: a truthful D2 status without overclaiming sockets or full WASI.
 

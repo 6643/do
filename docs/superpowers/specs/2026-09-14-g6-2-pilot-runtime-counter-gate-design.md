@@ -110,18 +110,18 @@ callback 值，避免把静态期望误读为运行时观察。
 
 至少覆盖现有 direct route 的十个 mode:
 
-| mode | invocation | frame alloc/free | list alloc/free | 终态要求 |
-| --- | ---: | ---: | ---: | --- |
-| ready | 1 | 1/1 | 0/0 | result + table empty |
-| pending | 1 | 1/1 | 0/0 | result + table empty |
-| sink-error-before | 1 | 1/1 | 0/0 | error + table empty |
-| sink-error-after | 1 | 1/1 | 0/0 | error + table empty |
-| cancel-before-transfer | 1 | 1/1 | 0/0 | cancel + table empty |
-| cancel-after-transfer | 1 | 1/1 | 0/0 | cancel + table empty |
-| early-drop-before-transfer | 1 | 1/1 | 0/0 | drop + table empty |
-| early-drop-after-transfer | 1 | 1/1 | 0/0 | drop + table empty |
-| repeat | 2 | 2/2 | 0/0 | two terminal paths + table empty |
-| invalid | 0 | 0/0 | 0/0 | rejected before resource/frame creation |
+| mode                       | invocation | frame alloc/free | list alloc/free | 终态要求                                |
+| -------------------------- | ---------: | ---------------: | --------------: | --------------------------------------- |
+| ready                      |          1 |              1/1 |             0/0 | result + table empty                    |
+| pending                    |          1 |              1/1 |             0/0 | result + table empty                    |
+| sink-error-before          |          1 |              1/1 |             0/0 | error + table empty                     |
+| sink-error-after           |          1 |              1/1 |             0/0 | error + table empty                     |
+| cancel-before-transfer     |          1 |              1/1 |             0/0 | cancel + table empty                    |
+| cancel-after-transfer      |          1 |              1/1 |             0/0 | cancel + table empty                    |
+| early-drop-before-transfer |          1 |              1/1 |             0/0 | drop + table empty                      |
+| early-drop-after-transfer  |          1 |              1/1 |             0/0 | drop + table empty                      |
+| repeat                     |          2 |              2/2 |             0/0 | two terminal paths + table empty        |
+| invalid                    |          0 |              0/0 |             0/0 | rejected before resource/frame creation |
 
 ## 5. 失败与回滚
 

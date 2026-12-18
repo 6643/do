@@ -21,11 +21,13 @@
 ### Task 1: Add exact regular and cancellation WIT mirrors
 
 **Files:**
+
 - Create: `examples/p3-runtime/wit/wasi-filesystem-metadata-hash-at.wit`
 - Create: `examples/p3-runtime/wit/wasi-filesystem-metadata-hash-at-cancel.wit`
 - Read-only source: `src/build/p3_wit/wasi-http-0.3.0-rc-2025-09-16/deps/filesystem/types.wit:132-138,602-634`
 
 **Interfaces:**
+
 - Consumes: pinned `path-flags`, `metadata-hash-value`, `error-code`, and `descriptor.metadata-hash-at` definitions.
 - Produces: worlds `metadata-hash-at-probe` and `metadata-hash-at-cancel-probe`, each exporting `probe`; the cancel world additionally exports `cancel`.
 
@@ -64,10 +66,12 @@
 ### Task 2: Measure the current dummy Core ABI
 
 **Files:**
+
 - Create: `examples/p3-runtime/test_d2_wasi_filesystem_metadata_hash_at_abi.sh`
 - Inputs: the two WIT mirrors from Task 1
 
 **Interfaces:**
+
 - Consumes: WIT worlds and pinned tool/source hashes.
 - Produces: measured method import, resource drop, task-return, and string
   lowering evidence in the probe output.
@@ -92,10 +96,12 @@
 ### Task 3: Add hand-authored Core ABI templates
 
 **Files:**
+
 - Create: `examples/p3-runtime/wasi-filesystem-metadata-hash-at.core.wat`
 - Create: `examples/p3-runtime/wasi-filesystem-metadata-hash-at-cancel.core.wat`
 
 **Interfaces:**
+
 - Consumes: Task 2's five-`i32` import and three-word task-return shape.
 - Produces: valid Core modules with explicit frame offsets, result area,
   descriptor drop, pending/ready/error markers, and test-only cancellation.
@@ -132,9 +138,11 @@
 ### Task 4: Assemble and validate regular/cancel Components
 
 **Files:**
+
 - Modify: `examples/p3-runtime/test_d2_wasi_filesystem_metadata_hash_at_abi.sh`
 
 **Interfaces:**
+
 - Consumes: Task 1 WIT mirrors and Task 3 Core templates.
 - Produces: validated Component artifacts and generated Component WIT/WAT
   matching the measured method and input/result shape.
@@ -158,12 +166,14 @@
 ### Task 5: Document the boundary and delivery evidence
 
 **Files:**
+
 - Create: `docs/superpowers/specs/2026-08-10-d2-filesystem-async-metadata-hash-at-design.md`
 - Create: `docs/superpowers/plans/2026-08-10-d2-filesystem-async-metadata-hash-at.md`
 - Modify: `docs/host_abi_blockers.md`
 - Modify: `docs/pending_blocked.md`
 
 **Interfaces:**
+
 - Consumes: successful output from Tasks 1-4.
 - Produces: an auditable record that ABI capability is measured while compiler
   admission remains blocked.

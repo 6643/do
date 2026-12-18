@@ -112,14 +112,14 @@ The Rust/Wasmtime runner uses one temporary file descriptor per mode and
 counts host calls, size values, polls, wakes, completions, future drops,
 pending future drops, and descriptor drops:
 
-| Row | Required observation |
-| --- | --- |
-| `ready` | one set-size call reaches the expected size and returns unit success |
-| `pending` | the `u64` size survives one delayed wake and the host observes it unchanged |
-| `error` | an invalid descriptor/path state returns an explicit `error-code` without fabricated success |
-| `cancel` | test-only subtask cancellation drops the pending future once; no rollback is claimed |
-| `early-drop` | Store disposal drops the pending host future once and leaves no live table entry |
-| `repeat` | two independent size mutations complete with exactly-once cleanup |
+| Row          | Required observation                                                                         |
+| ------------ | -------------------------------------------------------------------------------------------- |
+| `ready`      | one set-size call reaches the expected size and returns unit success                         |
+| `pending`    | the `u64` size survives one delayed wake and the host observes it unchanged                  |
+| `error`      | an invalid descriptor/path state returns an explicit `error-code` without fabricated success |
+| `cancel`     | test-only subtask cancellation drops the pending future once; no rollback is claimed         |
+| `early-drop` | Store disposal drops the pending host future once and leaves no live table entry             |
+| `repeat`     | two independent size mutations complete with exactly-once cleanup                            |
 
 The generated regular Component covers `ready`, `pending`, `error`, and
 `repeat`; the hand-authored cancel Component covers explicit cancellation and

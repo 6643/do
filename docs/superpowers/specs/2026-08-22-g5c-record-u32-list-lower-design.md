@@ -53,12 +53,12 @@ sha256:30a6d8c42680333d2c0b359888f589d41d30a82fc105e94ef1a43e0920fc519b
 
 The measured root record layout is fixed:
 
-| Field | Offset | Size | Alignment |
-| --- | ---: | ---: | ---: |
-| `code` | 0 | 4 | 4 |
-| `payload.ptr` | 4 | 4 | 4 |
-| `payload.len` | 8 | 4 | 4 |
-| record total | 0 | 12 | 4 |
+| Field         | Offset | Size | Alignment |
+| ------------- | -----: | ---: | --------: |
+| `code`        |      0 |    4 |         4 |
+| `payload.ptr` |      4 |    4 |         4 |
+| `payload.len` |      8 |    4 |         4 |
+| record total  |      0 |   12 |         4 |
 
 The `list<u32>` child has pointer offset `0`, length offset `4`, element size
 `4`, stride `4`, element alignment `4`, `cabi_realloc` allocation/free,

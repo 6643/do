@@ -29,13 +29,13 @@ future/resource cleanup.
 **Files:** existing WIT/WAT/Rust gate.
 
 - [x] Run the gate with `wasm-tools 1.255.0` and record the trap at
-  `accept-read`.
+      `accept-read`.
 - [x] Trace the first resource representation to Wasmtime's
-  `ResourceTable::push`, which returns `entries.len()` and therefore `0` for an
-  empty table.
+      `ResourceTable::push`, which returns `entries.len()` and therefore `0` for an
+      empty table.
 - [x] Trace the callback contract: callback parameter three is encoded
-  `ReturnCode`, while the result payload is written to the destination passed
-  to `future.read`.
+      `ReturnCode`, while the result payload is written to the destination passed
+      to `future.read`.
 
 ## Task 2: Add the ownership-presence fix
 
@@ -47,9 +47,9 @@ future/resource cleanup.
 
 - [x] Add the `+20` `ticket-present` marker and require it in the shell gate.
 - [x] Make release logic test the presence bit, clear it before drop, and allow
-  ticket representation `0`.
+      ticket representation `0`.
 - [x] Add a callback-specific completion/cancellation path. Completion decodes
-  frame `+12`; cancellation code `2` cleans up without claiming a ticket.
+      frame `+12`; cancellation code `2` cleans up without claiming a ticket.
 - [x] Report both payload and presence offsets from the Rust runner.
 
 ## Task 3: Verify the runtime matrix
@@ -62,9 +62,9 @@ future/resource cleanup.
   ```
 
 - [x] Require ready, pending, and cancel output markers with an empty
-  `ResourceTable` and exactly-once drops.
+      `ResourceTable` and exactly-once drops.
 - [x] Run `rustfmt --edition 2024` on the new runner and check the focused gate
-  again.
+      again.
 
 ## Task 4: Record the boundary and repository checks
 
@@ -76,10 +76,10 @@ future/resource cleanup.
 
 - [x] Record the private runtime checkpoint after the focused gate is green.
 - [x] Run the focused owned/capability/list/v2 gates, Zig tests, full regression,
-  and `git diff --check`. The focused gates and Zig tests pass; the full
-  regression passes with `NODE_BIN=$(command -v bun)` as `pass=1109 fail=0
+      and `git diff --check`. The focused gates and Zig tests pass; the full
+      regression passes with `NODE_BIN=$(command -v bun)` as `pass=1109 fail=0
   skip=3`.
 - [x] Report the existing full-manifest Cargo fmt drift separately: `cargo fmt
   --all -- --check` still reports only the pre-existing formatting drift in
-  `src/bin/generated_async_scalar_i64.rs`; the new runner passes its focused
-  `rustfmt --edition 2024 --check`.
+      `src/bin/generated_async_scalar_i64.rs`; the new runner passes its focused
+      `rustfmt --edition 2024 --check`.

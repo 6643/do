@@ -4,7 +4,6 @@ set -euo pipefail
 repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 cd "$repo_root"
 toolchain_bin="$repo_root/bin/do-toolchain"
-export DO_TOOLCHAIN_LOCK="$repo_root/toolchain/toolchain.lock.json"
 fixture="$repo_root/examples/gc-p3-runtime/cabi-realloc-budget.wat"
 compiled=$(mktemp "${TMPDIR:-/tmp}/do-cabi-realloc-budget.XXXXXX")
 trap 'rm -f "$compiled" "$compiled.wasm"' EXIT

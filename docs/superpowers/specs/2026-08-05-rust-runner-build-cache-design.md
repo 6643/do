@@ -77,11 +77,11 @@ metadata only). No file outside the runner-local target directory was deleted.
 
 ## Rejected Alternatives
 
-| Alternative | Decision | Reason |
-| --- | --- | --- |
-| Run `cargo clean` only | rejected | Frees space once, but leaves debug information and incremental caches enabled so the same target regrows. |
-| Set a shared `CARGO_TARGET_DIR` | rejected | Moves rather than reduces usage, and existing scripts invoke runner binaries from the current `target/debug` location. |
-| Convert all runner scripts to `--release` | rejected | Requires broad script/path migration and changes test iteration behavior without evidence that it is needed. |
+| Alternative                               | Decision | Reason                                                                                                                 |
+| ----------------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Run `cargo clean` only                    | rejected | Frees space once, but leaves debug information and incremental caches enabled so the same target regrows.              |
+| Set a shared `CARGO_TARGET_DIR`           | rejected | Moves rather than reduces usage, and existing scripts invoke runner binaries from the current `target/debug` location. |
+| Convert all runner scripts to `--release` | rejected | Requires broad script/path migration and changes test iteration behavior without evidence that it is needed.           |
 
 ## Verification And Stop Conditions
 

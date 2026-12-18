@@ -22,6 +22,7 @@
 ### Task 1: Record the GC-First Decision
 
 **Files:**
+
 - Create: `docs/design/2026-08-11-gc-first-memory-decision.md`
 - Test: `rg -n "GC-first|ARC" docs/design/2026-08-11-gc-first-memory-decision.md`
 
@@ -42,6 +43,7 @@ Expected: Every listed contract term appears in the decision record.
 ### Task 2: Promote the GC Memory Model
 
 **Files:**
+
 - Modify: `docs/memory.md:1-42`
 - Modify: `docs/memory.md` ARC-specific implementation sections and status text
 - Test: `rg -n "active ARC|planned replacement backend|Runtime/ARC switch" docs/memory.md`
@@ -67,6 +69,7 @@ Expected: Exit status 0 with no output.
 ### Task 3: Synchronize Active Entry and Architecture Documents
 
 **Files:**
+
 - Modify: `AGENTS.md`
 - Modify: `docs/spec.md`
 - Modify: `docs/spec_rules.md`
@@ -95,6 +98,7 @@ Expected: Exit status 0 with no output.
 ### Task 4: Mark Active Blockers and Dated Plans Correctly
 
 **Files:**
+
 - Modify: `docs/host_abi_blockers.md`
 - Modify: `docs/pending_blocked.md`
 - Modify: relevant `docs/superpowers/specs/*.md` that describe ARC migration as a future active gate
@@ -122,6 +126,7 @@ Expected: Every modified historical record has an explicit status marker.
 ### Task 5: Validate the Documentation Migration
 
 **Files:**
+
 - Test: all modified Markdown files
 
 **Consumes:** Tasks 1-4.

@@ -27,6 +27,7 @@
 ### Task 1: Add the inline-scalar contract and red tests
 
 **Files:**
+
 - Create: `examples/p3-runtime/async-call-inline-scalar-argument.do`
 - Create: `src/build/test/check/477_async_call_inline_scalar_argument.do`
 - Create: `src/build/test/compile_ok/477_async_call_inline_scalar_argument_component.do`
@@ -43,6 +44,7 @@
 - Modify: `src/build/codegen_component_async_call_test.zig`
 
 **Interfaces:**
+
 - Consumes: the existing `466_async_call_scalar_argument_component.do` child-only fixture and the accepted unit inline fixture.
 - Produces: a positive inline-scalar source contract and compile/check fixtures that fail closed for dynamic arguments, multiple parameters, duplicate inline calls, and payload returns.
 
@@ -150,10 +152,12 @@ git commit -m "test: define inline scalar async-call shape"
 ### Task 2: Extend the exact async-call plan
 
 **Files:**
+
 - Modify: `src/build/codegen_component_async_call_plan.zig`
 - Modify: `src/build/codegen_component_async_call_plan_test.zig`
 
 **Interfaces:**
+
 - Consumes: lexer tokens and the registered `do:generic-async-call-probe/host@0.1.0` descriptor.
 - Produces: `GuestAsyncCallPlan.inline_argument_value: ?u32`, with `null` for existing unit and child-only scalar shapes and `7` for the new inline-scalar fixture.
 
@@ -200,10 +204,12 @@ git commit -m "feat: admit bounded inline scalar async calls"
 ### Task 3: Lower both scalar phases through one root frame
 
 **Files:**
+
 - Modify: `src/build/codegen_component_async_call.zig`
 - Modify: `src/build/codegen_component_async_call_test.zig`
 
 **Interfaces:**
+
 - Consumes: `GuestAsyncCallPlan.argument_value`, `inline_argument_value`, and `inline_helper_call`.
 - Produces: 20-byte root-owned WAT with inline argument store/load, child argument store/load, two host call sites, and exactly-once cleanup.
 
@@ -278,12 +284,14 @@ git commit -m "feat: lower inline scalar async-call phases"
 ### Task 4: Add the pinned Component and Rust/Wasmtime gate
 
 **Files:**
+
 - Create: `examples/p3-runtime/test_do_async_call_inline_scalar_argument.sh`
 - Keep unchanged: `examples/p3-runtime/async-call-component.wit`
 - Reuse: `examples/p3-runtime/test_rust_async_call_component.sh`
 - Modify: `examples/p3-runtime/rust-host-runner/src/bin/async_call_component.rs` (inline and legacy scalar profiles)
 
 **Interfaces:**
+
 - Consumes: `examples/p3-runtime/async-call-inline-scalar-argument.do` and the existing host runner.
 - Produces: pinned Component assembly plus ready/pending/cancel-inline/cancel-child evidence for the scalar-inline shape.
 
@@ -330,6 +338,7 @@ git commit -m "test: gate inline scalar async-call component"
 ### Task 5: Synchronize status and close the full regression gate
 
 **Files:**
+
 - Modify: `docs/master_plan.md`
 - Modify: `docs/pending_blocked.md`
 - Modify: `docs/start_here.md`
@@ -338,6 +347,7 @@ git commit -m "test: gate inline scalar async-call component"
 - Modify: `docs/roadmap_status.md`
 
 **Interfaces:**
+
 - Consumes: the analyzer, WAT, Component, and Rust/Wasmtime evidence from Tasks 2-4.
 - Produces: truthful project status that records only the bounded inline scalar checkpoint as complete and leaves broader async/resource work pending.
 

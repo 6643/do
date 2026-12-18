@@ -24,56 +24,58 @@ Status: completed in `a78fa4c` on 2026-07-15. The historical task breakdown belo
 
 ## Planned File Structure
 
-| Current file | Planned file/role |
-| --- | --- |
-| `src/build/codegen_api.zig` | `src/build/codegen_api.zig`; public entry points only |
-| `src/build/codegen_pipeline.zig` | `src/build/codegen_pipeline.zig`; orchestration only |
-| `src/build/gen_types.zig` | `src/build/codegen_model.zig`, `src/build/codegen_context.zig`, `src/build/codegen_constants.zig` |
-| `src/build/gen_util.zig` | `src/build/codegen_tokens.zig`, `src/build/codegen_names.zig` |
-| `src/build/gen_collect.zig` | deleted facade; direct imports from owning collect modules |
-| `src/build/gen_collect_func.zig` | `src/build/codegen_collect_functions.zig` |
-| `src/build/gen_collect_struct.zig` | `src/build/codegen_collect_structs.zig` |
-| `src/build/gen_collect_type.zig` | `src/build/codegen_collect_declarations.zig` |
-| `src/build/gen_expr_collect.zig` | `src/build/codegen_body.zig` plus `src/build/codegen_collect_reflection.zig` |
-| `src/build/gen_expr.zig` | `src/build/codegen_emit_expression.zig` and `src/build/codegen_emit_call.zig` |
-| `src/build/gen_ctrl.zig` | `src/build/codegen_emit_control.zig` |
-| `src/build/gen_storage.zig` | `src/build/codegen_emit_storage_values.zig`, `src/build/codegen_emit_storage_operations.zig`, and `src/build/codegen_storage_layout.zig` |
-| `src/build/gen_struct.zig` | `src/build/codegen_emit_struct.zig` and `src/build/codegen_emit_struct_fields.zig` |
-| `src/build/gen_union.zig` | `src/build/codegen_union_layout.zig` |
-| `src/build/gen_union_emit.zig` | `src/build/codegen_emit_union.zig` |
-| `src/build/gen_wasi.zig` | `src/build/codegen_wasi_registry.zig` |
-| `src/build/gen_wasi_emit.zig` | `src/build/codegen_emit_wasi.zig` |
-| `src/build/codegen_imports.zig` | `src/build/codegen_imports.zig` |
-| `src/build/codegen_host_imports.zig` | `src/build/codegen_host_imports.zig` |
-| `src/build/gen_hooks.zig` | `src/build/codegen_callbacks.zig` |
-| `src/build/wat_payload.zig` | `src/build/wat_payload.zig` |
-| `src/build/wat_storage.zig` | `src/build/wat_storage.zig` |
-| `src/build/gen_tuple.zig` | `src/build/codegen_emit_tuple.zig` |
-| `src/build/codegen_generics.zig` | `src/build/codegen_generics.zig` |
-| `src/build/codegen_ownership.zig` | `src/build/codegen_ownership.zig` |
-| `src/build/codegen_ir.zig` | `src/build/codegen_ir.zig` |
-| `src/build/wat_component_metadata.zig` | `src/build/wat_component_metadata.zig` |
-| `src/build/wat_function_body.zig` | `src/build/wat_function_body.zig` |
-| `src/build/sema_scan.zig` | `src/build/sema_tokens.zig` |
-| `src/build/sema_types.zig` | `src/build/sema_shapes.zig` |
-| `src/build/sema_func_sig.zig` | `src/build/sema_function_signatures.zig` |
-| `src/build/sema_func_call.zig` | `src/build/sema_function_calls.zig` |
-| `src/build/sema_func_lambda.zig` | `src/build/sema_function_lambdas.zig` |
-| `src/build/sema_func_shared.zig` | `src/build/sema_function_support.zig` |
-| `src/build/sema_struct.zig` | `src/build/sema_structures.zig` |
-| `src/build/sema_type.zig` | `src/build/sema_type_checks.zig` |
-| `src/build/sema_import.zig` | `src/build/sema_imports.zig` |
-| `src/build/sema_ctrl.zig` | `src/build/sema_control.zig` |
-| `src/build/sema_util.zig` | deleted facade; direct imports from owning sema modules |
+| Current file                           | Planned file/role                                                                                                                        |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/build/codegen_api.zig`            | `src/build/codegen_api.zig`; public entry points only                                                                                    |
+| `src/build/codegen_pipeline.zig`       | `src/build/codegen_pipeline.zig`; orchestration only                                                                                     |
+| `src/build/gen_types.zig`              | `src/build/codegen_model.zig`, `src/build/codegen_context.zig`, `src/build/codegen_constants.zig`                                        |
+| `src/build/gen_util.zig`               | `src/build/codegen_tokens.zig`, `src/build/codegen_names.zig`                                                                            |
+| `src/build/gen_collect.zig`            | deleted facade; direct imports from owning collect modules                                                                               |
+| `src/build/gen_collect_func.zig`       | `src/build/codegen_collect_functions.zig`                                                                                                |
+| `src/build/gen_collect_struct.zig`     | `src/build/codegen_collect_structs.zig`                                                                                                  |
+| `src/build/gen_collect_type.zig`       | `src/build/codegen_collect_declarations.zig`                                                                                             |
+| `src/build/gen_expr_collect.zig`       | `src/build/codegen_body.zig` plus `src/build/codegen_collect_reflection.zig`                                                             |
+| `src/build/gen_expr.zig`               | `src/build/codegen_emit_expression.zig` and `src/build/codegen_emit_call.zig`                                                            |
+| `src/build/gen_ctrl.zig`               | `src/build/codegen_emit_control.zig`                                                                                                     |
+| `src/build/gen_storage.zig`            | `src/build/codegen_emit_storage_values.zig`, `src/build/codegen_emit_storage_operations.zig`, and `src/build/codegen_storage_layout.zig` |
+| `src/build/gen_struct.zig`             | `src/build/codegen_emit_struct.zig` and `src/build/codegen_emit_struct_fields.zig`                                                       |
+| `src/build/gen_union.zig`              | `src/build/codegen_union_layout.zig`                                                                                                     |
+| `src/build/gen_union_emit.zig`         | `src/build/codegen_emit_union.zig`                                                                                                       |
+| `src/build/gen_wasi.zig`               | `src/build/codegen_wasi_registry.zig`                                                                                                    |
+| `src/build/gen_wasi_emit.zig`          | `src/build/codegen_emit_wasi.zig`                                                                                                        |
+| `src/build/codegen_imports.zig`        | `src/build/codegen_imports.zig`                                                                                                          |
+| `src/build/codegen_host_imports.zig`   | `src/build/codegen_host_imports.zig`                                                                                                     |
+| `src/build/gen_hooks.zig`              | `src/build/codegen_callbacks.zig`                                                                                                        |
+| `src/build/wat_payload.zig`            | `src/build/wat_payload.zig`                                                                                                              |
+| `src/build/wat_storage.zig`            | `src/build/wat_storage.zig`                                                                                                              |
+| `src/build/gen_tuple.zig`              | `src/build/codegen_emit_tuple.zig`                                                                                                       |
+| `src/build/codegen_generics.zig`       | `src/build/codegen_generics.zig`                                                                                                         |
+| `src/build/codegen_ownership.zig`      | `src/build/codegen_ownership.zig`                                                                                                        |
+| `src/build/codegen_ir.zig`             | `src/build/codegen_ir.zig`                                                                                                               |
+| `src/build/wat_component_metadata.zig` | `src/build/wat_component_metadata.zig`                                                                                                   |
+| `src/build/wat_function_body.zig`      | `src/build/wat_function_body.zig`                                                                                                        |
+| `src/build/sema_scan.zig`              | `src/build/sema_tokens.zig`                                                                                                              |
+| `src/build/sema_types.zig`             | `src/build/sema_shapes.zig`                                                                                                              |
+| `src/build/sema_func_sig.zig`          | `src/build/sema_function_signatures.zig`                                                                                                 |
+| `src/build/sema_func_call.zig`         | `src/build/sema_function_calls.zig`                                                                                                      |
+| `src/build/sema_func_lambda.zig`       | `src/build/sema_function_lambdas.zig`                                                                                                    |
+| `src/build/sema_func_shared.zig`       | `src/build/sema_function_support.zig`                                                                                                    |
+| `src/build/sema_struct.zig`            | `src/build/sema_structures.zig`                                                                                                          |
+| `src/build/sema_type.zig`              | `src/build/sema_type_checks.zig`                                                                                                         |
+| `src/build/sema_import.zig`            | `src/build/sema_imports.zig`                                                                                                             |
+| `src/build/sema_ctrl.zig`              | `src/build/sema_control.zig`                                                                                                             |
+| `src/build/sema_util.zig`              | deleted facade; direct imports from owning sema modules                                                                                  |
 
 ## Task 1: Capture Baseline and Add Boundary Guard
 
 **Files:**
+
 - Create: `src/build/test/check_module_boundaries.sh`
 - Modify: `src/build/test/run_tests.sh` only to invoke the guard after the renamed modules exist
 - Read: `src/build/*.zig`, `src/build/test/run_tests.sh`
 
 **Interfaces:**
+
 - The guard is an executable Bash script with no arguments.
 - It exits `0` when the target file names and import directions are valid, otherwise exits nonzero and prints the offending path/import.
 - It must check that no `gen_*.zig` or `sema_func_*.zig` compatibility files remain, no `gen_collect.zig` or `sema_util.zig` facade remains, collect files do not import `codegen_emit_*.zig`, and WAT fragment files do not import `codegen_pipeline.zig`.
@@ -129,6 +131,7 @@ exit "$fail"
 ## Task 2: Rename Leaf Modules and Split Generic Helpers
 
 **Files:**
+
 - Rename: `wat_payload.zig` -> `wat_payload.zig`
 - Rename: `wat_storage.zig` -> `wat_storage.zig`
 - Rename: `gen_union.zig` -> `codegen_union_layout.zig`
@@ -137,6 +140,7 @@ exit "$fail"
 - Modify: every `src/build/*.zig` import and alias that references these files
 
 **Interfaces:**
+
 - `codegen_tokens.zig` owns token comparison, range, matching, line, and top-level scan helpers.
 - `codegen_names.zig` owns public-name normalization, mangling, import-symbol formatting, and compiler-generated local names.
 - `wat_payload.zig` and `wat_storage.zig` expose only WAT fragment emitters and layout constants.
@@ -165,11 +169,13 @@ git commit -m "refactor: name codegen leaf modules by responsibility"
 ## Task 3: Split Shared Codegen Model, Context, and Constants
 
 **Files:**
+
 - Rename/split: `src/build/gen_types.zig` -> `src/build/codegen_model.zig`, `src/build/codegen_context.zig`, `src/build/codegen_constants.zig`
 - Modify: all codegen imports of `gen_types.zig`
 - Test: `src/main.zig` through `zig test`
 
 **Interfaces:**
+
 - `codegen_model.zig` owns declaration and shape data: `SourceOrigin`, `Local`, `StructDecl`, `StructField`, enum declarations, union locals, callback shapes, result shapes, import references, and other immutable records.
 - `codegen_context.zig` owns `LocalSet`, `CodegenContext`, `StringDataContext`, loop/defer context, and mutable collection helpers.
 - `codegen_constants.zig` owns temporary-local names and ABI/layout constants that have no behavior.
@@ -198,6 +204,7 @@ git commit -m "refactor: separate codegen model context and constants"
 ## Task 4: Rename and Flatten Semantic Analysis Modules
 
 **Files:**
+
 - Rename: `sema_scan.zig` -> `sema_tokens.zig`
 - Rename: `sema_types.zig` -> `sema_shapes.zig`
 - Rename: `sema_func_sig.zig` -> `sema_function_signatures.zig`
@@ -212,6 +219,7 @@ git commit -m "refactor: separate codegen model context and constants"
 - Modify: `sema.zig`, `diagnostics.zig`, and every sema import site
 
 **Interfaces:**
+
 - `sema.zig` remains the public semantic entry point with `check_program` and `take_last_error_site`.
 - `sema_shapes.zig` owns shared semantic records such as `FuncShape`, `CallArgShape`, `StructInfo`, and `ReturnArityResolve`.
 - `sema_tokens.zig` owns token predicates and range scanning only.
@@ -240,6 +248,7 @@ git commit -m "refactor: name semantic modules by domain"
 ## Task 5: Flatten Codegen Collection Modules
 
 **Files:**
+
 - Rename: `gen_collect_func.zig` -> `codegen_collect_functions.zig`
 - Rename: `gen_collect_struct.zig` -> `codegen_collect_structs.zig`
 - Rename: `gen_collect_type.zig` -> `codegen_collect_declarations.zig`
@@ -248,6 +257,7 @@ git commit -m "refactor: name semantic modules by domain"
 - Modify: `codegen_pipeline.zig`, `gen_expr.zig`, `codegen_generics.zig`, `gen_storage.zig`, `gen_struct.zig`, and all collection import sites
 
 **Interfaces:**
+
 - `codegen_collect_functions.zig` owns function declarations, callback shapes, and function-level call collection.
 - `codegen_collect_structs.zig` owns struct declarations, field layouts, and struct-local collection.
 - `codegen_collect_declarations.zig` owns enum/value-enum/union declaration parsing and type binding.
@@ -277,6 +287,7 @@ git commit -m "refactor: flatten codegen collection modules"
 ## Task 6: Split and Rename Codegen Emit Domains
 
 **Files:**
+
 - Rename: `gen_expr.zig` -> `codegen_emit_expression.zig` and `codegen_emit_call.zig`
 - Rename: `gen_ctrl.zig` -> `codegen_emit_control.zig`
 - Rename/split: `gen_storage.zig` -> `codegen_emit_storage_values.zig`, `codegen_emit_storage_operations.zig`, and `codegen_storage_layout.zig`
@@ -288,6 +299,7 @@ git commit -m "refactor: flatten codegen collection modules"
 - Modify: all codegen imports and callback installation sites
 
 **Interfaces:**
+
 - `codegen_emit_expression.zig` dispatches expression kinds and delegates calls/control/storage/struct/union domains.
 - `codegen_emit_call.zig` owns call-head resolution and call argument/result emission.
 - `codegen_emit_control.zig` owns if/loop/defer/guard WAT.
@@ -318,6 +330,7 @@ Stage only the paths and hunks for the domain being committed. For overlapping f
 ## Task 7: Rename Pipeline, Runtime, Import, Generic, and Ownership Modules
 
 **Files:**
+
 - Rename: `codegen_pipeline.zig` -> `codegen_pipeline.zig`
 - Rename: `codegen_api.zig` -> `codegen_api.zig`
 - Rename: `codegen_imports.zig` -> `codegen_imports.zig`
@@ -330,6 +343,7 @@ Stage only the paths and hunks for the domain being committed. For overlapping f
 - Modify: `src/build/entry.zig`, `src/build/cli.zig`, and all imports of the renamed API/pipeline modules
 
 **Interfaces:**
+
 - `codegen_api.zig` exposes `emit_wat`, `emit_wat_with_options`, and `emit_test_wat`.
 - `codegen_pipeline.zig` owns orchestration and is the only high-level codegen module that assembles collection and emission phases.
 - `codegen_imports.zig` resolves module reachability and import references; `codegen_host_imports.zig` parses host locator/member/signature imports.
@@ -353,10 +367,12 @@ Stage only the paths listed in this task, using `git add -p` for overlapping fil
 ## Task 8: Complete the Snake Case Sweep
 
 **Files:**
+
 - Modify: all Zig files under `src/build` that still contain camelCase internal functions or old `gen_*` symbol aliases
 - Test: all existing Zig and integration tests
 
 **Interfaces:**
+
 - No public `.do` or WIT interface changes.
 - All internal compiler call sites use snake_case function names.
 - Type names remain PascalCase and constants remain UPPER_SNAKE_CASE.
@@ -384,12 +400,14 @@ Stage only the remaining naming-sweep hunks before the commit; do not stage exis
 ## Task 9: Enable Structural Guard and Update Architecture Documentation
 
 **Files:**
+
 - Modify: `src/build/test/run_tests.sh`
 - Modify: `AGENTS.md` only for the new module map, preserving unrelated user changes
 - Modify: `docs/superpowers/specs/2026-07-15-codegen-structure-naming-design.md` only if implementation names differ from the approved target
 - Test: `src/build/test/check_module_boundaries.sh`
 
 **Interfaces:**
+
 - `run_tests.sh` invokes the boundary guard after compiler build and before fixture execution.
 - The guard is deterministic and reports the exact forbidden path or import.
 - `AGENTS.md` lists only modules that exist after migration and states the one-way dependency rules.
@@ -416,10 +434,12 @@ git commit -m "test: enforce compiler module boundaries"
 ## Task 10: Final Verification and Handoff
 
 **Files:**
+
 - Read: all modified `src/build` files, the design document, and the implementation plan
 - Test: compiler unit tests, full regression, socket ABI, and WAT validation
 
 **Interfaces:**
+
 - The public compiler command and `.do` behavior remain unchanged.
 - The final report identifies verified results, skipped checks, and any residual naming debt.
 

@@ -26,11 +26,11 @@ producer expression will lower.
 
 ## Rationale and rejected alternatives
 
-| Option | Decision | Reason |
-| --- | --- | --- |
-| A. Mixed record producer | **Selected** | Adds measurable layout/ownership coverage while reusing the existing source, sink, transfer, and terminal model. No new public language semantics are needed. |
-| B. Variant-owned producer | Deferred | Requires a new variant payload plan, tag-dependent write logic, and conditional ownership cleanup. A failure would mix variant ABI and producer lifecycle causes. |
-| C. Arbitrary producer expression | Deferred | Requires expression IR, alias/lease analysis, helper escape rules, and async cancellation semantics. It is a separate general-lowering project. |
+| Option                           | Decision     | Reason                                                                                                                                                            |
+| -------------------------------- | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A. Mixed record producer         | **Selected** | Adds measurable layout/ownership coverage while reusing the existing source, sink, transfer, and terminal model. No new public language semantics are needed.     |
+| B. Variant-owned producer        | Deferred     | Requires a new variant payload plan, tag-dependent write logic, and conditional ownership cleanup. A failure would mix variant ABI and producer lifecycle causes. |
+| C. Arbitrary producer expression | Deferred     | Requires expression IR, alias/lease analysis, helper escape rules, and async cancellation semantics. It is a separate general-lowering project.                   |
 
 The private async `map<u32,u32>` route and generic map/list work remain separate
 from this producer/resource slice. They must not be folded into this route.
@@ -116,16 +116,16 @@ world owned-record-mixed-producer {
 
 The contract identifiers are fixed:
 
-| Item | Exact value |
-| --- | --- |
-| package | `do:g6-2-owned-record-mixed-producer@0.1.0` |
-| source instance | `do:g6-2-owned-record-mixed-producer/source@0.1.0` |
-| sink instance | `do:g6-2-owned-record-mixed-producer/sink@0.1.0` |
-| world | `owned-record-mixed-producer` |
-| source member | `make-ticket` |
-| sink member | `consume-via-stream` |
-| export member | `produce` |
-| descriptor effect | `record-resource-mixed-stream-producer` |
+| Item              | Exact value                                        |
+| ----------------- | -------------------------------------------------- |
+| package           | `do:g6-2-owned-record-mixed-producer@0.1.0`        |
+| source instance   | `do:g6-2-owned-record-mixed-producer/source@0.1.0` |
+| sink instance     | `do:g6-2-owned-record-mixed-producer/sink@0.1.0`   |
+| world             | `owned-record-mixed-producer`                      |
+| source member     | `make-ticket`                                      |
+| sink member       | `consume-via-stream`                               |
+| export member     | `produce`                                          |
+| descriptor effect | `record-resource-mixed-stream-producer`            |
 
 ## Exact Do adapter shape
 
@@ -157,21 +157,21 @@ Do async lowering and must remain rejected when changed.
 The hand-authored canonical WAT/WIT probe must measure and assert every value
 below. The generated route may proceed only if all values match exactly.
 
-| Property | Required measured value |
-| --- | --- |
-| stream element | `mixed-entry` |
-| record alignment | 4 bytes |
-| record byte size | 8 bytes |
-| `code` core field | `i32` at offset 0 |
-| `ticket` core field | `i32` at offset 4 |
-| source ownership path | `ticket` |
+| Property               | Required measured value                    |
+| ---------------------- | ------------------------------------------ |
+| stream element         | `mixed-entry`                              |
+| record alignment       | 4 bytes                                    |
+| record byte size       | 8 bytes                                    |
+| `code` core field      | `i32` at offset 0                          |
+| `ticket` core field    | `i32` at offset 4                          |
+| source ownership path  | `ticket`                                   |
 | source field ownership | `own` only for `ticket`; `code` is unowned |
-| resource | `ticket` |
-| resource drop import | `[resource-drop]ticket` |
-| stream capacity | 1 |
-| source core signature | `(i32) -> (i32)` |
-| producer input words | `(i32 mode)` |
-| canonical boundary | no Wasm GC reference type |
+| resource               | `ticket`                                   |
+| resource drop import   | `[resource-drop]ticket`                    |
+| stream capacity        | 1                                          |
+| source core signature  | `(i32) -> (i32)`                           |
+| producer input words   | `(i32 mode)`                               |
+| canonical boundary     | no Wasm GC reference type                  |
 
 The canonical record slot is linear memory. The implementation must retain both
 the semantic field names and their measured offsets; it must not infer the
@@ -252,18 +252,18 @@ two invocations in one store and resource table. The runner records both the
 received scalar code and the resource seed so field order cannot be hidden by
 checking the resource alone.
 
-| Mode | Inputs | Sink behavior | Expected received `(code, seed)` |
-| --- | --- | --- | --- |
-| `ready` (`0`) | code `7`, seed `111` | read record and complete `Ok` | `[(7,111)]` |
-| `pending` (`1`) | code `9`, seed `222` | remain pending once, then read and complete | `[(9,222)]` |
-| `sink-error-before` (`2`) | code `11`, seed `333` | return `Err(io)` without reading | `[]` |
-| `sink-error-after` (`3`) | code `13`, seed `444` | read record, then return `Err(pipe)` | `[(13,444)]` |
-| `cancel-before-transfer` (`4`) | code `15`, seed `555` | remain pending; cancel before acceptance | `[]` |
-| `cancel-after-transfer` (`5`) | code `17`, seed `666` | accept record; remain pending; cancel | `[(17,666)]` |
-| `early-drop-before-transfer` (`6`) | code `19`, seed `777` | drop task/future before acceptance | `[]` |
-| `early-drop-after-transfer` (`7`) | code `21`, seed `888` | accept record; drop task/future | `[(21,888)]` |
-| `repeat` (`8`) | ready twice | two ready invocations in one store | `[(7,111),(7,111)]` |
-| `invalid` (`255`) | code `23`, seed `999` | reject before setup | `[]` |
+| Mode                               | Inputs                | Sink behavior                               | Expected received `(code, seed)` |
+| ---------------------------------- | --------------------- | ------------------------------------------- | -------------------------------- |
+| `ready` (`0`)                      | code `7`, seed `111`  | read record and complete `Ok`               | `[(7,111)]`                      |
+| `pending` (`1`)                    | code `9`, seed `222`  | remain pending once, then read and complete | `[(9,222)]`                      |
+| `sink-error-before` (`2`)          | code `11`, seed `333` | return `Err(io)` without reading            | `[]`                             |
+| `sink-error-after` (`3`)           | code `13`, seed `444` | read record, then return `Err(pipe)`        | `[(13,444)]`                     |
+| `cancel-before-transfer` (`4`)     | code `15`, seed `555` | remain pending; cancel before acceptance    | `[]`                             |
+| `cancel-after-transfer` (`5`)      | code `17`, seed `666` | accept record; remain pending; cancel       | `[(17,666)]`                     |
+| `early-drop-before-transfer` (`6`) | code `19`, seed `777` | drop task/future before acceptance          | `[]`                             |
+| `early-drop-after-transfer` (`7`)  | code `21`, seed `888` | accept record; drop task/future             | `[(21,888)]`                     |
+| `repeat` (`8`)                     | ready twice           | two ready invocations in one store          | `[(7,111),(7,111)]`              |
+| `invalid` (`255`)                  | code `23`, seed `999` | reject before setup                         | `[]`                             |
 
 Every valid invocation must observe one ticket creation and exactly one ticket
 drop, one stream cleanup, one sink task/future cleanup, and
@@ -299,7 +299,7 @@ descriptors.
 The implementation may be admitted only after all independent gates pass:
 
 1. `bin/do-toolchain probe` reports the versions, hashes, and capabilities in
-   `toolchain/toolchain.lock.json` (current-only policy).
+   current-only toolchain commands resolved by the adapter.
 2. The canonical WIT source hash and canonical WAT layout markers match the
    measured record, offsets, source signature, and no-GC-reference boundary.
 3. The manifest parser and matcher accept only the exact new descriptor and

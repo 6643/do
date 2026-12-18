@@ -55,14 +55,14 @@ blocked.
 
 ## State and cleanup contract
 
-| Event | Required result | Required cleanup |
-| --- | --- | --- |
-| pending then `Ok(response)` | return owned response | request consumed once; response created and caller-dropped once; result buffer released once |
-| immediate `Ok(response)` | return owned response | same as pending path |
-| ready `Err(failed)` | return error tag, zero response payload | request consumed once; no response create/drop; result buffer released once |
-Cancellation is a separate source-shape decision. The current resource-result
-source has no `@cancel` operation, so this slice does not claim cancellation
-support for the resource-result emitter.
+| Event                                                                         | Required result                         | Required cleanup                                                                             |
+| ----------------------------------------------------------------------------- | --------------------------------------- | -------------------------------------------------------------------------------------------- |
+| pending then `Ok(response)`                                                   | return owned response                   | request consumed once; response created and caller-dropped once; result buffer released once |
+| immediate `Ok(response)`                                                      | return owned response                   | same as pending path                                                                         |
+| ready `Err(failed)`                                                           | return error tag, zero response payload | request consumed once; no response create/drop; result buffer released once                  |
+| Cancellation is a separate source-shape decision. The current resource-result |
+| source has no `@cancel` operation, so this slice does not claim cancellation  |
+| support for the resource-result emitter.                                      |
 
 ## Core callback rule
 

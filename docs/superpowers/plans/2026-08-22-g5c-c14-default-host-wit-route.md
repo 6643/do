@@ -24,17 +24,17 @@ descriptors through ordinary synchronous `@host_func` compilation.
 - [x] Add ordinary lift/lower fixtures whose `start` functions call the host.
 - [x] Add host, equivalence, and negative gates with no private selector.
 - [x] Run the gates before admission and retain the expected ARC-route RED
-  failure.
+      failure.
 
 ## Task 2: Minimal admission
 
 **Files:** `src/build/run.zig`.
 
 - [x] Map the exact C14 lift and lower locators to the existing descriptor
-  constants.
+      constants.
 - [x] Run the RED gates again and inspect any generic nested-shape failure.
 - [x] If needed, add only the smallest recursive generic emitter support
-  required by these records; do not widen admission.
+      required by these records; do not widen admission.
 
 ## Task 3: GREEN gates and residual wiring
 
@@ -42,7 +42,7 @@ descriptors through ordinary synchronous `@host_func` compilation.
 `src/build/test/check_gc_g5c_residual_gate.sh`.
 
 - [x] Require both ordinary Components to parse and validate with pinned
-  `wasm-tools 1.255.0` and pass the existing Wasmtime hosts.
+      `wasm-tools 1.255.0` and pass the existing Wasmtime hosts.
 - [x] Require ARC/GC equivalence and fail-closed negative behavior.
 - [x] Invoke all three gates from the residual baseline.
 
@@ -53,8 +53,8 @@ descriptors through ordinary synchronous `@host_func` compilation.
 `docs/host_abi_blockers.md`.
 
 - [x] Record the C14 default-route evidence and retain the broader pending
-  boundary.
+      boundary.
 - [x] Run shell syntax checks, focused/full Zig tests, full regression,
-  residual baseline, inventory, ReleaseSmall, release smoke, and
-  `git diff --check`.
+      residual baseline, inventory, ReleaseSmall, release smoke, and
+      `git diff --check`.
 - [x] Confirm the inventory remains `complete_rows=15 pending_rows=15`.

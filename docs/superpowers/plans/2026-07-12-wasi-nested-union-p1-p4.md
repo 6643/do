@@ -23,6 +23,7 @@
 ### Task 1 (P1): `[u8] | i32` for stream/list results
 
 **Files:**
+
 - Create: `src/build/test/compile_ok/283_wasi_union_list_u8_i32.do` + `.expect`
 - Modify: `src/build/sema.zig` known `io/streams/input-stream.read` do_result_alt `[u8]|i32` (and File/stream params as needed)
 - Modify: `src/build/codegen_api.zig` list result-area → union (`[u8]` ok / i32 err)
@@ -30,6 +31,7 @@
 - Migrate fixture `115` if present
 
 **Interfaces:**
+
 - Consumes: existing stream read result-area
 - Produces: `r [u8] | i32 = host_input_read(...)`
 
@@ -62,12 +64,14 @@ git commit -m "feat: [u8]|i32 wasi list-in-result for input-stream.read"
 ### Task 2 (P2): `Tuple<[u8], bool> | i32` for descriptor.read
 
 **Files:**
+
 - Create: `src/build/test/compile_ok/284_wasi_union_read_tuple_i32.do` + `.expect`
 - Modify: known read do_result_alt; codegen tuple+status → union
 - Modify: `lib/file.do` host_file_read + read wrapper
 - Migrate `109` fixture if feasible
 
 **Interfaces:**
+
 - Consumes: existing `result<tuple<list<u8>,bool>,error-code>` lower
 - Produces: `r Tuple<[u8], bool> | i32 = host_file_read(...)`
 
@@ -100,6 +104,7 @@ git commit -m "feat: Tuple<[u8],bool>|i32 wasi descriptor.read union"
 ### Task 3 (P3): Preopens as do list of tuple with Dir
 
 **Files:**
+
 - Create: `src/build/test/compile_ok/285_wasi_preopens_dir_tuple_union.do` + expect (or extend 274/275)
 - Modify: known preopens do_result; codegen list-of-tuple with Dir in first element
 - Modify: `lib/dir.do` host_preopens + `preopen_directories` wrapper
@@ -126,6 +131,7 @@ git commit -m "feat: preopens list of Tuple<Dir,text> do binding"
 ### Task 4 (P4): Host Err arm as coarse `DirError` / `FileError`
 
 **Files:**
+
 - Create: `src/build/test/compile_ok/286_wasi_union_dir_error_arm.do` + expect
 - Modify: known alts `Dir|DirError`, `nil|DirError`, `File|FileError`, …
 - Modify: codegen map status≠0 → error tag (same coarse map as wrappers: any fail → *Failed)
@@ -161,10 +167,10 @@ git commit -m "feat: wasi host Err arm uses DirError/FileError"
 
 ## Spec coverage
 
-| Item | Task |
-|------|------|
-| P1 list-in-result | 1 |
-| P2 tuple-in-result | 2 |
-| P3 preopens Dir tuple | 3 |
-| P4 Err as do error enum | 4 |
-| Push | 5 (and initial docs push done) |
+| Item                    | Task                           |
+| ----------------------- | ------------------------------ |
+| P1 list-in-result       | 1                              |
+| P2 tuple-in-result      | 2                              |
+| P3 preopens Dir tuple   | 3                              |
+| P4 Err as do error enum | 4                              |
+| Push                    | 5 (and initial docs push done) |

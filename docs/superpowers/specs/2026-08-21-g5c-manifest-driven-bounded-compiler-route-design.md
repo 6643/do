@@ -76,19 +76,30 @@ The object is a serialized `MeasuredNode` with a deliberately small schema:
     "byte_size": 20,
     "alignment": 4,
     "fields": [
-      {"name": "code", "offset": 0, "byte_size": 4, "alignment": 4},
-      {"name": "label", "offset": 4, "byte_size": 8, "alignment": 4},
-      {"name": "note", "offset": 12, "byte_size": 8, "alignment": 4}
+      { "name": "code", "offset": 0, "byte_size": 4, "alignment": 4 },
+      { "name": "label", "offset": 4, "byte_size": 8, "alignment": 4 },
+      { "name": "note", "offset": 12, "byte_size": 8, "alignment": 4 }
     ],
     "children": [
-      {"kind": "scalar", "offset": 0, "byte_size": 4,
-       "alignment": 4, "core_type": "i32"},
-      {"kind": "text", "pointer_offset": 0, "length_offset": 4,
-       "byte_size": 8, "alignment": 4,
-       "allocation": "cabi_realloc", "free": "cabi_realloc"},
-      {"kind": "text", "pointer_offset": 0, "length_offset": 4,
-       "byte_size": 8, "alignment": 4,
-       "allocation": "cabi_realloc", "free": "cabi_realloc"}
+      { "kind": "scalar", "offset": 0, "byte_size": 4, "alignment": 4, "core_type": "i32" },
+      {
+        "kind": "text",
+        "pointer_offset": 0,
+        "length_offset": 4,
+        "byte_size": 8,
+        "alignment": 4,
+        "allocation": "cabi_realloc",
+        "free": "cabi_realloc"
+      },
+      {
+        "kind": "text",
+        "pointer_offset": 0,
+        "length_offset": 4,
+        "byte_size": 8,
+        "alignment": 4,
+        "allocation": "cabi_realloc",
+        "free": "cabi_realloc"
+      }
     ]
   }
 }

@@ -35,6 +35,7 @@
 ### Task 1: 注册并准入 measured option-list descriptor
 
 **Files:**
+
 - Create: `src/build/recursive_producer_option_list.wit`
 - Create: `examples/p3-runtime/wit/recursive-producer-option-list.wit`
 - Create: `src/build/test/check/803_recursive_producer_option_list.do`
@@ -42,6 +43,7 @@
 - Modify: `src/build/codegen_component_recursive_producer.zig`
 
 **Interfaces:**
+
 - Consumes: 现有 recursive payload parser、measured-tree builder、`ValuePlan` 和 hash-pinned option/list descriptor patterns.
 - Produces: `make-values(seed: u32) -> option<list<u32>>` registry admission, sink `consume-via-stream`, 以及无 resource 的精确 payload contract.
 
@@ -74,11 +76,13 @@ Commit: `test: add recursive option-list descriptor`
 ### Task 2: Emit active option-list validation 和 cleanup
 
 **Files:**
+
 - Modify: `src/build/codegen_component_producer_payload_wat.zig`
 - Modify: `src/build/codegen_component_recursive_producer.zig`
 - Test: `src/build/codegen_component_recursive_producer.zig`
 
 **Interfaces:**
+
 - Consumes: Task 1 的 `ValuePlan`, measured option/list tree 和 registered descriptor facts.
 - Produces: 检查 variant tag 的 payload WAT. 仅在 `some` 访问 list child, 并复用 measured list-span validation 与 cleanup.
 
@@ -109,10 +113,12 @@ Commit: `feat: lower recursive option-list payload`
 ### Task 3: 增加 option-list Component runtime gate
 
 **Files:**
+
 - Modify: `examples/p3-runtime/test_rust_recursive_producer.sh`
 - Modify: `examples/p3-runtime/rust-host-runner/src/bin/recursive_producer_abi.rs`
 
 **Interfaces:**
+
 - Consumes: 生成的 option-list Component 和其精确 WIT world.
 - Produces: `OptionListCase`, `install_option_list_source(linker: &mut Linker<State>, stats: Arc<Mutex<Stats>>, case: OptionListCase) -> wasmtime::Result<()>`, `install_option_list_sink(linker: &mut Linker<State>, stats: Arc<Mutex<Stats>>, case: OptionListCase, host_gate_receivers: HostGateReceivers) -> wasmtime::Result<()>`, 以及 `run_option_list(component_path: &Path, case: OptionListCase) -> Result<()>`. Host source/sink 使用 `Option<Vec<u32>>`, 并报告 allocation/release counts、lifecycle counters 和 `ResourceTable` state.
 
@@ -141,11 +147,13 @@ Commit: `test: cover recursive option-list lifecycle`
 ### Task 4: 记录证据并验证完整改动
 
 **Files:**
+
 - Modify: `docs/roadmap_status.md`
 - Modify: `docs/start_here.md`
 - Verify: Tasks 1-3 的文件和两份 WIT snapshots
 
 **Interfaces:**
+
 - Consumes: 已验证的 descriptor, emitted WAT 和 Wasmtime evidence.
 - Produces: 精确记录 verified behavior、fail-closed boundaries、tool versions 和仍待选择的下一个 shape.
 

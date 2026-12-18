@@ -103,11 +103,11 @@ compiler can admit the shape.
 
 `mode` is deliberately closed to three values:
 
-| `mode` | list item | ticket seeds |
-| ---: | --- | --- |
-| `0` | empty list | none |
-| `1` | one entry | `1` |
-| `3` | three entries | `1`, `2`, `3` |
+| `mode` | list item     | ticket seeds  |
+| -----: | ------------- | ------------- |
+|    `0` | empty list    | none          |
+|    `1` | one entry     | `1`           |
+|    `3` | three entries | `1`, `2`, `3` |
 
 Other mode values return the private `invalid-mode` error before a ticket is
 created. The implementation must not interpret `mode` as an arbitrary list
@@ -238,13 +238,13 @@ replaced by a generic parser error.
 
 ## Language and Tool Responsibilities
 
-| Layer | Implementation | Responsibility |
-| --- | --- | --- |
-| WIT | pinned WIT source | private type and operation contract |
-| canonical ABI | hand-authored Core WAT | measure input stream/list layout and cleanup |
-| compiler | Zig | sema admission, registry validation, plan construction, WAT emission |
-| host runtime | Rust/Wasmtime | sink behavior, resource table, pending/ready/cancel observations |
-| regression | Do + shell | positive/negative fixtures and full-suite integration |
+| Layer         | Implementation         | Responsibility                                                       |
+| ------------- | ---------------------- | -------------------------------------------------------------------- |
+| WIT           | pinned WIT source      | private type and operation contract                                  |
+| canonical ABI | hand-authored Core WAT | measure input stream/list layout and cleanup                         |
+| compiler      | Zig                    | sema admission, registry validation, plan construction, WAT emission |
+| host runtime  | Rust/Wasmtime          | sink behavior, resource table, pending/ready/cancel observations     |
+| regression    | Do + shell             | positive/negative fixtures and full-suite integration                |
 
 Hand-authored WAT remains authoritative for the first ABI measurement. Zig may
 generate the eventual compiler WAT, but generated output cannot be used as the

@@ -53,20 +53,20 @@ current evidence without reconstructing an unobserved missing-runner failure.
   canonical seven-word call order.
 
 - [x] **Step 1: Add the operation-plan assertion.** The exact root shape is
-  recognized, `bytes` is `ScalarListElementKind.byte`, `values` is `.u32`, and
-  the operation sequence contains one canonical call and three frees in
-  reverse order. The historical pre-admission red run was not reconstructed.
+      recognized, `bytes` is `ScalarListElementKind.byte`, `values` is `.u32`, and
+      the operation sequence contains one canonical call and three frees in
+      reverse order. The historical pre-admission red run was not reconstructed.
 - [x] **Step 2: The focused operation test now passes.** A historical run
-  before descriptor admission was not replayed; the current green evidence is
-  recorded in the verification section above.
+      before descriptor admission was not replayed; the current green evidence is
+      recorded in the verification section above.
 - [x] **Step 3: Add the smallest exact-shape operation variant.** Keep field
-  offsets, capacities, and element kinds fixed in the validator; do not make
-  the existing generic list matcher accept arbitrary records.
+      offsets, capacities, and element kinds fixed in the validator; do not make
+      the existing generic list matcher accept arbitrary records.
 - [x] **Step 4: Add the WAT assertions** for the seven-word import,
-  `array.get_s $do_u8`, `array.get $do_u32`, span guards before loads, and
-  `values -> bytes -> label` cleanup. The current assertions pass.
+      `array.get_s $do_u8`, `array.get $do_u32`, span guards before loads, and
+      `values -> bytes -> label` cleanup. The current assertions pass.
 - [x] **Step 5: Implement the fixed emitter and rerun focused operation/WAT
-  tests.** The emitter must preserve the existing cleanup-mask trap path.
+      tests.** The emitter must preserve the existing cleanup-mask trap path.
 
 ### Task 2: Register the descriptor and source boundary
 
@@ -85,15 +85,15 @@ current evidence without reconstructing an unobserved missing-runner failure.
 - Produces: one manifest-backed default route with fail-closed source admission.
 
 - [x] **Step 1: Add the positive Do boundary fixture and validate the exact
-  source boundary.**
+      source boundary.**
 - [x] **Step 2: Add the descriptor manifest entry with measured root/children,
-  `do_record_name: "Writing"`, and canonical import.** Validate the SHA-256
-  against the source/world concatenation before compiling.
+      `do_record_name: "Writing"`, and canonical import.** Validate the SHA-256
+      against the source/world concatenation before compiling.
 - [x] **Step 3: Add the locator/member registration and exact shape admission.**
-  Keep unknown descriptors on ARC fallback.
+      Keep unknown descriptors on ARC fallback.
 - [x] **Step 4: Add negative fixtures for async, locator drift, member drift,
-  field reorder, byte/u32 substitution, extra field, and record-name drift.
-  Each `.expect` must assert rejection before WAT.
+      field reorder, byte/u32 substitution, extra field, and record-name drift.
+      Each `.expect` must assert rejection before WAT.
 - [x] **Step 5: Run manifest, host-boundary, compile-ok, and compile-err tests.**
 
 ### Task 3: Add executable host and ARC/GC equivalence gates
@@ -115,16 +115,16 @@ current evidence without reconstructing an unobserved missing-runner failure.
   allocation/free, and callback-count evidence.
 
 - [x] **Step 1: Add host assertions for `code=7`, `label=hello`,
-  `bytes=[10, 20, 5]`, `values=[3, 4]`, one callback, and `3/3` cleanup.**
+      `bytes=[10, 20, 5]`, `values=[3, 4]`, one callback, and `3/3` cleanup.**
 - [x] **Step 2: The historical pre-runner missing-adapter failure is not
-  reconstructed; the current host gate passes and this omission is recorded
-  explicitly in the verification section above.
+      reconstructed; the current host gate passes and this omission is recorded
+      explicitly in the verification section above.
 - [x] **Step 3: Add the minimal Rust host/equivalence adapters and ARC oracle;
-  keep WIT package and member names identical between GC and ARC.**
+      keep WIT package and member names identical between GC and ARC.**
 - [x] **Step 4: Run host and equivalence gates with pinned `wasm-tools 1.255.0`
-  and Wasmtime GC enabled.**
+      and Wasmtime GC enabled.**
 - [x] **Step 5: Run the negative gate and require no WAT artifact after every
-  rejected source fixture.**
+      rejected source fixture.**
 
 ### Task 4: Promote the exact route and verify the repository
 
@@ -139,14 +139,14 @@ current evidence without reconstructing an unobserved missing-runner failure.
 - Produces: a documented bounded promotion without changing inventory semantics.
 
 - [x] **Step 1: Add the exact fixture to the default route and assert no ARC
-  marker and no canonical `(ref` import.**
+      marker and no canonical `(ref` import.**
 - [x] **Step 2: Run `./src/build/test/run_tests.sh` and `(cd src && zig test main.zig)`.**
 - [x] **Step 3: Run default GC, residual, semantic-equivalence,
-  ReleaseSmall, and release-smoke gates.**
+      ReleaseSmall, and release-smoke gates.**
 - [x] **Step 4: Run inventory and require `complete_rows=15 pending_rows=15`
-  with exit `1`.**
+      with exit `1`.**
 - [x] **Step 5: Run `git diff --check`, inspect only candidate files, and
-  document remaining general aggregate/list and async/resource boundaries.**
+      document remaining general aggregate/list and async/resource boundaries.**
 
 ## Exit Criteria
 

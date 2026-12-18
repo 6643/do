@@ -23,10 +23,12 @@
 ### Task 1: Add the failing parsed-emitter matrix
 
 **Files:**
+
 - Modify: `src/build/codegen_pipeline.zig` near the existing parsed byte-list GC tests
 - Test: existing Zig unit suite in `src/build/codegen_pipeline.zig`
 
 **Interfaces:**
+
 - Consumes: `emit_gc_wat_for_source` and `error.UnsupportedGcSync*` errors.
 - Produces: failing tests for one-value append and its rejection neighbors.
 
@@ -52,10 +54,12 @@ Expected: the new single-value append test fails with `UnsupportedGcSyncExpressi
 ### Task 2: Implement the minimal GC lowering
 
 **Files:**
+
 - Modify: `src/build/codegen_gc_sync.zig`
 - Test: `src/build/codegen_pipeline.zig`
 
 **Interfaces:**
+
 - Consumes: parsed `@put` call tokens, the existing `[u8]` local lookup, `GcListTemps`, and scalar expression emission.
 - Produces: a `[u8]` GC reference with a copied source payload and one appended element.
 
@@ -76,12 +80,14 @@ Expected: all focused tests pass and generated GC WAT has no ARC runtime symbol.
 ### Task 3: Add and run the executable GC probe
 
 **Files:**
+
 - Modify: `src/build/gc_sync_probe.zig`
 - Modify: `examples/gc-p3-runtime/test_do_gc_list_put.sh`
 - Create: `examples/gc-p3-runtime/list-put.do`
 - Modify: `examples/gc-p3-runtime/README.md`
 
 **Interfaces:**
+
 - Consumes: the parsed GC emitter and probe wrapper.
 - Produces: a Wasm-tools/Wasmtime gate for empty and non-empty append behavior.
 
@@ -98,12 +104,14 @@ Expected: WAT parses, Wasmtime compiles with `-W gc=y`, and `probe` returns `278
 ### Task 4: Run regression and synchronize status
 
 **Files:**
+
 - Modify: `docs/roadmap_status.md`
 - Modify: `docs/host_abi_blockers.md`
 - Modify: `docs/pending_blocked.md`
 - Modify: `examples/gc-p3-runtime/README.md`
 
 **Interfaces:**
+
 - Consumes: focused and full verification output.
 - Produces: a dated, evidence-backed G5a `@put` checkpoint and explicit G5b/G5c boundary.
 
@@ -127,6 +135,7 @@ Record the exact focused/probe/full outputs, the accepted `@put` shape, and the 
 ### Task 5: Final verification and handoff
 
 **Files:**
+
 - Inspect: all changed files and `git diff --check`
 
 - [x] **Step 1: Verify the final diff**

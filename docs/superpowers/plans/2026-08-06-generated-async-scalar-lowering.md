@@ -27,6 +27,7 @@
 ### Task 1: Measure the private scalar Component ABI
 
 **Files:**
+
 - Create: `examples/p3-runtime/wit/generic-async-scalar-probe.wit`
 - Create: `examples/p3-runtime/generic-async-scalar-probe.core.wat`
 - Create: `examples/p3-runtime/rust-host-runner/src/bin/generic_async_scalar_probe.rs`
@@ -34,6 +35,7 @@
 - Create: `examples/p3-runtime/test_generic_async_scalar_probe.sh`
 
 **Interfaces:**
+
 - Consumes: Wasmtime 47.0.2 Component async builtins and the existing single-Store runner patterns.
 - Produces: package `do:generic-async-scalar-probe@0.1.0`, world `probe`, operation `host.completion`, exact async import/completion names, and payload layout constants for Task 2.
 
@@ -84,6 +86,7 @@ The gate must print exact `value=42` and cleanup markers in all three modes befo
 ### Task 2: Add and validate the schema-2 scalar capability
 
 **Files:**
+
 - Modify: `src/wit/async_lowering.zig`
 - Modify: `src/wit/emit_manifest.zig`
 - Modify: `src/wit/manifest.zig`
@@ -92,6 +95,7 @@ The gate must print exact `value=42` and cleanup markers in all three modes befo
 - Modify: `src/build/import_resolution.zig` only where validated metadata is threaded
 
 **Interfaces:**
+
 - Consumes: Task 1 package identity, WIT hash, async import names, completion name, and measured payload facts.
 - Produces: `GeneratedAsyncLowering` with scalar metadata and capability `component-async-scalar-u32-v1`.
 
@@ -155,12 +159,14 @@ git commit -m "Admit generated async scalar manifest capability"
 ### Task 3: Add scalar async source admission
 
 **Files:**
+
 - Create: `src/build/codegen_generated_async_scalar_plan.zig`
 - Modify: `src/build/codegen_component_async_plan.zig` only for shared dispatch
 - Modify: `src/build/codegen_component_async.zig`
 - Create: positive and negative fixtures under `src/build/test/check` and `src/build/test/compile_err`
 
 **Interfaces:**
+
 - Consumes: `GeneratedAsyncLowering` from Task 2 and the generated-module lookup in `ModuleGraph`.
 - Produces:
 
@@ -221,12 +227,14 @@ git commit -m "Admit generated async scalar source shape"
 ### Task 4: Emit the scalar Component state machine
 
 **Files:**
+
 - Create: `src/build/codegen_component_generated_async_scalar.zig`
 - Create: `src/build/generated_async_scalar_component_template.wat`
 - Create: `src/build/generated_async_scalar_component.wit`
 - Modify: `src/build/codegen_component_async.zig`
 
 **Interfaces:**
+
 - Consumes: `GeneratedAsyncScalarPlan`, Task 1 measured template, and source tokens.
 - Produces:
 
@@ -276,6 +284,7 @@ git commit -m "Lower generated async scalar Component"
 ### Task 5: Add generated Component/Rust/Wasmtime gate
 
 **Files:**
+
 - Reuse: `examples/p3-runtime/wit/generic-async-scalar-probe.wit`
 - Create: `examples/wit-bindgen-do/project/scalar_async_main.do`
 - Create: `examples/wit-bindgen-do/test_generated_async_scalar_lowering.sh`
@@ -284,6 +293,7 @@ git commit -m "Lower generated async scalar Component"
 - Create: `examples/p3-runtime/rust-host-runner/src/bin/generated_async_scalar.rs`
 
 **Interfaces:**
+
 - Consumes: Task 2 metadata, Task 3 admission, and Task 4 emitter.
 - Produces: generated Component evidence with payload `42` and exact cleanup.
 
@@ -324,10 +334,12 @@ git commit -m "Gate generated async scalar runtime"
 ### Task 6: Preserve boundaries and close the checkpoint
 
 **Files:**
+
 - Create/modify: negative fixtures under `src/build/test/compile_err`
 - Modify: `docs/pending_blocked.md`, `docs/start_here.md`, `docs/roadmap_status.md`, `docs/master_plan.md`, `CHANGELOG.md`
 
 **Interfaces:**
+
 - Consumes: Tasks 1-5 evidence.
 - Produces: a truthful bounded checkpoint; generic payload/resource lowering remains pending.
 

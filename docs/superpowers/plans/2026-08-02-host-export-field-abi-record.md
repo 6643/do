@@ -22,6 +22,7 @@
 ### Task 1: Red Nested Generic Fixture
 
 **Files:**
+
 - Create: `src/build/test/compile_ok/342_host_export_nested_generic_struct.do`
 - Create: `src/build/test/compile_ok/342_host_export_nested_generic_struct.host_export.expect`
 - Create: `src/build/test/compile_ok/342_host_export_nested_generic_struct.host_manifest.expect`
@@ -46,6 +47,7 @@ manifest already reports two `i32` values.
 ### Task 2: Add The Shared Collector
 
 **Files:**
+
 - Create: `src/build/codegen_host_abi_fields.zig`
 - Modify: `src/build/host_export_abi.zig`
 - Modify: `src/build/host_export_manifest.zig`
@@ -81,6 +83,7 @@ Run `cd src && zig test build/codegen_host_abi_fields.zig`, then compile the
 ### Task 3: Boundary Matrix And Regression
 
 **Files:**
+
 - Modify: `src/build/codegen_host_abi_fields.zig`
 - Modify: `src/build/test/compile_ok/342_host_export_nested_generic_struct.host_export.expect`
 - Modify: `docs/host_abi_blockers.md`

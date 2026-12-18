@@ -337,32 +337,31 @@ resource/result/async lowering exists. Other complex unregistered
 `result/tuple/option/resource/borrow/own/stream/future/variant` signatures are
 also marked `unsupported`.
 
-
 ## Declarative host surface (stdlib)
 
 Stdlib modules declare WASI with:
 
-| Form | Role |
-| --- | --- |
-| `@host_func("wasi:package/interface@version", "member", sig)` | Ordinary WIT `func` binding; **preferred** do types in `sig` (see below), including explicit `Future<T>` results |
-| `@host_async_func("wasi:package/interface@version", "member", sig)` | WIT `async func` binding; source `sig` contains the payload type and the Do call exposes `Future<T>` |
-| `@wasi_resource("…/resource", { .id i64 })` | Resource handle shell (not a WIT record) |
-| `@wasi_record("…", { fields })` | Record mirror (field-aligned) |
-| `@wasi_enum("…/error-code", arms)` | Optional fine error table; coarse `DirError`/`FileError` may stay plain |
+| Form                                                                | Role                                                                                                             |
+| ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `@host_func("wasi:package/interface@version", "member", sig)`       | Ordinary WIT `func` binding; **preferred** do types in `sig` (see below), including explicit `Future<T>` results |
+| `@host_async_func("wasi:package/interface@version", "member", sig)` | WIT `async func` binding; source `sig` contains the payload type and the Do call exposes `Future<T>`             |
+| `@wasi_resource("…/resource", { .id i64 })`                         | Resource handle shell (not a WIT record)                                                                         |
+| `@wasi_record("…", { fields })`                                     | Record mirror (field-aligned)                                                                                    |
+| `@wasi_enum("…/error-code", arms)`                                  | Optional fine error table; coarse `DirError`/`FileError` may stay plain                                          |
 
 ### Preferred do signatures (source)
 
 Host import signatures bind **do types**, not WIT-only wrapper types. Preferred surface:
 
-| Shape | do source | Maps to WIT (manifest) |
-| --- | --- | --- |
-| Infallible / unit | `() -> Datetime`, `(Dir) -> nil` | record / unit |
-| Unit fallible | `(Dir) -> nil \| DirError` / `StreamError \| nil` | `result<_, error-code>` / stream-error |
-| Payload fallible | `(Dir, …) -> Dir \| DirError`, `(File, [u8], u64) -> u64 \| FileError`, `(InputStream, u64) -> [u8] \| StreamError` | WIT `result<…>` still stored on manifest |
-| Preopens list | `() -> [Tuple<Dir, text>]` | `list<tuple<descriptor,string>>` |
-| Resource params | `Dir` / `File` (`@wasi_resource`) | `descriptor` (via `.id`) |
-| Bytes / text sugar | `[u8]`, `text` | `list<u8>`, `string` |
-| Structures | do `Tuple<…>`, multi-arg flatten, or `@wasi_record` | `tuple<…>` / record — **no** `@wasi_tuple` |
+| Shape              | do source                                                                                                           | Maps to WIT (manifest)                     |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| Infallible / unit  | `() -> Datetime`, `(Dir) -> nil`                                                                                    | record / unit                              |
+| Unit fallible      | `(Dir) -> nil \| DirError` / `StreamError \| nil`                                                                   | `result<_, error-code>` / stream-error     |
+| Payload fallible   | `(Dir, …) -> Dir \| DirError`, `(File, [u8], u64) -> u64 \| FileError`, `(InputStream, u64) -> [u8] \| StreamError` | WIT `result<…>` still stored on manifest   |
+| Preopens list      | `() -> [Tuple<Dir, text>]`                                                                                          | `list<tuple<descriptor,string>>`           |
+| Resource params    | `Dir` / `File` (`@wasi_resource`)                                                                                   | `descriptor` (via `.id`)                   |
+| Bytes / text sugar | `[u8]`, `text`                                                                                                      | `list<u8>`, `string`                       |
+| Structures         | do `Tuple<…>`, multi-arg flatten, or `@wasi_record`                                                                 | `tuple<…>` / record — **no** `@wasi_tuple` |
 
 Rules:
 
@@ -389,43 +388,42 @@ Known targets still lower via existing strategies (scalar/record/`list<u8>`/resu
 
 `wasi_registry.json` remains the official known-target directory for validation; private targets may use the same syntax when a lowering strategy exists (future allow_unknown mode).
 
-
 ## Registered Result Target Inventory
 
 G2 starts from the checked-in `docs/wit/wasi_registry.json` entries below. This
 table is the current result/result-area worklist, not a promise that every row is
 executable today.
 
-| target | registry result | current status |
-| --- | --- | --- |
-| `filesystem/types/descriptor.sync` | `result<_,error-code>` | lowerable; preferred do `FileError \| nil` |
-| `filesystem/types/descriptor.write` | `result<filesize,error-code>` | lowerable; preferred do `u64 \| FileError` |
-| `filesystem/types/descriptor.read` | `result<tuple<list<u8>,bool>,error-code>` | lowerable; preferred do `Tuple<[u8], bool> \| i32` (err arm may stay status) |
-| `filesystem/types/descriptor.link-at` | `result<_,error-code>` | lowerable result-area, `_, status`, string/text paths |
-| `filesystem/types/descriptor.open-at` | `result<descriptor,error-code>` | lowerable; preferred do `Dir \| DirError` / `File \| FileError` |
-| `filesystem/types/descriptor.create-directory-at` | `result<_,error-code>` | lowerable result-area, `_, status`, text path |
-| `filesystem/types/descriptor.remove-directory-at` | `result<_,error-code>` | lowerable result-area, `_, status`, text path |
-| `filesystem/types/descriptor.drop` | `nil` | lowerable resource-drop, direct `[resource-drop]descriptor`, no ordinary error result |
-| `filesystem/preopens/get-directories` | `list<tuple<descriptor,string>>` | lowerable → do `[Tuple<Dir, text>]` (G6.1 A / P3) |
-| `io/streams/input-stream.read` | `result<list<u8>,stream-error>` | lowerable; preferred do `[u8] \| StreamError` |
-| `io/streams/output-stream.check-write` | `result<u64,stream-error>` | lowerable; preferred do `u64 \| StreamError` |
-| `io/streams/output-stream.write` | `result<_,stream-error>` | lowerable; preferred do `StreamError \| nil` |
-| `io/streams/output-stream.flush` | `result<_,stream-error>` | lowerable; preferred do `StreamError \| nil` |
-| `text/char/echo` | `char` | lowerable scalar, char parameter/result |
-| `clocks/system-clock/now` | `Datetime` | lowerable record-result, registered `Datetime` mirror |
-| `clocks/system-clock/get-resolution` | `u64` | lowerable scalar |
-| `clocks/monotonic-clock/now` | `u64` | lowerable scalar |
-| `clocks/monotonic-clock/get-resolution` | `u64` | lowerable scalar |
-| `random/random/get-random-bytes` | `list<u8>` | lowerable `list<u8>` result |
-| `random/random/get-random-u64` | `u64` | lowerable scalar |
-| `filesystem/types/descriptor.read-directory` | `tuple<stream<directory-entry>,future<result<_,error-code>>>` | bounded one-to-three-read lowering and runtime verified; dynamic record streams, loops, payload errors, and arbitrary filesystem async methods remain unsupported |
-| `sockets/types/tcp-socket.create` | `result<tcp-socket,error-code>` | lowerable (G6.3 B): family `u8` + result-area; preferred do `TcpSocket \| TcpError` |
-| `sockets/types/tcp-socket.bind` | `result<_,error-code>` | lowerable (G6.3 B): handle + packed `IpSocketAddress`; preferred do `TcpError \| nil` |
-| `sockets/types/tcp-socket.drop` | `nil` | lowerable resource-drop `[resource-drop]tcp-socket` |
-| `sockets/types/udp-socket.create` | `result<udp-socket,error-code>` | lowerable (G6.3 B): same shape as tcp create; preferred do `UdpSocket \| UdpError` |
-| `sockets/types/udp-socket.bind` | `result<_,error-code>` | lowerable (G6.3 B): same shape as tcp bind; preferred do `UdpError \| nil` |
-| `sockets/types/udp-socket.drop` | `nil` | lowerable resource-drop `[resource-drop]udp-socket` |
-| `http/client/send` | `result<response,error-code>` | fixed P3 HTTP service lowering: empty request plus one finite pinned CLI `Stream<u8>` body slice, own request transfer, owned response `Ok`, and all 15 payload-bearing `error-code` variants from the pinned `wasi:http@0.3.0-rc-2025-09-16` descriptor preserve exact values through pending/ready compiler-service gates; explicit `@cancel(completion)` remains a separate bounded world; dynamic bodies, trailers, future package versions, unknown variants, implicit/terminal/double cancellation, and general source shapes remain unsupported |
+| target                                            | registry result                                               | current status                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ------------------------------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `filesystem/types/descriptor.sync`                | `result<_,error-code>`                                        | lowerable; preferred do `FileError \| nil`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `filesystem/types/descriptor.write`               | `result<filesize,error-code>`                                 | lowerable; preferred do `u64 \| FileError`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `filesystem/types/descriptor.read`                | `result<tuple<list<u8>,bool>,error-code>`                     | lowerable; preferred do `Tuple<[u8], bool> \| i32` (err arm may stay status)                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `filesystem/types/descriptor.link-at`             | `result<_,error-code>`                                        | lowerable result-area, `_, status`, string/text paths                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `filesystem/types/descriptor.open-at`             | `result<descriptor,error-code>`                               | lowerable; preferred do `Dir \| DirError` / `File \| FileError`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `filesystem/types/descriptor.create-directory-at` | `result<_,error-code>`                                        | lowerable result-area, `_, status`, text path                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `filesystem/types/descriptor.remove-directory-at` | `result<_,error-code>`                                        | lowerable result-area, `_, status`, text path                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `filesystem/types/descriptor.drop`                | `nil`                                                         | lowerable resource-drop, direct `[resource-drop]descriptor`, no ordinary error result                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `filesystem/preopens/get-directories`             | `list<tuple<descriptor,string>>`                              | lowerable → do `[Tuple<Dir, text>]` (G6.1 A / P3)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `io/streams/input-stream.read`                    | `result<list<u8>,stream-error>`                               | lowerable; preferred do `[u8] \| StreamError`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `io/streams/output-stream.check-write`            | `result<u64,stream-error>`                                    | lowerable; preferred do `u64 \| StreamError`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `io/streams/output-stream.write`                  | `result<_,stream-error>`                                      | lowerable; preferred do `StreamError \| nil`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `io/streams/output-stream.flush`                  | `result<_,stream-error>`                                      | lowerable; preferred do `StreamError \| nil`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `text/char/echo`                                  | `char`                                                        | lowerable scalar, char parameter/result                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `clocks/system-clock/now`                         | `Datetime`                                                    | lowerable record-result, registered `Datetime` mirror                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `clocks/system-clock/get-resolution`              | `u64`                                                         | lowerable scalar                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `clocks/monotonic-clock/now`                      | `u64`                                                         | lowerable scalar                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `clocks/monotonic-clock/get-resolution`           | `u64`                                                         | lowerable scalar                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `random/random/get-random-bytes`                  | `list<u8>`                                                    | lowerable `list<u8>` result                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `random/random/get-random-u64`                    | `u64`                                                         | lowerable scalar                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `filesystem/types/descriptor.read-directory`      | `tuple<stream<directory-entry>,future<result<_,error-code>>>` | bounded one-to-three-read lowering and runtime verified; dynamic record streams, loops, payload errors, and arbitrary filesystem async methods remain unsupported                                                                                                                                                                                                                                                                                                                                                                                      |
+| `sockets/types/tcp-socket.create`                 | `result<tcp-socket,error-code>`                               | lowerable (G6.3 B): family `u8` + result-area; preferred do `TcpSocket \| TcpError`                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `sockets/types/tcp-socket.bind`                   | `result<_,error-code>`                                        | lowerable (G6.3 B): handle + packed `IpSocketAddress`; preferred do `TcpError \| nil`                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `sockets/types/tcp-socket.drop`                   | `nil`                                                         | lowerable resource-drop `[resource-drop]tcp-socket`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `sockets/types/udp-socket.create`                 | `result<udp-socket,error-code>`                               | lowerable (G6.3 B): same shape as tcp create; preferred do `UdpSocket \| UdpError`                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `sockets/types/udp-socket.bind`                   | `result<_,error-code>`                                        | lowerable (G6.3 B): same shape as tcp bind; preferred do `UdpError \| nil`                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `sockets/types/udp-socket.drop`                   | `nil`                                                         | lowerable resource-drop `[resource-drop]udp-socket`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `http/client/send`                                | `result<response,error-code>`                                 | fixed P3 HTTP service lowering: empty request plus one finite pinned CLI `Stream<u8>` body slice, own request transfer, owned response `Ok`, and all 15 payload-bearing `error-code` variants from the pinned `wasi:http@0.3.0-rc-2025-09-16` descriptor preserve exact values through pending/ready compiler-service gates; explicit `@cancel(completion)` remains a separate bounded world; dynamic bodies, trailers, future package versions, unknown variants, implicit/terminal/double cancellation, and general source shapes remain unsupported |
 
 For lowerable scalar/record/list<u8>/filesystem-result signatures,
 `shim.lowering` records the component import identity, the concrete `cm32p2`
@@ -703,25 +701,25 @@ smoke tests and complex wrapper completion are still pending.
 
 ## Type Mapping
 
-| WIT type | Private lowering | Public Do wrapper |
-| --- | --- | --- |
-| `bool` | canonical ABI scalar | `bool` |
-| `u8/u16/u32/u64` | canonical ABI scalar | same Do scalar |
-| `s8/s16/s32/s64` | canonical ABI scalar | Do `i8/i16/i32/i64` |
-| `f32/f64` | canonical ABI scalar | same Do scalar |
-| `char` | WIT-only scalar token | no public Do `char` yet |
-| `string` | canonical ABI string | public Do `text`; raw bytes use `[u8]` |
-| `list<T>` | canonical ABI list | `[T]` only when `T` has a Do representation |
-| `record` | field-order-checked mirror | Do `Struct` with matching public fields |
-| `tuple<A, B>` | canonical ABI tuple | prefer multi-return in wrapper |
-| `option<T>` | canonical ABI option | host/private: `T | nil` preferred; public wrappers only where language allows |
-| `result<T, E>` | canonical ABI result | source: `T | E` when arms differ; internal tag always preserved; same-type private probes may use `Result<T, E>` — **not** multi-return as the WASI result model |
-| `variant` | canonical ABI variant | Do enum/error enum plus wrapper conversion |
-| `flags` | canonical ABI flags | Do value enum or private bitset wrapper |
-| `resource` | canonical ABI resource handle | Do struct with private handle field |
-| `borrow<T>` | canonical ABI borrowed resource | wrapper-only borrowed handle; no public reference |
-| `own<T>` | canonical ABI owned resource | wrapper obtains/returns owning handle |
-| `_` | canonical ABI unit/empty result payload | `nil` or no public value |
+| WIT type         | Private lowering                        | Public Do wrapper                                 |
+| ---------------- | --------------------------------------- | ------------------------------------------------- |
+| `bool`           | canonical ABI scalar                    | `bool`                                            |
+| `u8/u16/u32/u64` | canonical ABI scalar                    | same Do scalar                                    |
+| `s8/s16/s32/s64` | canonical ABI scalar                    | Do `i8/i16/i32/i64`                               |
+| `f32/f64`        | canonical ABI scalar                    | same Do scalar                                    |
+| `char`           | WIT-only scalar token                   | no public Do `char` yet                           |
+| `string`         | canonical ABI string                    | public Do `text`; raw bytes use `[u8]`            |
+| `list<T>`        | canonical ABI list                      | `[T]` only when `T` has a Do representation       |
+| `record`         | field-order-checked mirror              | Do `Struct` with matching public fields           |
+| `tuple<A, B>`    | canonical ABI tuple                     | prefer multi-return in wrapper                    |
+| `option<T>`      | canonical ABI option                    | host/private: `T                                  | nil` preferred; public wrappers only where language allows                                                                                        |
+| `result<T, E>`   | canonical ABI result                    | source: `T                                        | E`when arms differ; internal tag always preserved; same-type private probes may use`Result<T, E>` — **not** multi-return as the WASI result model |
+| `variant`        | canonical ABI variant                   | Do enum/error enum plus wrapper conversion        |
+| `flags`          | canonical ABI flags                     | Do value enum or private bitset wrapper           |
+| `resource`       | canonical ABI resource handle           | Do struct with private handle field               |
+| `borrow<T>`      | canonical ABI borrowed resource         | wrapper-only borrowed handle; no public reference |
+| `own<T>`         | canonical ABI owned resource            | wrapper obtains/returns owning handle             |
+| `_`              | canonical ABI unit/empty result payload | `nil` or no public value                          |
 
 ## Resource Ownership
 
@@ -756,13 +754,13 @@ WASI resource handles (integer table ids) are **not** the same mechanism as
 core Wasm `externref` / JS host objects. Do keeps **no pointer/reference
 syntax** in source. Strategy (decision only — **no implementation in tree**):
 
-| Core Wasm concept | Do syntax strategy | Status |
-| --- | --- | --- |
-| `externref` | Future opaque value shell `@host_ref("…")`, parallel to `@wasi_resource` | deferred |
-| `anyref` | **No** public syntax | permanent (public) |
-| `funcref` | **No** first-class source type; prefer export / callback id; optional later `@host_func` | deferred |
-| `i32` as linear-memory pointer | **Never** a do type; only private host marker lowering (e.g. ptr,len) | current rule |
-| resource handle id | `@wasi_resource` + private `.id` (existing) | implemented |
+| Core Wasm concept              | Do syntax strategy                                                                       | Status             |
+| ------------------------------ | ---------------------------------------------------------------------------------------- | ------------------ |
+| `externref`                    | Future opaque value shell `@host_ref("…")`, parallel to `@wasi_resource`                 | deferred           |
+| `anyref`                       | **No** public syntax                                                                     | permanent (public) |
+| `funcref`                      | **No** first-class source type; prefer export / callback id; optional later `@host_func` | deferred           |
+| `i32` as linear-memory pointer | **Never** a do type; only private host marker lowering (e.g. ptr,len)                    | current rule       |
+| resource handle id             | `@wasi_resource` + private `.id` (existing)                                              | implemented        |
 
 Full write-up: `docs/design/wasm_ref_host_syntax.md`. Do not treat `@host_ref` as
 available in stdlib or tests until that doc is promoted and implemented.

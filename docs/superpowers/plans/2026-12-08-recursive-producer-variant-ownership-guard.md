@@ -35,12 +35,14 @@
 ### Task 1: Confirm the canonical ABI before compiler production changes
 
 **Files:**
+
 - Create: `src/build/recursive_producer_option_resource.wit`
 - Create: `examples/p3-runtime/wit/recursive-producer-option-resource.wit`
 - Modify: `examples/p3-runtime/test_rust_recursive_producer.sh`
 - Modify: `examples/p3-runtime/rust-host-runner/src/bin/recursive_producer_abi.rs`
 
 **Interfaces:**
+
 - Produces: two byte-identical WIT snapshots, `async fn run_option_resource_abi_probe(component_path: &Path) -> Result<()>`, and measured facts for the root variant, flattened Core words, source signature, and resource-drop import.
 - Uses the WIT declaration and proposed values in the approved design. This task must not edit compiler production code or register the descriptor.
 
@@ -61,6 +63,7 @@
 ### Task 2: Register and analyze the fixed option-resource descriptor
 
 **Files:**
+
 - Modify: `src/build/p3_async_registry.json`
 - Modify: `src/build/codegen_component_recursive_producer.zig`
 - Create: `src/build/test/check/804_recursive_producer_option_resource.do`
@@ -68,6 +71,7 @@
 - Test: compiler and runtime WIT snapshots from Task 1
 
 **Interfaces:**
+
 - Consumes: Task 1's confirmed ABI and WIT SHA-256.
 - Produces: exact descriptor admission for `make_ticket(mode) -> Ticket | nil` and `StreamWriter<Ticket | nil>`, with no variant admission beyond the fixed descriptor.
 
@@ -96,11 +100,13 @@
 ### Task 3: Add variant guards to the ownership contract
 
 **Files:**
+
 - Modify: `src/build/codegen_component_producer_contract.zig`
 - Test: `src/build/codegen_component_producer_contract_test.zig`
 - Test: `src/build/sema_stream_lease.zig`
 
 **Interfaces:**
+
 - Produces: `VariantOwnershipGuard { variant_path, case_name, tag }` and `OwnershipLeaf.variant_guards`, defaulting to an empty slice.
 - Contract validation consumes source `AbiType` and `ValuePlan` paths. Measured case checks consume the original `MeasuredNode` in Task 4. Existing ownership leaves with empty guard chains retain current behavior.
 
@@ -129,12 +135,14 @@
 ### Task 4: Derive guards from source paths and measured variants
 
 **Files:**
+
 - Modify: `src/build/codegen_component_recursive_producer.zig`
 - Modify: `src/build/codegen_component_recursive_producer_wat.zig`
 - Test: `src/build/codegen_component_recursive_producer.zig`
 - Test: `src/build/codegen_component_recursive_producer_wat.zig`
 
 **Interfaces:**
+
 - Consumes: Task 3's `OwnershipLeaf.variant_guards` contract.
 - Produces: `build_ownership` paths and guards derived from each `ValuePlan.ResourceLeaf`; measured ownership lookup maps source case indices to compact measured child ordinals.
 
@@ -161,12 +169,14 @@
 ### Task 5: Emit active-case payload cleanup and reject unsupported legacy use
 
 **Files:**
+
 - Modify: `src/build/codegen_component_producer_payload_wat.zig`
 - Modify: `src/build/codegen_component_recursive_producer_wat.zig`
 - Test: `src/build/codegen_component_producer_payload_wat_test.zig`
 - Test: `src/build/codegen_component_recursive_producer.zig`
 
 **Interfaces:**
+
 - Consumes: Task 4's source paths, guard chains, and measured case mapping.
 - Produces: a measured variant visitor with explicit tag dispatch and active-case-only recursion. Resource import aliases are deduplicated by resource name and drop import while each leaf retains its own path and bit.
 
@@ -199,6 +209,7 @@
 ### Task 6: Fail closed in record-only lifecycle routes
 
 **Files:**
+
 - Modify: `src/build/codegen_component_owned_record_stream_producer.zig`
 - Modify: `src/build/codegen_component_producer_state_ir.zig`
 - Modify: `src/build/codegen_component_producer_lifecycle_state_probe.zig`
@@ -207,6 +218,7 @@
 - Test: `src/build/codegen_component_producer_emitter_test.zig`
 
 **Interfaces:**
+
 - Consumes: guarded leaves accepted by the shared contract.
 - Produces: explicit rejection from legacy record-only lifecycle map, state IR, probe, and emitter paths that do not dispatch by variant tag.
 
@@ -233,12 +245,14 @@
 ### Task 7: Add the option-resource Wasmtime lifecycle gate
 
 **Files:**
+
 - Modify: `examples/p3-runtime/test_rust_recursive_producer.sh`
 - Modify: `examples/p3-runtime/rust-host-runner/src/bin/recursive_producer_abi.rs`
 - Modify: `src/build/test/test_harness.zig`
 - Test: compiler and runtime WIT snapshots from Task 1
 
 **Interfaces:**
+
 - Consumes: the exact descriptor, generated Component WAT, and Task 1 ABI evidence.
 - Produces: `OptionResourceCase`, `install_option_resource_source(linker: &mut Linker<State>, stats: Arc<Mutex<Stats>>, case: OptionResourceCase) -> wasmtime::Result<()>`, `install_option_resource_sink(linker: &mut Linker<State>, stats: Arc<Mutex<Stats>>, case: OptionResourceCase, host_gate_receivers: HostGateReceivers) -> wasmtime::Result<()>`, `run_option_resource(component_path: &Path, case: OptionResourceCase) -> Result<()>`, malformed-tag and stale-`None` Components, and a `cases=82` recursive-producer harness assertion.
 
@@ -263,10 +277,12 @@
 ### Task 8: Update the shared ownership model and run full verification
 
 **Files:**
+
 - Modify: `docs/superpowers/specs/2026-11-21-g6-2-generic-producer-resource-design.md`
 - Verify: all files changed by Tasks 1-7
 
 **Interfaces:**
+
 - Consumes: verified ABI, compiler admission, active-case WAT, lifecycle, and compatibility evidence.
 - Produces: a concise shared-model note for variant guards and a complete verification record attached to the implementation commits.
 

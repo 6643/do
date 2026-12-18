@@ -53,25 +53,25 @@ G5b, not a default cutover.
 
 ## File Map
 
-| 文件 | 本计划中的职责 |
-| --- | --- |
-| `src/build/codegen_gc_representation.zig` | source type 到 `inline_value`、`gc_managed`、`resource_handle` 的纯分类 |
-| `src/build/codegen_gc_layout.zig` | GC struct/array layout、managed field、嵌套布局和布局校验 |
-| `src/build/codegen_gc_roots.zig` | 同步局部、控制流和 suspendable frame 的 root/liveness facts |
-| `src/build/codegen_gc_emit.zig` | GC allocation、array/struct access、copy/rebuild 的小 WAT fragment |
-| `src/build/runtime_gc_wat.zig` | typed GC struct/array declarations 和 runtime primitives |
-| `src/build/runtime_gc_prelude_wat.zig` | GC type/prelude assembly |
-| `src/build/codegen_gc_sync.zig` | parsed complete-program synchronous GC lowering |
-| `src/build/codegen_gc_sync_adapter.zig` / `codegen_gc_model_adapter.zig` | parser/model 到 GC facts 的单向适配 |
-| `src/build/codegen_pipeline.zig` / `codegen_api.zig` | normal pipeline 的 backend entry 和统一 error propagation |
-| `src/build/codegen_component_abi_plan.zig` | canonical ABI lift/lower facts，不持有 GC reference |
-| `src/build/codegen_component_resource_plan.zig` | own/borrow/drop、terminal cleanup、cancel liveness |
-| `src/build/codegen_component_async*.zig` / `codegen_component_future_owned*.zig` | 已准入 Future/Stream frame 的 GC root consumption |
-| `src/build/codegen_emit_*.zig` | 逐模块移除 ARC release/clone emission，改用 GC root/storage helpers |
-| `src/build/cli.zig` / `src/build/run.zig` / `src/build/codegen_model.zig` | G5c 删除临时 selector 并路由默认 GC |
-| `src/build/test/` | backend-neutral behavior fixtures、GC output guards、CLI residual tests |
-| `examples/gc-p3-runtime/` | Wasm-tools/Wasmtime GC oracle probes |
-| `docs/memory.md` / `docs/roadmap_status.md` / `docs/host_abi_blockers.md` | 当前状态、边界、失败证据和恢复条件 |
+| 文件                                                                             | 本计划中的职责                                                          |
+| -------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `src/build/codegen_gc_representation.zig`                                        | source type 到 `inline_value`、`gc_managed`、`resource_handle` 的纯分类 |
+| `src/build/codegen_gc_layout.zig`                                                | GC struct/array layout、managed field、嵌套布局和布局校验               |
+| `src/build/codegen_gc_roots.zig`                                                 | 同步局部、控制流和 suspendable frame 的 root/liveness facts             |
+| `src/build/codegen_gc_emit.zig`                                                  | GC allocation、array/struct access、copy/rebuild 的小 WAT fragment      |
+| `src/build/runtime_gc_wat.zig`                                                   | typed GC struct/array declarations 和 runtime primitives                |
+| `src/build/runtime_gc_prelude_wat.zig`                                           | GC type/prelude assembly                                                |
+| `src/build/codegen_gc_sync.zig`                                                  | parsed complete-program synchronous GC lowering                         |
+| `src/build/codegen_gc_sync_adapter.zig` / `codegen_gc_model_adapter.zig`         | parser/model 到 GC facts 的单向适配                                     |
+| `src/build/codegen_pipeline.zig` / `codegen_api.zig`                             | normal pipeline 的 backend entry 和统一 error propagation               |
+| `src/build/codegen_component_abi_plan.zig`                                       | canonical ABI lift/lower facts，不持有 GC reference                     |
+| `src/build/codegen_component_resource_plan.zig`                                  | own/borrow/drop、terminal cleanup、cancel liveness                      |
+| `src/build/codegen_component_async*.zig` / `codegen_component_future_owned*.zig` | 已准入 Future/Stream frame 的 GC root consumption                       |
+| `src/build/codegen_emit_*.zig`                                                   | 逐模块移除 ARC release/clone emission，改用 GC root/storage helpers     |
+| `src/build/cli.zig` / `src/build/run.zig` / `src/build/codegen_model.zig`        | G5c 删除临时 selector 并路由默认 GC                                     |
+| `src/build/test/`                                                                | backend-neutral behavior fixtures、GC output guards、CLI residual tests |
+| `examples/gc-p3-runtime/`                                                        | Wasm-tools/Wasmtime GC oracle probes                                    |
+| `docs/memory.md` / `docs/roadmap_status.md` / `docs/host_abi_blockers.md`        | 当前状态、边界、失败证据和恢复条件                                      |
 
 ## Execution Rules
 
@@ -80,6 +80,7 @@ G5b, not a default cutover.
 ### Task 0: Freeze Baseline And Admission Ledger
 
 **Files:**
+
 - Modify: `docs/roadmap_status.md`
 - Modify: `docs/host_abi_blockers.md`
 - Modify: `examples/gc-p3-runtime/README.md`
@@ -87,6 +88,7 @@ G5b, not a default cutover.
 - Test: existing default and `RUN_GC_CORE=1` harnesses
 
 **Interfaces:**
+
 - Consumes: current parsed G5a entry, `check_gc_core_oracles.sh`, `run_tests.sh`.
 - Produces: a machine-readable inventory of every default managed path and its G5a/G5b evidence status.
 
@@ -129,6 +131,7 @@ G5b, not a default cutover.
 ### Task 1: Close G5a Scalar, Text, List And Producer Boundaries
 
 **Files:**
+
 - Modify: `src/build/codegen_gc_sync.zig`
 - Modify: `src/build/codegen_gc_sync_adapter.zig`
 - Modify: `src/build/codegen_gc_model_adapter.zig`
@@ -142,6 +145,7 @@ G5b, not a default cutover.
 - Test: `src/build/codegen_gc_sync.zig`, `src/build/codegen_gc_emit_test.zig`, `examples/gc-p3-runtime/`
 
 **Interfaces:**
+
 - Consumes: `ValueRep`, `GcStructLayout`, `RootPlan` and parsed `FuncDecl` facts.
 - Produces: complete-program GC lowering for all currently supported synchronous `text`/list shapes, with explicit producer admission and no token-profile guesswork.
 
@@ -188,6 +192,7 @@ G5b, not a default cutover.
 ### Task 2: Close G5a Managed Aggregates, Tuple, Union And Generic Paths
 
 **Files:**
+
 - Modify: `src/build/codegen_gc_layout.zig`
 - Modify: `src/build/codegen_gc_roots.zig`
 - Modify: `src/build/codegen_gc_emit.zig`
@@ -201,6 +206,7 @@ G5b, not a default cutover.
 - Test: `src/build/test/compile_ok/`, `src/build/test/compiled_ok/`, `src/build/test/ok/`, `examples/gc-p3-runtime/`
 
 **Interfaces:**
+
 - Consumes: completed scalar/text/list GC lowering and shared layout/root facts.
 - Produces: GC lowering for all ordinary non-imported managed aggregate paths currently accepted by the ARC pipeline.
 
@@ -247,6 +253,7 @@ G5b, not a default cutover.
 ### Task 3: Convert Synchronous Roots And Remove ARC From Converted Paths
 
 **Files:**
+
 - Modify: `src/build/codegen_context.zig`
 - Modify: `src/build/codegen_body.zig`
 - Modify: `src/build/codegen_emit_expression.zig`
@@ -263,6 +270,7 @@ G5b, not a default cutover.
 - Test: `src/build/test/compile_ok/`, `src/build/test/compiled_ok/`
 
 **Interfaces:**
+
 - Consumes: GC `RootPlan`, typed GC locals and aggregate emit fragments.
 - Produces: synchronous normal-pipeline code generation with no ARC release plan for converted managed values.
 
@@ -344,6 +352,7 @@ G5b, not a default cutover.
 ### Task 4: Convert Suspendable Roots And Component Boundary Consumption
 
 **Files:**
+
 - Modify: `src/build/codegen_gc_roots.zig`
 - Modify: `src/build/codegen_component_abi_plan.zig`
 - Modify: `src/build/codegen_component_resource_plan.zig`
@@ -355,6 +364,7 @@ G5b, not a default cutover.
 - Test: existing bounded async/resource fixtures and Rust/Wasmtime runners
 
 **Interfaces:**
+
 - Consumes: typed GC representation facts and synchronous root plan.
 - Produces: GC-traced Future/Stream frame fields, canonical ABI marshal plans with no GC reference crossing, and independent exactly-once resource cleanup plans.
 
@@ -392,6 +402,7 @@ G5b, not a default cutover.
 ### Task 5: Build The ARC/GC Semantic Equivalence Matrix (G5b)
 
 **Files:**
+
 - Create: `src/build/test/check_gc_semantic_equivalence.sh`
 - Modify: `src/build/test/ok/`
 - Modify: `src/build/test/compiled_ok/`
@@ -400,6 +411,7 @@ G5b, not a default cutover.
 - Modify: `docs/host_abi_blockers.md`
 
 **Interfaces:**
+
 - Consumes: every complete-program slice admitted by Tasks 1-4.
 - Produces: executable source-level equivalence evidence; it does not change the default backend.
 
@@ -440,6 +452,7 @@ G5b, not a default cutover.
 ### Task 6: Prepare G5c Cutover Residual Tests
 
 **Files:**
+
 - Modify: `src/build/test/compile_err/`
 - Modify: `src/build/test/compile_ok/`
 - Modify: `src/build/test/run_tests.sh`
@@ -449,6 +462,7 @@ G5b, not a default cutover.
 - Test: CLI and generated-WAT residual scans
 
 **Interfaces:**
+
 - Consumes: green G5b equivalence matrix.
 - Produces: tests that fail while ARC or `--gc-core` still exists and pass only after one-backend routing is complete.
 
@@ -476,6 +490,7 @@ G5b, not a default cutover.
 ### Task 7: Route Default Build To GC And Remove ARC (G5c)
 
 **Files:**
+
 - Modify: `src/build/cli.zig`
 - Modify: `src/build/run.zig`
 - Modify: `src/build/codegen_model.zig`
@@ -489,6 +504,7 @@ G5b, not a default cutover.
 - Modify: ARC-specific active tests and runtime docs
 
 **Interfaces:**
+
 - Consumes: complete G5a coverage, green G5b matrix, residual tests from Task 6.
 - Produces: one default GC backend; no public selector, ARC prelude, ARC release lowering or mixed representation.
 
@@ -539,6 +555,7 @@ G5b, not a default cutover.
 ### Task 8: Documentation, Release Gate And Deferred Mainline Handoff
 
 **Files:**
+
 - Modify: `docs/memory.md`
 - Modify: `docs/design/2026-08-11-gc-first-memory-decision.md`
 - Modify: `docs/roadmap_status.md`
@@ -548,6 +565,7 @@ G5b, not a default cutover.
 - Modify: `examples/gc-p3-runtime/README.md`
 
 **Interfaces:**
+
 - Consumes: one-backend cutover evidence.
 - Produces: documentation that accurately distinguishes GC target, implemented backend and deferred capability work.
 

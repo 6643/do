@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Support any finite depth that fits available memory, output-size limits, and the pinned Component toolchain. Do not introduce a replacement numeric depth ceiling.
+- Support any finite depth that fits available memory, output-size limits, and the resolved Component tools. Do not introduce a replacement numeric depth ceiling.
 - Count wrapper record nodes including the root source field and excluding the owned-resource leaf. At depth 64, the flat path contains 63 intermediate segments.
 - Keep each admitted nested path linear, with exactly one owned-resource leaf. Preserve multiple independent top-level paths.
 - Keep branched children, borrowed/list/variant resource fields, malformed offsets, unregistered descriptors, and invalid leaf metadata fail-closed.
@@ -23,7 +23,7 @@
 ## Review Focus
 
 - Malformed deep JSON and allocator failure never recurse during metadata cleanup; Task 2 tests deep invalid input and allocation-failure injection.
-- A path with 1024 wrapper records parses without an integer-depth counter; a 64-wrapper descriptor reaches WIT generation and the pinned Component toolchain in Task 3.
+- A path with 1024 wrapper records parses without an integer-depth counter; a 64-wrapper descriptor reaches WIT generation and the resolved Component tools in Task 3. Record the versions observed by `bin/do-toolchain probe`.
 - The leaf's storage name, resource type, drop import, and exactly-once handle transfer remain associated with the same root path at every tested depth. Tasks 1-3 assert these facts.
 - Two independent top-level nested paths retain their order, storage slots, WIT declarations, and existing generated cleanup-call order. Tasks 1-3 retain their current gates.
 - The existing one-level nested producer remains exact-shape-only after the metadata representation changes. Task 1 tests fixed producer descriptor matchers.
@@ -33,6 +33,7 @@
 ### Task 1: Flatten record metadata and migrate every current consumer
 
 **Files:**
+
 - Modify: `src/build/p3_async_manifest.zig`
 - Modify: `src/build/codegen_component_record_stream.zig`
 - Modify: `src/build/codegen_component_producer_contract.zig`
@@ -48,6 +49,7 @@
 - Modify: `src/build/codegen_component_two_list_owned_record_stream_producer.zig`
 
 **Interfaces:**
+
 - Define `RecordNestedPathSegment { name, source_type }`.
 - Define `RecordNestedOwnedLeaf { name, source_type, storage_name, resource, drop_import }`.
 - Define `RecordNestedOwnedPath { segments, leaf }`.
@@ -69,6 +71,7 @@
 ### Task 2: Stress iterative parse, validation, and failure cleanup
 
 **Files:**
+
 - Modify: `src/build/p3_async_manifest.zig`
 - Modify: `src/build/codegen_component_record_stream.zig`
 - Tests: the focused modules from Task 1
@@ -82,6 +85,7 @@
 ### Task 3: Add a 64-wrapper private descriptor and runtime lifecycle gate
 
 **Files:**
+
 - Modify: `src/build/p3_async_registry.json`
 - Create: `examples/p3-runtime/record-resource-stream-nested-deep-probe-component.do`
 - Create: `examples/p3-runtime/wit/record-resource-stream-nested-deep-probe.wit`
@@ -101,6 +105,7 @@
 ### Task 4: Synchronize documentation and run complete verification
 
 **Files:**
+
 - Modify: `docs/async-design.md`
 - Modify: `docs/design/2026-08-03-g6-2-general-resource-ownership.md`
 - Modify: `examples/p3-runtime/README.md`

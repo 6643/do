@@ -21,6 +21,7 @@
 ### Task 1: Add the current-only regression guard
 
 **Files:**
+
 - Create: `examples/p3-runtime/test_wasm_tools_current_only.sh`
 - Test: all active `examples/p3-runtime/*.sh` and `src/build/test/*.sh` references
 
@@ -39,6 +40,7 @@
 ### Task 2: Migrate active async/component gates
 
 **Files:**
+
 - Modify: `examples/p3-runtime/test_async_call_arg_probe.sh`
 - Modify: `examples/p3-runtime/test_async_call_scalar_argument_probe.sh`
 - Modify: `examples/p3-runtime/test_async_call_component_probe.sh`
@@ -70,6 +72,7 @@
 ### Task 3: Synchronize current status and verify the migration
 
 **Files:**
+
 - Modify: `docs/start_here.md`
 - Modify: `docs/roadmap_status.md`
 - Modify: `docs/master_plan.md`

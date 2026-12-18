@@ -6,18 +6,18 @@
 > tracking.
 
 **Goal:** Admit exactly one measured fixed-shape producer whose `stream<outer>`
- element contains `inner.ticket: own<ticket>`, with recursive ownership cleanup,
- transfer, and lifecycle evidence.
+element contains `inner.ticket: own<ticket>`, with recursive ownership cleanup,
+transfer, and lifecycle evidence.
 
 **Architecture:** Add a new hash-pinned private descriptor and a dedicated
- nested producer lowering module. The compiler first matches the complete Do
- sentinel topology and descriptor, then emits a checked-in canonical WAT
- template and exact WIT surface. The route remains opt-in behind the existing
- `--p3-async-component` path and does not generalize record producers,
- ownership syntax, or async lowering.
+nested producer lowering module. The compiler first matches the complete Do
+sentinel topology and descriptor, then emits a checked-in canonical WAT
+template and exact WIT surface. The route remains opt-in behind the existing
+`--p3-async-component` path and does not generalize record producers,
+ownership syntax, or async lowering.
 
 **Tech Stack:** Zig `0.16.0`, `wasm-tools 1.255.0`, Rust/Cargo `1.97.1`,
- Wasmtime `47.0.2`, Bash gates, and the existing `do` regression harness.
+Wasmtime `47.0.2`, Bash gates, and the existing `do` regression harness.
 
 **Spec:** `docs/superpowers/specs/2026-08-30-g6-2-owned-record-nested-producer-design.md`
 
@@ -56,27 +56,27 @@
 
 ## File Map
 
-| Path | Responsibility |
-| --- | --- |
-| `examples/p3-runtime/wit/g6-2-owned-record-nested-producer.wit` | Pinned WIT source used by the canonical probe and generated parity gate. |
-| `examples/p3-runtime/g6-2-owned-record-nested-producer-canonical.wat` | Hand-authored canonical core WAT with ABI and ownership markers. |
-| `examples/p3-runtime/g6-2-owned-record-nested-producer.do` | Exact Do adapter sentinel accepted by the private route. |
-| `src/build/p3_async_manifest.zig` | Descriptor parsing, nested shape validation, and manifest unit tests. |
-| `src/build/p3_async_registry.json` | Hash-pinned descriptor and measured canonical facts. |
-| `src/build/owned_record_nested_stream_producer_template.wat` | Byte-identical checked-in WAT template consumed by codegen. |
-| `src/build/codegen_component_owned_record_nested_stream_producer.zig` | Exact source matcher, ABI validation, WAT/WIT emission, and unit tests. |
-| `src/build/codegen_component_async.zig` | Target enum, classification, dispatch, and dispatch tests. |
-| `src/build/test/compile_ok/713_g6_2_owned_record_nested_component.do` | Positive compile-mode fixture. |
-| `src/build/test/compile_ok/713_g6_2_owned_record_nested_component.expect` | Positive output and route markers. |
-| `src/build/test/compile_err/725_g6_2_nested_*.do` | One-contract-fact-per-file negative source mutations. |
-| `src/build/test/compile_err/725_g6_2_nested_*.expect` | Stable rejection diagnostics. |
-| `examples/p3-runtime/test_do_g6_2_owned_record_nested_producer.sh` | Positive Do/WIT/WAT/Component admission gate. |
-| `examples/p3-runtime/test_do_g6_2_owned_record_nested_producer_negative.sh` | Fail-closed source, descriptor, and drift gate. |
-| `examples/p3-runtime/test_rust_g6_2_owned_record_nested_producer.sh` | Rust/Wasmtime ten-mode lifecycle runner and cleanup assertions. |
-| `examples/p3-runtime/test_g6_2_owned_record_nested_producer_equivalence.sh` | Canonical/generated WIT/WAT and lifecycle parity gate. |
-| `examples/p3-runtime/rust-host-runner/src/bin/g6_2_owned_record_nested_producer.rs` | Rust/Wasmtime host implementation and lifecycle assertions for the nested probe. |
-| `examples/p3-runtime/rust-host-runner/Cargo.toml` | Register the nested runner only if the current Cargo configuration requires an explicit `[[bin]]` entry. |
-| `docs/start_here.md`, `docs/roadmap_status.md`, `docs/pending_blocked.md`, `docs/master_plan.md`, `examples/p3-runtime/README.md`, `CHANGELOG.md` | Record private admission, evidence, and remaining scope. |
+| Path                                                                                                                                              | Responsibility                                                                                           |
+| ------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `examples/p3-runtime/wit/g6-2-owned-record-nested-producer.wit`                                                                                   | Pinned WIT source used by the canonical probe and generated parity gate.                                 |
+| `examples/p3-runtime/g6-2-owned-record-nested-producer-canonical.wat`                                                                             | Hand-authored canonical core WAT with ABI and ownership markers.                                         |
+| `examples/p3-runtime/g6-2-owned-record-nested-producer.do`                                                                                        | Exact Do adapter sentinel accepted by the private route.                                                 |
+| `src/build/p3_async_manifest.zig`                                                                                                                 | Descriptor parsing, nested shape validation, and manifest unit tests.                                    |
+| `src/build/p3_async_registry.json`                                                                                                                | Hash-pinned descriptor and measured canonical facts.                                                     |
+| `src/build/owned_record_nested_stream_producer_template.wat`                                                                                      | Byte-identical checked-in WAT template consumed by codegen.                                              |
+| `src/build/codegen_component_owned_record_nested_stream_producer.zig`                                                                             | Exact source matcher, ABI validation, WAT/WIT emission, and unit tests.                                  |
+| `src/build/codegen_component_async.zig`                                                                                                           | Target enum, classification, dispatch, and dispatch tests.                                               |
+| `src/build/test/compile_ok/713_g6_2_owned_record_nested_component.do`                                                                             | Positive compile-mode fixture.                                                                           |
+| `src/build/test/compile_ok/713_g6_2_owned_record_nested_component.expect`                                                                         | Positive output and route markers.                                                                       |
+| `src/build/test/compile_err/725_g6_2_nested_*.do`                                                                                                 | One-contract-fact-per-file negative source mutations.                                                    |
+| `src/build/test/compile_err/725_g6_2_nested_*.expect`                                                                                             | Stable rejection diagnostics.                                                                            |
+| `examples/p3-runtime/test_do_g6_2_owned_record_nested_producer.sh`                                                                                | Positive Do/WIT/WAT/Component admission gate.                                                            |
+| `examples/p3-runtime/test_do_g6_2_owned_record_nested_producer_negative.sh`                                                                       | Fail-closed source, descriptor, and drift gate.                                                          |
+| `examples/p3-runtime/test_rust_g6_2_owned_record_nested_producer.sh`                                                                              | Rust/Wasmtime ten-mode lifecycle runner and cleanup assertions.                                          |
+| `examples/p3-runtime/test_g6_2_owned_record_nested_producer_equivalence.sh`                                                                       | Canonical/generated WIT/WAT and lifecycle parity gate.                                                   |
+| `examples/p3-runtime/rust-host-runner/src/bin/g6_2_owned_record_nested_producer.rs`                                                               | Rust/Wasmtime host implementation and lifecycle assertions for the nested probe.                         |
+| `examples/p3-runtime/rust-host-runner/Cargo.toml`                                                                                                 | Register the nested runner only if the current Cargo configuration requires an explicit `[[bin]]` entry. |
+| `docs/start_here.md`, `docs/roadmap_status.md`, `docs/pending_blocked.md`, `docs/master_plan.md`, `examples/p3-runtime/README.md`, `CHANGELOG.md` | Record private admission, evidence, and remaining scope.                                                 |
 
 ### Task 1: Measure and pin the independent canonical contract
 
@@ -479,11 +479,11 @@ pub fn emit_component_wit_for_tokens(allocator: std.mem.Allocator,
 ## Self-review checklist
 
 - [x] Every approved spec section has a corresponding task and executable
-  verification.
+      verification.
 - [x] No step depends on an unspecified type, function, marker, or path.
 - [x] All nested names and ownership paths remain distinct from flattened ABI
-  offsets.
+      offsets.
 - [x] Every negative boundary mutation is rejected before emission.
 - [x] Canonical and generated artifacts plus lifecycle observations are both
-  compared.
+      compared.
 - [x] Existing routes and the GC migration inventory are explicitly guarded.

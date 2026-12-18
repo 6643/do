@@ -1017,11 +1017,11 @@ crosses the Component boundary or shares canonical ABI memory.
 
 The active ARC backend remains the semantic baseline for cleanup behavior:
 
-| Fixture | Existing evidence | Task 0 limitation |
-| --- | --- | --- |
-| `src/build/test/compile_ok/142_defer_lifo_multiple_cleanups_lower.do` | `cleanup_b` lowers before `cleanup_a`, proving LIFO defer order. | Synchronous return only. |
-| `src/build/test/compile_ok/150_defer_recv_loop_control_lower.do` | `continue` and `break` lower the loop-local defer before ARC release of `tmp`. | `recv(xs)` is existing loop syntax, not a suspended host receive. |
-| `src/build/test/compile_ok/276_wasi_func_do_sig_and_resource.do` | `descriptor.drop` lowers as `[resource-drop]descriptor`. | It does not exercise a pending host operation or cancellation acknowledgement. |
+| Fixture                                                               | Existing evidence                                                              | Task 0 limitation                                                              |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------ |
+| `src/build/test/compile_ok/142_defer_lifo_multiple_cleanups_lower.do` | `cleanup_b` lowers before `cleanup_a`, proving LIFO defer order.               | Synchronous return only.                                                       |
+| `src/build/test/compile_ok/150_defer_recv_loop_control_lower.do`      | `continue` and `break` lower the loop-local defer before ARC release of `tmp`. | `recv(xs)` is existing loop syntax, not a suspended host receive.              |
+| `src/build/test/compile_ok/276_wasi_func_do_sig_and_resource.do`      | `descriptor.drop` lowers as `[resource-drop]descriptor`.                       | It does not exercise a pending host operation or cancellation acknowledgement. |
 
 The intended future sequence is fixed as:
 
@@ -1037,22 +1037,22 @@ sequence. Tasks 5 and 8 must execute it against the host-driven P3 runtime.
 
 This table is the GC runtime target, not a claim about the active ARC backend.
 
-| Item | Memory owner | Logical owner | Destruction rule |
-| --- | --- | --- | --- |
-| GC frame | GC heap | Scope while its task is live | Scope invalidates it only after terminal outcome and cleanup; GC reclaims it once unreachable. |
-| GC value object | GC heap | Reachable source/runtime values | GC reclaims it once unreachable; no resource drop is attached. |
-| Resource handle | Host resource table | Scope | Scope invokes the explicit idempotent drop exactly once; GC never drops it. |
-| Defer payload | GC heap if it contains GC values | Scope defer stack | Scope consumes it in LIFO order before frame invalidation, then releases its roots. |
+| Item            | Memory owner                                                   | Logical owner                    | Destruction rule                                                                                                                                                             |
+| --------------- | -------------------------------------------------------------- | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GC frame        | GC heap                                                        | Scope while its task is live     | Scope invalidates it only after terminal outcome and cleanup; GC reclaims it once unreachable.                                                                               |
+| GC value object | GC heap                                                        | Reachable source/runtime values  | GC reclaims it once unreachable; no resource drop is attached.                                                                                                               |
+| Resource handle | Host resource table                                            | Scope                            | Scope invokes the explicit idempotent drop exactly once; GC never drops it.                                                                                                  |
+| Defer payload   | GC heap if it contains GC values                               | Scope defer stack                | Scope consumes it in LIFO order before frame invalidation, then releases its roots.                                                                                          |
 | P3 event buffer | Host before accepted delivery; guest ABI buffer after transfer | Receiving Scope after acceptance | Host frees or cancels an undelivered buffer; the receiving Scope releases an accepted buffer after handling or terminal cleanup. GC refs never cross the component boundary. |
 
 ## Future representation matrix
 
-| Source/runtime category | Future Core Wasm representation | Update rule |
-| --- | --- | --- |
-| Scalar, value enum, small struct without managed fields | Core Wasm value | Copy by value. |
-| Large struct, list, text, or value containing managed fields | GC object | Treat source values as immutable; rebuild/clone on update. |
-| Private frame, channel queue, runtime cell | Mutable GC `struct` or `array` | `struct.set`/`array.set` are allowed only inside runtime-private ownership. |
-| Ordinary source value update | New GC object | Never mutate an aliased source value; proven-unique runtime-private objects are the only later optimization boundary. |
+| Source/runtime category                                      | Future Core Wasm representation | Update rule                                                                                                           |
+| ------------------------------------------------------------ | ------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Scalar, value enum, small struct without managed fields      | Core Wasm value                 | Copy by value.                                                                                                        |
+| Large struct, list, text, or value containing managed fields | GC object                       | Treat source values as immutable; rebuild/clone on update.                                                            |
+| Private frame, channel queue, runtime cell                   | Mutable GC `struct` or `array`  | `struct.set`/`array.set` are allowed only inside runtime-private ownership.                                           |
+| Ordinary source value update                                 | New GC object                   | Never mutate an aliased source value; proven-unique runtime-private objects are the only later optimization boundary. |
 
 ## Task 0 gate
 
@@ -1105,6 +1105,7 @@ Successful output is evidence that this exact Wasmtime binary accepts and runs
 the minimal Core GC artifact. It is not evidence of Component Model async,
 WASI Preview 3, host linking, structured cancellation, resource cleanup, or
 complete WASI support; those require their own probes and acceptance matrix.
+
 ## C15-C compiler opt-in
 
 The fixed `{code: u32, label: string}` lower probe is also reachable through

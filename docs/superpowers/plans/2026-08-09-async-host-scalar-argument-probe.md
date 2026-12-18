@@ -25,11 +25,13 @@
 ### Task 1: Freeze the baseline and add the private WIT source
 
 **Files:**
+
 - Verify: \`docs/superpowers/specs/2026-08-09-async-host-scalar-argument-probe-design.md\`
 - Create: \`examples/p3-runtime/wit/async-call-arg-probe.wit\`
 - Verify: \`docs/start_here.md\`, \`docs/roadmap_status.md\`, \`docs/pending_blocked.md\`
 
 **Interfaces:**
+
 - Consumes: clean \`main\), pinned tools, and the approved design.
 - Produces: one pinned WIT source with package/world/member identity; no compiler descriptor.
 
@@ -37,7 +39,7 @@
 
 Run:
 
-~~~bash
+```bash
 git status --short --branch
 git log -1 --oneline --decorate
 git rev-parse main origin/main
@@ -45,7 +47,7 @@ zig version
 wasm-tools --version
 rustc --version
 wasmtime --version
-~~~
+```
 
 Expected: clean \`main\), Zig \`0.16.0\`, current \`wasm-tools 1.255.0\`, Rust \`1.97.1\`, and Wasmtime \`47.0.2\`. Resolve the legacy 1.254.0 executable explicitly when the assembly gate runs.
 
@@ -53,7 +55,7 @@ Expected: clean \`main\), Zig \`0.16.0\`, current \`wasm-tools 1.255.0\`, Rust \
 
 Create \`examples/p3-runtime/wit/async-call-arg-probe.wit\`:
 
-~~~wit
+```wit
 package do:async-call-arg-probe@0.1.0;
 
 interface host {
@@ -64,33 +66,35 @@ world probe {
   import host;
   export run: async func();
 }
-~~~
+```
 
 - [ ] **Step 3: Validate and record the WIT hash.**
 
 Run:
 
-~~~bash
+```bash
 wasm-tools component wit examples/p3-runtime/wit/async-call-arg-probe.wit
 sha256sum examples/p3-runtime/wit/async-call-arg-probe.wit
 git diff --check
-~~~
+```
 
 Expected: package \`do:async-call-arg-probe@0.1.0\`, \`host.work: async func(value: u32)\`, and \`world probe\` with \`run\` export. Commit only this source:
 
-~~~bash
+```bash
 git add examples/p3-runtime/wit/async-call-arg-probe.wit
 git commit -m "test: add async host scalar argument WIT probe"
-~~~
+```
 
 ### Task 2: Write the measured canonical Core WAT
 
 **Files:**
+
 - Create: \`examples/p3-runtime/async-call-arg-probe-canonical.wat\`
 - Verify: \`examples/p3-runtime/async-call-scalar-argument-probe.wat\`
 - Verify: \`examples/p3-runtime/async-call-component-local-frame-probe.wat\`
 
 **Interfaces:**
+
 - Consumes: WIT custom-section output from Task 1 and the existing root-owned local-frame patterns.
 - Produces: a standalone Core module exporting \`[async-lift]run\`, \`[callback][async-lift]run\`, \`cabi_realloc\`, and \`_initialize\`, with no helper task export.
 
@@ -98,10 +102,10 @@ git commit -m "test: add async host scalar argument WIT probe"
 
 Run:
 
-~~~bash
+```bash
 WASM_TOOLS=/path/to/wasm-tools-1.255.0 wasm-tools component embed examples/p3-runtime/wit/async-call-arg-probe.wit --world probe --dummy-names legacy --async-callback -t > /tmp/async-call-arg-probe-1.255-dummy.wat
 WASM_TOOLS=/path/to/wasm-tools-1.254.0 wasm-tools component embed examples/p3-runtime/wit/async-call-arg-probe.wit --world probe --dummy-names legacy --async-callback -t > /tmp/async-call-arg-probe-1.254-dummy.wat
-~~~
+```
 
 The package/world/member identity must agree. If flat parameter/result words differ, record both outputs and stop; do not choose one by guesswork.
 
@@ -111,7 +115,7 @@ The WAT must contain measured types/imports for \`[async-lower]work\`, root task
 
 Required markers:
 
-~~~text
+```text
 [guest-async-arg-store]
 [guest-async-host-arg]
 [guest-async-arg-load]
@@ -120,7 +124,7 @@ Required markers:
 [guest-async-waitable-drop]
 [guest-async-context-clear]
 [guest-async-frame-free]
-~~~
+```
 
 The WAT must contain no \`[task-return]helper\`, no resource-drop import, and no list/stream/resource payload storage. Ready and terminal completion must call root \`task.return\`; cancellation must drop active state and call root \`task.cancel\`.
 
@@ -128,27 +132,29 @@ The WAT must contain no \`[task-return]helper\`, no resource-drop import, and no
 
 Run:
 
-~~~bash
+```bash
 wasm-tools parse examples/p3-runtime/async-call-arg-probe-canonical.wat -o /tmp/async-call-arg-probe.core.wasm
 rg -n "guest-async-(arg-store|host-arg|arg-load|parent-resume|child-drop|waitable-drop|context-clear|frame-free)" examples/p3-runtime/async-call-arg-probe-canonical.wat
 ! rg -n "\[task-return\]helper|\[resource-drop\]|stream-|list-" examples/p3-runtime/async-call-arg-probe-canonical.wat
-~~~
+```
 
 Expected: parse succeeds, every required marker appears, and forbidden markers are absent. Commit:
 
-~~~bash
+```bash
 git add examples/p3-runtime/async-call-arg-probe-canonical.wat
 git commit -m "test: add async host scalar argument canonical WAT"
-~~~
+```
 
 ### Task 3: Add the pinned Component assembly gate
 
 **Files:**
+
 - Create: \`examples/p3-runtime/test_async_call_arg_probe.sh\`
 - Verify: \`examples/p3-runtime/wit/async-call-arg-probe.wit\`
 - Verify: \`examples/p3-runtime/async-call-arg-probe-canonical.wat\`
 
 **Interfaces:**
+
 - Consumes: the WIT and Core WAT from Tasks 1-2.
 - Produces: a temporary Component artifact for the Rust oracle and an auditable result for both pinned toolchains.
 
@@ -156,13 +162,13 @@ git commit -m "test: add async host scalar argument canonical WAT"
 
 The script accepts \`WASM_TOOLS\` and \`WASM_TOOLS_EXPECT_VERSION\`, defaulting to \`1.255.0\`. It must use this exact selector table:
 
-~~~bash
+```bash
 case "$WASM_TOOLS_EXPECT_VERSION" in
   1.255.0) expected_version='wasm-tools 1.255.0 (76e20611d 2026-07-30)'; expected_sha256='6e431ad26863c697cc30733aae69cbd9248f83811d9e63e4eb01061fc2ece013' ;;
   1.254.0) expected_version='wasm-tools 1.254.0 (bb58fdf91 2026-07-20)'; expected_sha256='cc1f862d69363aac2d4a88f01c414a2dcf10858632d0c0a45e93ff60503979d6' ;;
   *) printf 'unsupported probe version selector: %s\n' "$WASM_TOOLS_EXPECT_VERSION" >&2; exit 2 ;;
 esac
-~~~
+```
 
 Resolve PATH names with \`command -v\`, require explicit paths to be executable, and compare both \`--version\` and \`sha256sum\` before assembly.
 
@@ -170,7 +176,7 @@ Resolve PATH names with \`command -v\`, require explicit paths to be executable,
 
 For each pinned binary, use a \`mktemp -d\` and cleanup trap, then run:
 
-~~~bash
+```bash
 wasm-tools parse "$core_wat" -o "$tmp_dir/core.wasm"
 wasm-tools component embed "$wit" --world probe --dummy-names legacy --async-callback -t > "$tmp_dir/dummy.wat"
 custom_line=$(grep '^  (@custom "component-type"' "$tmp_dir/dummy.wat" || true)
@@ -182,7 +188,7 @@ printf '%s\n' "$custom_line" ')' >> "$tmp_dir/custom.wat"
 wasm-tools parse "$tmp_dir/custom.wat" -o "$tmp_dir/custom.wasm"
 wasm-tools component new --skip-validation "$tmp_dir/custom.wasm" -o "$tmp_dir/component.wasm"
 wasm-tools validate --features cm-async,cm-more-async-builtins "$tmp_dir/component.wasm"
-~~~
+```
 
 Print the selected version/hash, WIT hash, frame size/argument offset, and Component path. A route-specific failure is a no-go.
 
@@ -192,21 +198,23 @@ Before \`component new\`, assert no \`[task-return]helper\`, resource-drop, list
 
 - [ ] **Step 4: Run and commit the gate.**
 
-~~~bash
+```bash
 WASM_TOOLS_EXPECT_VERSION=1.255.0 bash examples/p3-runtime/test_async_call_arg_probe.sh
 WASM_TOOLS_EXPECT_VERSION=1.254.0 WASM_TOOLS=/path/to/wasm-tools-1.254.0 bash examples/p3-runtime/test_async_call_arg_probe.sh
 git add examples/p3-runtime/test_async_call_arg_probe.sh
 git commit -m "test: add async host scalar argument Component gate"
-~~~
+```
 
 ### Task 4: Add the Rust/Wasmtime argument oracle
 
 **Files:**
+
 - Create: \`examples/p3-runtime/rust-host-runner/src/bin/async_call_arg_probe.rs\`
 - Modify: \`examples/p3-runtime/rust-host-runner/Cargo.toml\` with one \`[[bin]]\` entry
 - Verify: \`examples/p3-runtime/rust-host-runner/Cargo.lock\`
 
 **Interfaces:**
+
 - Consumes: the Component path from Task 3 and mode \`ready\`, \`pending\`, or \`cancel\`.
 - Produces: deterministic observations of host argument value, wake/completion/drop counters, cancellation, and \`ResourceTable\` emptiness.
 
@@ -214,11 +222,11 @@ git commit -m "test: add async host scalar argument Component gate"
 
 Add:
 
-~~~toml
+```toml
 [[bin]]
 name = "do-p3-async-call-arg-probe-host-runner"
 path = "src/bin/async_call_arg_probe.rs"
-~~~
+```
 
 Parse exactly \`<component.wasm> <ready|pending|cancel>\`. Track atomics for \`host_calls\`, \`last_argument\`, \`argument_mismatches\`, \`polls\`, \`external_wakes\`, \`completions\`, \`future_drops\`, \`pending_future_drops\`, and \`guest_completed\`.
 
@@ -232,26 +240,27 @@ Use the existing component async configuration, instantiate a fresh Store with a
 
 Required exact assertions:
 
-~~~text
+```text
 ready:   calls=1 argument=7 completions=1 future-drops=1 pending-drops=0 guest-completed=true table-empty=true
 pending: calls=1 argument=7 external-wakes=1 completions=1 future-drops=1 pending-drops=0 guest-completed=true table-empty=true
 cancel:  calls=1 argument=7 completions=0 future-drops=1 pending-drops=1 guest-completed=false table-empty=true
-~~~
+```
 
 Allow \`polls >= 2\` for pending, but do not weaken exact call, argument, completion, drop, or table assertions. Print one stable \`mode=...\` line per mode.
 
 - [ ] **Step 4: Check and commit the runner.**
 
-~~~bash
+```bash
 cargo check --locked --manifest-path examples/p3-runtime/rust-host-runner/Cargo.toml --bin do-p3-async-call-arg-probe-host-runner
 cargo fmt --manifest-path examples/p3-runtime/rust-host-runner/Cargo.toml -- --check
 git add examples/p3-runtime/rust-host-runner/Cargo.toml examples/p3-runtime/rust-host-runner/src/bin/async_call_arg_probe.rs
 git commit -m "test: add async host scalar argument Wasmtime oracle"
-~~~
+```
 
 ### Task 5: Close out the probe without claiming compiler promotion
 
 **Files:**
+
 - Modify: \`docs/roadmap_status.md\`
 - Modify: \`docs/start_here.md\`
 - Modify: \`docs/pending_blocked.md\` only if the probe is red or the boundary changes
@@ -259,6 +268,7 @@ git commit -m "test: add async host scalar argument Wasmtime oracle"
 - Verify unchanged: \`src/build/p3_async_registry.json\`, \`src/build/sema_imports.zig\`, \`src/build/codegen_component_async_call.zig\`
 
 **Interfaces:**
+
 - Consumes: green or no-go output from Tasks 1-4.
 - Produces: truthful status saying scalar host-argument ABI is probe-green (or blocked), while general async-call lowering remains pending.
 
@@ -266,13 +276,13 @@ git commit -m "test: add async host scalar argument Wasmtime oracle"
 
 Run:
 
-~~~bash
+```bash
 WASM_TOOLS_EXPECT_VERSION=1.255.0 bash examples/p3-runtime/test_async_call_arg_probe.sh
 cd src && zig test main.zig
 cd .. && ./src/build/test/run_tests.sh
 ./src/build/test/run_release_smoke.sh
 git diff --check
-~~~
+```
 
 The Component gate must drive the Rust runner for \`ready\`, \`pending\`, and \`cancel\`, or invoke the runner explicitly after producing its temporary Component. Record the exact command and all three output rows.
 
@@ -280,10 +290,10 @@ The Component gate must drive the Rust runner for \`ready\`, \`pending\`, and \`
 
 Run:
 
-~~~bash
+```bash
 git diff --name-only origin/main..HEAD -- src/build/p3_async_registry.json src/build/sema_imports.zig src/build/codegen_component_async_call.zig
 git diff --check
-~~~
+```
 
 Expected: no compiler/registry output and no public ownership syntax in the diff.
 
@@ -295,13 +305,13 @@ If any gate is red, do not mark the probe green. Append exact command and stderr
 
 - [ ] **Step 4: Final history/worktree check and closeout commit.**
 
-~~~bash
+```bash
 git status --short --branch
 git diff --check
 git log --oneline --decorate -8
 git add docs/roadmap_status.md docs/start_here.md CHANGELOG.md docs/pending_blocked.md
 git commit -m "docs: close async host scalar argument probe"
-~~~
+```
 
 ## Completion Boundary
 

@@ -102,4 +102,3 @@ nested flattening, measured byte size/alignment/offset checks, WAT/module
 declarations, and fail-closed rejection of unsupported children and async or
 resource payloads. Existing full regression and ReleaseSmall build commands
 remain required before delivery.
-

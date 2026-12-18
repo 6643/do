@@ -32,6 +32,7 @@
 ### Task 1: Probe host-result canonical-lowering cleanup
 
 **Files:**
+
 - Modify: `examples/p3-runtime/inject_recursive_producer_test_allocator.py`
 - Modify: `examples/p3-runtime/test_rust_recursive_producer.sh`
 - Modify: `examples/p3-runtime/rust-host-runner/src/bin/recursive_producer_abi.rs`
@@ -40,6 +41,7 @@
 - Verify: `./src/build/test/run_tests.sh`
 
 **Interfaces:**
+
 - Consumes: the nested producer fixture, `Case::Ready`, and the existing test-only allocator counters.
 - Produces: a `host-lowering-failure` runner case, a test-only host trace import called after `make-entry` returns to guest code, and a bounded memory trace for allocator events.
 

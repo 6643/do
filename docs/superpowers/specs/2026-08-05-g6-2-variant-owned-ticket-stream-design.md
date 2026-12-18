@@ -78,11 +78,11 @@ ownership transfer, branch-specific release, or failure behavior.
 
 Three alternatives were considered:
 
-| Approach | Decision | Reason |
-| --- | --- | --- |
-| `stream<event>` with owned, empty, and error-payload cases | chosen | Exercises the actual stream/future lifetime and all three variant payload classes with one bounded resource owner. |
-| Synchronous `func() -> event` | rejected | Cheaper, but cannot establish stream drop, pending completion, early cleanup, or the interaction between a transferred resource and an async terminal. |
-| Add descriptor metadata and compile Do first | rejected | Would turn unknown canonical ABI and cleanup behavior into compiler surface area before there is runtime evidence. |
+| Approach                                                   | Decision | Reason                                                                                                                                                 |
+| ---------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `stream<event>` with owned, empty, and error-payload cases | chosen   | Exercises the actual stream/future lifetime and all three variant payload classes with one bounded resource owner.                                     |
+| Synchronous `func() -> event`                              | rejected | Cheaper, but cannot establish stream drop, pending completion, early cleanup, or the interaction between a transferred resource and an async terminal. |
+| Add descriptor metadata and compile Do first               | rejected | Would turn unknown canonical ABI and cleanup behavior into compiler surface area before there is runtime evidence.                                     |
 
 The WIT definition order supplies a stable logical case order, but this design
 does not assume the Core discriminant encoding, payload offset, result area, or
@@ -131,15 +131,15 @@ measurement.
 embeds and validates the private Component, then runs it through Wasmtime
 `47.0.2`. The green gate fixes these `cm32` facts:
 
-| Item | Measured value | Evidence |
-| --- | --- | --- |
-| event result buffer | frame `+64` | `event-result-pointer` marker and all runtime modes |
-| variant tag | buffer `+0` | `ticket`, `idle`, and `failed(io)` each decode through the Rust host type |
-| variant payload | buffer `+4` | `ticket` handle and `failed(io)` error code decode independently |
-| event size and alignment | `8` bytes, alignment `4` | `event-size` / `event-alignment` markers and Component validation |
-| tag mapping | `0=ticket`, `1=idle`, `2=failed` | all three tag branches pass the runtime matrix |
-| ticket transfer | raw payload is cleared after copy to frame `+16` | ticket path drops exactly once; duplicate release traps |
-| allocation | no `cabi_realloc` request | this scalar variant shape has no list or string payload; exported allocator traps |
+| Item                     | Measured value                                   | Evidence                                                                          |
+| ------------------------ | ------------------------------------------------ | --------------------------------------------------------------------------------- |
+| event result buffer      | frame `+64`                                      | `event-result-pointer` marker and all runtime modes                               |
+| variant tag              | buffer `+0`                                      | `ticket`, `idle`, and `failed(io)` each decode through the Rust host type         |
+| variant payload          | buffer `+4`                                      | `ticket` handle and `failed(io)` error code decode independently                  |
+| event size and alignment | `8` bytes, alignment `4`                         | `event-size` / `event-alignment` markers and Component validation                 |
+| tag mapping              | `0=ticket`, `1=idle`, `2=failed`                 | all three tag branches pass the runtime matrix                                    |
+| ticket transfer          | raw payload is cleared after copy to frame `+16` | ticket path drops exactly once; duplicate release traps                           |
+| allocation               | no `cabi_realloc` request                        | this scalar variant shape has no list or string payload; exported allocator traps |
 
 The normal matrix proves `ticket` (one create/drop), `idle` and `failed(io)`
 (zero create/drop), a pending-once completion (two polls), and a completion
@@ -150,17 +150,17 @@ second frame release traps after one ticket drop and an empty table.
 
 ## Acceptance Matrix
 
-| Case | Required evidence |
-| --- | --- |
-| WIT embed and Component validation | private world parses, embeds, creates, and validates with `cm-async` and `cm-more-async-builtins` |
-| `ticket(111)` plus ready completion | one ticket create and one drop; stream/future each drop once; result `Ok`; table empty |
-| `idle` plus ready completion | zero ticket create/drop; stream/future each drop once; result `Ok`; table empty |
-| `failed(io)` plus ready completion | zero ticket create/drop; stream/future each drop once; result `Err(io)`; table empty |
-| `ticket(111)` plus pending-once completion | two completion polls; one ticket and both endpoints drop once; table empty |
-| `ticket(111)` plus completion `Err(io)` | one ticket and both endpoints drop once; completion error is preserved; table empty |
-| early cleanup after ticket transfer | completion unpolled; ticket, stream, and future each drop once; table empty |
-| malformed tag below WIT boundary | trap before payload ownership; zero ticket drops; table remains nonempty when the host created a ticket |
-| duplicate frame release | first release drops the ticket once; second release traps; table empty |
+| Case                                       | Required evidence                                                                                       |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| WIT embed and Component validation         | private world parses, embeds, creates, and validates with `cm-async` and `cm-more-async-builtins`       |
+| `ticket(111)` plus ready completion        | one ticket create and one drop; stream/future each drop once; result `Ok`; table empty                  |
+| `idle` plus ready completion               | zero ticket create/drop; stream/future each drop once; result `Ok`; table empty                         |
+| `failed(io)` plus ready completion         | zero ticket create/drop; stream/future each drop once; result `Err(io)`; table empty                    |
+| `ticket(111)` plus pending-once completion | two completion polls; one ticket and both endpoints drop once; table empty                              |
+| `ticket(111)` plus completion `Err(io)`    | one ticket and both endpoints drop once; completion error is preserved; table empty                     |
+| early cleanup after ticket transfer        | completion unpolled; ticket, stream, and future each drop once; table empty                             |
+| malformed tag below WIT boundary           | trap before payload ownership; zero ticket drops; table remains nonempty when the host created a ticket |
+| duplicate frame release                    | first release drops the ticket once; second release traps; table empty                                  |
 
 `idle` and `failed` must have no hidden resource-drop call. The malformed and
 duplicate cases are Core-only mutations, not values accepted from WIT or

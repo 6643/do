@@ -15,7 +15,7 @@
 - Keep `complete_rows=15 pending_rows=15` and the intentional inventory exit `1`.
 - Do not add public `own<T>`, `borrow<T>`, `ref<T>`, `Option`, or `Result` syntax.
 - Do not widen generic async/map/producer/resource lowering, borrowed/list/variant payloads, or general filesystem async.
-- Use the current-only `bin/do-toolchain` route and the pinned toolchain versions above.
+- Use the current-only `bin/do-toolchain` route and record the tool versions resolved for each run.
 - Run independent Zig tests with project-local caches: `TMPDIR="$PWD/.tmp/do-tmp"`, `ZIG_LOCAL_CACHE_DIR="$PWD/.tmp/zig-cache"`, and `ZIG_GLOBAL_CACHE_DIR="$PWD/.tmp/zig-gcache"`.
 - Preserve historical evidence; update only active status sections when a real drift is found.
 - Stage only files belonging to this plan; do not push a new implementation shape without a separate explicit delivery request.
@@ -23,6 +23,7 @@
 ### Task 1: Revalidate the release-candidate baseline
 
 **Files:**
+
 - Read: `src/build/test/run_tests.sh`, `src/build/test/run_release_smoke.sh`
 - Test: repository regression and release gates
 
@@ -77,10 +78,11 @@
 ### Task 2: Audit active documentation and residual status
 
 **Files:**
+
 - Read: `README.md`, `CHANGELOG.md`, `docs/start_here.md`, `docs/master_plan.md`, `docs/roadmap_status.md`, `docs/pending_blocked.md`, `src/build/test/README.md`
 - Modify only if active text contradicts fresh Task 1 evidence.
 
-**Interfaces:** Consumes Task 1 counts and the current toolchain lock. Produces an active-status consistency result; historical sections remain unchanged.
+**Interfaces:** Consumes Task 1 counts and tool versions recorded with that run. Produces an active-status consistency result; historical sections remain unchanged.
 
 - [x] **Step 1: Scan active baseline markers.**
 
@@ -103,6 +105,7 @@
 ### Task 3: Run the next G6.2 admission review
 
 **Files:**
+
 - Read: `docs/pending_blocked.md:563`, `docs/pending_blocked.md:1194`, `docs/roadmap_status.md:623-633`, and all candidate-specific plans/specs under `docs/superpowers/`.
 - Create: no implementation or public syntax files.
 
@@ -123,6 +126,7 @@
 ### Task 4: Handoff and delivery checkpoint
 
 **Files:**
+
 - Modify only the plan/status document if Task 2 found confirmed drift.
 
 **Interfaces:** Consumes Task 1–3 evidence. Produces a clean, reproducible release-candidate checkout and a documented stop condition for the next implementation stage.

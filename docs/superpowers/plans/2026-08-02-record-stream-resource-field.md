@@ -23,11 +23,13 @@
 ### Task 1: Add Explicit Resource Metadata To The Async Manifest
 
 **Files:**
+
 - Modify: `src/build/p3_async_manifest.zig`
 - Modify: `src/build/p3_async_registry.json`
 - Test: `src/build/p3_async_manifest.zig`
 
 **Interfaces:**
+
 - `RecordSourceField` gains `ownership: RecordOwnership`, `resource: ?[]const u8`, and `drop_import: ?[]const u8`.
 - Existing scalar/text entries default to `.none` with null resource/drop fields.
 - A resource field is valid only when `ownership == .own`, `resource` is non-empty, `drop_import` is `[resource-drop]` plus the resource name, storage has one slot, and that slot is aligned Core `i32`.
@@ -78,12 +80,19 @@ layout to:
   "name": "resource-entry",
   "byte_size": 8,
   "fields": [
-    {"name":"id", "core_type":"i32", "offset":0},
-    {"name":"ticket", "core_type":"i32", "offset":4}
+    { "name": "id", "core_type": "i32", "offset": 0 },
+    { "name": "ticket", "core_type": "i32", "offset": 4 }
   ],
   "source_fields": [
-    {"name":"id", "source_type":"u32", "storage":["id"]},
-    {"name":"ticket", "source_type":"ticket", "storage":["ticket"], "ownership":"own", "resource":"ticket", "drop_import":"[resource-drop]ticket"}
+    { "name": "id", "source_type": "u32", "storage": ["id"] },
+    {
+      "name": "ticket",
+      "source_type": "ticket",
+      "storage": ["ticket"],
+      "ownership": "own",
+      "resource": "ticket",
+      "drop_import": "[resource-drop]ticket"
+    }
   ]
 }
 ```
@@ -105,10 +114,12 @@ pass.
 ### Task 2: Emit Resource-Field WIT And Exactly-Once Drop
 
 **Files:**
+
 - Modify: `src/build/codegen_component_record_stream.zig`
 - Test: `src/build/codegen_component_record_stream.zig`
 
 **Interfaces:**
+
 - `record_owned_size` reserves four bytes for an owned resource field.
 - `build_record_decode_body` stores the validated handle into the frame-owned
   slot and emits `[record-resource-field-ticket]`.
@@ -181,11 +192,13 @@ probe markers and the new resource drop marker.
 ### Task 3: Add The Private Do/WIT Resource Probe
 
 **Files:**
+
 - Create: `examples/p3-runtime/record-resource-stream-probe-component.do`
 - Create: `examples/p3-runtime/wit/record-resource-stream-probe.wit`
 - Create: `examples/p3-runtime/test_do_record_resource_stream_probe_lowering.sh`
 
 **Interfaces:**
+
 - The Do fixture uses `Ticket = @wasi_resource(...)` and a `ResourceEntry`
   record with `id u32` and `ticket Ticket`.
 - The static WIT sidecar must match compiler output byte-for-byte.
@@ -240,11 +253,13 @@ resource release markers. Run `wasm-tools parse`, `component embed`,
 ### Task 4: Execute Resource Ownership In Wasmtime
 
 **Files:**
+
 - Create: `examples/p3-runtime/rust-host-runner/src/bin/record_resource_stream_probe.rs`
 - Modify: `examples/p3-runtime/rust-host-runner/Cargo.toml`
 - Create: `examples/p3-runtime/test_rust_record_resource_stream_probe.sh`
 
 **Interfaces:**
+
 - `ResourceEntry` derives `ComponentType`, `Lift`, and `Lower` with
   `ticket: Resource<Ticket>`.
 - `ProbeStream` pushes one fresh `Ticket` for each record into the
@@ -278,6 +293,7 @@ Expected: all three modes pass without a leaked or double-dropped resource.
 ### Task 5: Documentation And Full Regression Closure
 
 **Files:**
+
 - Modify: `docs/host_abi_blockers.md`
 - Modify: `docs/pending_blocked.md`
 - Modify: `docs/roadmap_status.md`

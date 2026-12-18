@@ -4,7 +4,6 @@ set -euo pipefail
 repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 toolchain_bin=${DO_TOOLCHAIN_BIN:-$repo_root/bin/do-toolchain}
 zig_bin=${ZIG_BIN:-$(command -v zig || true)}
-export DO_TOOLCHAIN_LOCK="$repo_root/toolchain/toolchain.lock.json"
 if [ -z "$zig_bin" ] || [ ! -x "$zig_bin" ]; then
   printf 'missing zig executable: %s\n' "${zig_bin:-<unset>}" >&2
   exit 1

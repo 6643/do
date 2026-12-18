@@ -21,11 +21,13 @@
 ### Task 1: Ordered Source Plan
 
 **Files:**
+
 - Modify: `src/build/codegen_component_async_plan.zig`
 - Test: `src/build/codegen_component_async_plan.zig`
 - Create: `src/build/test/check/395_stream_writer_source_sequence.do`
 
 **Interfaces:**
+
 - `StreamWriterPlan.producer_values` remains the bounded source representation.
 - `StreamWriterPlan.analyze` must preserve source order and reject a sequence that exceeds `max_guest_producer_writes`.
 
@@ -63,10 +65,12 @@ descriptor and endpoint mode are unchanged.
 ### Task 2: Frame Pump State Contract
 
 **Files:**
+
 - Modify: `src/build/codegen_component_stream_writer.zig`
 - Test: `src/build/codegen_component_stream_writer.zig`
 
 **Interfaces:**
+
 - `$writer-pump-step(frame)` advances one source index and returns the existing
   waitable-set callback code.
 - Frame initialization covers queue head/count/capacity, pending producer,
@@ -102,11 +106,13 @@ Run the focused emitter test, `zig fmt --check` on touched Zig files, and
 ### Task 3: Runtime Sequence Matrix
 
 **Files:**
+
 - Modify: `examples/p3-runtime/cli-stream-stdout-guest-producer.do`
 - Modify: `examples/p3-runtime/rust-host-runner/src/bin/cli_stream_stdout_guest_producer.rs`
 - Modify: `examples/p3-runtime/test_rust_guest_stream_writer.sh`
 
 **Interfaces:**
+
 - The fixture exercises three values in normal, early-drop, and host-error
   modes; the host records order, pending count, and exactly-once drops.
 
@@ -135,6 +141,7 @@ and one writer close in every applicable mode.
 ### Task 4: Release Boundary
 
 **Files:**
+
 - Modify: `docs/async-design.md`
 - Modify: `docs/host_abi_blockers.md`
 - Modify: `docs/superpowers/plans/2026-07-31-future-result-stream-next-phase.md`

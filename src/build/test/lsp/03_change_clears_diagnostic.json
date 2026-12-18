@@ -48,8 +48,5 @@
       "params": null
     }
   ],
-  "expect": [
-    "\"code\":\"UnterminatedString\"",
-    "\"diagnostics\":[]"
-  ]
+  "expect": ["\"code\":\"UnterminatedString\"", "\"diagnostics\":[]"]
 }

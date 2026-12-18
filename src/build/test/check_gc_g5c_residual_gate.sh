@@ -5,7 +5,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 cd "$ROOT_DIR"
 DO_BIN="${DO_BIN:-$ROOT_DIR/bin/do}"
 TOOLCHAIN_BIN="${DO_TOOLCHAIN_BIN:-$ROOT_DIR/bin/do-toolchain}"
-# Residual downstream gates still consume this historical environment contract.
+# Residual downstream gates resolve external tools from explicit overrides or PATH.
 WASM_TOOLS_BIN="${WASM_TOOLS_BIN:-$(command -v wasm-tools || true)}"
 WASMTIME_BIN="${WASMTIME_BIN:-$(command -v wasmtime || true)}"
 ZIG_BIN="${ZIG_BIN:-zig}"
@@ -17,8 +17,6 @@ export ZIG_GLOBAL_CACHE_DIR="${ZIG_GLOBAL_CACHE_DIR:-$ZIG_CACHE_ROOT/global}"
 mkdir -p "$ZIG_LOCAL_CACHE_DIR" "$ZIG_GLOBAL_CACHE_DIR"
 TMP_DIR="$(mktemp -d "${TMPDIR:-$ROOT_DIR/.tmp/do-tmp}/do-gc-g5c-residual.XXXXXX")"
 trap 'rm -rf -- "$TMP_DIR"' EXIT
-export DO_TOOLCHAIN_LOCK="${DO_TOOLCHAIN_LOCK:-$ROOT_DIR/toolchain/toolchain.lock.json}"
-
 case "$MODE" in
     baseline|cutover) ;;
     *)

@@ -11,7 +11,6 @@ DO_BIN="$ROOT_DIR/bin/do"
 TOOLCHAIN_BIN="${DO_TOOLCHAIN_BIN:-$ROOT_DIR/bin/do-toolchain}"
 ZIG_BIN="${ZIG_BIN:-$(command -v zig || true)}"
 NODE_BIN="${NODE_BIN:-$(command -v node || true)}"
-export DO_TOOLCHAIN_LOCK="${DO_TOOLCHAIN_LOCK:-$ROOT_DIR/toolchain/toolchain.lock.json}"
 
 BUILD_INPUT="$TEST_DIR/compile_ok/01_start_entry_valid.do"
 TEST_INPUT="$TEST_DIR/ok/01_path_get_single.do"

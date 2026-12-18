@@ -22,6 +22,7 @@
 ### Task 1: Pin The `request.new` Future/Resource ABI
 
 **Files:**
+
 - Modify: `src/build/p3_http_wit_manifest.zig`
 - Modify: `src/build/p3_async_registry.json`
 - Create: `examples/p3-runtime/wit/http-request-new-probe.wit`
@@ -29,6 +30,7 @@
 - Test: `src/build/p3_http_wit_manifest.zig`
 
 **Interfaces:**
+
 - Consumes: `HttpResourceGraph.request_new`, the pinned WIT package, and the installed `wasm-tools` toolchain.
 - Produces: descriptor records for `[static]request.new`, its result-area layout, and the exact indexed `future.*` imports used to complete and dispose the trailers/transmission futures.
 
@@ -66,6 +68,7 @@
 ### Task 2: Emit The Minimal Empty Request Constructor
 
 **Files:**
+
 - Modify: `src/build/codegen_component_wasi_http.zig`
 - Modify: `src/build/codegen_component_async_plan.zig`
 - Modify: `src/build/p3_async_manifest.zig`
@@ -74,6 +77,7 @@
 - Test: `src/build/codegen_component_wasi_http.zig`
 
 **Interfaces:**
+
 - Consumes: Task 1's descriptor entries, the existing `@wasi_resource` shells (`HttpHeaders`, `HttpRequest`, `HttpRequestOptions`), and the current async frame/cleanup helpers.
 - Produces: one bounded `HttpRequestConstructorPlan` with explicit handle slots for headers, trailers future, request, and transmission future.
 
@@ -107,11 +111,13 @@
 ### Task 3: Execute Constructor Ownership In A Rust/Wasmtime Host
 
 **Files:**
+
 - Create: `examples/p3-runtime/rust-host-runner/src/bin/http_request_new.rs` (or modify it if a constructor binary already exists)
 - Create: `examples/p3-runtime/test_rust_http_request_empty.sh`
 - Modify: `examples/p3-runtime/Cargo.toml` only when the new binary must be listed explicitly
 
 **Interfaces:**
+
 - Consumes: Task 2's component and its request/fields/future imports.
 - Produces: runtime evidence for one empty request, one completed trailers future, one request handle, one transmission-future disposal, and an empty `ResourceTable` after completion.
 
@@ -130,6 +136,7 @@
 ### Task 4: Feed The Constructed Request Into The Existing `client.send` Slice
 
 **Files:**
+
 - Modify: `src/build/codegen_component_wasi_http.zig`
 - Modify: `examples/p3-runtime/http-service.do`
 - Modify: `examples/p3-runtime/rust-host-runner/src/bin/http_service.rs`
@@ -138,6 +145,7 @@
 - Create: `examples/p3-runtime/test_rust_http_service_empty_request.sh`
 
 **Interfaces:**
+
 - Consumes: Task 2's owned request handle and the existing no-payload `client.send` task-return path.
 - Produces: an end-to-end empty request -> `client.send` -> `Result<HttpResponse, HttpError>` probe with exactly-once request/response cleanup.
 
@@ -160,12 +168,14 @@
 ### Task 5: Record The Phase Boundary
 
 **Files:**
+
 - Modify: `docs/host_abi_blockers.md`
 - Modify: `docs/async-design.md`
 - Modify: `docs/wit/wasi_p3_lowering.md`
 - Modify: `examples/p3-runtime/README.md`
 
 **Interfaces:**
+
 - Consumes: only the passing evidence from Tasks 1-4.
 - Produces: a source-first record of the admitted empty-request path and its remaining blockers.
 

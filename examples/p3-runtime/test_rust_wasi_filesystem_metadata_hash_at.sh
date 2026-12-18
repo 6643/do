@@ -4,7 +4,6 @@ set -euo pipefail
 repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 runner_dir="$repo_root/examples/p3-runtime/rust-host-runner"
 toolchain_bin="${DO_TOOLCHAIN_BIN:-$repo_root/bin/do-toolchain}"
-export DO_TOOLCHAIN_LOCK="${DO_TOOLCHAIN_LOCK:-$repo_root/toolchain/toolchain.lock.json}"
 fixture="$repo_root/src/build/test/compile_ok/520_wasi_filesystem_metadata_hash_at_component.do"
 wit="$repo_root/examples/p3-runtime/wit/wasi-filesystem-metadata-hash-at.wit"
 cancel_wit="$repo_root/examples/p3-runtime/wit/wasi-filesystem-metadata-hash-at-cancel.wit"

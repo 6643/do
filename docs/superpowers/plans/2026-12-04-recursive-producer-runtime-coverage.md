@@ -32,6 +32,7 @@
 ### Task 1: Scalar 与 tuple/list Wasmtime host 覆盖
 
 **Files:**
+
 - Modify: `examples/p3-runtime/test_rust_recursive_producer.sh`
 - Modify: `examples/p3-runtime/rust-host-runner/src/bin/recursive_producer_abi.rs`
 - Use: `src/build/test/check/798_recursive_producer_scalar.do`
@@ -40,6 +41,7 @@
 - Use: `src/build/recursive_producer_tuple_list.wit`
 
 **Interfaces:**
+
 - Consumes: scalar source `make-value(seed: u32) -> u32` and sink `stream<u32>`. Tuple/list source is `make-values(seed: u32) -> tuple<u64, list<u32>>` with sink `stream<tuple<u64, list<u32>>>`.
 - Produces: runner cases `scalar-zero`, `scalar-nonzero`, `tuple-list-empty`, and `tuple-list-nonempty`. Keep the existing `<component.wasm> <nested-case>` CLI behavior intact.
 
@@ -51,12 +53,14 @@
 ### Task 2: Component allocator failure and partial cleanup
 
 **Files:**
+
 - Create: `examples/p3-runtime/inject_recursive_producer_test_allocator.py`
 - Modify: `examples/p3-runtime/test_rust_recursive_producer.sh`
 - Modify: `examples/p3-runtime/rust-host-runner/src/bin/recursive_producer_abi.rs`
 - Modify: `src/build/test/test_harness.zig`
 
 **Interfaces:**
+
 - Consumes: the nested producer test Component and its existing `allocation-count`, `release-count`, and `frame-allocator-safe` exports.
 - Produces: an `allocator-failure` runner case plus test-only exports `test-realloc-count`, `test-release-count`, and `test-release-order`. The release order packs freed allocation IDs in call order using base 16, so allocation IDs `2` then `1` produce `0x21`.
 

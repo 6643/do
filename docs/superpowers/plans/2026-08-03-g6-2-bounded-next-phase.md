@@ -51,13 +51,13 @@ harness.
   ```
 
 - [x] Add a positive parser test for exactly five parameterized forwarding
-  edges and a negative parser test for a sixth edge.
+      edges and a negative parser test for a sixth edge.
 
 - [x] Add a positive record-layout/registry test for exactly six nested
-  container levels and retain a seventh-level rejection test.
+      container levels and retain a seventh-level rejection test.
 
 - [x] Add emitter assertions for the new accepted shapes before changing the
-  ceilings; confirm the positive tests fail with the current bounded errors.
+      ceilings; confirm the positive tests fail with the current bounded errors.
 
 ### Task 2: Admit the fifth parameterized forwarding edge
 
@@ -75,7 +75,7 @@ harness.
 - [x] Change only `max_parameterized_forwarding_hops` from `4` to `5`.
 
 - [x] Mirror the four-hop fixture with one additional private helper. The
-  chain must be:
+      chain must be:
 
   ```text
   produce -> outer_stream -> entry_stream -> forward_stream -> middle_stream
@@ -87,13 +87,13 @@ harness.
   the registered sink.
 
 - [x] Assert that Component lowering exports only `produce`, retains frame
-  offsets 52/60, and emits no helper exports.
+      offsets 52/60, and emits no helper exports.
 
 - [x] Run both new gates with `count=0/1/3`, `value=90`, pending/ready/
-  `Err(pipe)`, one host callback, one stream drop, and an empty resource table.
+      `Err(pipe)`, one host callback, one stream drop, and an empty resource table.
 
 - [x] Confirm a sixth forwarding edge, reordered arguments, literal arguments,
-  and arbitrary async calls remain rejected.
+      and arbitrary async calls remain rejected.
 
 ### Task 3: Admit the sixth nested owned-resource level
 
@@ -112,18 +112,18 @@ harness.
 - [x] Change only `max_nested_container_depth` from `5` to `6`.
 
 - [x] Add private descriptor
-  `do:record-resource-stream-nested-six-level@0.1.0` with the exact path
-  `inner -> deep -> deeper -> deepest -> ultra -> hyper -> own<ticket>`.
+      `do:record-resource-stream-nested-six-level@0.1.0` with the exact path
+      `inner -> deep -> deeper -> deepest -> ultra -> hyper -> own<ticket>`.
 
 - [x] Reuse descriptor-driven recursive WIT declaration, Core decode/release,
-  canonical ticket slot offset zero, and one deduplicated resource drop import.
+      canonical ticket slot offset zero, and one deduplicated resource drop import.
 
 - [x] Assert Component lowering and Rust/Wasmtime pending/ready/error behavior:
-  entries `[111,222]`, two resource creates/drops, one stream drop, one future
-  drop, and `table-empty=true`.
+      entries `[111,222]`, two resource creates/drops, one stream drop, one future
+      drop, and `table-empty=true`.
 
 - [x] Confirm a seventh level, multiple children, mixed scalar/nested fields,
-  borrow/list/variant fields, and resource escape remain rejected.
+      borrow/list/variant fields, and resource escape remain rejected.
 
 ### Task 4: Feasibility gates for borrowed resources and general producer leases
 
@@ -133,14 +133,14 @@ harness.
 - Verify: pinned WIT/component embed behavior and existing negative fixtures
 
 - [x] Run the pinned validator against a `borrow<ticket>` stream record and
-  record the exact rejection. Do not add a public `borrow<T>` syntax workaround.
+      record the exact rejection. Do not add a public `borrow<T>` syntax workaround.
 
 - [x] Keep general producer lease, arbitrary producer expression, and broader
-  resource shapes blocked until a separate design specifies ownership state,
-  async call lowering, cancellation, and terminal cleanup invariants.
+      resource shapes blocked until a separate design specifies ownership state,
+      async call lowering, cancellation, and terminal cleanup invariants.
 
 - [x] Treat D2 real host smoke as a separate blocked track until a pinned P3
-  WIT revision and host linker/runtime entry points are available.
+      WIT revision and host linker/runtime entry points are available.
 
 ### Task 5: Documentation and complete verification
 
@@ -157,14 +157,14 @@ harness.
 - Modify: this plan file
 
 - [x] Record fifth-hop and sixth-level accepted boundaries and retain sixth-hop
-  and seventh-level/general-shape rejection statements.
+      and seventh-level/general-shape rejection statements.
 
 - [x] Run focused Zig tests, both new Component/Rust gates, the default
-  regression, `RUN_WASM=1` regression, ReleaseSmall smoke, targeted Rustfmt,
-  shell syntax checks, JSON/WIT parsing, and `git diff --check`.
+      regression, `RUN_WASM=1` regression, ReleaseSmall smoke, targeted Rustfmt,
+      shell syntax checks, JSON/WIT parsing, and `git diff --check`.
 
 - [x] Update the verified counts only from fresh command output. Preserve all
-  unrelated dirty worktree changes; do not reset, clean, commit, or push.
+      unrelated dirty worktree changes; do not reset, clean, commit, or push.
 
 ## Explicitly Deferred
 

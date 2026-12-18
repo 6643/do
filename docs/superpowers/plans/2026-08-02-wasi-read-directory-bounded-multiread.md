@@ -24,11 +24,13 @@
 ### Task 1: Extend The Source Plan To Bounded Reads
 
 **Files:**
+
 - Modify: `src/build/codegen_component_wasi_filesystem_read_directory.zig`
 - Test: `src/build/codegen_component_wasi_filesystem_read_directory.zig`
 - Create: `examples/p3-runtime/wasi-filesystem-read-directory-bounded.do`
 
 **Interfaces:**
+
 - Consumes: the existing pinned host declaration and `ReadDirectoryPlan.analyze` token flow.
 - Produces: `ReadDirectoryPlan.read_count: usize`, with `1 <= read_count <= 3`.
 
@@ -75,10 +77,12 @@ loop/fourth-read negatives pass.
 ### Task 2: Emit The Counter-Driven Stream State Machine
 
 **Files:**
+
 - Modify: `src/build/codegen_component_wasi_filesystem_read_directory.zig`
 - Test: `src/build/codegen_component_wasi_filesystem_read_directory.zig`
 
 **Interfaces:**
+
 - Consumes: `ReadDirectoryPlan.read_count` and manifest-owned stream/future import names.
 - Produces: WAT whose frame stores the remaining bounded reads and whose item path either starts another read or enters completion.
 
@@ -121,11 +125,13 @@ validate; the generated WIT remains unchanged.
 ### Task 3: Execute Two Entries And EOF In Wasmtime
 
 **Files:**
+
 - Modify: `examples/p3-runtime/rust-host-runner/src/bin/wasi_filesystem_read_directory.rs`
 - Create: `examples/p3-runtime/test_do_wasi_filesystem_read_directory_bounded_lowering.sh`
 - Create: `examples/p3-runtime/test_rust_wasi_filesystem_read_directory_bounded.sh`
 
 **Interfaces:**
+
 - Consumes: the bounded source fixture and the existing pinned WIT world.
 - Produces: host evidence for `alpha`, `beta`, EOF, pending/ready completion,
   exact cleanup, and an empty `ResourceTable`.
@@ -168,6 +174,7 @@ green.
 ### Task 4: Document The Bounded Boundary And Close Regression
 
 **Files:**
+
 - Modify: `docs/host_abi_blockers.md`
 - Modify: `docs/wit/wasi_p3_lowering.md`
 - Modify: `docs/pending_blocked.md`
@@ -180,6 +187,7 @@ green.
 - Modify: this plan
 
 **Interfaces:**
+
 - Consumes: focused ABI/lowering/runtime evidence from Tasks 1–3.
 - Produces: a status statement that bounded multi-read is verified while
   dynamic loops, generic record streams, payload errors, and arbitrary

@@ -81,6 +81,6 @@ function readTestManifest(path) {
 
 function testDisplayName(names, tests, fn) {
   const idx = tests.findIndex(([, candidate]) => candidate === fn);
-  if (idx < 0) return "\"unknown\"";
+  if (idx < 0) return '"unknown"';
   return names.get(idx) ?? `"__test_${idx}"`;
 }

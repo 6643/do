@@ -21,9 +21,11 @@
 ### Task 1: Extend the capability-only probe
 
 **Files:**
+
 - Modify: `examples/p3-runtime/test_borrow_capability_matrix.sh`
 
 **Interfaces:**
+
 - Consumes: the existing `write_wit`, `check_accepted`, and `check_rejected` helpers.
 - Produces: `future-owned=accepted` and `stream-owned=accepted` lines in the existing matrix output.
 
@@ -69,10 +71,12 @@ artifact is expected from this probe.
 ### Task 2: Record the capability boundary
 
 **Files:**
+
 - Modify: `docs/superpowers/specs/2026-08-05-generic-wit-component-abi-v2-capability-matrix.md`
 - Modify: `docs/pending_blocked.md`
 
 **Interfaces:**
+
 - Consumes: the fresh matrix output and the existing 1.255.0 borrow refresh.
 - Produces: an explicit distinction between toolchain acceptance of owned async
   values and the still-unverified Do/runtime lowering boundary.

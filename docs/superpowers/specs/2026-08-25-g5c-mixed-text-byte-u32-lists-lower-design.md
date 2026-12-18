@@ -84,13 +84,13 @@ The following alternatives are explicitly rejected for this slice:
 
 The measured root is 28 bytes with 4-byte alignment:
 
-| Field | Offset | Size | Alignment |
-| --- | ---: | ---: | ---: |
-| `code` | 0 | 4 | 4 |
-| `label.ptr` / `label.len` | 4 / 8 | 8 | 4 |
-| `bytes.ptr` / `bytes.len` | 12 / 16 | 8 | 4 |
-| `values.ptr` / `values.len` | 20 / 24 | 8 | 4 |
-| record total | 0 | 28 | 4 |
+| Field                       |  Offset | Size | Alignment |
+| --------------------------- | ------: | ---: | --------: |
+| `code`                      |       0 |    4 |         4 |
+| `label.ptr` / `label.len`   |   4 / 8 |    8 |         4 |
+| `bytes.ptr` / `bytes.len`   | 12 / 16 |    8 |         4 |
+| `values.ptr` / `values.len` | 20 / 24 |    8 |         4 |
+| record total                |       0 |   28 |         4 |
 
 The text child uses pointer/length offsets `0/4`, byte size `8`, alignment
 `4`, and `cabi_realloc` allocation/free. Both list children use container

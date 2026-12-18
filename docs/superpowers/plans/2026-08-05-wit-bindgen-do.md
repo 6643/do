@@ -146,6 +146,7 @@ rejected before WAT emission.
 ### Task 1: Pin upstream Go/Rust differential probe
 
 **Files:**
+
 - Create: `examples/wit-bindgen-do/async-world.wit`
 - Create: `examples/wit-bindgen-do/run_differential.sh`
 - Create: `examples/wit-bindgen-do/README.md`
@@ -155,6 +156,7 @@ rejected before WAT emission.
 - Modify: `.gitignore`
 
 **Interfaces:**
+
 - Consumes: `.deps/wit-bindgen` at the pinned commit and one WIT world
   containing async, future, stream, resource, result, and cancellation facts.
 - Produces: a checked-in comparison of Go/Rust generated APIs, async ABI
@@ -224,6 +226,7 @@ rejected before WAT emission.
 ### Task 2: Implement the Zig WIT lexer, parser, and resolver
 
 **Files:**
+
 - Create: `src/wit/lexer.zig`
 - Create: `src/wit/parser.zig`
 - Create: `src/wit/resolve.zig`
@@ -232,6 +235,7 @@ rejected before WAT emission.
 - Modify: `src/main.zig`
 
 **Interfaces:**
+
 - Consumes: a WIT file or package directory and an optional world name.
 - Produces: an immutable `BindingModel` containing package identity, world,
   interfaces, functions, types, async/future/stream effects, resources,
@@ -278,6 +282,7 @@ rejected before WAT emission.
 ### Task 3: Emit Do modules, manifest, and lock data in Zig
 
 **Files:**
+
 - Create: `src/wit/emit_do.zig`
 - Create: `src/wit/emit_manifest.zig`
 - Create: `src/wit/emit_lock.zig`
@@ -288,6 +293,7 @@ rejected before WAT emission.
 - Modify: `src/wit/tests.zig`
 
 **Interfaces:**
+
 - Consumes: `BindingModel` from Task 2.
 - Produces: deterministic `*.do`, `manifest.json`, and `wit.lock` files under
   one output directory, with no partial output on failure.
@@ -332,12 +338,14 @@ rejected before WAT emission.
 ### Task 4: Add `do wit` to the existing Zig executable
 
 **Files:**
+
 - Create: `src/wit/cli.zig`
 - Create: `src/wit/run.zig`
 - Modify: `src/main.zig`
 - Modify: `src/wit/tests.zig`
 
 **Interfaces:**
+
 - Consumes: the Zig resolver/emitter from Tasks 2-3.
 - Produces: stable `do wit check` and `do wit bind` commands in the existing
   `bin/do` executable.
@@ -383,6 +391,7 @@ rejected before WAT emission.
 ### Task 5: Admit generated custom WIT locators
 
 **Files:**
+
 - Modify: `src/build/import_resolution.zig`
 - Modify: `src/build/sema_imports.zig`
 - Create: `src/build/test/check/422_wit_generated_custom_locator.do`
@@ -390,6 +399,7 @@ rejected before WAT emission.
 - Create: `src/build/test/check/423_wit_malformed_locator.expect`
 
 **Interfaces:**
+
 - Consumes: generated `@host("do:bindgen-probe/api@0.1.0", member, sig)`
   declarations from `do wit bind`.
 - Produces: generic locator parsing for ordinary host declarations, while
@@ -457,6 +467,7 @@ rejected before WAT emission.
 ### Task 6: Integrate the root `wit/` project layout
 
 **Files:**
+
 - Modify: `README.md`
 - Modify: `docs/start_here.md`
 - Modify: `docs/spec_rules.md`
@@ -467,6 +478,7 @@ rejected before WAT emission.
 - Create: `examples/wit-bindgen-do/test_project_layout.sh`
 
 **Interfaces:**
+
 - Consumes: generated modules and metadata from Tasks 3-5.
 - Produces: documented project layout and an import fixture proving generated
   modules are normal local Do modules.
@@ -498,6 +510,7 @@ rejected before WAT emission.
 ### Task 7: Connect generated metadata to colorless async
 
 **Files:**
+
 - Modify: `docs/superpowers/specs/2026-08-05-colorless-async-core-design.md`
 - Modify: `docs/superpowers/plans/2026-08-05-colorless-async-core.md`
 - Modify: `src/wit/manifest.zig`
@@ -511,6 +524,7 @@ rejected before WAT emission.
 - Create: `examples/wit-bindgen-do/test_generated_async_manifest.sh`
 
 **Interfaces:**
+
 - Consumes: `manifest.json` async metadata and generated ordinary Do
   declarations from Tasks 3-6.
 - Produces: a colorless async fixture using `@async/@await/@cancel` without
@@ -568,12 +582,14 @@ rejected before WAT emission.
 ### Task 8: Full verification and delivery
 
 **Files:**
+
 - Modify only with observed evidence: `docs/pending_blocked.md`,
   `docs/roadmap_status.md`, `docs/master_plan.md`, `CHANGELOG.md`
 - Test: Zig unit, differential, compiler, Component, Rust/Wasmtime, and
   ReleaseSmall matrices
 
 **Interfaces:**
+
 - Consumes: all prior WIT bindgen and colorless async gates.
 - Produces: one Zig-built toolchain checkpoint with explicit remaining WIT
   capability boundaries.

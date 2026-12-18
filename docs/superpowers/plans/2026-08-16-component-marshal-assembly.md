@@ -24,11 +24,13 @@
 ### Task 1: Emit a bounded core-module wrapper
 
 **Files:**
+
 - Create: `src/build/codegen_component_marshal_module.zig`
 - Modify: `src/build/codegen_gc_plans_test.zig`
 - Test: `src/build/codegen_component_marshal_module.zig`
 
 **Interfaces:**
+
 - Consumes: `marshal.SyncValuePlan` and `codegen_component_marshal_wat.emit_sync_marshal_function`.
 - Produces: `emit_sync_marshal_module(allocator, plan, config) ![]u8`, where `config` contains only validated WAT names and the pinned canonical import identity.
 
@@ -59,6 +61,7 @@
 ### Task 2: Assemble and validate the pinned Component fixture
 
 **Files:**
+
 - Create: `examples/gc-p3-runtime/marshal-text-assembly.wit`
 - Create: `examples/gc-p3-runtime/test_gc_marshal_text_component.sh`
 - Create: `examples/gc-p3-runtime/marshal-text-core.wat`
@@ -66,6 +69,7 @@
 - Modify: `docs/roadmap_status.md`
 
 **Interfaces:**
+
 - Consumes: the Task 1 wrapper output and the exact package/world/member identity from the WIT source adapter.
 - Produces: a parsed core module and a validated Component artifact for the bounded text shape; no host execution claim.
 

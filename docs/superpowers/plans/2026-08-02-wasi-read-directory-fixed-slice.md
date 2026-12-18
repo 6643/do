@@ -22,6 +22,7 @@
 ### Task 1: Admit the Exact Record-Stream Descriptor
 
 **Files:**
+
 - Modify: `src/build/p3_async_manifest.zig`
 - Modify: `src/build/p3_async_registry.json`
 - Modify: `src/build/sema_imports.zig`
@@ -31,6 +32,7 @@
 - Test: `src/build/codegen_component_async.zig`
 
 **Interfaces:**
+
 - Consumes: The frozen ABI from `examples/p3-runtime/test_do_wasi_filesystem_read_directory_abi.sh`.
 - Produces: `LoweringShape.record_stream_reader` with `directory-entry` element, stream index `0`, future index `1`, and all pinned stream/future operations.
 
@@ -86,12 +88,14 @@ Expected: all tests pass and existing u8 stream/HTTP targets remain unchanged.
 ### Task 2: Parse the Fixed Source Flow
 
 **Files:**
+
 - Create: `src/build/codegen_component_wasi_filesystem_read_directory.zig`
 - Modify: `src/build/codegen_component_async.zig`
 - Test: `src/build/codegen_component_wasi_filesystem_read_directory.zig`
 - Test: `src/build/codegen_component_async.zig`
 
 **Interfaces:**
+
 - Consumes: `LoweringShape.record_stream_reader` and the exact `Dir` host signature.
 - Produces: `ReadDirectoryPlan.analyze(tokens, registry) !?ReadDirectoryPlan`.
 
@@ -120,12 +124,14 @@ Run the module test and `zig test build/codegen_component_async.zig`.
 ### Task 3: Emit the One-Read Core ABI
 
 **Files:**
+
 - Modify: `src/build/codegen_component_wasi_filesystem_read_directory.zig`
 - Create: `examples/p3-runtime/wasi-filesystem-read-directory.do`
 - Create: `examples/p3-runtime/test_do_wasi_filesystem_read_directory_lowering.sh`
 - Test: `src/build/codegen_component_wasi_filesystem_read_directory.zig`
 
 **Interfaces:**
+
 - Consumes: `ReadDirectoryPlan`.
 - Produces: Core WAT imports for the pinned method, stream operations, future operations, descriptor drop, and a Component WIT world containing the `directory-entry` record.
 
@@ -150,11 +156,13 @@ Run `wasm-tools parse`, `wasm-tools component embed`, `wasm-tools component new`
 ### Task 4: Execute the Rust/Wasmtime Vertical Slice
 
 **Files:**
+
 - Create: `examples/p3-runtime/rust-host-runner/src/bin/wasi_filesystem_read_directory.rs`
 - Create: `examples/p3-runtime/test_rust_wasi_filesystem_read_directory.sh`
 - Modify: `examples/p3-runtime/rust-host-runner/Cargo.toml` only if the binary needs an explicit target entry
 
 **Interfaces:**
+
 - Consumes: The Component from Task 3.
 - Produces: Runtime markers for one entry `name = "alpha"`, exact stream/future/resource drop counts, and `table-empty=true`.
 
@@ -179,6 +187,7 @@ The script must assert pending-once and ready modes, one entry payload, one EOF,
 ### Task 5: Documentation And Regression Closure
 
 **Files:**
+
 - Modify: `docs/host_abi_blockers.md`
 - Modify: `docs/wit/wasi_p3_lowering.md`
 - Modify: `docs/pending_blocked.md`
@@ -186,6 +195,7 @@ The script must assert pending-once and ready modes, one entry payload, one EOF,
 - Modify: `examples/p3-runtime/README.md`
 
 **Interfaces:**
+
 - Consumes: Task 4 runtime evidence.
 - Produces: Accurate status: fixed read-directory slice implemented; generic record-stream and arbitrary resource methods remain unsupported.
 

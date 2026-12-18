@@ -55,17 +55,17 @@ The broader design targets the following canonical representations. The first
 implementation plan currently admits only the scalar/text/list/record rows;
 the remaining rows stay pending shape gates:
 
-| Source shape | Canonical representation | GC action |
-| --- | --- | --- |
-| scalar/bool | one or more scalar core words | no GC root |
-| `text` | `(ptr: i32, len: i32)` bytes in linear memory | lower copy / lift new text |
-| `list<T>` | `(ptr: i32, len: i32)` element sequence | recurse through `T` |
-| record | field sequence with canonical offsets/alignment | recurse per field |
-| tuple | field sequence with canonical offsets/alignment | pending |
-| `option<T>` | tag word plus canonical `T` payload | recurse for present arm |
-| `result<T,E>` | tag word plus canonical `T`/`E` payload | recurse for selected arm |
-| bounded variant | tag word plus declared payload area | recurse for selected arm |
-| resource | canonical handle word | `ResourcePlan`, never GC-traced |
+| Source shape    | Canonical representation                        | GC action                       |
+| --------------- | ----------------------------------------------- | ------------------------------- |
+| scalar/bool     | one or more scalar core words                   | no GC root                      |
+| `text`          | `(ptr: i32, len: i32)` bytes in linear memory   | lower copy / lift new text      |
+| `list<T>`       | `(ptr: i32, len: i32)` element sequence         | recurse through `T`             |
+| record          | field sequence with canonical offsets/alignment | recurse per field               |
+| tuple           | field sequence with canonical offsets/alignment | pending                         |
+| `option<T>`     | tag word plus canonical `T` payload             | recurse for present arm         |
+| `result<T,E>`   | tag word plus canonical `T`/`E` payload         | recurse for selected arm        |
+| bounded variant | tag word plus declared payload area             | recurse for selected arm        |
+| resource        | canonical handle word                           | `ResourcePlan`, never GC-traced |
 
 The current builder's scalar and record offsets are provisional type-tree
 facts used by unit tests. The exact offsets, alignment, strides, and

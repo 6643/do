@@ -21,6 +21,7 @@
 ### Task 1: Add the failing i64 capability and source gate
 
 **Files:**
+
 - Create: `examples/p3-runtime/wit/generic-async-scalar-i64-probe.wit`
 - Create: `examples/wit-bindgen-do/project/scalar_i64_async_main.do`
 - Modify: `src/build/codegen_generated_async_scalar_plan.zig`
@@ -28,6 +29,7 @@
 - Test fixture: `src/build/test/check/wit/scalar_i64/`
 
 **Interfaces:**
+
 - Consumes: the existing generated scalar analyzer and module-graph lowering descriptor.
 - Produces: a red test proving a valid generated `Future<i64>` shape is currently rejected.
 
@@ -48,6 +50,7 @@
 ### Task 2: Measure and register the i64 WIT descriptor
 
 **Files:**
+
 - Create: `examples/wit-bindgen-do/test_generated_async_scalar_i64_lowering.sh`
 - Modify: `src/wit/async_lowering.zig`
 - Modify: `src/wit/manifest.zig`
@@ -55,6 +58,7 @@
 - Modify: `src/wit/tests.zig` if the WIT test import list requires the new fixture.
 
 **Interfaces:**
+
 - Consumes: the i64 WIT source and the measured dummy async-callback ABI.
 - Produces: `component-async-scalar-i64-v1` with exact package/member/signature/import/payload metadata.
 
@@ -79,11 +83,13 @@
 ### Task 3: Carry and validate i64 metadata through the build graph
 
 **Files:**
+
 - Modify: `src/build/generated_wit_manifest.zig`
 - Modify: `src/build/codegen_generated_async_scalar_plan.zig`
 - Modify: `src/build/codegen_component_async.zig`
 
 **Interfaces:**
+
 - Consumes: validated schema-2 i64 manifest metadata.
 - Produces: an owned `GeneratedAsyncScalarPlan` containing the i64 descriptor and matching source payload type.
 
@@ -108,12 +114,14 @@
 ### Task 4: Parameterize Component payload operations and add the runtime gate
 
 **Files:**
+
 - Modify: `src/build/codegen_component_generated_async_scalar.zig`
 - Modify: `src/build/generated_async_scalar_component_template.wat`
 - Create: `examples/wit-bindgen-do/test_generated_async_scalar_i64_lowering.sh`
 - Modify: `examples/p3-runtime/rust-host-runner/src/bin/generated_async_scalar.rs` or create a dedicated i64 runner binary if the host import types must remain isolated.
 
 **Interfaces:**
+
 - Consumes: descriptor-driven scalar plan from Task 3.
 - Produces: valid Component WAT/WIT with i64 payload operations and ready/pending/cancel runtime evidence.
 
@@ -138,11 +146,13 @@
 ### Task 5: Document and close the checkpoint
 
 **Files:**
+
 - Modify: `examples/wit-bindgen-do/README.md`
 - Modify: `docs/roadmap_status.md`
 - Modify: `docs/pending_blocked.md` if the bounded-scalar status table changes.
 
 **Interfaces:**
+
 - Consumes: passing i64 focused and runtime gates plus the existing full matrix.
 - Produces: an explicit statement that bounded generated scalar lowering covers u32 and i64 only, with generic/text/list/resource lowering still blocked.
 

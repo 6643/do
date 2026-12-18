@@ -105,14 +105,14 @@ not compensate an external effect already delivered to the sink.
 
 The hand-authored Core WAT/Rust probe must measure and assert:
 
-| Mode | Sink receives | Required ownership result |
-| --- | --- | --- |
-| `ready` | `[111,222]`, `[333]` | both batches transfer; host drops all three exactly once |
-| `pending` | `[111,222]`, `[333]` | one pending wake; same cleanup as ready |
-| `sink-error-first` | `[111,222]` | batch 0 host-owned; batch 1 guest-owned and dropped once |
-| `sink-error-second` | `[111,222]`, `[333]` | both batches host-owned and dropped once |
-| `cancel-before-first` | `[]` | all three remain guest-owned and drop once |
-| `cancel-after-first` | `[111,222]` | batch 0 host-owned; batch 1 guest-owned and drop once |
+| Mode                  | Sink receives        | Required ownership result                                |
+| --------------------- | -------------------- | -------------------------------------------------------- |
+| `ready`               | `[111,222]`, `[333]` | both batches transfer; host drops all three exactly once |
+| `pending`             | `[111,222]`, `[333]` | one pending wake; same cleanup as ready                  |
+| `sink-error-first`    | `[111,222]`          | batch 0 host-owned; batch 1 guest-owned and dropped once |
+| `sink-error-second`   | `[111,222]`, `[333]` | both batches host-owned and dropped once                 |
+| `cancel-before-first` | `[]`                 | all three remain guest-owned and drop once               |
+| `cancel-after-first`  | `[111,222]`          | batch 0 host-owned; batch 1 guest-owned and drop once    |
 
 Every row must report two list allocations and two list releases, one stream
 drop, one future drop, three created tickets, exactly-once resource cleanup, and

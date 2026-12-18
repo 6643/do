@@ -21,6 +21,7 @@
 ### Task 1: Add the exact source and RED tests
 
 **Files:**
+
 - Create: `src/build/test/compile_ok/581_gc_wit_managed_record_lift_multi_host_boundary.do`
 - Create: `src/build/test/compile_err/582_gc_wit_managed_record_lift_multi_host_boundary_async.do`
 - Create: `src/build/test/compile_err/582_gc_wit_managed_record_lift_multi_host_boundary_async.expect`
@@ -36,6 +37,7 @@
 ### Task 2: Implement the fixed descriptor and 20-byte lift route
 
 **Files:**
+
 - Modify: `src/build/codegen_gc_wit_host_boundary.zig`
 - Modify: `src/build/codegen_gc_wit_marshal.zig`
 - Modify: `docs/wit/gc_descriptor_manifest.json`
@@ -51,6 +53,7 @@
 ### Task 3: Add host, equivalence, and fail-closed compiler gates
 
 **Files:**
+
 - Create: `examples/p3-runtime/rust-host-runner/src/bin/gc_marshal_record_managed_lift_multi.rs`
 - Create: `examples/p3-runtime/rust-host-runner/src/bin/gc_marshal_record_managed_lift_multi_host_equivalence.rs`
 - Modify: `examples/p3-runtime/rust-host-runner/Cargo.toml`
@@ -66,6 +69,7 @@
 ### Task 4: Synchronize docs and run repository verification
 
 **Files:**
+
 - Modify: `CHANGELOG.md`, `docs/start_here.md`, `docs/roadmap_status.md`, `docs/pending_blocked.md`, `docs/host_abi_blockers.md`, `examples/gc-p3-runtime/README.md`
 - Modify: this plan file
 

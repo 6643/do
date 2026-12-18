@@ -4,7 +4,6 @@ set -euo pipefail
 repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 do_bin=${DO_BIN:-"$repo_root/bin/do"}
 toolchain_bin="$repo_root/bin/do-toolchain"
-export DO_TOOLCHAIN_LOCK="$repo_root/toolchain/toolchain.lock.json"
 wit_snapshot="$repo_root/examples/p3-runtime/async-call-component.wit"
 source="$repo_root/examples/p3-runtime/async-call-component.do"
 test -x "$do_bin"

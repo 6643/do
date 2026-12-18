@@ -30,6 +30,7 @@
 ### Task 1: Extend the bounded forwarding admission to seven hops
 
 **Files:**
+
 - Modify: `src/build/codegen_component_async_plan.zig`
 - Create: `examples/p3-runtime/stream-probe-guest-producer-parameterized-seven-hop.do`
 - Create: `examples/p3-runtime/stream-probe-guest-producer-eighth-forwarding.do`
@@ -44,6 +45,7 @@
 - Modify: `docs/roadmap_status.md`
 
 **Interfaces:**
+
 - Consumes: `StreamWriterPlan.analyze(tokens, registry)` and the existing `stream-probe` descriptor.
 - Produces: `max_parameterized_forwarding_hops = 7`; a seventh-hop fixture accepted by the existing target; an eighth-hop fixture rejected before WAT; a `parameterized-seven-hop` host-runner shape using the existing dynamic stream-probe runner.
 

@@ -33,8 +33,5 @@
       "params": null
     }
   ],
-  "expect": [
-    "\"method\":\"textDocument/publishDiagnostics\"",
-    "\"diagnostics\":[]"
-  ]
+  "expect": ["\"method\":\"textDocument/publishDiagnostics\"", "\"diagnostics\":[]"]
 }

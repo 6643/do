@@ -34,11 +34,13 @@
 ### Task 1: Register The Measured Descriptor Shape
 
 **Files:**
+
 - Modify: `src/build/p3_async_manifest.zig`
 - Modify: `src/build/p3_async_registry.json`
 - Test: `src/build/p3_async_manifest.zig`
 
 **Interfaces:**
+
 - Produces: a distinct `filesystem_advise` `LoweringShape` with validated descriptor, canonical import, task-return, payload tag, and WIT identity facts.
 
 - [x] **Step 1: Add manifest unit tests** for accepted direct parameters `[i32, i64, i64, i32, i32] -> [i32]`, the `unit | error-code` payload, descriptor resource identity, and WIT package/interface/operation. Add mutations for each ABI or WIT method fact and assert rejection.
@@ -49,6 +51,7 @@
 ### Task 2: Add Exact Source Admission And Component Emission
 
 **Files:**
+
 - Create: `src/build/codegen_component_wasi_filesystem_advise.zig`
 - Create: `src/build/wasi_filesystem_advise_component_template.wat`
 - Modify: `src/build/codegen_component_async.zig`
@@ -59,6 +62,7 @@
 - Test: `src/build/codegen_component_async.zig`
 
 **Interfaces:**
+
 - Consumes: Task 1's `filesystem_advise` manifest shape.
 - Produces: an opt-in target that accepts only the exact `Advice`, `AdviseError`, descriptor resource, host binding, one direct await, and empty synchronous `start` source shape.
 
@@ -71,6 +75,7 @@
 ### Task 3: Lock Regular And Cancellation Component ABI
 
 **Files:**
+
 - Modify: `examples/p3-runtime/wit/wasi-filesystem-advise-probe.wit`
 - Modify: `examples/p3-runtime/wit/wasi-filesystem-advise-cancel-probe.wit`
 - Create: `examples/p3-runtime/wasi-filesystem-advise.core.wat`
@@ -78,22 +83,25 @@
 - Modify: `examples/p3-runtime/test_d2_wasi_filesystem_advise_abi.sh`
 
 **Interfaces:**
+
 - Consumes: Task 2's generated WIT and Core template plus the existing ABI probe tool/mirror hashes.
 - Produces: a reproducible regular/cancel Component parse, assembly, validation, and generated-vs-canonical ABI comparison.
 
 - [x] **Step 1: Extend the existing ABI gate** to check both generated and hand-authored Core against the measured import signature, enum order, task-return, cancel imports, result area, descriptor drop, and absence of neighboring methods.
-- [x] **Step 2: Assemble and validate** regular and cancellation worlds with the locally pinned `wasm-tools 1.263.0` binary and hash; preserve the repository-wide toolchain lock as-is.
+- [x] **Step 2: Assemble and validate** regular and cancellation worlds with the locally pinned `wasm-tools 1.263.0` binary and hash; the repository did not require a repository-wide pin for this probe.
 - [x] **Step 3: Add generated/canonical Component parity assertions** for the exact method and WIT world.
 - [x] **Step 4: Run the ABI gate** and record its exact tool identity and observed signatures.
 
 ### Task 4: Verify Rust/Wasmtime Lifecycle And Advice Values
 
 **Files:**
+
 - Create: `examples/p3-runtime/rust-host-runner/src/bin/wasi_filesystem_advise.rs`
 - Modify: `examples/p3-runtime/rust-host-runner/Cargo.toml`
 - Create: `examples/p3-runtime/test_rust_wasi_filesystem_advise.sh`
 
 **Interfaces:**
+
 - Consumes: Task 3's regular/cancel Components and generated compiler fixture.
 - Produces: a bounded runtime gate covering every valid advice value and each applicable terminal path.
 
@@ -105,6 +113,7 @@
 ### Task 5: Close Documentation And Regression Gates
 
 **Files:**
+
 - Modify: `docs/superpowers/specs/2026-08-11-d2-filesystem-async-advise-design.md`
 - Modify: `docs/pending_blocked.md`
 - Modify: `docs/roadmap_status.md`
@@ -114,6 +123,7 @@
 - Modify: `CHANGELOG.md`
 
 **Interfaces:**
+
 - Consumes: Tasks 1-4's passing manifest, compiler, ABI, and runtime gates.
 - Produces: an evidence-bounded status update saying private `descriptor.advise` admission is closed, without claiming generic D2 support.
 

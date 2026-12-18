@@ -25,6 +25,7 @@
 ### Task 1: Pin The Stdin Stream ABI Surface
 
 **Files:**
+
 - Create: `examples/p3-runtime/wit/cli-stream-stdin.wit`
 - Create: `examples/p3-runtime/test_cli_stream_stdin_abi_surface.sh`
 - Modify: `examples/p3-runtime/rust-host-runner/Cargo.toml`
@@ -72,6 +73,7 @@ Expected: exit zero and print the pinned import plus waitable/task ABI markers.
 ### Task 2: Prove Rust Host Stream/Future Ownership
 
 **Files:**
+
 - Create: `examples/p3-runtime/rust-host-runner/src/bin/cli_stream_stdin.rs`
 - Modify: `examples/p3-runtime/rust-host-runner/Cargo.toml`
 - Create: `examples/p3-runtime/test_rust_cli_stream_stdin.sh`
@@ -112,6 +114,7 @@ Expected: `cargo check` succeeds with typed `StreamReader<u8>` and `FutureReader
 ### Task 3: Admit The Generic Host Acquisition Shape
 
 **Files:**
+
 - Modify: `src/build/codegen_component_async.zig`
 - Modify: `src/build/sema_imports.zig`
 - Modify: `src/build/p3_async_manifest.zig`
@@ -160,6 +163,7 @@ Expected: `do check` accepts the admitted source form; normal `do build` returns
 ### Task 4: Emit And Execute `@next` For The Admitted Stream
 
 **Files:**
+
 - Modify: `src/build/codegen_p3_wait_for.zig`
 - Modify: `src/build/codegen_component_async.zig`
 - Create: `examples/p3-runtime/cli-stream-stdin-component.do`
@@ -201,6 +205,7 @@ Expected: `wasm-tools component new` and validate succeed; the Rust runner obser
 ### Task 5: Close The Source-To-Component Boundary
 
 **Files:**
+
 - Modify: `docs/host_abi_blockers.md`
 - Modify: `docs/superpowers/plans/2026-07-31-p3-cli-stream-stdin.md`
 

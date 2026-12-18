@@ -22,11 +22,13 @@
 ### Task 1: Add validated bounded shape facts
 
 **Files:**
+
 - Create: `src/build/codegen_component_async_shape.zig`
 - Create: `src/build/codegen_component_async_shape_test.zig`
 - Modify: `src/main.zig:80-106` test import list
 
 **Interfaces:**
+
 - Consumes: no parser, registry, or emitter state.
 - Produces: `BoundedAsyncMode`, `BoundedFrameLayout`, `BoundedCleanupAction`, `BoundedCleanupContract`, `BoundedAsyncShape`, `validate`, `child_shape`, `inline_shape`, and `host_scalar_shape` for planner adapters.
 
@@ -109,7 +111,7 @@
   scalar, inline unit, inline scalar, and host scalar. Assert every offset,
   size, alignment, mode, and action sequence. Add negative tests for an
   argument at `+12` in a 16-byte frame, 8-byte alignment, a non-common offset,
-    duplicate terminal action, terminal action in `phase_transition`, `start_next_child` in
+  duplicate terminal action, terminal action in `phase_transition`, `start_next_child` in
   cancellation, and a non-inline resume sequence.
 
 - [x] **Step 4: Make the module part of the standard Zig test graph.**
@@ -136,12 +138,14 @@
 ### Task 2: Attach shape facts to independent planners
 
 **Files:**
+
 - Modify: `src/build/codegen_component_async_call_plan.zig`
 - Modify: `src/build/codegen_component_async_host_arg_plan.zig`
 - Modify: `src/build/codegen_component_async_call_plan_test.zig`
 - Modify: `src/build/codegen_component_async_host_arg_plan_test.zig`
 
 **Interfaces:**
+
 - Consumes: validated constructors from `codegen_component_async_shape.zig`.
 - Produces: a value field named `shape: BoundedAsyncShape` on both
   `GuestAsyncCallPlan` and `AsyncHostScalarArgPlan`; all existing source facts
@@ -209,6 +213,7 @@
 ### Task 3: Validate shape facts at emitters and pin differential output
 
 **Files:**
+
 - Modify: `src/build/codegen_component_async_call.zig`
 - Modify: `src/build/codegen_component_async_host_arg.zig`
 - Modify: `src/build/codegen_component_async_call_test.zig`
@@ -217,6 +222,7 @@
 - Modify: `src/main.zig:80-106` test import list
 
 **Interfaces:**
+
 - Consumes: the immutable `shape` fields produced by Task 2.
 - Produces: emitter-side `shape.validate()` guards and byte/marker/hash
   differential tests without new WAT fragments or output markers.
@@ -240,13 +246,13 @@
   computes SHA-256 with `std.crypto.hash.sha2.Sha256`, and compares these pinned
   values captured from the current emitter:
 
-  | Shape | WAT SHA-256 | WIT SHA-256 |
-  | --- | --- | --- |
-  | child unit (`check/441`) | `bec944caece221821f43a79041e2989281f9f9b90d59547f9348ef641e1b2e03` | `ecf47e1e33b3a0d14761a1341f3b749f4ba072051c018083db2d5cda356c101f` |
-  | child scalar (`compile_ok/466`) | `7402916ce09060ca63e792498dc1523923b6a1545004d91c61f1a037496f2fc1` | `ecf47e1e33b3a0d14761a1341f3b749f4ba072051c018083db2d5cda356c101f` |
+  | Shape                                                       | WAT SHA-256                                                        | WIT SHA-256                                                        |
+  | ----------------------------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------ |
+  | child unit (`check/441`)                                    | `bec944caece221821f43a79041e2989281f9f9b90d59547f9348ef641e1b2e03` | `ecf47e1e33b3a0d14761a1341f3b749f4ba072051c018083db2d5cda356c101f` |
+  | child scalar (`compile_ok/466`)                             | `7402916ce09060ca63e792498dc1523923b6a1545004d91c61f1a037496f2fc1` | `ecf47e1e33b3a0d14761a1341f3b749f4ba072051c018083db2d5cda356c101f` |
   | inline unit (`examples/p3-runtime/async-call-component.do`) | `0e362d90a30c38de5e5900783b7474ddac05292f50c402a20786c0a940598dcc` | `ecf47e1e33b3a0d14761a1341f3b749f4ba072051c018083db2d5cda356c101f` |
-  | inline scalar (`compile_ok/477`) | `7edf6a66095c3c24b8c5440ebcad5a7f5dfcc5fea3c943a8e4d28453bb96fe83` | `ecf47e1e33b3a0d14761a1341f3b749f4ba072051c018083db2d5cda356c101f` |
-  | host scalar (`compile_ok/490`) | `e9e2330a75430b569b538d15d676d92492c952f89c5cc135a38343670da01553` | `b9f5f8355e87231317ec05cccf692ee465c6f339bd509640aedc196e58f81e61` |
+  | inline scalar (`compile_ok/477`)                            | `7edf6a66095c3c24b8c5440ebcad5a7f5dfcc5fea3c943a8e4d28453bb96fe83` | `ecf47e1e33b3a0d14761a1341f3b749f4ba072051c018083db2d5cda356c101f` |
+  | host scalar (`compile_ok/490`)                              | `e9e2330a75430b569b538d15d676d92492c952f89c5cc135a38343670da01553` | `b9f5f8355e87231317ec05cccf692ee465c6f339bd509640aedc196e58f81e61` |
 
   Extract only `guest-*` marker names in source order and assert these exact
   existing sequences, including repeated markers, without sorting:
@@ -300,6 +306,7 @@
 ### Task 4: Run Component and Rust/Wasmtime promotion gates
 
 **Files:**
+
 - Modify: `docs/roadmap_status.md` only if every gate is green
 - Modify: `docs/pending_blocked.md` only to record the bounded internal reuse
   result and preserve still-pending generic shapes
@@ -307,6 +314,7 @@
   gate list needs the new differential test named
 
 **Interfaces:**
+
 - Consumes: the unchanged WAT/WIT output and the existing pinned runners.
 - Produces: runtime evidence for ready, pending, cancel-inline, cancel-child,
   and host scalar cleanup; no new target or public language behavior.

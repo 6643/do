@@ -6,7 +6,6 @@ pinned_wit="$repo_root/src/build/p3_wit/wasi-http-0.3.0-rc-2025-09-16"
 probe_fragment="$repo_root/examples/p3-runtime/wit/http-payload-error-probe.wit"
 do_bin="$repo_root/bin/do"
 toolchain_bin="${DO_TOOLCHAIN_BIN:-$repo_root/bin/do-toolchain}"
-export DO_TOOLCHAIN_LOCK="${DO_TOOLCHAIN_LOCK:-$repo_root/toolchain/toolchain.lock.json}"
 runner_dir="$repo_root/examples/p3-runtime/rust-host-runner"
 tmp_dir=$(mktemp -d "${TMPDIR:-/tmp}/do-http-payload-error-abi.XXXXXX")
 trap 'rm -rf -- "$tmp_dir"' EXIT

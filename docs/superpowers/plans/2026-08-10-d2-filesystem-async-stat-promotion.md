@@ -23,7 +23,7 @@
 
 ## Dependency Map
 
-~~~mermaid
+```mermaid
 flowchart TD
     A[Baseline and source pin] --> B[WIT capability probe]
     B -->|green| C[Canonical stat layout]
@@ -39,7 +39,7 @@ flowchart TD
     J --> K[Generated Rust/Wasmtime matrix]
     K --> L[Full regression and release smoke]
     L --> M[Status docs, review, commit, push]
-~~~
+```
 
 ## File Map
 
@@ -60,10 +60,12 @@ Files are created or modified only after the preceding gate authorizes the next 
 ### Task 1: Freeze the baseline and source identity
 
 **Files:**
+
 - Verify: docs/start_here.md, docs/roadmap_status.md, docs/pending_blocked.md, docs/host_abi_blockers.md, docs/master_plan.md
 - Verify: src/build/p3_wit/wasi-http-0.3.0-rc-2025-09-16/deps/filesystem/types.wit
 
 **Interfaces:**
+
 - Consumes: clean main checkout and existing bounded D2 gates.
 - Produces: reproducible baseline output and the exact upstream descriptor.stat source hash for Task 2.
 
@@ -71,11 +73,11 @@ Files are created or modified only after the preceding gate authorizes the next 
 
 Run:
 
-~~~bash
+```bash
 git status --short --branch
 git rev-parse main origin/main
 git log -1 --oneline --decorate
-~~~
+```
 
 Expected: branch identity is recorded; any pre-existing user changes are preserved and excluded from this plan.
 
@@ -83,14 +85,14 @@ Expected: branch identity is recorded; any pre-existing user changes are preserv
 
 Run:
 
-~~~bash
+```bash
 zig version
 wasm-tools --version
 rustc --version
 wasmtime --version
 sha256sum src/build/p3_wit/wasi-http-0.3.0-rc-2025-09-16/deps/filesystem/types.wit
 rg -n -C 4 'descriptor-stat|stat: async func' src/build/p3_wit/wasi-http-0.3.0-rc-2025-09-16/deps/filesystem/types.wit
-~~~
+```
 
 Expected: current wasm-tools is 1.255.0; the source contains stat: async func() -> result<descriptor-stat, error-code>;, and the observed hash is recorded in the design document. Do not substitute a different WASI revision.
 
@@ -98,13 +100,13 @@ Expected: current wasm-tools is 1.255.0; the source contains stat: async func() 
 
 Run:
 
-~~~bash
+```bash
 (cd src && zig test main.zig)
 ./src/build/test/run_tests.sh
 RUN_WASM=1 SKIP_BUILD=1 ./src/build/test/run_tests.sh
 ./src/build/test/run_release_smoke.sh
 git diff --check
-~~~
+```
 
 Expected: all existing suites are green with zero failures. If a baseline command fails, stop feature work and record the failure before proceeding.
 
@@ -115,6 +117,7 @@ Create docs/superpowers/specs/2026-08-10-d2-filesystem-async-stat-design.md with
 ### Task 2: Probe the pinned WIT and capability matrix
 
 **Files:**
+
 - Modify: docs/superpowers/specs/2026-08-10-d2-filesystem-async-stat-design.md
 - Create: examples/p3-runtime/wit/wasi-filesystem-stat.wit
 - Create: examples/p3-runtime/wit/wasi-filesystem-stat-cancel.wit
@@ -123,6 +126,7 @@ Create docs/superpowers/specs/2026-08-10-d2-filesystem-async-stat-design.md with
 - Verify: examples/p3-runtime/test_d2_wasi_filesystem_get_type_abi.sh, examples/p3-runtime/test_d2_wasi_filesystem_sync_abi.sh, examples/p3-runtime/test_d2_wasi_filesystem_get_flags_abi.sh
 
 **Interfaces:**
+
 - Consumes: Task 1 source hash and existing filesystem WIT mirror conventions.
 - Produces: latest-tool descriptor.stat capability result, with exact stderr retained for any rejection.
 
@@ -130,9 +134,9 @@ Create docs/superpowers/specs/2026-08-10-d2-filesystem-async-stat-design.md with
 
 The regular mirror must preserve package wasi:filesystem@0.3.0-rc-2025-09-16, the types interface, the complete ordered error-code enum, descriptor-type, descriptor-stat, descriptor with only stat, and a probe interface with:
 
-~~~wit
+```wit
 run: async func(file: own<descriptor>) -> result<descriptor-stat, error-code>;
-~~~
+```
 
 The cancel mirror adds a test-only cancel: async func(); endpoint and no additional filesystem method. Include the wall-clock datetime dependency exactly as required by the pinned source.
 
@@ -140,10 +144,10 @@ The cancel mirror adds a test-only cancel: async func(); endpoint and no additio
 
 Run:
 
-~~~bash
+```bash
 WASM_TOOLS_EXPECT_VERSION='wasm-tools 1.255.0 (76e20611d 2026-07-30)' \
   bash examples/p3-runtime/test_d2_wasi_filesystem_stat_abi.sh
-~~~
+```
 
 The gate must resolve the current wasm-tools command, compare its version and binary SHA-256 with the pinned 1.255.0 identity, and run component embed -t --dummy-names legacy --async-callback --features cm-async,cm-more-async-builtins for both regular and cancel mirrors. No 1.254.0 compatibility binary is part of this plan.
 
@@ -158,12 +162,14 @@ When the pinned current tool accepts the WIT, assert the generated metadata cont
 ### Task 3: Measure the canonical record and result layout
 
 **Files:**
+
 - Create: examples/p3-runtime/wasi-filesystem-stat.core.wat
 - Create: examples/p3-runtime/wasi-filesystem-stat-cancel.core.wat
 - Modify: examples/p3-runtime/test_d2_wasi_filesystem_stat_abi.sh
 - Modify: docs/superpowers/specs/2026-08-10-d2-filesystem-async-stat-design.md
 
 **Interfaces:**
+
 - Consumes: green WIT capability from Task 2.
 - Produces: hand-authored Core WAT templates based on measured metadata, with no guessed offsets.
 
@@ -179,10 +185,10 @@ The templates must expose only the measured async imports/exports and include st
 
 Run:
 
-~~~bash
+```bash
 wasm-tools parse examples/p3-runtime/wasi-filesystem-stat.core.wat -o /tmp/do-stat.current.wasm
 wasm-tools validate --features cm-async,cm-more-async-builtins /tmp/do-stat.current.wasm
-~~~
+```
 
 Repeat using the cancel template with the pinned current tool, then run component embed, component new --skip-validation, validate, print, and component wit. Expected: all artifacts validate and retain marker order; otherwise return to Task 2 and record no-go rather than changing layout guesses.
 
@@ -193,12 +199,14 @@ The ABI gate must assert the upstream hash, regular/cancel mirror hashes, tool h
 ### Task 4: Build the hand-authored Rust/Wasmtime oracle
 
 **Files:**
+
 - Create: examples/p3-runtime/rust-host-runner/src/bin/do-p3-wasi-filesystem-stat-host-runner.rs
 - Modify: examples/p3-runtime/rust-host-runner/src/main.rs only for shared runner registration if required
 - Create/modify: examples/p3-runtime/test_rust_wasi_filesystem_stat.sh
 - Modify: docs/superpowers/specs/2026-08-10-d2-filesystem-async-stat-design.md
 
 **Interfaces:**
+
 - Consumes: assembled hand-authored components from Task 3.
 - Produces: machine-checkable Rust/Wasmtime evidence for record payload, Result, cancellation, and cleanup.
 
@@ -218,20 +226,22 @@ Print one stable line per mode containing host calls, completion polls, external
 
 Run:
 
-~~~bash
+```bash
 bash examples/p3-runtime/test_rust_wasi_filesystem_stat.sh
-~~~
+```
 
 Expected: ready, pending, error, cancel, early-drop(Store disposal), and repeat pass for the hand-authored components. Any duplicate/missing terminal cleanup, unstable decoded field, non-empty `ResourceTable` after a live-Store row, or cancellation mismatch is a no-go for compiler promotion. A host future drop must not be reported as guest cancellation.
 
 ### Task 5: Freeze the private Do source contract
 
 **Files:**
+
 - Create: examples/p3-runtime/wasi-filesystem-stat-component.do
 - Create: src/build/test/compile_ok/498_wasi_filesystem_stat_component.do
 - Modify: docs/superpowers/specs/2026-08-10-d2-filesystem-async-stat-design.md
 
 **Interfaces:**
+
 - Consumes: measured record layout and green hand-authored oracle from Tasks 3-4.
 - Produces: one exact direct-await Do shape for the subsequent sema/planner code.
 
@@ -239,7 +249,7 @@ Expected: ready, pending, error, cancel, early-drop(Store disposal), and repeat 
 
 Use this exact source shape and field order. If the measured WIT layout cannot represent these names and types, record no-go instead of changing the source contract:
 
-~~~do
+```do
 stat_descriptor = @host_async_func("wasi:filesystem/types@0.3.0-rc-2025-09-16", "descriptor.stat", (Dir) -> DescriptorStat | StatError)
 Datetime = @wasi_record("clocks/wall-clock/datetime", { seconds i64, nanoseconds u32 })
 DescriptorStat = @wasi_record("filesystem/types/descriptor-stat", { .type i32, link_count u64, size u64, data_access_timestamp option<Datetime>, data_modification_timestamp option<Datetime>, status_change_timestamp option<Datetime> })
@@ -252,7 +262,7 @@ run(file Dir) -> DescriptorStat | StatError {
 }
 
 start() {}
-~~~
+```
 
 If measured WIT cannot map this record without widening generic record/option lowering, stop at the private oracle and record that no compiler admission is authorized.
 
@@ -260,16 +270,17 @@ If measured WIT cannot map this record without widening generic record/option lo
 
 Run:
 
-~~~bash
+```bash
 ./bin/do check examples/p3-runtime/wasi-filesystem-stat-component.do
 ./bin/do build examples/p3-runtime/wasi-filesystem-stat-component.do -o /tmp/do-wasi-filesystem-stat-default.wat
-~~~
+```
 
 Expected: check succeeds, while the default build fails with the method-specific unsupported-target diagnostic and does not create /tmp/do-wasi-filesystem-stat-default.wat. It must not lower through a generic async path.
 
 ### Task 6: Add the complete negative source matrix
 
 **Files:**
+
 - Create: src/build/test/compile_err/499_wasi_filesystem_stat_unregistered.do
 - Create: src/build/test/compile_err/500_wasi_filesystem_stat_wrong_version.do
 - Create: src/build/test/compile_err/501_wasi_filesystem_stat_wrong_result.do
@@ -285,6 +296,7 @@ Expected: check succeeds, while the default build fails with the method-specific
 - Create matching .expect files for 499 through 510.
 
 **Interfaces:**
+
 - Consumes: exact positive source shape from Task 5.
 - Produces: fail-closed diagnostics proving this is not general async lowering.
 
@@ -300,20 +312,22 @@ Run each fixture through the normal compiler and record the stable error substri
 
 Run:
 
-~~~bash
+```bash
 ./src/build/test/run_tests.sh
-~~~
+```
 
 Expected: all twelve negative cases fail for the intended reason and no unrelated diagnostic changes occur; the full harness is used because it is the repository's registered fixture runner and has no supported per-fixture filter.
 
 ### Task 7: Add the manifest capability only after gates are green
 
 **Files:**
+
 - Modify: src/build/p3_async_registry.json
 - Modify: src/build/p3_async_manifest.zig
 - Modify: docs/superpowers/specs/2026-08-10-d2-filesystem-async-stat-design.md
 
 **Interfaces:**
+
 - Consumes: accepted ABI hashes/layout and exact Do source contract from Tasks 2-6.
 - Produces: one filesystem_stat lowering shape that rejects nearby members and stale hashes.
 
@@ -329,20 +343,22 @@ Add a dedicated predicate and LoweringShape.filesystem_stat branch. Validate loc
 
 Add unit cases for the exact row, wrong member, wrong record field, stale mirror hash, and descriptor.stat-at. Run:
 
-~~~bash
+```bash
 (cd src && zig test build/p3_async_manifest.zig)
-~~~
+```
 
 Expected: the exact row is accepted and every mutation is rejected.
 
 ### Task 8: Implement the private stat planner
 
 **Files:**
+
 - Create: src/build/codegen_component_wasi_filesystem_stat.zig
 - Modify: src/build/codegen_component_async.zig only for exact stat predicate/routing
 - Create/modify: src/build/test/compile_ok/498_wasi_filesystem_stat_component.do
 
 **Interfaces:**
+
 - Consumes: p3_async_manifest.Descriptor with lowering_shape == .filesystem_stat.
 - Produces: StatPlan.analyze(tokens, registry) and emit_component_wat/emit_component_wit for one non-async root, one Future<DescriptorStat | StatError>, one direct host call, and one @await.
 
@@ -365,11 +381,13 @@ Run cd src && zig test main.zig after focused module tests. Expected: new tests 
 ### Task 9: Add canonical stat WAT/WIT emit artifacts
 
 **Files:**
+
 - Create: src/build/wasi_filesystem_stat_component_template.wat
 - Modify: src/build/codegen_component_async.zig
 - Modify: src/build/codegen_pipeline.zig if the target requires an emitter entry
 
 **Interfaces:**
+
 - Consumes: StatPlan from Task 8 and hand-authored layout from Task 3.
 - Produces: deterministic WAT/WIT output with a stable marker/hash contract.
 
@@ -388,6 +406,7 @@ Run the target with WAT and WIT outputs, then compare artifacts with the hand-au
 ### Task 10: Wire the opt-in CLI target and registry dispatch
 
 **Files:**
+
 - Modify: src/build/cli.zig
 - Modify: src/build/codegen_pipeline.zig
 - Modify: src/build/codegen_component_async.zig
@@ -395,6 +414,7 @@ Run the target with WAT and WIT outputs, then compare artifacts with the hand-au
 - Verify: README.md and src/build/test/README.md only if the command surface is documented there
 
 **Interfaces:**
+
 - Consumes: filesystem_stat lowering and emitter from Tasks 7-9.
 - Produces: one opt-in flag, --p3-wasi-filesystem-stat-component, mutually exclusive with other special targets and accepted by existing WIT output options.
 
@@ -410,24 +430,26 @@ Add wasi_filesystem_stat to the async target enum, source-shape detection, WAT e
 
 Run:
 
-~~~bash
+```bash
 ./bin/do check examples/p3-runtime/wasi-filesystem-stat-component.do
 ./bin/do build examples/p3-runtime/wasi-filesystem-stat-component.do -o /tmp/do-wasi-filesystem-stat-default.wat
 ./bin/do build --p3-wasi-filesystem-stat-component examples/p3-runtime/wasi-filesystem-stat-component.do -o /tmp/do-wasi-filesystem-stat.wat
 ./bin/do build --p3-wasi-filesystem-stat-component examples/p3-runtime/wasi-filesystem-stat-component.do --p3-wit-output /tmp/do-wasi-filesystem-stat.wit -o /tmp/do-wasi-filesystem-stat-wat.wat
 ./src/build/test/run_tests.sh
-~~~
+```
 
 Expected: check succeeds; the default build fails before creating WAT; the opt-in builds produce WAT/WIT; and all twelve negative fixtures fail before WAT.
 
 ### Task 11: Assemble and validate the generated Component on both toolchains
 
 **Files:**
+
 - Verify: examples/p3-runtime/test_d2_wasi_filesystem_stat_abi.sh
 - Create: examples/p3-runtime/test_do_wasi_filesystem_stat.sh
 - Verify: generated WAT/WIT and src/build/p3_async_registry.json
 
 **Interfaces:**
+
 - Consumes: opt-in compiler target from Tasks 9-10.
 - Produces: latest-tool generated Component validation and WIT/hash/marker evidence.
 
@@ -446,11 +468,13 @@ test_do_wasi_filesystem_stat.sh must compile fixture 498 with --p3-wasi-filesyst
 ### Task 12: Run the generated Rust/Wasmtime cleanup matrix
 
 **Files:**
+
 - Modify: examples/p3-runtime/test_rust_wasi_filesystem_stat.sh
 - Verify: examples/p3-runtime/rust-host-runner/src/bin/do-p3-wasi-filesystem-stat-host-runner.rs
 - Modify: docs/superpowers/specs/2026-08-10-d2-filesystem-async-stat-design.md
 
 **Interfaces:**
+
 - Consumes: generated regular/cancel Components from Task 11.
 - Produces: evidence that compiler-generated and hand-authored paths have identical observable ABI and cleanup behavior.
 
@@ -469,29 +493,31 @@ Record exact output lines and tool versions in the design document. A missing ro
 ### Task 13: Expand rejection and regression gates
 
 **Files:**
+
 - Modify: src/build/test/run_tests.sh only if new fixtures require explicit registration
 - Modify: src/build/codegen_component_async.zig, src/build/p3_async_manifest.zig, and focused test files for regression assertions
 - Verify: all existing D2, G6.2, async, and borrow gates
 
 **Interfaces:**
+
 - Consumes: all new fixtures and generated runtime gates.
 - Produces: repo-wide evidence that the private promotion did not widen unrelated lowering.
 
 - [x] **Step 1: Run focused gates in dependency order.**
 
-~~~bash
+```bash
 (cd src && zig test build/p3_async_manifest.zig)
 (cd src && zig test main.zig)
 bash examples/p3-runtime/test_d2_wasi_filesystem_stat_abi.sh
 bash examples/p3-runtime/test_do_wasi_filesystem_stat.sh
 bash examples/p3-runtime/test_rust_wasi_filesystem_stat.sh
-~~~
+```
 
 - [x] **Step 2: Re-run neighboring boundaries.**
 
 Run:
 
-~~~bash
+```bash
 bash examples/p3-runtime/test_d2_wasi_filesystem_get_type_abi.sh
 bash examples/p3-runtime/test_rust_wasi_filesystem_get_type.sh
 bash examples/p3-runtime/test_d2_wasi_filesystem_sync_abi.sh
@@ -502,24 +528,25 @@ bash examples/p3-runtime/test_borrow_capability_matrix.sh
 bash examples/p3-runtime/test_future_owned_canonical_abi.sh
 bash examples/p3-runtime/test_do_async_call_component.sh
 bash examples/p3-runtime/test_g6_2_scalar_list_producer_abi.sh
-~~~
+```
 
 Expected: no output or capability drift in neighboring methods.
 
 - [x] **Step 3: Run full suites.**
 
-~~~bash
+```bash
 ./src/build/test/run_tests.sh
 RUN_WASM=1 SKIP_BUILD=1 ./src/build/test/run_tests.sh
 ./src/build/test/run_release_smoke.sh
 git diff --check
-~~~
+```
 
 Expected: zero failures; retain and diagnose any failure before claiming completion.
 
 ### Task 14: Close documentation, review, and delivery
 
 **Files:**
+
 - Modify: docs/host_abi_blockers.md
 - Modify: docs/pending_blocked.md
 - Modify: docs/start_here.md
@@ -528,6 +555,7 @@ Expected: zero failures; retain and diagnose any failure before claiming complet
 - Modify: CHANGELOG.md only if the repository release convention requires a user-visible capability entry
 
 **Interfaces:**
+
 - Consumes: command output and hashes from Tasks 1-13.
 - Produces: truthful current status and recoverable git delivery.
 
@@ -543,11 +571,11 @@ Search for all descriptor.stat, filesystem_stat, and new CLI flag references. En
 
 Run:
 
-~~~bash
+```bash
 git diff --stat
 git diff --check
 git status --short
-~~~
+```
 
 Commit probe artifacts, compiler promotion, and status documentation as separate concise commits when each unit is green. Do not stage unrelated changes.
 

@@ -6,20 +6,20 @@ import type { Scope, UiNode } from "./runtime.js";
 type ButtonNode = UiNode & { disabled: boolean };
 
 function requireNode(selector: string): UiNode {
-    const node = document.querySelector(selector);
-    if (!node) throw new Error(`missing demo node: ${selector}`);
-    return node as unknown as UiNode;
+  const node = document.querySelector(selector);
+  if (!node) throw new Error(`missing demo node: ${selector}`);
+  return node as unknown as UiNode;
 }
 
 function requireRoot(scope: Scope): UiNode {
-    if (!scope.root) throw new Error(`component did not create a root: ${scope.name}`);
-    return scope.root;
+  if (!scope.root) throw new Error(`component did not create a root: ${scope.name}`);
+  return scope.root;
 }
 
 const runtime = createRuntime({ document });
 runtime.setModule({
-    ...createCounterModule(runtime),
-    ...createDeepModule(runtime),
+  ...createCounterModule(runtime),
+  ...createDeepModule(runtime),
 });
 
 const app = runtime.createScope("app", "app");
@@ -51,9 +51,9 @@ runtime.onClick(app, deepReverseOrders, "deep_reverse_orders");
 
 /** @returns {void} */
 const removeListener = () => {
-    runtime.disposeScope(second);
-    removeSecond.disabled = true;
-    status.textContent = "The second child scope was disposed.";
+  runtime.disposeScope(second);
+  removeSecond.disabled = true;
+  status.textContent = "The second child scope was disposed.";
 };
 
 removeSecond.addEventListener("click", removeListener, { once: true });

@@ -22,6 +22,7 @@
 ### Task 1: Parse And Reserve `@next`
 
 **Files:**
+
 - Modify: `src/build/parser.zig`
 - Modify: `src/build/sema_tokens.zig`
 - Modify: `src/build/sema_function_calls.zig`
@@ -63,6 +64,7 @@ Expected: parsing succeeds; semantic validation still fails until Task 2.
 ### Task 2: Validate Reader Ownership And Result Type
 
 **Files:**
+
 - Modify: `src/build/sema_async.zig`
 - Modify: `src/build/sema_error.zig`
 - Modify: `src/build/diag.zig`
@@ -118,6 +120,7 @@ Expected: the positive check passes. The three diagnostics contain, respectively
 ### Task 3: Document The Source Boundary And Run Regression
 
 **Files:**
+
 - Modify: `docs/async-design.md`
 - Modify: `docs/spec_rules.md`
 - Modify: `docs/host_abi_blockers.md`
@@ -150,6 +153,7 @@ Expected: all commands exit zero; ordinary `do build` still rejects an async pro
 ### Task 4: Verify A Descriptor-Owned Stream Reader
 
 **Files:**
+
 - Modify: `src/build/sema_imports.zig`
 - Modify: `examples/p3-runtime/stream-probe-component.do`
 - Create: `src/build/test/check/385_p3_async_stream_reader_descriptor.do`
@@ -165,10 +169,10 @@ future exactly once.
 
 - [x] Add and verify the red custom-descriptor signature check.
 - [x] Accept only the bounded reader signature in sema; preserve unknown and
-  malformed descriptor rejection.
+      malformed descriptor rejection.
 - [x] Verify custom WAT/WIT assembly and Component validation.
 - [x] Execute the assembled Component with a Rust/Wasmtime host and assert
-  item/item/EOF, no completion poll, and exactly-once stream/future disposal.
+      item/item/EOF, no completion poll, and exactly-once stream/future disposal.
 
 ## Plan Self-Review
 

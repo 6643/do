@@ -40,6 +40,7 @@ implement a second WIT parser or infer async effects from source names.
 ### Task 1: Parser and intrinsic recognition
 
 **Files:**
+
 - Modify: `src/build/parser.zig`
 - Modify: `src/build/sema_async.zig`
 - Create: `src/build/test/check/416_colorless_async_intrinsics.do`
@@ -51,6 +52,7 @@ implement a second WIT parser or infer async effects from source names.
 - Create: `src/build/test/compile_err/416_colorless_async_intrinsic_redefinition_cancel.expect`
 
 **Interfaces:**
+
 - Consumes: existing `@` intrinsic token handling and Future type syntax.
 - Produces: parsed forms for `@async(call)`, `@await(task)`, and `@cancel(task)`;
   ordinary user declarations with those names are rejected.
@@ -84,6 +86,7 @@ implement a second WIT parser or infer async effects from source names.
 ### Task 2: Resumable function analysis and Future consumption
 
 **Files:**
+
 - Modify: `src/build/parser.zig`
 - Modify: `src/build/sema_async.zig`
 - Modify: `src/build/codegen_collect_functions.zig`
@@ -94,6 +97,7 @@ implement a second WIT parser or infer async effects from source names.
 - Create: `src/build/test/compile_err/418_colorless_async_future_leak.expect`
 
 **Interfaces:**
+
 - Consumes: intrinsic AST nodes and existing Future affine checks.
 - Produces: function metadata indicating `contains_await`, `resumable`, and
   direct-call capability; diagnostics for reuse, leak, and invalid context.
@@ -128,6 +132,7 @@ implement a second WIT parser or infer async effects from source names.
 ### Task 3: Implicit root-task bridge
 
 **Files:**
+
 - Create: `src/build/codegen_task_bridge.zig`
 - Modify: `src/build/codegen_pipeline.zig`
 - Test: `src/build/test/compile_ok/419_colorless_async_sync_call.do`
@@ -138,6 +143,7 @@ implement a second WIT parser or infer async effects from source names.
 - Test: `src/build/test/compile_ok/421_colorless_async_task_context_call.expect`
 
 **Interfaces:**
+
 - Consumes: resumable function metadata and Future ownership plans.
 - Produces: a direct synchronous call path that allocates a compiler-owned
   root frame, drives it to terminal completion, and returns the declared value.
@@ -186,6 +192,7 @@ implement a second WIT parser or infer async effects from source names.
 ### Task 4: Canonical cancellation lowering
 
 **Files:**
+
 - Modify: `src/build/codegen_component_async.zig`
 - Modify: `src/build/codegen_component_async_plan.zig`
 - Modify: `src/build/codegen_ownership.zig`
@@ -193,6 +200,7 @@ implement a second WIT parser or infer async effects from source names.
 - Test: `examples/p3-runtime/test_rust_resource_cancellation_shape.sh`
 
 **Interfaces:**
+
 - Consumes: `@cancel` affine state and root/task frame plans.
 - Produces: exactly-once cancel request, terminal wait, frame/resource drop,
   and `task-return` behavior for the existing registered descriptors.
@@ -223,6 +231,7 @@ implement a second WIT parser or infer async effects from source names.
 ### Task 5: WIT async metadata without source async declarations
 
 **Files:**
+
 - Modify: `src/build/p3_async_manifest.zig`
 - Modify: `src/build/codegen_host_imports.zig`
 - Modify: `src/build/sema_imports.zig`
@@ -230,6 +239,7 @@ implement a second WIT parser or infer async effects from source names.
 - Test: existing private async WIT fixtures and `examples/p3-runtime/test_do_async_resource_result.sh`
 
 **Interfaces:**
+
 - Consumes: WIT `async func` descriptors and generated binding metadata from
   `do wit bind`, including the resolved package/world/member identity.
 - Produces: async boundary metadata independent of `async foo(...) -> T` source
@@ -266,6 +276,7 @@ implement a second WIT parser or infer async effects from source names.
 ### Task 6: Deprecate and remove async function declarations
 
 **Files:**
+
 - Modify: `src/build/parser.zig`
 - Modify: `src/build/sema_function_signatures.zig`
 - Modify: `docs/grammar.peg`
@@ -276,6 +287,7 @@ implement a second WIT parser or infer async effects from source names.
   legacy declarations and implicit ordinary-function Future creation
 
 **Interfaces:**
+
 - Consumes: the intrinsic-based lowering and WIT metadata from Tasks 1-5.
 - Produces: a migration diagnostic for `async foo(...) -> T`, followed by
   grammar removal only after all source fixtures use `@async/@await/@cancel`.
@@ -315,10 +327,12 @@ implement a second WIT parser or infer async effects from source names.
 ### Task 7: Full verification and phase closeout
 
 **Files:**
+
 - Modify only with observed evidence: `docs/pending_blocked.md`, `docs/roadmap_status.md`, `docs/master_plan.md`, `CHANGELOG.md`
 - Test: complete compiler, Component, Rust/Wasmtime, and ReleaseSmall matrix
 
 **Interfaces:**
+
 - Consumes: all prior task gates.
 - Produces: a verified decision about the default path and a residual-risk list
   for generic WIT/Component expansion.

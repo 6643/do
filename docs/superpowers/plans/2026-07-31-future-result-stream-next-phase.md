@@ -21,6 +21,7 @@
 ### Task 1: Canonical Result Payload Model
 
 **Files:**
+
 - Modify: `src/build/p3_async_manifest.zig`
 - Modify: `src/build/p3_async_registry.json`
 - Modify: `src/build/codegen_component_async_plan.zig`
@@ -30,6 +31,7 @@
 - Create: `src/build/test/compile_err/382_result_payload_lowering_unavailable.expect`
 
 **Interfaces:**
+
 - Add a manifest-owned result payload description containing the tag word, optional Ok/Err payload words, and the completion/result-area ownership rule.
 - Make `LoweringShape.unit_result_tag` and `LoweringShape.resource_result_2word` use that description; preserve their current ABI output.
 - Admit only one-word scalar payload arms plus `nil` in the new generic shape. Reject lists, text, managed values, nested variants, resources outside the registered probe, and payload-bearing `error-code` with `UnsupportedP3AsyncComponent`.
@@ -62,6 +64,7 @@ Expected: registered scalar Result shapes pass plan tests; ordinary build still 
 ### Task 2: Result Payload Resume and Narrowing
 
 **Files:**
+
 - Modify: `src/build/codegen_p3_wait_for.zig`
 - Modify: `src/build/codegen_component_async.zig`
 - Modify: `src/build/codegen_component_resource_async.zig`
@@ -69,6 +72,7 @@ Expected: registered scalar Result shapes pass plan tests; ordinary build still 
 - Test: `examples/p3-runtime/`
 
 **Interfaces:**
+
 - Consume the payload slots from Task 1 and emit one resume state per operation.
 - Preserve generic `@is(value, Ok)` / `@is(value, Err)` narrowing; a true branch reads only its registered payload slot.
 - Release or transfer payload resources exactly once on terminal completion and cancellation.
@@ -115,6 +119,7 @@ narrow/unsigned runtime support until that probe passes.
 ### Task 3: General Stream Reader State Machine
 
 **Files:**
+
 - Modify: `src/build/p3_async_manifest.zig`
 - Modify: `src/build/codegen_component_cli_stream_stdin.zig`
 - Modify: `src/build/codegen_component_async_plan.zig`
@@ -125,6 +130,7 @@ narrow/unsigned runtime support until that probe passes.
 - Test: `examples/p3-runtime/test_rust_cli_stream_stdin.sh`
 
 **Interfaces:**
+
 - Keep the source contract `pending Future<Result<T, nil>> = @next(reader)` and the separate completion `Future<Result<nil, E>>`.
 - Generate reader operation state from the registry: acquire, next/read, pending, ready, EOF, cancel-read, drop-readable, and future-drop.
 - Start with registered scalar `u8` and one bounded capacity; reject arbitrary element layouts until their canonical ABI is registered.
@@ -152,6 +158,7 @@ Expected: two items plus EOF are observed, reader and completion future each dro
 ### Task 4: Stream Writer Lease, FIFO, and Backpressure
 
 **Files:**
+
 - Modify: `src/build/sema_async.zig`
 - Modify: `src/build/codegen_emit_async.zig`
 - Create: `src/build/codegen_component_stream_writer.zig`
@@ -161,6 +168,7 @@ Expected: two items plus EOF are observed, reader and completion future each dro
 - Create: `examples/p3-runtime/test_rust_stream_writer.sh`
 
 **Interfaces:**
+
 - `StreamWriter<T>` remains an affine producer lease; `close(writer)` and `abort(writer, err)` are the only terminal operations.
 - The runtime queue has an explicit bounded capacity, FIFO order, producer wait state, consumer wake state, and terminal error/EOF state.
 - A writer transfer moves the lease; exactly one owner finalizes or aborts it, including through `defer`.
@@ -269,6 +277,7 @@ Expected: FIFO and bounded backpressure pass; close and abort wake the correct w
 ### Task 5: Cancellation, Documentation, and Release Gate
 
 **Files:**
+
 - Modify: `docs/async-design.md`
 - Modify: `docs/spec_rules.md`
 - Modify: `docs/host_abi_blockers.md`
@@ -276,6 +285,7 @@ Expected: FIFO and bounded backpressure pass; close and abort wake the correct w
 - Modify: `docs/superpowers/plans/2026-07-31-component-async-function-plan.md`
 
 **Interfaces:**
+
 - Document the accepted canonical shapes and the exact rejection boundary.
 - State that cancellation waits for terminal ABI completion and does not roll back database/network/external side effects.
 - Keep real `wasi:http/client.send`, arbitrary WIT stream payloads, nested variants, generic resources, and full WASI out of the release gate until their own pinned execution matrices pass.

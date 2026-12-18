@@ -35,13 +35,13 @@ L2  Codegen：handle id、ptr+len、result area、登记 lowering
 
 ## 3. Wasm「引用」必须拆开（勿混为一谈）
 
-| 概念 | 层 | 是什么 | do 侧 |
-| --- | --- | --- | --- |
-| 线性内存 `i32` 偏移 | Core | 像指针的 **数** | **永不** 做 do 类型；`text`/`[u8]` 等 lowering |
-| WASI resource handle | WASI/CM | 表下标 / **id** | `@wasi_resource` + 私有 `.id`（已有） |
-| WIT `borrow` / `own` | WIT | 调用期所有权约定 | 无 `&T`；仍传 id；borrow 仅 ABI |
-| `externref` / `anyref` | Core | 宿主对象引用（常挂 JS 堆） | **非 WASI 类型**；策略见 D10 |
-| `funcref` | Core | 函数引用 | 非一等类型；export / 回调 id |
+| 概念                   | 层      | 是什么                     | do 侧                                          |
+| ---------------------- | ------- | -------------------------- | ---------------------------------------------- |
+| 线性内存 `i32` 偏移    | Core    | 像指针的 **数**            | **永不** 做 do 类型；`text`/`[u8]` 等 lowering |
+| WASI resource handle   | WASI/CM | 表下标 / **id**            | `@wasi_resource` + 私有 `.id`（已有）          |
+| WIT `borrow` / `own`   | WIT     | 调用期所有权约定           | 无 `&T`；仍传 id；borrow 仅 ABI                |
+| `externref` / `anyref` | Core    | 宿主对象引用（常挂 JS 堆） | **非 WASI 类型**；策略见 D10                   |
+| `funcref`              | Core    | 函数引用                   | 非一等类型；export / 回调 id                   |
 
 **结论：WASI 并不「自带」externref/anyref/funcref。**  
 那些是 **Core Wasm** 引用类型；WASI 用 **resource/handle**。
@@ -50,12 +50,12 @@ L2  Codegen：handle id、ptr+len、result area、登记 lowering
 
 ## 4. 已记录的语法策略（D10，未实现）
 
-| 概念 | 策略 |
-| --- | --- |
-| externref | 将来可选 `@host_ref("…")` 值壳，对齐 `@wasi_resource` |
-| anyref | **不做** 公开语法 |
-| funcref | **不做** 一等类型；export / 回调 id；必要时再 `@host_func` |
-| i32 内存指针 | **永远不是** do 类型；只活在 `@host` / wasi lowering |
+| 概念         | 策略                                                       |
+| ------------ | ---------------------------------------------------------- |
+| externref    | 将来可选 `@host_ref("…")` 值壳，对齐 `@wasi_resource`      |
+| anyref       | **不做** 公开语法                                          |
+| funcref      | **不做** 一等类型；export / 回调 id；必要时再 `@host_func` |
+| i32 内存指针 | **永远不是** do 类型；只活在 `@host` / wasi lowering       |
 
 权威全文: [wasm_ref_host_syntax.md](wasm_ref_host_syntax.md)。
 
@@ -66,9 +66,9 @@ L2  Codegen：handle id、ptr+len、result area、登记 lowering
 **可以不做。** 不是不能上 Wasm，而是：
 
 1. **主路径：纯 WASI/Component 客户** — 文件/socket 用 handle id；字符串用内存编组。不需要 externref。
-2. **浏览器/JS：Host 封装 + do 只调 base types**  
-   - Host（JS）握 DOM/真对象、自己的 `id → 对象` 表  
-   - do 只传标量、`text`/`[u8]`、应用层整数 id  
+2. **浏览器/JS：Host 封装 + do 只调 base types**
+   - Host（JS）握 DOM/真对象、自己的 `id → 对象` 表
+   - do 只传标量、`text`/`[u8]`、应用层整数 id
    - 对象与 GC 留在 host
 3. **可选：** glue 层手写 ref；不进 `.do` 类型系统。
 
@@ -78,12 +78,12 @@ L2  Codegen：handle id、ptr+len、result area、登记 lowering
 
 ## 6. 外部调用 ABI（直觉校正）
 
-| 误解 | 更准确 |
-| --- | --- |
-| 每次先传「函数编号」 | 链接期绑定的 **import 名** + `call`（非参数里的函数号） |
-| 参数只有「地址或立即数」 | **标量 + memory ptr(+len) + resource 句柄 id** |
-| 复杂结果 = host 返回指针 | 常见是 **guest 提供 result area，host 写入** |
-| 新资源 = 对象指针 | 新 **handle id**，再封进 `File{id}` 等 |
+| 误解                     | 更准确                                                  |
+| ------------------------ | ------------------------------------------------------- |
+| 每次先传「函数编号」     | 链接期绑定的 **import 名** + `call`（非参数里的函数号） |
+| 参数只有「地址或立即数」 | **标量 + memory ptr(+len) + resource 句柄 id**          |
+| 复杂结果 = host 返回指针 | 常见是 **guest 提供 result area，host 写入**            |
+| 新资源 = 对象指针        | 新 **handle id**，再封进 `File{id}` 等                  |
 
 ---
 
@@ -120,15 +120,15 @@ L2  Codegen：handle id、ptr+len、result area、登记 lowering
 
 在 **不推翻值语义** 前提下，比「无限手写 known 表」更可取的方向包括：
 
-| 方向 | 要点 |
-| --- | --- |
+| 方向              | 要点                                                |
+| ----------------- | --------------------------------------------------- |
 | World / 映射 SSOT | Component-native：world 驱动 binding，模板 lowering |
-| 可编组类型规则 | 类型系统一等：何物可过 host 边界 |
-| 资源 kind | 比「带私有 id 的普通 struct」更硬的 resource 语义 |
-| D2 闭环 | 「一等 Wasm」含真跑通，不只 compile 绿 |
-| Async 分轨 | 第二程序形；勿污染同步主路径 |
-| JS 分轨 | 默认 host 封装；`@host_ref` 仅可选 |
-| Wasm GC 后端 | 理论贴值语义；**不宜** 现作唯一主后端 |
+| 可编组类型规则    | 类型系统一等：何物可过 host 边界                    |
+| 资源 kind         | 比「带私有 id 的普通 struct」更硬的 resource 语义   |
+| D2 闭环           | 「一等 Wasm」含真跑通，不只 compile 绿              |
+| Async 分轨        | 第二程序形；勿污染同步主路径                        |
+| JS 分轨           | 默认 host 封装；`@host_ref` 仅可选                  |
+| Wasm GC 后端      | 理论贴值语义；**不宜** 现作唯一主后端               |
 
 **不必为 Wasm 加 `*T`/`&T`。** 哲学可保留；升级点在 SSOT、模板、闭环。
 
@@ -146,13 +146,13 @@ L2  Codegen：handle id、ptr+len、result area、登记 lowering
 
 ## 12. 议题状态与后续
 
-| 项 | 状态 |
-| --- | --- |
-| 本讨论 | **搁置**；先进入其它议题 |
-| D10 `@host_ref` | 策略已记，**不实现** |
-| G6.2 async | **blocked**，等立项 |
-| D2 真 host | deferred，需授权 |
-| 推荐续议入口 | 本文 + `wasm_ref_host_syntax.md` + `pending_blocked` |
+| 项              | 状态                                                 |
+| --------------- | ---------------------------------------------------- |
+| 本讨论          | **搁置**；先进入其它议题                             |
+| D10 `@host_ref` | 策略已记，**不实现**                                 |
+| G6.2 async      | **blocked**，等立项                                  |
+| D2 真 host      | deferred，需授权                                     |
+| 推荐续议入口    | 本文 + `wasm_ref_host_syntax.md` + `pending_blocked` |
 
 **恢复本议题时建议先读：** §3（拆引用）、§5（不做 host_ref）、§11（根本问题校正）。
 
@@ -160,6 +160,6 @@ L2  Codegen：handle id、ptr+len、result area、登记 lowering
 
 ## 13. 修订
 
-| 日期 | 说明 |
-| --- | --- |
+| 日期       | 说明                         |
+| ---------- | ---------------------------- |
 | 2026-07-13 | 初版：会话讨论存档，议题搁置 |

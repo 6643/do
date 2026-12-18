@@ -5,7 +5,6 @@ script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 repo_root=$(cd -- "$script_dir/../.." && pwd -P)
 do_bin=${DO_BIN:-"$repo_root/bin/do"}
 toolchain_bin="${DO_TOOLCHAIN_BIN:-$repo_root/bin/do-toolchain}"
-export DO_TOOLCHAIN_LOCK="${DO_TOOLCHAIN_LOCK:-$repo_root/toolchain/toolchain.lock.json}"
 source_wit="$script_dir/generic-async-runtime.wit"
 source_main="$script_dir/project/generic_async_main.do"
 runner_manifest="$repo_root/examples/p3-runtime/rust-host-runner/Cargo.toml"

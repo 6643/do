@@ -21,12 +21,14 @@
 ### Task 1: Known-table + wasiLowering for tcp create/bind/drop
 
 **Files:**
+
 - Modify: `src/build/sema_import.zig` (known WASI rows ~404–407)
 - Modify: `src/build/wat_component_metadata.zig` (`WasiLowering`, `wasiLowering`)
 - Modify: `docs/wit/wasi_registry.json` if drop missing
 - Test: `src/build/test/compile_ok/291_wasi_tcp_create_union.do` (+ `.expect` if needed)
 
 **Interfaces:**
+
 - Produces: known do sugar for create/bind/drop; `wasiLowering` non-null for those targets with flags `result_descriptor_error` (create) / `result_unit_error` (bind) / `resource_drop` (drop).
 
 - [ ] **Step 1: Write failing compile fixture (create only)**
@@ -120,10 +122,12 @@ Generalize `emitWasiResultDescriptorCall` (or add `emitWasiResultSocketCreateCal
 ### Task 2: Bind path — payload enum address pack
 
 **Files:**
+
 - Modify: `src/build/gen_wasi_emit.zig`
 - Test: `src/build/test/compile_ok/292_wasi_tcp_bind_payload_addr.do`
 
 **Interfaces:**
+
 - Consumes: Task 1 lowering flags for bind
 - Produces: pack `IpSocketAddress` / `V4`/`V6` into scratch; call bind unit-error import; lower to `TcpError|nil`
 
@@ -171,6 +175,7 @@ start() {
 ### Task 3: Manifest validator + tool tests
 
 **Files:**
+
 - Modify: `src/build/test/validate_wasi_bind_manifest.mjs`
 - Modify: `src/build/test/test_wasi_bind_manifest_tool.mjs`
 
@@ -188,6 +193,7 @@ node src/build/test/test_wasi_bind_manifest_tool.mjs
 ### Task 4: Stdlib net/tcp/udp
 
 **Files:**
+
 - Modify: `lib/net.do`, `lib/tcp.do`, `lib/udp.do`
 - Test: `src/build/test/compile_ok/293_imported_tcp_create_bind_wrapper.do`
 - Optional: `src/build/test/ok/194_tcp_api_types.do` if `do test` can cover pure type/use without host
@@ -201,6 +207,7 @@ node src/build/test/test_wasi_bind_manifest_tool.mjs
 ### Task 5: Docs closeout + full regression
 
 **Files:**
+
 - Modify: `docs/pending_blocked.md`, `docs/start_here.md`, `docs/roadmap_status.md`, `docs/wit/wasi_p3_lowering.md`, `README.md` (G6.3 status)
 - Modify: `CHANGELOG.md`
 
@@ -220,14 +227,14 @@ Expected: unit pass; integration `fail=0` (skip may stay 3).
 
 ## Self-review
 
-| Spec item | Task |
-|-----------|------|
-| Resource shells | 1, 4 |
-| create/bind/drop lower | 1–2 |
-| Payload enum address | 2, 4 |
-| Overloads public API | 4 |
-| Manifest | 3 |
-| Docs / unblock | 5 |
-| No G6.2 | all non-goals |
+| Spec item              | Task          |
+| ---------------------- | ------------- |
+| Resource shells        | 1, 4          |
+| create/bind/drop lower | 1–2           |
+| Payload enum address   | 2, 4          |
+| Overloads public API   | 4             |
+| Manifest               | 3             |
+| Docs / unblock         | 5             |
+| No G6.2                | all non-goals |
 
 No placeholders remaining for core path; IPv6 octet order fixed in design (hi||lo big-endian).

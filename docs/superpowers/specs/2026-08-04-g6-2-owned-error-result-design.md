@@ -31,12 +31,12 @@ drop a result resource before the transfer is complete.
 
 ## Required runtime observations
 
-| Mode | Request | Result resource | Other result resource | Table |
-| --- | ---: | ---: | ---: | --- |
-| pending `Ok` | consumed once | response created/dropped once | error-resource zero | empty |
-| immediate `Ok` | consumed once | response created/dropped once | error-resource zero | empty |
-| ready `Err` | consumed once | error-resource created/dropped once | response zero | empty |
-| explicit cancel | consumed once | no result resource | no response | empty |
+| Mode            |       Request |                     Result resource | Other result resource | Table |
+| --------------- | ------------: | ----------------------------------: | --------------------: | ----- |
+| pending `Ok`    | consumed once |       response created/dropped once |   error-resource zero | empty |
+| immediate `Ok`  | consumed once |       response created/dropped once |   error-resource zero | empty |
+| ready `Err`     | consumed once | error-resource created/dropped once |         response zero | empty |
+| explicit cancel | consumed once |                  no result resource |           no response | empty |
 
 Explicit `@cancel(completion)` consumes the pending completion and drops its
 subtask exactly once. It never rolls back an external effect.

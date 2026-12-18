@@ -27,32 +27,34 @@ the successor plan.
 
 ## File Map
 
-| File | Responsibility |
-| --- | --- |
-| `examples/p3-runtime/wit/http-payload-error-probe.wit` | Minimal reproduction world that keeps the complete nested `error-code` cases used by the probe. |
-| `examples/p3-runtime/http-payload-error-canonical.wat` | Core candidate that supplies the canonical flat task-return words directly. |
-| `examples/p3-runtime/http-payload-error-host-lowered.wat` | Core candidate that supplies the host-lowered candidate words directly. |
-| `examples/p3-runtime/test_http_payload_error_abi.sh` | Pinned assembly, validation, and expected-blocker/green status gate. |
-| `examples/p3-runtime/rust-host-runner/src/bin/http_payload_error_abi.rs` | Wasmtime runner that observes the decoded error variant and exact payload. |
-| `examples/p3-runtime/rust-host-runner/Cargo.toml` | Binary registration for the payload runner. |
-| `src/build/codegen_component_wasi_http.zig` | Existing HTTP task-return emitter and negative payload-tag trap tests; later the bounded lowering increment. |
-| `src/build/p3_async_manifest.zig` | Descriptor validation and payload-layout metadata; later the nested payload descriptor. |
-| `examples/p3-runtime/test_do_http_payload_error_boundary.sh` | Compiler-generated WAT negative lowering gate. |
-| `examples/p3-runtime/test_do_http_payload_error_lowering.sh` | First positive Do lowering/assembly gate, enabled only after the probe is green. |
-| `examples/p3-runtime/test_rust_http_payload_error.sh` | First positive Rust/Wasmtime runtime matrix. |
-| `docs/host_abi_blockers.md`, `docs/roadmap_status.md`, `docs/start_here.md`, `docs/wit/wasi_p3_lowering.md`, `CHANGELOG.md` | Evidence, status, and admitted-shape documentation. |
+| File                                                                                                                        | Responsibility                                                                                               |
+| --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `examples/p3-runtime/wit/http-payload-error-probe.wit`                                                                      | Minimal reproduction world that keeps the complete nested `error-code` cases used by the probe.              |
+| `examples/p3-runtime/http-payload-error-canonical.wat`                                                                      | Core candidate that supplies the canonical flat task-return words directly.                                  |
+| `examples/p3-runtime/http-payload-error-host-lowered.wat`                                                                   | Core candidate that supplies the host-lowered candidate words directly.                                      |
+| `examples/p3-runtime/test_http_payload_error_abi.sh`                                                                        | Pinned assembly, validation, and expected-blocker/green status gate.                                         |
+| `examples/p3-runtime/rust-host-runner/src/bin/http_payload_error_abi.rs`                                                    | Wasmtime runner that observes the decoded error variant and exact payload.                                   |
+| `examples/p3-runtime/rust-host-runner/Cargo.toml`                                                                           | Binary registration for the payload runner.                                                                  |
+| `src/build/codegen_component_wasi_http.zig`                                                                                 | Existing HTTP task-return emitter and negative payload-tag trap tests; later the bounded lowering increment. |
+| `src/build/p3_async_manifest.zig`                                                                                           | Descriptor validation and payload-layout metadata; later the nested payload descriptor.                      |
+| `examples/p3-runtime/test_do_http_payload_error_boundary.sh`                                                                | Compiler-generated WAT negative lowering gate.                                                               |
+| `examples/p3-runtime/test_do_http_payload_error_lowering.sh`                                                                | First positive Do lowering/assembly gate, enabled only after the probe is green.                             |
+| `examples/p3-runtime/test_rust_http_payload_error.sh`                                                                       | First positive Rust/Wasmtime runtime matrix.                                                                 |
+| `docs/host_abi_blockers.md`, `docs/roadmap_status.md`, `docs/start_here.md`, `docs/wit/wasi_p3_lowering.md`, `CHANGELOG.md` | Evidence, status, and admitted-shape documentation.                                                          |
 
 ---
 
 ### Task 1: Add the pinned nested-error probe inputs
 
 **Files:**
+
 - Create: `examples/p3-runtime/wit/http-payload-error-probe.wit`
 - Create: `examples/p3-runtime/http-payload-error-canonical.wat`
 - Create: `examples/p3-runtime/http-payload-error-host-lowered.wat`
 - Test: `examples/p3-runtime/test_http_payload_error_abi.sh`
 
 **Interfaces:**
+
 - Consumes: the checked-in full WIT package and the task-return signature generated by `wasm-tools component embed`.
 - Produces: two Core modules with the same imports and world, differing only in the candidate task-return payload words.
 
@@ -74,7 +76,7 @@ world http-payload-error-probe {
 ```
 
 The shell fixture copies the pinned package's `deps/`, `deps.toml`, and
-`deps.lock`, then appends this world to a temporary `worlds.wit`.  Both WAT
+`deps.lock`, then appends this world to a temporary `worlds.wit`. Both WAT
 files import the generated `[task-return]run` with the exact pinned type:
 
 ```wat
@@ -85,9 +87,9 @@ files import the generated `[task-return]run` with the exact pinned type:
 ```
 
 Keep the existing waitable-set, subtask, context, and `cabi_realloc` imports
-required by the legacy async Component embedding.  The canonical module uses
+required by the legacy async Component embedding. The canonical module uses
 the exact flat words from the recorded blocker; the host-lowered module uses
-the corresponding candidate words.  The comments next to each word name its
+the corresponding candidate words. The comments next to each word name its
 role and candidate representation so the two files cannot silently drift.
 
 - [ ] **Step 2: Run the assembly checks before adding the runner.**
@@ -100,7 +102,7 @@ WASM_TOOLS=wasm-tools bash examples/p3-runtime/test_http_payload_error_abi.sh --
 
 Expected before the runner exists: the script can parse, embed, component-new,
 and validate both candidates, then exits with `runner-not-built` rather than
-claiming a payload result.  A failure in `component embed`, `component new`,
+claiming a payload result. A failure in `component embed`, `component new`,
 or `validate` is an assembly regression, not the payload-lift blocker.
 
 - [ ] **Step 3: Commit the probe inputs.**
@@ -116,11 +118,13 @@ git commit -m "Add pinned payload error ABI probe inputs"
 ### Task 2: Implement the Rust/Wasmtime observation runner
 
 **Files:**
+
 - Create: `examples/p3-runtime/rust-host-runner/src/bin/http_payload_error_abi.rs`
 - Modify: `examples/p3-runtime/rust-host-runner/Cargo.toml`
 - Test: `examples/p3-runtime/test_http_payload_error_abi.sh`
 
 **Interfaces:**
+
 - Consumes: a component path and a mode (`canonical` or `host-lowered`).
 - Produces: one machine-checkable line per case:
   `payload-gate=<blocked|green> case=<name> observation=<value>`.
@@ -142,15 +146,15 @@ let internal_error = ErrorCode::InternalError(Some("x".to_owned()));
 ```
 
 The actual runner uses the full `ErrorCode` enum copied from that existing
-file.  The bindgen world must be the pinned package's `service` world.  Do not
+file. The bindgen world must be the pinned package's `service` world. Do not
 use a shortened WIT package or a three-case custom enum for the runner.
 
 - [ ] **Step 2: Install the host resources and controlled `client.send`.**
 
 Register `request` and `response` resource drops in a `ResourceTable`, consume
 each request exactly once, and return the selected error case from the async
-host function.  The runner must execute two calls in one Store: one
-no-payload `DnsTimeout` control and one selected payload case.  The host
+host function. The runner must execute two calls in one Store: one
+no-payload `DnsTimeout` control and one selected payload case. The host
 function returns a typed value for the host-lowered candidate; the canonical
 candidate is driven by the hand-authored Core callback.
 
@@ -165,7 +169,7 @@ table-empty=true
 ```
 
 If Wasmtime traps inside task-return lift, print `observation=trap:<message>`
-and return the explicit blocked status.  If a host-lowered candidate produces
+and return the explicit blocked status. If a host-lowered candidate produces
 `InternalError(None)` for the `Some("x")` input, print the mismatch and return
 the blocked status; never normalize it to a passing `None` case.
 
@@ -189,7 +193,7 @@ Expected: pass with the pinned lockfile and no changes to dependency versions.
 
 - [ ] **Step 4: Finish the script's two status modes.**
 
-The default script runs the control and both payload candidates.  With the
+The default script runs the control and both payload candidates. With the
 current toolchain it must report the known blocker, for example:
 
 ```text
@@ -198,7 +202,7 @@ payload-gate=blocked canonical=task-return-trap host-lowered=InternalError(None)
 
 It must exit nonzero for an unexpected trap in the no-payload control,
 unexpected payload values, or a toolchain result that is neither the known
-blocked observation nor the exact green mapping.  `--assemble-only` from Task
+blocked observation nor the exact green mapping. `--assemble-only` from Task
 1 remains independent of the Rust build.
 
 - [ ] **Step 5: Commit the runner and script integration.**
@@ -213,18 +217,20 @@ git commit -m "Add Wasmtime payload error ABI observation runner"
 ### Task 3: Lock the current negative lowering boundary
 
 **Files:**
+
 - Create: `examples/p3-runtime/test_do_http_payload_error_boundary.sh`
 - Modify: `src/build/codegen_component_wasi_http.zig`
 - Test: `examples/p3-runtime/test_do_http_payload_error_boundary.sh`
 
 **Interfaces:**
+
 - Consumes: `examples/p3-runtime/http-service.do` and the current HTTP emitter.
 - Produces: generated WAT that retains an explicit trap for each registered
   payload-bearing error tag and never sends a fabricated empty payload.
 
 - [ ] **Step 1: Add the failing assertions to the Zig emitter test.**
 
-Add a focused test beside the existing HTTP service task-return tests.  It
+Add a focused test beside the existing HTTP service task-return tests. It
 must assert the pinned eight-word task-return type and all current payload-tag
 guards, including the discriminants already documented by the emitter:
 
@@ -242,7 +248,7 @@ try std.testing.expect(std.mem.indexOf(u8, wat, "if unreachable end") != null);
 ```
 
 The test must also assert that the no-payload tail is not used as the payload
-branch's replacement.  Keep the existing `task-return-zero-tail` test for the
+branch's replacement. Keep the existing `task-return-zero-tail` test for the
 `DNS-timeout` control.
 
 - [ ] **Step 2: Add the shell-level generated-WAT gate.**
@@ -258,7 +264,7 @@ wasm-tools parse "$core_wat" -o "$core_wasm"
 
 The script greps for the eight-word task-return type, each payload tag's
 `if unreachable end`, and the absence of any `InternalError(None)` or empty
-payload marker.  It does not claim runtime payload support.
+payload marker. It does not claim runtime payload support.
 
 - [ ] **Step 3: Run the focused negative gate and unit test.**
 
@@ -267,7 +273,7 @@ cd src && zig test build/codegen_component_wasi_http.zig
 bash examples/p3-runtime/test_do_http_payload_error_boundary.sh
 ```
 
-Expected: the current trap boundary passes.  If a payload guard disappears,
+Expected: the current trap boundary passes. If a payload guard disappears,
 stop before any positive lowering work and restore the guard in the smallest
 emitter change.
 
@@ -283,20 +289,22 @@ git commit -m "Lock HTTP payload error lowering boundary"
 
 - [ ] Run Task 1 through Task 3 with the pinned toolchain.
 - [ ] If the output is `payload-gate=blocked`, update the blocker documents
-  with the exact command and observations, then stop.  Tasks 4-7 are not
-  executed against a red payload gate.
+      with the exact command and observations, then stop. Tasks 4-7 are not
+      executed against a red payload gate.
 - [ ] Continue to Task 4 only when one mapping passes every probe case with
-  exact decoded values and `table-empty=true`.
+      exact decoded values and `table-empty=true`.
 
 ### Task 4: Add descriptor-driven nested payload metadata
 
 **Files:**
+
 - Modify: `src/build/p3_async_manifest.zig`
 - Modify: `src/build/codegen_component_async_plan.zig`
 - Modify: `src/build/codegen_component_wasi_http.zig`
 - Test: `src/build/p3_async_manifest.zig`
 
 **Interfaces:**
+
 - Consumes: the green probe's exact mapping and the existing `Descriptor` / `Canonical` manifest structures.
 - Produces: validated `ErrorVariantPayload` metadata with discriminant, field offsets, optional representation, and completion words.
 
@@ -327,7 +335,7 @@ pub const ErrorVariantPayload = struct {
 
 The parser rejects zero-sized records, unsupported field kinds, empty core-word
 lists, overlapping fields, duplicate names, unknown discriminants, or a
-completion parameter list that does not match the green probe.  Optional
+completion parameter list that does not match the green probe. Optional
 strings use the exact pinned canonical representation discovered by Task 1;
 the `core_words` list is copied from that probe, so no guessed pointer/length
 pair is accepted.
@@ -335,8 +343,8 @@ pair is accepted.
 - [ ] **Step 2: Add manifest unit tests for both accepted and rejected shapes.**
 
 The accepted fixture must contain `internal-error` with its exact optional
-string fields.  The rejected fixtures must cover a missing descriptor, a
-wrong field offset, and a host-lowered `None` substitution.  Run:
+string fields. The rejected fixtures must cover a missing descriptor, a
+wrong field offset, and a host-lowered `None` substitution. Run:
 
 ```bash
 cd src && zig test build/p3_async_manifest.zig
@@ -348,7 +356,7 @@ Expected: all existing tests plus the new metadata tests pass.
 
 `codegen_component_async_plan.zig` must carry the validated
 `ErrorVariantPayload` without changing the existing scalar, resource, or
-no-payload plan shapes.  An absent or invalid payload descriptor returns the
+no-payload plan shapes. An absent or invalid payload descriptor returns the
 existing unsupported lowering error before WAT is emitted.
 
 - [ ] **Step 4: Commit metadata independently.**
@@ -362,12 +370,14 @@ git commit -m "Add descriptor metadata for nested error payloads"
 ### Task 5: Admit `internal-error(option<string>)`
 
 **Files:**
+
 - Modify: `src/build/codegen_component_wasi_http.zig`
 - Create: `examples/p3-runtime/test_do_http_payload_error_lowering.sh`
 - Create: `examples/p3-runtime/test_rust_http_payload_error.sh`
 - Modify: `examples/p3-runtime/rust-host-runner/src/bin/http_payload_error_abi.rs`
 
 **Interfaces:**
+
 - Consumes: the green optional-string descriptor from Task 4.
 - Produces: compiler-generated task-return words that preserve `Some("x")`
   and `None` exactly.
@@ -375,16 +385,16 @@ git commit -m "Add descriptor metadata for nested error payloads"
 - [ ] **Step 1: Add a red emitter assertion for the first admitted arm.**
 
 Extend the focused Zig test with the exact optional-string stores and the
-expected `internal-error` discriminant.  The test must fail until the emitter
+expected `internal-error` discriminant. The test must fail until the emitter
 has a descriptor-backed branch; it must not accept the old `unreachable` guard
 as a passing implementation.
 
 - [ ] **Step 2: Emit the descriptor-backed optional-string payload.**
 
-Replace only the `internal-error` guard.  The branch stores the exact canonical
+Replace only the `internal-error` guard. The branch stores the exact canonical
 optional representation selected by the probe, passes the complete eight-word
 task-return signature, then performs the existing canonical-buffer release,
-context clear, and frame free exactly once.  All other payload tags remain
+context clear, and frame free exactly once. All other payload tags remain
 traps.
 
 - [ ] **Step 3: Add Do assembly and runtime gates.**
@@ -424,6 +434,7 @@ git commit -m "Lower HTTP internal error string payload"
 ### Task 6: Admit `DNS-error(DNS-error-payload)`
 
 **Files:**
+
 - Modify: `src/build/p3_async_manifest.zig`
 - Modify: `src/build/codegen_component_async_plan.zig`
 - Modify: `src/build/codegen_component_wasi_http.zig`
@@ -432,6 +443,7 @@ git commit -m "Lower HTTP internal error string payload"
 - Modify: `examples/p3-runtime/test_rust_http_payload_error.sh`
 
 **Interfaces:**
+
 - Consumes: the record layout and discriminant proven by Task 1 and the
   optional-string branch proven by Task 5.
 - Produces: exact `rcode` and `info-code` lift/lower with the same cleanup
@@ -446,13 +458,13 @@ that differs from the probe.
 - [ ] **Step 2: Add a red codegen test and implement only the record branch.**
 
 The WAT branch stores both optional fields, calls the eight-word task-return,
-and follows the same terminal cleanup helper used by `internal-error`.  The
+and follows the same terminal cleanup helper used by `internal-error`. The
 existing unsupported guards remain for all other payload-bearing tags.
 
 - [ ] **Step 3: Extend the runtime matrix.**
 
 The Rust runner invokes `DNS-error` with `rcode=Some("EAI")` and
-`info-code=Some(7)`, plus a `None`/`None` case.  The shell gate checks exact
+`info-code=Some(7)`, plus a `None`/`None` case. The shell gate checks exact
 decoded fields, pending/ready delivery, one response drop on success, no
 response on error, and an empty resource table after every call.
 
@@ -475,6 +487,7 @@ git commit -m "Lower HTTP DNS error record payload"
 ### Task 7: Synchronize evidence and run the release matrix
 
 **Files:**
+
 - Modify: `docs/host_abi_blockers.md`
 - Modify: `docs/roadmap_status.md`
 - Modify: `docs/start_here.md`
@@ -482,6 +495,7 @@ git commit -m "Lower HTTP DNS error record payload"
 - Modify: `CHANGELOG.md`
 
 **Interfaces:**
+
 - Consumes: the actual probe status and the exact admitted payload shapes.
 - Produces: a roadmap entry that distinguishes green lowering from remaining
   payload, producer, borrow, and D2 boundaries.
@@ -489,9 +503,9 @@ git commit -m "Lower HTTP DNS error record payload"
 - [ ] **Step 1: Record the probe result.**
 
 For a blocked probe, record the exact canonical trap, host-lowered mismatch,
-pinned versions, and the next toolchain revision requirement.  For a green
+pinned versions, and the next toolchain revision requirement. For a green
 probe, record the exact mapping, completion words, field offsets, and admitted
-variants.  Do not write a generic “payload supported” statement.
+variants. Do not write a generic “payload supported” statement.
 
 - [ ] **Step 2: Run focused and full verification.**
 
@@ -525,11 +539,11 @@ git commit -m "Record payload error ABI gate status"
 ## Completion Audit
 
 - [ ] The pinned probe has a reproducible assembly result and an observable
-  canonical/host-lowered comparison.
+      canonical/host-lowered comparison.
 - [ ] A blocked payload never becomes an empty payload or a different WAT
-  artifact.
+      artifact.
 - [ ] Every admitted payload shape has compiler, Component, and Rust/Wasmtime
-  evidence for success, error, cancellation, cleanup, and `table-empty=true`.
+      evidence for success, error, cancellation, cleanup, and `table-empty=true`.
 - [ ] Existing G6.2 positive and negative gates remain green.
 - [ ] The documentation names the exact admitted shapes and the exact
-  remaining boundaries.
+      remaining boundaries.

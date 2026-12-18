@@ -93,16 +93,16 @@ borrow capability matrix: PASS
 
 ## Matrix
 
-| Shape | Result | Meaning |
-| --- | --- | --- |
-| `borrow<ticket>` | accepted | Component tool capability only |
-| borrowed record | accepted | Component tool capability only |
-| borrowed variant | accepted | Component tool capability only |
-| `list<borrow<ticket>>` | accepted | synchronous canonical list probe is green |
-| `future<own<ticket>>` | accepted and runtime-probed | existing private future-owned slice only |
-| `stream<record { ticket: own<ticket> }>` | accepted by tool | no generic Do promotion |
+| Shape                                       | Result                        | Meaning                                                             |
+| ------------------------------------------- | ----------------------------- | ------------------------------------------------------------------- |
+| `borrow<ticket>`                            | accepted                      | Component tool capability only                                      |
+| borrowed record                             | accepted                      | Component tool capability only                                      |
+| borrowed variant                            | accepted                      | Component tool capability only                                      |
+| `list<borrow<ticket>>`                      | accepted                      | synchronous canonical list probe is green                           |
+| `future<own<ticket>>`                       | accepted and runtime-probed   | existing private future-owned slice only                            |
+| `stream<record { ticket: own<ticket> }>`    | accepted by tool              | no generic Do promotion                                             |
 | `stream<record { ticket: borrow<ticket> }>` | rejected at `component embed` | exact diagnostic: `contains a \`borrow<T>\` which is not supported` |
-| `future<borrow<ticket>>` | rejected at `component embed` | exact diagnostic: `contains a \`borrow<T>\` which is not supported` |
+| `future<borrow<ticket>>`                    | rejected at `component embed` | exact diagnostic: `contains a \`borrow<T>\` which is not supported` |
 
 For the generated matrix rows, the complete rejection diagnostics (temporary
 file paths intentionally omitted) were:

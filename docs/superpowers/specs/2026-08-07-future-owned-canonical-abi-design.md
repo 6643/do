@@ -25,14 +25,14 @@ source syntax, and it does not add a compiler registry descriptor.
 
 The hand-authored Core module uses a 32-byte frame:
 
-| Offset | Value | Rule |
-| ---: | --- | --- |
-| `+0` | waitable set | dropped at terminal cleanup |
-| `+4` | readable future | dropped at terminal cleanup |
-| `+8` | mode | probe control only |
-| `+12` | future payload | canonical destination for the owned resource representation |
-| `+16` | ticket representation | transferred from payload and cleared before drop |
-| `+20` | ticket-present | independent ownership bit; `0` is a valid resource representation |
+| Offset | Value                 | Rule                                                              |
+| -----: | --------------------- | ----------------------------------------------------------------- |
+|   `+0` | waitable set          | dropped at terminal cleanup                                       |
+|   `+4` | readable future       | dropped at terminal cleanup                                       |
+|   `+8` | mode                  | probe control only                                                |
+|  `+12` | future payload        | canonical destination for the owned resource representation       |
+|  `+16` | ticket representation | transferred from payload and cleared before drop                  |
+|  `+20` | ticket-present        | independent ownership bit; `0` is a valid resource representation |
 
 The independent presence bit is required because Wasmtime's empty
 `ResourceTable` assigns its first resource representation `0`. A handle value
@@ -58,11 +58,11 @@ presence bit and therefore never drops a resource that was not created.
 
 The Rust/Wasmtime runner executes three modes:
 
-| Mode | Host behavior | Required result |
-| --- | --- | --- |
-| ready | one immediate poll creates a ticket | one resource create/drop |
-| pending | one pending poll, wake, then ready | two polls and one resource create/drop |
-| cancel | pending once, then cancellation | one cancel call, no resource create/drop |
+| Mode    | Host behavior                       | Required result                          |
+| ------- | ----------------------------------- | ---------------------------------------- |
+| ready   | one immediate poll creates a ticket | one resource create/drop                 |
+| pending | one pending poll, wake, then ready  | two polls and one resource create/drop   |
+| cancel  | pending once, then cancellation     | one cancel call, no resource create/drop |
 
 Every mode requires one host call, one future drop, and an empty host
 `ResourceTable` after the guest export returns.

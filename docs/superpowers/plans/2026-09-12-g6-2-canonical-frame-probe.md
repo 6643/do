@@ -30,10 +30,12 @@
 ### Task 1: Define probe facts and validation API (completed)
 
 **Files:**
+
 - Create: `src/build/codegen_component_producer_mapping_probe.zig`
 - Test: `src/build/codegen_component_producer_mapping_probe_test.zig`
 
 **Interfaces:**
+
 - Consumes: `RuntimeField`, `CanonicalBinding`, `TemplateAuditSpec` concepts from `codegen_component_producer_runtime_audit.zig`。
 - Produces: `FrameFact`, `OwnershipEncoding`, `OwnershipFact`, `BindingFact`, `LifecycleFact`, `TemplateFact`, `TemplateObservation`, `ProbeError`, `validate_facts`。
 
@@ -44,9 +46,11 @@
 - [x] **Step 2: Run focused test and verify failure**
 
   Run:
+
   ```bash
   cd src && TMPDIR="$PWD/../.tmp/do-tmp" ZIG_LOCAL_CACHE_DIR="$PWD/../.tmp/zig-cache" ZIG_GLOBAL_CACHE_DIR="$PWD/../.tmp/zig-gcache" zig test main.zig --test-filter "producer canonical frame probe"
   ```
+
   Expected: FAIL because the new probe types/functions are not defined.
 
 - [x] **Step 3: Implement facts and fail-closed validator**
@@ -60,10 +64,12 @@
 ### Task 2: Add the 12 checked-in template fact entries (completed)
 
 **Files:**
+
 - Modify: `src/build/codegen_component_producer_mapping_probe.zig`
 - Test: `src/build/codegen_component_producer_mapping_probe_test.zig`
 
 **Interfaces:**
+
 - Consumes: `TemplateFact` and `validate_facts` from Task 1。
 - Produces: `pub const checked_in_template_facts: []const TemplateFact` with exactly 12 entries and `fact_for_route` lookup。
 
@@ -86,10 +92,12 @@
 ### Task 3: Implement marker extraction and template decomposition (completed)
 
 **Files:**
+
 - Modify: `src/build/codegen_component_producer_mapping_probe.zig`
 - Test: `src/build/codegen_component_producer_mapping_probe_test.zig`
 
 **Interfaces:**
+
 - Consumes: `TemplateFact` entries and immutable template bytes。
 - Produces: `decompose_template(template, fact) ProbeError!TemplateObservation` and `marker_value(template, marker) ?[]const u8`。
 
@@ -112,10 +120,12 @@
 ### Task 4: Add canonical/generated prefix-suffix parity probe and negative gates (completed)
 
 **Files:**
+
 - Modify: `src/build/codegen_component_producer_mapping_probe.zig`
 - Test: `src/build/codegen_component_producer_mapping_probe_test.zig`
 
 **Interfaces:**
+
 - Consumes: canonical template bytes and generated WAT bytes。
 - Produces: `verify_canonical_segments(canonical, generated) ProbeError!ParityObservation`。
 
@@ -138,6 +148,7 @@
 ### Task 5: Wire test root, format, full verification, and closeout docs (completed)
 
 **Files:**
+
 - Modify: `src/main.zig: test-root imports`
 - Modify: `docs/superpowers/specs/2026-09-12-g6-2-canonical-frame-probe-design.md` — record actual evidence。
 - Modify: `docs/superpowers/plans/2026-09-12-g6-2-canonical-frame-probe.md` — mark completed units。

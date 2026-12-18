@@ -23,12 +23,14 @@
 ### Task 1: Freeze the capability and baseline matrix
 
 **Files:**
+
 - Create: `docs/superpowers/specs/2026-08-05-generic-wit-component-abi-v2-capability-matrix.md`
 - Create: `examples/p3-runtime/test_borrow_capability_matrix.sh`
 - Modify: `docs/pending_blocked.md`
 - Test: existing `examples/p3-runtime/test_do_borrowed_resource_rejection.sh`, `examples/p3-runtime/test_do_resource_probe_lowering.sh`, and the current full regression commands
 
 **Interfaces:**
+
 - Consumes: the pinned WIT probes and current v1 baseline.
 - Produces: a machine-checked matrix separating direct borrow, borrowed record,
   borrowed variant, borrowed list, borrowed stream, and borrowed future shapes.
@@ -88,11 +90,13 @@
 ### Task 2: Add the pure ABI type model
 
 **Files:**
+
 - Create: `src/build/wit_abi_types.zig`
 - Test: `src/build/wit_abi_types.zig`
 - Modify: `src/build/codegen_api.zig` only if the test import is required by the existing Zig test root
 
 **Interfaces:**
+
 - Consumes: no codegen or registry modules.
 - Produces: immutable `AbiType`, `AbiTypeKind`, `ResourceMode`, and validated
   recursive shape equality used by later layout and ownership plans.
@@ -121,11 +125,13 @@
 ### Task 3: Add measured canonical layout plans
 
 **Files:**
+
 - Create: `src/build/wit_abi_layout.zig`
 - Test: `src/build/wit_abi_layout.zig`
 - Inspect: `src/build/p3_async_manifest.zig`, `src/build/codegen_union_layout.zig`, `src/build/type_name.zig`
 
 **Interfaces:**
+
 - Consumes: `AbiType` and explicit measured descriptor facts.
 - Produces: immutable `LayoutPlan` with tag/payload offsets, size,
   alignment, indirect allocation/free actions, and validation errors.
@@ -156,11 +162,13 @@
 ### Task 4: Add ownership plans for own/direct borrow
 
 **Files:**
+
 - Create: `src/build/wit_abi_ownership.zig`
 - Test: `src/build/wit_abi_ownership.zig`
 - Inspect: `src/build/codegen_ownership.zig`, `src/build/codegen_model.zig`, `docs/memory.md`
 
 **Interfaces:**
+
 - Consumes: `AbiType`, `LayoutPlan`, and a validated call/scope graph.
 - Produces: `OwnershipPlan` actions for move, direct-call borrow, clear,
   release, and early-drop; rejects duplicate release and resource escape.
@@ -191,11 +199,13 @@
 ### Task 5: Add async endpoint plans
 
 **Files:**
+
 - Create: `src/build/wit_abi_async.zig`
 - Test: `src/build/wit_abi_async.zig`
 - Inspect: `src/build/codegen_component_async_plan.zig`, `src/build/codegen_component_stream_writer.zig`
 
 **Interfaces:**
+
 - Consumes: `AbiType`, `LayoutPlan`, and `OwnershipPlan`.
 - Produces: `AsyncPlan` for poll, pending, ready, error, cancellation,
   endpoint drop, and terminal cleanup transitions.
@@ -224,6 +234,7 @@
 ### Task 6: Migrate one private descriptor behind a differential gate
 
 **Files:**
+
 - Modify: `src/build/codegen_component_async.zig`
 - Create: `src/build/codegen_component_async_v2_adapter.zig`
 - Create: `src/build/codegen_component_async_v2_emitter.zig`
@@ -232,6 +243,7 @@
 - Test: existing variant Component/Rust/Wasmtime matrix
 
 **Interfaces:**
+
 - Consumes: `LayoutPlan`, `OwnershipPlan`, and `AsyncPlan`.
 - Produces: the same private `variant-resource-stream` Component imports,
   layout markers, result tags, and cleanup counts as the v1 emitter.
@@ -265,10 +277,12 @@
 ### Task 7: Phase review and default-path decision
 
 **Files:**
+
 - Modify only with verified evidence: `docs/pending_blocked.md`, `docs/roadmap_status.md`, `docs/master_plan.md`, `CHANGELOG.md`
 - Test: complete v1 and migrated descriptor matrix
 
 **Interfaces:**
+
 - Consumes: all prior task gates.
 - Produces: a documented decision to keep v2 opt-in, promote the migrated
   descriptor, or stop with an explicit residual boundary.
@@ -305,32 +319,32 @@ Tasks 1-7 close the planning and opt-in adapter checkpoint only. They do not
 close the generic runtime line. The following items remain explicitly open:
 
 - [x] **Independent private-shape emitter.** The opt-in
-  `variant-resource-stream` adapter now renders its own descriptor-driven WAT
-  template and no longer returns `variant_resource_stream_canonical.wat`.
-  The artifact was validated through Component assembly and the existing
-  Rust/Wasmtime ticket/idle/error/pending/completion-error matrix.
+      `variant-resource-stream` adapter now renders its own descriptor-driven WAT
+      template and no longer returns `variant_resource_stream_canonical.wat`.
+      The artifact was validated through Component assembly and the existing
+      Rust/Wasmtime ticket/idle/error/pending/completion-error matrix.
 - [x] **Second independent private shape.** The opt-in generated
-  `Future<i64>` scalar adapter uses its own WAT template, measured
-  `offset=16`, `byte-size=8`, `alignment=8`, `core-s64` layout, and explicit
-  scalar/async plan validation. Its Component/Rust/Wasmtime ready/pending/cancel
-  matrix and manifest-drift rejection are green; it is exposed only through
-  `--p3-async-v2-scalar-i64`.
+      `Future<i64>` scalar adapter uses its own WAT template, measured
+      `offset=16`, `byte-size=8`, `alignment=8`, `core-s64` layout, and explicit
+      scalar/async plan validation. Its Component/Rust/Wasmtime ready/pending/cancel
+      matrix and manifest-drift rejection are green; it is exposed only through
+      `--p3-async-v2-scalar-i64`.
 - [x] **Registry/runtime promotion.** Add a deliberate switch only after a
-  the two private shapes pass a differential review and the registry/runtime
-  switch is intentionally selected. Default v1 dispatch remains unchanged.
-  The switch is `--p3-async-component-v2`; its combined Component/Rust/Wasmtime
-  gate is `examples/p3-runtime/test_generic_abi_v2_promotion.sh`, and it fails
-  closed before WAT for the generated scalar-u32 shape.
+      the two private shapes pass a differential review and the registry/runtime
+      switch is intentionally selected. Default v1 dispatch remains unchanged.
+      The switch is `--p3-async-component-v2`; its combined Component/Rust/Wasmtime
+      gate is `examples/p3-runtime/test_generic_abi_v2_promotion.sh`, and it fails
+      closed before WAT for the generated scalar-u32 shape.
 - [x] **Borrowed stream/future re-evaluation.** Re-run the capability matrix
-  against a pinned toolchain upgrade or a newly measured canonical WIT shape;
-  do not infer support from direct `borrow<T>` acceptance. The matrix was
-  rerun against the recorded pinned `wasm-tools 1.255.0` refresh and retained
-  the same boundary: direct/record/variant/list borrow shapes were accepted,
-  while `stream<record { ticket: borrow<ticket> }>` and
-  `future<borrow<ticket>>` were rejected during `component embed`; the current
-  local binary reports `wasm-tools 1.255.0 (76e20611d 2026-07-30)` and the
-  same matrix passes again. No new admission is inferred from direct borrow
-  acceptance.
+      against a pinned toolchain upgrade or a newly measured canonical WIT shape;
+      do not infer support from direct `borrow<T>` acceptance. The matrix was
+      rerun against the recorded pinned `wasm-tools 1.255.0` refresh and retained
+      the same boundary: direct/record/variant/list borrow shapes were accepted,
+      while `stream<record { ticket: borrow<ticket> }>` and
+      `future<borrow<ticket>>` were rejected during `component embed`; the current
+      local binary reports `wasm-tools 1.255.0 (76e20611d 2026-07-30)` and the
+      same matrix passes again. No new admission is inferred from direct borrow
+      acceptance.
 - [ ] **Generic producer and payload expansion.** Keep arbitrary producer
-  expressions, generic `Future<T>`/`Stream<T>` payloads, public ownership syntax,
-  and unmeasured layouts rejected until separate designs and runtime gates exist.
+      expressions, generic `Future<T>`/`Stream<T>` payloads, public ownership syntax,
+      and unmeasured layouts rejected until separate designs and runtime gates exist.

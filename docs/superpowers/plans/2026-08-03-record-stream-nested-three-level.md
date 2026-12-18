@@ -12,14 +12,14 @@ depth.
 ## Tasks
 
 - [x] Add a failing manifest test for exactly three nested container levels and
-  retain a deeper-shape rejection case.
+      retain a deeper-shape rejection case.
 - [x] Raise the manifest depth ceiling to three and add registry acceptance and
-  emitter WAT/WIT tests.
+      emitter WAT/WIT tests.
 - [x] Add the private Do/WIT fixture and Component lowering script.
 - [x] Add the Rust/Wasmtime nested-three runtime variant and pending/ready/error
-  assertions for exactly-once cleanup.
+      assertions for exactly-once cleanup.
 - [x] Synchronize roadmap/blocker/changelog documentation and run the complete
-  focused and repository verification matrix.
+      focused and repository verification matrix.
 
 ## Verification commands
 

@@ -10,14 +10,14 @@ legacy `wasm-tools 1.254.0` 与 capability `wasm-tools 1.255.0` 的分层边界�
 
 ## 1. 固定环境
 
-| 项 | 版本 / 来源 |
-| --- | --- |
-| Zig | `0.16.0` |
-| Rust / Cargo | `rustc 1.97.1` / `cargo 1.97.1` |
-| wasm-tools | `1.254.0` (`bb58fdf91`, 2026-07-20) legacy assembler; `1.255.0` (`76e20611d`, 2026-07-30) capability refresh |
-| Wasmtime | `47.0.2` (`90fed3c6a`, 2026-07-21) |
-| async registry | `src/build/p3_async_registry.json`, schema 1, 23 descriptors |
-| resource registry | `src/build/resource_abi_registry.json`, schema 1, 13 descriptors |
+| 项                | 版本 / 来源                                                                                                  |
+| ----------------- | ------------------------------------------------------------------------------------------------------------ |
+| Zig               | `0.16.0`                                                                                                     |
+| Rust / Cargo      | `rustc 1.97.1` / `cargo 1.97.1`                                                                              |
+| wasm-tools        | `1.254.0` (`bb58fdf91`, 2026-07-20) legacy assembler; `1.255.0` (`76e20611d`, 2026-07-30) capability refresh |
+| Wasmtime          | `47.0.2` (`90fed3c6a`, 2026-07-21)                                                                           |
+| async registry    | `src/build/p3_async_registry.json`, schema 1, 23 descriptors                                                 |
+| resource registry | `src/build/resource_abi_registry.json`, schema 1, 13 descriptors                                             |
 
 结论只能针对上述版本成立。升级 `wasm-tools` 或 Wasmtime 时必须重新跑本矩阵，不能
 把新工具的行为隐式当作兼容。1.254.0 继续作为 legacy assembly pin，1.255.0 只用于
@@ -25,31 +25,31 @@ legacy `wasm-tools 1.254.0` 与 capability `wasm-tools 1.255.0` 的分层边界�
 
 ## 2. 能力矩阵
 
-| 形状 | 当前结果 | 证据 | 结论 |
-| --- | --- | --- | --- |
-| scalar/string record consumer | verified | `test_do_record_stream_probe_lowering.sh` + `test_rust_record_stream_probe.sh` | 已有 generic consumer lowering/runtime |
-| direct `own` resource fields | verified | `test_do_record_resource_stream_probe_lowering.sh` + `test_rust_record_resource_stream_probe.sh` | frame-owned handle 与 exactly-once drop 已闭环 |
-| multiple direct `own` fields | verified | `test_do_record_resource_stream_multi_probe_lowering.sh` + `test_rust_record_resource_stream_multi_probe.sh` | 多字段 drop 去重与空表已验证 |
-| one through six nested `own` levels | verified | `test_do_record_resource_stream_nested_*_probe_lowering.sh` + 对应 Rust gates | 截至 2026-08-07，此矩阵当时最大已验证 nested 深度为 6 |
-| two top-level nested paths | verified | `test_do_record_resource_stream_multiple_nested_probe_lowering.sh` + Rust gate | 只允许已登记的固定布局 |
-| bounded `StreamWriter<u8>` producer | verified | `test_rust_stream_writer_guest_producer_descriptor.sh` | 固定 producer sequence 已验证 |
-| parameterized `u64` countdown producer | verified | `test_rust_stream_writer_guest_producer_parameterized.sh`、`...dynamic.sh` | 仅注册 descriptor 的 countdown 形状 |
-| parameterized helper forwarding, 1-5 hops | verified | `test_rust_stream_writer_guest_producer_parameterized_{two,three,four,five}_hop.sh` | 五跳是当前上限 |
-| reordered parameterized helper arguments | verified | `test_do_stream_writer_guest_producer_parameterized_reordered_helper.sh` + `test_rust_stream_writer_guest_producer_parameterized_reordered_helper.sh` | 仅按三个已知 typed 参数重排；不接受 literal/extra/missing 参数 |
-| one helper-mediated lease with branch-selected `close`/`abort` terminal | verified | `test_do_stream_writer_guest_producer_branch_terminal.sh` + `test_rust_stream_writer_guest_producer_branch_terminal.sh` | `abort` 只接受注册的 `pipe` discriminant `2`; producer-only runner 不提供 `ResourceTable` 证据 |
-| descriptor-bounded `StreamMirror` | verified | `test_rust_stream_mirror.sh` | `pending/ready/source-eof/error/cancel/early-drop` 六模式均 exactly-once cleanup |
-| direct `borrow<ticket>` resource field | verified | `test_borrow_capability_matrix.sh` | 直接借用字段仍属于私有 WIT capability matrix；不等于公开 Do 语法 |
-| borrowed record / variant / `list<borrow<ticket>>` | verified | `test_borrow_capability_matrix.sh` | borrowed record、borrowed variant 与 list of borrow 均可作为私有 capability probe |
-| `stream<record { ticket: borrow<ticket> }>` / `future<borrow<ticket>>` | rejected by `wasm-tools` | `test_borrow_capability_matrix.sh` with `WASM_TOOLS_EXPECT_VERSION=1.255.0`; 1.254.0 reproduces the same rejection | pinned Component tool链硬边界；不添加公开 `borrow<T>` |
-| `future<own<ticket>>` canonical payload | verified, private probe | `test_future_owned_canonical_abi.sh` with `WASM_TOOLS_EXPECT_VERSION=1.255.0`; ready/pending/cancel all pass with payload offset `12`, ticket-present offset `20`, exactly-once future/resource cleanup | canonical ABI evidence only; no generic Do Future lowering |
-| `list<borrow<ticket>>` canonical payload | verified, private probe | `test_list_borrow_canonical_abi.sh` with `WASM_TOOLS_EXPECT_VERSION=1.255.0`; `0/1/3` values pass with list pointer `64`, stride `4`, one borrow call and one owner drop | canonical ABI evidence only; no generic Do list/borrow lowering |
-| private `stream<list<resource-entry>>` ABI probe and registered lowering | verified, descriptor-bounded | `test_record_resource_list_stream_abi.sh` plus `test_do_record_resource_list_stream_lowering.sh` cover `0/1/3`, pending, terminal error, early cleanup, malformed length, duplicate release, and 6000 sequential same-instance calls | only `do:record-resource-list-stream-probe@0.1.0/read-via-stream` with one fixed source plan lowers |
-| generic or unregistered `list<resource-entry>` Do source | rejected | `test_do_record_resource_list_stream_boundary.sh` observes `UnknownP3AsyncHostDescriptor` for the unregistered locator | 不能因为一个已登记 private slice 可运行就宣称通用 Do list/resource 支持 |
-| private `stream<event>` variant payload containing `own<ticket>` | verified, Do lowering unavailable | `test_variant_resource_stream_abi.sh` covers `ticket` / `idle` / `failed(io)`, pending, completion error, early cleanup, malformed tag, and duplicate release; `tag@0,payload@4,size=8,align=4` in a frame `+64` result buffer | 仅 hand-written private ABI 证据；registry/manifest 无 variant resource stream shape，通用 Do lowering 仍未授权 |
-| seventh nested `own` level | tool accepted, manifest rejected | pinned `wasm-tools component embed` exits 0; `zig test build/p3_async_manifest.zig` test `generic record resource metadata rejects a seventh nested owned resource level` returns `InvalidP3AsyncManifest` | 不提高深度常量，先定义通用 layout/cleanup 契约 |
-| sixth producer forwarding edge | rejected by Do compiler | five-hop fixture builds; six-hop probe `.tmp/do-tmp/capability/sixth-forwarding.do` exits 1 with `UnsupportedP3AsyncComponent` | 当前边界明确且可回归 |
-| arbitrary producer expression | rejected by Do compiler | `.tmp/do-tmp/capability/arbitrary-producer.do` exits 1 with `UnsupportedP3AsyncComponent` | 只接受注册 descriptor 的 literal/parameter countdown |
-| two async calls sharing one writer lease | rejected by sema | `.tmp/do-tmp/capability/shared-producer-lease.do` exits 1 with `StreamWriterAlreadyFinalized` at the second transfer | 单一 affine owner，不允许并发/重复转移 |
+| 形状                                                                     | 当前结果                          | 证据                                                                                                                                                                                                                                 | 结论                                                                                                            |
+| ------------------------------------------------------------------------ | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
+| scalar/string record consumer                                            | verified                          | `test_do_record_stream_probe_lowering.sh` + `test_rust_record_stream_probe.sh`                                                                                                                                                       | 已有 generic consumer lowering/runtime                                                                          |
+| direct `own` resource fields                                             | verified                          | `test_do_record_resource_stream_probe_lowering.sh` + `test_rust_record_resource_stream_probe.sh`                                                                                                                                     | frame-owned handle 与 exactly-once drop 已闭环                                                                  |
+| multiple direct `own` fields                                             | verified                          | `test_do_record_resource_stream_multi_probe_lowering.sh` + `test_rust_record_resource_stream_multi_probe.sh`                                                                                                                         | 多字段 drop 去重与空表已验证                                                                                    |
+| one through six nested `own` levels                                      | verified                          | `test_do_record_resource_stream_nested_*_probe_lowering.sh` + 对应 Rust gates                                                                                                                                                        | 截至 2026-08-07，此矩阵当时最大已验证 nested 深度为 6                                                           |
+| two top-level nested paths                                               | verified                          | `test_do_record_resource_stream_multiple_nested_probe_lowering.sh` + Rust gate                                                                                                                                                       | 只允许已登记的固定布局                                                                                          |
+| bounded `StreamWriter<u8>` producer                                      | verified                          | `test_rust_stream_writer_guest_producer_descriptor.sh`                                                                                                                                                                               | 固定 producer sequence 已验证                                                                                   |
+| parameterized `u64` countdown producer                                   | verified                          | `test_rust_stream_writer_guest_producer_parameterized.sh`、`...dynamic.sh`                                                                                                                                                           | 仅注册 descriptor 的 countdown 形状                                                                             |
+| parameterized helper forwarding, 1-5 hops                                | verified                          | `test_rust_stream_writer_guest_producer_parameterized_{two,three,four,five}_hop.sh`                                                                                                                                                  | 五跳是当前上限                                                                                                  |
+| reordered parameterized helper arguments                                 | verified                          | `test_do_stream_writer_guest_producer_parameterized_reordered_helper.sh` + `test_rust_stream_writer_guest_producer_parameterized_reordered_helper.sh`                                                                                | 仅按三个已知 typed 参数重排；不接受 literal/extra/missing 参数                                                  |
+| one helper-mediated lease with branch-selected `close`/`abort` terminal  | verified                          | `test_do_stream_writer_guest_producer_branch_terminal.sh` + `test_rust_stream_writer_guest_producer_branch_terminal.sh`                                                                                                              | `abort` 只接受注册的 `pipe` discriminant `2`; producer-only runner 不提供 `ResourceTable` 证据                  |
+| descriptor-bounded `StreamMirror`                                        | verified                          | `test_rust_stream_mirror.sh`                                                                                                                                                                                                         | `pending/ready/source-eof/error/cancel/early-drop` 六模式均 exactly-once cleanup                                |
+| direct `borrow<ticket>` resource field                                   | verified                          | `test_borrow_capability_matrix.sh`                                                                                                                                                                                                   | 直接借用字段仍属于私有 WIT capability matrix；不等于公开 Do 语法                                                |
+| borrowed record / variant / `list<borrow<ticket>>`                       | verified                          | `test_borrow_capability_matrix.sh`                                                                                                                                                                                                   | borrowed record、borrowed variant 与 list of borrow 均可作为私有 capability probe                               |
+| `stream<record { ticket: borrow<ticket> }>` / `future<borrow<ticket>>`   | rejected by `wasm-tools`          | `test_borrow_capability_matrix.sh` with `WASM_TOOLS_EXPECT_VERSION=1.255.0`; 1.254.0 reproduces the same rejection                                                                                                                   | pinned Component tool链硬边界；不添加公开 `borrow<T>`                                                           |
+| `future<own<ticket>>` canonical payload                                  | verified, private probe           | `test_future_owned_canonical_abi.sh` with `WASM_TOOLS_EXPECT_VERSION=1.255.0`; ready/pending/cancel all pass with payload offset `12`, ticket-present offset `20`, exactly-once future/resource cleanup                              | canonical ABI evidence only; no generic Do Future lowering                                                      |
+| `list<borrow<ticket>>` canonical payload                                 | verified, private probe           | `test_list_borrow_canonical_abi.sh` with `WASM_TOOLS_EXPECT_VERSION=1.255.0`; `0/1/3` values pass with list pointer `64`, stride `4`, one borrow call and one owner drop                                                             | canonical ABI evidence only; no generic Do list/borrow lowering                                                 |
+| private `stream<list<resource-entry>>` ABI probe and registered lowering | verified, descriptor-bounded      | `test_record_resource_list_stream_abi.sh` plus `test_do_record_resource_list_stream_lowering.sh` cover `0/1/3`, pending, terminal error, early cleanup, malformed length, duplicate release, and 6000 sequential same-instance calls | only `do:record-resource-list-stream-probe@0.1.0/read-via-stream` with one fixed source plan lowers             |
+| generic or unregistered `list<resource-entry>` Do source                 | rejected                          | `test_do_record_resource_list_stream_boundary.sh` observes `UnknownP3AsyncHostDescriptor` for the unregistered locator                                                                                                               | 不能因为一个已登记 private slice 可运行就宣称通用 Do list/resource 支持                                         |
+| private `stream<event>` variant payload containing `own<ticket>`         | verified, Do lowering unavailable | `test_variant_resource_stream_abi.sh` covers `ticket` / `idle` / `failed(io)`, pending, completion error, early cleanup, malformed tag, and duplicate release; `tag@0,payload@4,size=8,align=4` in a frame `+64` result buffer       | 仅 hand-written private ABI 证据；registry/manifest 无 variant resource stream shape，通用 Do lowering 仍未授权 |
+| seventh nested `own` level                                               | tool accepted, manifest rejected  | pinned `wasm-tools component embed` exits 0; `zig test build/p3_async_manifest.zig` test `generic record resource metadata rejects a seventh nested owned resource level` returns `InvalidP3AsyncManifest`                           | 不提高深度常量，先定义通用 layout/cleanup 契约                                                                  |
+| sixth producer forwarding edge                                           | rejected by Do compiler           | five-hop fixture builds; six-hop probe `.tmp/do-tmp/capability/sixth-forwarding.do` exits 1 with `UnsupportedP3AsyncComponent`                                                                                                       | 当前边界明确且可回归                                                                                            |
+| arbitrary producer expression                                            | rejected by Do compiler           | `.tmp/do-tmp/capability/arbitrary-producer.do` exits 1 with `UnsupportedP3AsyncComponent`                                                                                                                                            | 只接受注册 descriptor 的 literal/parameter countdown                                                            |
+| two async calls sharing one writer lease                                 | rejected by sema                  | `.tmp/do-tmp/capability/shared-producer-lease.do` exits 1 with `StreamWriterAlreadyFinalized` at the second transfer                                                                                                                 | 单一 affine owner，不允许并发/重复转移                                                                          |
 
 ### 2.1 探针命令与关键输出
 
@@ -106,15 +106,15 @@ error[UnsupportedP3AsyncComponent]: 此统一 P3 async Component 目标不支持
 `wasm-tools parse`、Component embed/new/validate 和 Wasmtime `47.0.2` runtime gate
 共同固定了以下 `cm32` 事实：
 
-| 项 | 实测值 | 证据 |
-| --- | --- | --- |
-| list result pointer | frame `+64` | `list-result-pointer` WAT marker；`0/1/3` runtime 皆通过 |
-| list result length | frame `+68` | `list-result-length` marker；`0/1/3` runtime 皆通过 |
-| `resource-entry` stride | `4` bytes | `cabi_realloc` 只接受 size `4` / `12`，一和三个 entry runtime 都通过 |
-| `own<ticket>` word | element `+0` | `list-ticket-offset` marker；每个转移 handle 恰好 drop 一次 |
-| alignment | `4` bytes | pointer alignment gate 与 `cabi_realloc` gate |
-| allocation | `cabi_realloc(0, 0, 4, 4|12)` | 非空 list 的运行期 gate |
-| release | `cabi_realloc(ptr, len * 4, 4, 0)` | raw slots 清零后精确释放；其他 realloc 形状 trap |
+| 项                      | 实测值                             | 证据                                                                 |
+| ----------------------- | ---------------------------------- | -------------------------------------------------------------------- |
+| list result pointer     | frame `+64`                        | `list-result-pointer` WAT marker；`0/1/3` runtime 皆通过             |
+| list result length      | frame `+68`                        | `list-result-length` marker；`0/1/3` runtime 皆通过                  |
+| `resource-entry` stride | `4` bytes                          | `cabi_realloc` 只接受 size `4` / `12`，一和三个 entry runtime 都通过 |
+| `own<ticket>` word      | element `+0`                       | `list-ticket-offset` marker；每个转移 handle 恰好 drop 一次          |
+| alignment               | `4` bytes                          | pointer alignment gate 与 `cabi_realloc` gate                        |
+| allocation              | `cabi_realloc(0, 0, 4, 4           | 12)`                                                                 | 非空 list 的运行期 gate |
+| release                 | `cabi_realloc(ptr, len * 4, 4, 0)` | raw slots 清零后精确释放；其他 realloc 形状 trap                     |
 
 正常矩阵中，`0/1/3` 分别创建并 drop `0/1/3` 个 ticket，stream/future 各 drop
 一次，且 `ResourceTable` 为空。completion pending-once 轮询两次后同样清空；
@@ -143,16 +143,16 @@ canonical ABI 设计与 runtime gate。
 
 ### 3.1 状态
 
-| 状态 | 含义 | 可执行动作 |
-| --- | --- | --- |
-| `owned` | 当前路径拥有唯一可转移/可终结句柄 | write、transfer、borrow-use、finalize、register-defer |
-| `owned-deferred` | 当前作用域已有 defer 终结责任 | write、同一 defer 退出；禁止再次 transfer |
-| `borrowed-use` | 一次 host 调用或当前表达式的临时观察 | 只能读取；返回边界后回到原 owner |
-| `transferred` | owner 已交给 helper、sink 或 child operation | 禁止再次使用或终结 |
-| `in-flight` | endpoint/subtask/future 已被注册到 waitable set，仍有未完成操作 | 只能由对应终态或 cancel 路径收尾 |
-| `finalized` | close/abort/drop 已完成 | 不允许任何后续动作 |
-| `cancelled` | 取消已进入终态，所有 live child 已释放 | 只允许幂等 frame teardown |
-| `maybe` | 分支/循环合流时两条路径状态不一致 | 禁止离开作用域或继续使用，必须先收敛 |
+| 状态             | 含义                                                            | 可执行动作                                            |
+| ---------------- | --------------------------------------------------------------- | ----------------------------------------------------- |
+| `owned`          | 当前路径拥有唯一可转移/可终结句柄                               | write、transfer、borrow-use、finalize、register-defer |
+| `owned-deferred` | 当前作用域已有 defer 终结责任                                   | write、同一 defer 退出；禁止再次 transfer             |
+| `borrowed-use`   | 一次 host 调用或当前表达式的临时观察                            | 只能读取；返回边界后回到原 owner                      |
+| `transferred`    | owner 已交给 helper、sink 或 child operation                    | 禁止再次使用或终结                                    |
+| `in-flight`      | endpoint/subtask/future 已被注册到 waitable set，仍有未完成操作 | 只能由对应终态或 cancel 路径收尾                      |
+| `finalized`      | close/abort/drop 已完成                                         | 不允许任何后续动作                                    |
+| `cancelled`      | 取消已进入终态，所有 live child 已释放                          | 只允许幂等 frame teardown                             |
+| `maybe`          | 分支/循环合流时两条路径状态不一致                               | 禁止离开作用域或继续使用，必须先收敛                  |
 
 现有 `src/build/sema_stream_lease.zig` 的 `owned`、`owned_deferred`、`moved`、
 `finalized`、`maybe` 是上述语义的当前实现子集；`borrowed-use`、`in-flight`、

@@ -25,11 +25,11 @@ targets.
 
 M2 Step 1 measured three independent template families:
 
-| Family | Source span | Current frame shapes |
-| --- | ---: | --- |
-| unit/scalar child | 172 lines | 16-byte unit; 20-byte scalar |
-| inline unit/scalar | 304 lines | 16-byte unit; 20-byte scalar |
-| host scalar argument | 253 lines | fixed 20-byte scalar |
+| Family               | Source span | Current frame shapes         |
+| -------------------- | ----------: | ---------------------------- |
+| unit/scalar child    |   172 lines | 16-byte unit; 20-byte scalar |
+| inline unit/scalar   |   304 lines | 16-byte unit; 20-byte scalar |
+| host scalar argument |   253 lines | fixed 20-byte scalar         |
 
 The detailed measurements and overlap limits are recorded in
 [`2026-08-09-async-call-internal-consolidation-assessment.md`](2026-08-09-async-call-internal-consolidation-assessment.md).
@@ -137,19 +137,19 @@ and lifecycle contract, not a runtime frame and not a public language value.
 
 The shared module validates facts but does not invent them.
 
-| Field or behavior | Shared rule | Capability-owned value |
-| --- | --- | --- |
-| common slot offsets | `0/4/8`, aligned | none |
-| frame size | contains all declared slots | `16` or `20` for current shapes |
-| scalar slot | optional, at `+12` | child/inline/host scalar admission |
-| mode | selects a known bounded family | child, inline, or host scalar |
-| phase values | state is explicit and finite | child `1`; inline `1/2/3`; host `1` |
-| async import | not inferred | descriptor module, name, params, results |
-| callback event | not inferred | current Component event values, including cancel event `6` where used |
-| cancellation status | not generalized | pinned `subtask.cancel` terminal status for that shape |
-| terminal endpoint | not inferred | root `[task-return]` and `[task-cancel]` names |
-| cleanup order | must satisfy shared invariants | exact normal/cancel sequence per template |
-| admission | outside the layer | registry/hash/topology/negative fixture contract |
+| Field or behavior   | Shared rule                    | Capability-owned value                                                |
+| ------------------- | ------------------------------ | --------------------------------------------------------------------- |
+| common slot offsets | `0/4/8`, aligned               | none                                                                  |
+| frame size          | contains all declared slots    | `16` or `20` for current shapes                                       |
+| scalar slot         | optional, at `+12`             | child/inline/host scalar admission                                    |
+| mode                | selects a known bounded family | child, inline, or host scalar                                         |
+| phase values        | state is explicit and finite   | child `1`; inline `1/2/3`; host `1`                                   |
+| async import        | not inferred                   | descriptor module, name, params, results                              |
+| callback event      | not inferred                   | current Component event values, including cancel event `6` where used |
+| cancellation status | not generalized                | pinned `subtask.cancel` terminal status for that shape                |
+| terminal endpoint   | not inferred                   | root `[task-return]` and `[task-cancel]` names                        |
+| cleanup order       | must satisfy shared invariants | exact normal/cancel sequence per template                             |
+| admission           | outside the layer              | registry/hash/topology/negative fixture contract                      |
 
 The module must reject an unknown mode or a layout with an unowned slot. It
 must never add an offset merely because another shape uses one.
@@ -158,13 +158,13 @@ must never add an offset merely because another shape uses one.
 
 All current shapes use a root-owned frame with the following common prefix:
 
-| Shape | Size/alignment | `+0` | `+4` | `+8` | `+12` |
-| --- | --- | --- | --- | --- | --- |
-| child unit | 16 / 4 | waitable set | encoded subtask | helper state | unused |
-| child scalar | 20 / 4 | waitable set | encoded subtask | helper state | `u32` argument |
-| inline unit | 16 / 4 | waitable set | current subtask | phase | unused |
-| inline scalar | 20 / 4 | waitable set | current subtask | phase | `u32` argument |
-| host scalar | 20 / 4 | waitable set | encoded subtask | helper state | `u32` argument |
+| Shape         | Size/alignment | `+0`         | `+4`            | `+8`         | `+12`          |
+| ------------- | -------------- | ------------ | --------------- | ------------ | -------------- |
+| child unit    | 16 / 4         | waitable set | encoded subtask | helper state | unused         |
+| child scalar  | 20 / 4         | waitable set | encoded subtask | helper state | `u32` argument |
+| inline unit   | 16 / 4         | waitable set | current subtask | phase        | unused         |
+| inline scalar | 20 / 4         | waitable set | current subtask | phase        | `u32` argument |
+| host scalar   | 20 / 4         | waitable set | encoded subtask | helper state | `u32` argument |
 
 `frame-next` advances by the exact shape size. No shape uses a separate
 terminal slot. The terminal condition is represented by the callback/endpoint
@@ -173,11 +173,11 @@ existing `GenericAsyncFrame`, whose `terminal_offset` occupies that slot.
 
 Normal, phase-transition, and cancellation sequences are deliberately explicit:
 
-| Shape | Normal terminal cleanup | Inline phase transition | Cancellation |
-| --- | --- | --- | --- |
-| child | drop owned subtask; drop waitable set; clear context; free frame; root return | empty | not admitted by this template; keep its existing rejection boundary |
-| inline | final child completion: drop current subtask; drop waitable set; clear context; free frame; root return | drop current subtask; drop waitable set; create next waitable set; start child | cancel active subtask; drop it on pinned terminal status; drop waitable set; clear context; free frame; root cancel |
-| host scalar | `cleanup(0)`: drop subtask if owned; drop waitable set; clear context; free frame; root return | empty | `cleanup(1)`: cancel subtask first; drop it; then waitable/context/frame; root cancel |
+| Shape       | Normal terminal cleanup                                                                                 | Inline phase transition                                                        | Cancellation                                                                                                        |
+| ----------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| child       | drop owned subtask; drop waitable set; clear context; free frame; root return                           | empty                                                                          | not admitted by this template; keep its existing rejection boundary                                                 |
+| inline      | final child completion: drop current subtask; drop waitable set; clear context; free frame; root return | drop current subtask; drop waitable set; create next waitable set; start child | cancel active subtask; drop it on pinned terminal status; drop waitable set; clear context; free frame; root cancel |
+| host scalar | `cleanup(0)`: drop subtask if owned; drop waitable set; clear context; free frame; root return          | empty                                                                          | `cleanup(1)`: cancel subtask first; drop it; then waitable/context/frame; root cancel                               |
 
 The shared validator checks ordering only. It does not emit any of these
 actions, because inline phase transitions and host cancellation status are not

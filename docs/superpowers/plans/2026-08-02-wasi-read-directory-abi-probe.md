@@ -4,10 +4,10 @@
 
 **Goal:** Freeze the pinned `descriptor.read-directory` Core ABI and its non-scalar stream element without claiming that G6.2 lowering is implemented.
 
-> **Current-toolchain note (2026-09-15):** The probe is executed through the
-> current-only `bin/do-toolchain` adapter. The active lock is
-> `wasm-tools 1.258.0`; the older `1.254.0` command examples below are the
-> original design evidence, not an active compatibility target.
+> **Toolchain note (2026-09-15):** The probe is executed through the
+> `bin/do-toolchain` adapter. The observed repository baseline was
+> `wasm-tools 1.258.0`; the older `1.254.0` command examples below are original
+> design evidence, not an active compatibility target.
 
 **Architecture:** Generate a legacy async callback dummy Core module directly from the vendored WASI filesystem WIT with `wasm-tools 1.254.0`. Assert the descriptor method, stream index `0`, future index `1`, canonical function signatures, and the `directory-entry` record in the embedded component type. Keep this as an ABI evidence probe; the compiler registry, source syntax, and generic async lowering remain unchanged.
 
@@ -26,9 +26,11 @@
 ### Task 1: Add The Pinned ABI Probe
 
 **Files:**
+
 - Create: `examples/p3-runtime/test_do_wasi_filesystem_read_directory_abi.sh`
 
 **Interfaces:**
+
 - Consumes: `src/build/p3_wit/wasi-http-0.3.0-rc-2025-09-16` and world `wasi:filesystem/imports`.
 - Produces: a temporary legacy async Core WAT and assertions for the read-directory ABI.
 
@@ -74,6 +76,7 @@ silently changed to `stream<u8>`.
 ### Task 2: Record The Stop Point
 
 **Files:**
+
 - Modify: `docs/host_abi_blockers.md`
 - Modify: `docs/wit/wasi_p3_lowering.md`
 - Modify: `docs/pending_blocked.md`

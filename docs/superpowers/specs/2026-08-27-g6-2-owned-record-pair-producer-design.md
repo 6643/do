@@ -92,18 +92,18 @@ silently regenerate the descriptor.
 
 The package, instances, world, and members are contract identifiers:
 
-| Item | Exact value |
-| --- | --- |
-| package | `do:g6-2-owned-record-pair-producer@0.1.0` |
+| Item                      | Exact value                                       |
+| ------------------------- | ------------------------------------------------- |
+| package                   | `do:g6-2-owned-record-pair-producer@0.1.0`        |
 | source Component instance | `do:g6-2-owned-record-pair-producer/source@0.1.0` |
-| sink Component instance | `do:g6-2-owned-record-pair-producer/sink@0.1.0` |
-| source Do host locator | `do:g6-2-owned-record-pair-producer/source@0.1.0` |
-| sink Do host locator | `do:g6-2-owned-record-pair-producer@0.1.0` |
-| world | `owned-record-pair-producer` |
-| source member | `make-ticket` |
-| sink member | `consume-via-stream` |
-| exported member | `produce` |
-| descriptor effect | `record-resource-pair-stream-producer` |
+| sink Component instance   | `do:g6-2-owned-record-pair-producer/sink@0.1.0`   |
+| source Do host locator    | `do:g6-2-owned-record-pair-producer/source@0.1.0` |
+| sink Do host locator      | `do:g6-2-owned-record-pair-producer@0.1.0`        |
+| world                     | `owned-record-pair-producer`                      |
+| source member             | `make-ticket`                                     |
+| sink member               | `consume-via-stream`                              |
+| exported member           | `produce`                                         |
+| descriptor effect         | `record-resource-pair-stream-producer`            |
 
 ## Exact Do admission
 
@@ -155,18 +155,18 @@ out of scope.
 The pinned manifest row must be derived from the actual WIT/Component probe, not from
 these expected values. The following are the intended acceptance facts:
 
-| Property | Required value |
-| --- | --- |
-| stream element | `resource-pair` |
-| record alignment | 4 bytes |
-| record byte size | 8 bytes |
-| `left` core field | `i32` at offset 0 |
-| `right` core field | `i32` at offset 4 |
-| field ownership | `own` for both fields |
-| resource | `ticket` for both fields |
-| drop import | `[resource-drop]ticket` for both fields |
-| stream capacity | 1 |
-| source core signature | `(i32) -> (i32)` |
+| Property              | Required value                          |
+| --------------------- | --------------------------------------- |
+| stream element        | `resource-pair`                         |
+| record alignment      | 4 bytes                                 |
+| record byte size      | 8 bytes                                 |
+| `left` core field     | `i32` at offset 0                       |
+| `right` core field    | `i32` at offset 4                       |
+| field ownership       | `own` for both fields                   |
+| resource              | `ticket` for both fields                |
+| drop import           | `[resource-drop]ticket` for both fields |
+| stream capacity       | 1                                       |
+| source core signature | `(i32) -> (i32)`                        |
 
 The sink stream operation set must remain the operation set measured for the existing
 direct owned-record producer (`stream-new`, `stream-write`, `stream-read`, both
@@ -236,18 +236,18 @@ ticket drops, pending polls, host-task cancellation, and table emptiness. The
 `callback-calls` counter is the invocation count of the async host import; it is
 separate from `poll-calls`, which counts `StreamConsumer::poll_consume` calls.
 
-| Mode | Sink behavior | Expected received seeds | Ticket owner at terminal |
-| --- | --- | --- | --- |
-| `ready` (`0`) | consume and complete `Ok` | `[111, 222]` | host, then two host drops |
-| `pending` (`1`) | pending once, then consume/`Ok` | `[111, 222]` | host, then two host drops |
-| `sink-error-before` (`2`) | `Err(io)` without reading | `[]` | guest, two guest drops |
-| `sink-error-after` (`3`) | read pair, then `Err(pipe)` | `[111, 222]` | host, two host drops |
-| `cancel-before-transfer` (`4`) | stay pending; cancel before write | `[]` | guest, two guest drops |
-| `cancel-after-transfer` (`5`) | accept pair; remain pending; cancel | `[111, 222]` | host, two host drops |
-| `early-drop-before-transfer` (`6`) | stay pending; drop task/future | `[]` | guest, two guest drops |
-| `early-drop-after-transfer` (`7`) | accept pair; drop task/future | `[111, 222]` | host, two host drops |
-| `repeat` (`8`) | run `ready` twice in one Store | `[111,222,111,222]` | each pair drops two handles |
-| `invalid` (`255`) | reject before setup | `[]` | no tickets or stream |
+| Mode                               | Sink behavior                       | Expected received seeds | Ticket owner at terminal    |
+| ---------------------------------- | ----------------------------------- | ----------------------- | --------------------------- |
+| `ready` (`0`)                      | consume and complete `Ok`           | `[111, 222]`            | host, then two host drops   |
+| `pending` (`1`)                    | pending once, then consume/`Ok`     | `[111, 222]`            | host, then two host drops   |
+| `sink-error-before` (`2`)          | `Err(io)` without reading           | `[]`                    | guest, two guest drops      |
+| `sink-error-after` (`3`)           | read pair, then `Err(pipe)`         | `[111, 222]`            | host, two host drops        |
+| `cancel-before-transfer` (`4`)     | stay pending; cancel before write   | `[]`                    | guest, two guest drops      |
+| `cancel-after-transfer` (`5`)      | accept pair; remain pending; cancel | `[111, 222]`            | host, two host drops        |
+| `early-drop-before-transfer` (`6`) | stay pending; drop task/future      | `[]`                    | guest, two guest drops      |
+| `early-drop-after-transfer` (`7`)  | accept pair; drop task/future       | `[111, 222]`            | host, two host drops        |
+| `repeat` (`8`)                     | run `ready` twice in one Store      | `[111,222,111,222]`     | each pair drops two handles |
+| `invalid` (`255`)                  | reject before setup                 | `[]`                    | no tickets or stream        |
 
 Every valid invocation must assert one stream creation/cleanup, one sink task/future
 creation/cleanup, two ticket creations and exactly two ticket drops, no duplicate

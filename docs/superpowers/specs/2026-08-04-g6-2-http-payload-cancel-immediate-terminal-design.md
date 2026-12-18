@@ -24,12 +24,12 @@ because the async-lower operation did not create a pending subtask.
 
 The following source behavior remains intentionally unchanged:
 
-| Case | Required behavior |
-| --- | --- |
-| `await(completion)` then `@cancel(completion)` | `FutureAlreadyConsumed` |
-| `@cancel(completion)` twice | `FutureAlreadyConsumed` |
-| completion leaves async scope unconsumed | `FutureDropped` |
-| completion is pending | existing `subtask.cancel` -> terminal -> one `subtask.drop` path |
+| Case                                           | Required behavior                                                |
+| ---------------------------------------------- | ---------------------------------------------------------------- |
+| `await(completion)` then `@cancel(completion)` | `FutureAlreadyConsumed`                                          |
+| `@cancel(completion)` twice                    | `FutureAlreadyConsumed`                                          |
+| completion leaves async scope unconsumed       | `FutureDropped`                                                  |
+| completion is pending                          | existing `subtask.cancel` -> terminal -> one `subtask.drop` path |
 
 No implicit scope cancellation, idempotent cancellation, public
 `own<T>`/`borrow<T>`/`ref<T>` syntax, rollback, or general async cancellation is
@@ -80,15 +80,15 @@ rather than discarding it.
 
 ## Acceptance Matrix
 
-| Mode | Expected ownership result |
-| --- | --- |
-| pending cancellation | request consumed once; pending Future dropped once; response create/drop zero; one subtask cancellation/drop; table empty |
-| immediate `Ok(response)` cancellation | request consumed once; response created and dropped once; no subtask cancellation/drop; table empty |
-| immediate `Err(DnsTimeout)` cancellation | request consumed once; response create/drop zero; no resource cleanup required; table empty |
-| immediate registered payload-bearing `Err` cancellation | exact optional-string discard; `None` does not read/free payload fields |
-| two sequential registered payload-bearing cancellations in one instance | each nonempty string is released exactly once; the second call reuses the released private slot |
-| immediate unregistered payload-bearing `Err` cancellation | explicit trap; no fabricated payload cleanup |
-| after-await / double cancel / implicit scope drop | rejected by the existing stable diagnostics |
+| Mode                                                                    | Expected ownership result                                                                                                 |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| pending cancellation                                                    | request consumed once; pending Future dropped once; response create/drop zero; one subtask cancellation/drop; table empty |
+| immediate `Ok(response)` cancellation                                   | request consumed once; response created and dropped once; no subtask cancellation/drop; table empty                       |
+| immediate `Err(DnsTimeout)` cancellation                                | request consumed once; response create/drop zero; no resource cleanup required; table empty                               |
+| immediate registered payload-bearing `Err` cancellation                 | exact optional-string discard; `None` does not read/free payload fields                                                   |
+| two sequential registered payload-bearing cancellations in one instance | each nonempty string is released exactly once; the second call reuses the released private slot                           |
+| immediate unregistered payload-bearing `Err` cancellation               | explicit trap; no fabricated payload cleanup                                                                              |
+| after-await / double cancel / implicit scope drop                       | rejected by the existing stable diagnostics                                                                               |
 
 The pinned probe records exactly one host Future poll/drop in each ready mode;
 pending records at least one poll and exactly one host Future drop.
