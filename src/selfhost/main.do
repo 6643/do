@@ -95,13 +95,13 @@ start() {
     arena_base usize = @mul(old_pages, 65536)
     graph_base usize = arena_base
     token_base usize = @add(arena_base, @mul(54, 65536))
-    token_capacity usize = 250000
-    node_base usize = @add(arena_base, @mul(101, 65536))
+    token_capacity usize = 350000
+    node_base usize = @add(arena_base, @mul(119, 65536))
     node_capacity usize = 131136
     delimiter_stack_base usize = @add(node_base, @mul(node_capacity, 24))
-    semantic_base usize = @add(arena_base, @mul(152, 65536))
+    semantic_base usize = @add(arena_base, @mul(169, 65536))
     semantic_capacity usize = 131136
-    output_base usize = @add(arena_base, @mul(201, 65536))
+    output_base usize = @add(arena_base, @mul(218, 65536))
 
     module_count usize = 0
     diagnostic_code i32 = 0

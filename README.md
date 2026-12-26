@@ -7,7 +7,7 @@ write-error probe，并完成 Component lowering/validation 与 Rust/Wasmtime li
 并通过 12 层合成 WAT/Wasmtime oracle。oracle 不扩大普通 Do 源码 route 的 struct
 producer 准入，也不新增 ARC/GC equivalence row。具体边界见 `docs/start_here.md`。
 
-> 当前仓库状态为 v1 子集发布候选已收口。自托管 Phase 0、Core WASI prerequisite gate 和 Stage 1 lexer/parser/module-graph/sema probes 均已通过 Wasmtime AOT。Stage 1 driver 和固定 smoke codegen 路径已通过, source-driven binary emitter 与 bootstrap fixed point 仍待完成。token parser 的 SoA/flat-state 写法已通过, nested-branch spelling 和 `[Token]` arrays 仍被拒绝。
+> 当前仓库状态为 v1 子集发布候选已收口。Stage 0 现加入 `match` 受限 scalar 子集和 `[T]` 多索引 `@set` selector。自托管 Phase 0、Core WASI prerequisite gate 和 Stage 1 的 14 个 lexer/parser/module-graph/sema/codegen/driver gates 均已通过 Wasmtime AOT。完整源码图 codegen 目前停在 `src/selfhost/main.do:25` 的 `wasi_write` 多结果赋值, bootstrap fixed point 仍待完成。token parser 的 SoA/flat-state 写法已通过, nested-branch spelling 和 `[Token]` arrays 仍被拒绝。
 
 `do` 是一种面向 wasm 环境的值语义编程语言，当前仓库的 Zig 编译器已收口 v1 可验证子集。下一目标是用 Do 编写并自编译 compiler 子集，分阶段计划见本文和 `docs/master_plan.md`。
 

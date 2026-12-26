@@ -1,6 +1,6 @@
 # Roadmap 执行状态
 
-更新时间: 2026-12-14
+更新时间: 2026-12-26
 
 **本文只保留当前状态与阻断。** 历史小任务勾选与逐条 gate 证据已从仓库移除; 追溯用 git 历史与 `CHANGELOG.md`。
 总规划: `docs/master_plan.md`。接手入口: `docs/start_here.md`。
@@ -41,24 +41,41 @@ Stage 1 lexer、parser 和 module graph 的 Wasmtime AOT probes 通过。module 
 现在通过，wrong-element 负例的记录偏移为 `46`，对应 `@put` 调用起点。
 
 `src/selfhost/codegen.do` 已加入线性内存 Wasm section 写入器和窄 source-driven slices。
-`codegen-empty`、`codegen-scalar` 和 `codegen-add` probes 覆盖空 `start`、函数参数/结果、
-`@eq`、`@add`、源函数名驱动的直接调用和空 `if`, 均经 Core validate、Wasmtime AOT、执行及 normalized WAT 比较。
-完整 Stage 1 源码图现通过 Stage 1 module graph 和 sema, codegen 可解析
-`main.do:49` 的 `wasi_scratch_init()` 二结果调用赋值, 随后在 `main.do:12` 的双参数无结果
-`write_error` 函数的 `[u8]` message local 处返回 unsupported 诊断码 `4`, source offset 为 `635`。
-有界 probe 已验证常量 `i32`/`bool` 二结果 helper 的类型和函数体发射、调用结果写入两个
-scalar locals, 以及空的双参数 void helper。非空 no-result 函数、GC values 和一般 statement
-traversal 仍未接入。`bootstrap-smoke.do` 的 locals、`[u8]` operations 和完整条件体仍未接入,
-因此 bootstrap 未产生 `stage2.wasm`, fixed-point 门禁未通过。完整 source-driven codegen
-仍需接入一般 statement traversal、WASI imports、控制流和 GC arrays。剩余实现和验收见
+`codegen-empty`、`codegen-scalar`、`codegen-add`、`codegen-many`、`codegen-multivalue`、
+`codegen-string`、`codegen-many-modules` 和 `codegen-core-imports` probes 均通过 Core
+validation、Wasmtime AOT、执行及 normalized WAT 比较。`codegen-multivalue` 现在覆盖
+GC `[u8]` local、三条条件更新、`usize`/`bool` locals, 以及在 void helper 内用一个 `i32`
+参数调用二结果 helper。Stage 1 token capacity 已从 `250000` 提至 `350000`, node、semantic
+和 output regions 分别移到 arena pages `119`、`169` 和 `218`, 以容纳当前完整源码图。
+当前安装工具为 `wasm-tools 1.264.0` 和 `wasmtime 52.0.1`; Stage 1 的 14 个 gates 在这些
+版本下全部通过, 包括 lexer、parser、module graph、sema、全部 codegen probes 和 driver。
+
+Stage 0 能生成完整 Stage 1 源图, Stage 1 module graph 与 sema 均通过。Stage 1 bootstrap
+仍未生成 `stage2.wasm`, 在 `main.do:25` 的 `written, status = wasi_write(scratch_base, 2,
+message)` 处返回 code `4`; 该调用是带 `usize`、fd 和 managed `[u8]` 参数的 imported
+multi-result call。Stage 1 self-compile 与 fixed-point 门禁未通过。完整 integration suite
+通过 `74/74` Zig tests 后, 在 recursive-producer harness 的工具版本 guard 处失败, 因为该
+gate 固定要求 `wasm-tools 1.263.0`, 当前安装的是 `1.264.0`. 尝试通过 mise 安装 pinned
+`wasm-tools 1.263.0` / `wasmtime 51.0.1` 时, mise 与 GitHub metadata 请求超时; pinned gate
+未能在此环境运行。Stage 1 subset 的后续 codegen 仍需支持异质参数 imported multi-result
+calls、wrapper/helper bodies、discard/普通赋值和更多控制流。
+
+Stage 0 Zig compiler 当前新增 `match` 的语句/值语法与一个受限 scalar GC lowering,
+以及 `[T]` 上的 `@set(target, .{i, j}, value)` 索引 selector。selector 只接受已绑定
+scalar list local 和非负整数字面量, 对直接聚合字面量做逐索引静态 bounds check。
+这些新形式尚未进入 Stage 1 subset, 因为 `src/selfhost/` 源码图和 Stage 1 smoke
+没有使用它们。
+
+完整 source-driven codegen 仍需接入一般 statement traversal、WASI imports、控制流和 GC arrays。剩余实现和验收见
 `docs/superpowers/plans/2026-12-14-wasm-gc-self-hosting-stage-1.md`; 表示和容量契约见
 `docs/superpowers/specs/2026-12-13-wasm-gc-self-hosting-design.md`,
 `docs/superpowers/specs/2026-12-14-wasm-gc-self-hosting-core-wasi-design.md` 和
 `docs/superpowers/specs/2026-12-13-do-self-host-compiler-subset.md`。
 
-验证使用 Zig `0.17.1`, wasm-tools `1.263.0` 和 Wasmtime `51.0.1`。最近完整回归通过
-`14/14` build steps、32 个 integration cases 和 `test success`; Zig unit test steps
-为 cached。Stage 1 lexer AOT probe 覆盖 SoA append 和 source/token bounds。self-hosting AOT smoke 包括 compiled primitives、
+此前完整回归使用 Zig `0.17.1`, wasm-tools `1.263.0` 和 Wasmtime `51.0.1`, 通过 `14/14`
+build steps、`53/53` Zig tests 和全部 integration gates。当前 Stage 1 gates 用 Zig
+`0.17.1`, wasm-tools `1.264.0` 和 Wasmtime `52.0.1` 验证。Stage 1 lexer AOT probe
+覆盖 SoA append 和 source/token bounds。self-hosting AOT smoke 包括 compiled primitives、
 native SoA/parser、linear memory 和 Core WASI workspace I/O。
 
 ## 2026-12-13 G6.2 parameterized eight-hop forwarding

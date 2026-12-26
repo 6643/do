@@ -133,7 +133,7 @@ pub fn check_path_index_segments(tokens: []const lexer.Token) !void {
         if (!tok_eq(tokens[i], "get") and !tok_eq(tokens[i], "set")) continue;
         if (i + 1 >= tokens.len or !tok_eq(tokens[i + 1], "(")) continue;
         const close_paren = find_matching(tokens, i + 1, "(", ")") catch continue;
-        try check_path_arg_index_segments(tokens, i + 2, close_paren);
+        try check_path_arg_index_segments(tokens, i + 2, close_paren, tok_eq(tokens[i], "set"));
         i = close_paren;
     }
 }
@@ -158,13 +158,29 @@ pub fn check_direct_path_source(tokens: []const lexer.Token) !void {
 }
 
 
-fn check_path_arg_index_segments(tokens: []const lexer.Token, start_idx: usize, end_idx: usize) !void {
+fn check_path_arg_index_segments(tokens: []const lexer.Token, start_idx: usize, end_idx: usize, allow_index_selector: bool) !void {
     const path_start = find_path_arg_start(tokens, start_idx, end_idx) orelse return;
     if (path_start + 1 >= end_idx or !tok_eq(tokens[path_start], ".") or !tok_eq(tokens[path_start + 1], "{")) return;
     const path_close = find_matching(tokens, path_start + 1, "{", "}") catch return mark_error_at(tokens, path_start, error.InvalidPathIndex);
+    if (allow_index_selector and is_literal_index_selector(tokens, path_start + 2, path_close)) return;
     if (is_legacy_path_list(tokens, path_start + 2, path_close)) {
         return mark_error_at(tokens, path_start, error.InvalidPathIndex);
     }
+}
+
+fn is_literal_index_selector(tokens: []const lexer.Token, start_idx: usize, end_idx: usize) bool {
+    if (start_idx >= end_idx) return false;
+    var index = start_idx;
+    while (index < end_idx) {
+        if (tokens[index].kind != .number) return false;
+        _ = std.fmt.parseInt(usize, tokens[index].lexeme, 10) catch return false;
+        index += 1;
+        if (index == end_idx) return true;
+        if (!tok_eq(tokens[index], ",")) return false;
+        index += 1;
+        if (index == end_idx) return true;
+    }
+    return false;
 }
 
 
@@ -916,6 +932,21 @@ pub fn check_literal_storage_bounds(tokens: []const lexer.Token) !void {
             if (first_end >= close_paren or !tok_eq(tokens[first_end], ",")) continue;
             const index_start = first_end + 1;
             const index_end = find_argument_end(tokens, index_start, close_paren) orelse continue;
+            const selector_close = if (index_start + 1 < index_end and tok_eq(tokens[index_start], ".") and
+                tok_eq(tokens[index_start + 1], "{")) find_matching(tokens, index_start + 1, "{", "}") catch continue else 0;
+            if (tok_eq(tokens[i + 1], "set") and selector_close != 0 and
+                is_literal_index_selector(tokens, index_start + 2, selector_close))
+            {
+                var selector_index = index_start + 2;
+                while (selector_index < selector_close) {
+                    const index = parse_constant_usize(tokens, selector_index, selector_index + 1) orelse
+                        return mark_error_at(tokens, selector_index, error.InvalidPathIndex);
+                    if (index >= literal_len) return mark_error_at(tokens, selector_index, error.StaticIndexOutOfBounds);
+                    selector_index += 1;
+                    if (selector_index < selector_close and tok_eq(tokens[selector_index], ",")) selector_index += 1;
+                }
+                continue;
+            }
             const index = parse_constant_usize(tokens, index_start, index_end) orelse continue;
             if (index >= literal_len) return mark_error_at(tokens, index_start, error.StaticIndexOutOfBounds);
             continue;
@@ -1054,6 +1085,32 @@ test "literal storage bounds require a direct aggregate and constant index" {
     const dynamic_index_tokens = try lexer.tokenize(allocator, "@get(.{1, 2}, index)");
     defer allocator.free(dynamic_index_tokens);
     try check_literal_storage_bounds(dynamic_index_tokens);
+}
+
+test "set index selectors accept only nonnegative literal lists" {
+    const allocator = std.testing.allocator;
+    const valid_tokens = try lexer.tokenize(allocator, "@set(values, .{0, 2,}, 9)");
+    defer allocator.free(valid_tokens);
+    try check_path_index_segments(valid_tokens);
+
+    const get_tokens = try lexer.tokenize(allocator, "@get(values, .{0, 2})");
+    defer allocator.free(get_tokens);
+    try std.testing.expectError(error.InvalidPathIndex, check_path_index_segments(get_tokens));
+
+    const negative_tokens = try lexer.tokenize(allocator, "@set(values, .{0, -1}, 9)");
+    defer allocator.free(negative_tokens);
+    try std.testing.expectError(error.InvalidPathIndex, check_path_index_segments(negative_tokens));
+}
+
+test "literal storage bounds validate each set index selector entry" {
+    const allocator = std.testing.allocator;
+    const in_bounds = try lexer.tokenize(allocator, "@set(.{1, 2, 3}, .{0, 2}, 9)");
+    defer allocator.free(in_bounds);
+    try check_literal_storage_bounds(in_bounds);
+
+    const out_of_bounds = try lexer.tokenize(allocator, "@set(.{1, 2, 3}, .{0, 3}, 9)");
+    defer allocator.free(out_of_bounds);
+    try std.testing.expectError(error.StaticIndexOutOfBounds, check_literal_storage_bounds(out_of_bounds));
 }
 
 /// Returns arity when the nearest binding type of `name` before `before_idx` is `Tuple<...>`.

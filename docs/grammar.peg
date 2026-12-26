@@ -267,6 +267,7 @@ StmtList         <- Stmt (StmtGap Stmt)* StmtGap?
 StmtGap          <- StmtLineSep
 
 Stmt             <- IfStmt
+                  / MatchStmt
                   / LoopLabelStmt
                   / LoopStmt
                   / BreakStmt
@@ -297,6 +298,7 @@ ExprStmt         <- CallExpr
 
 IfStmt           <- 'if' IfCondExpr Block ElseTail?
                   / 'if' IfCondExpr GuardStmt
+MatchStmt        <- MatchExpr
 ElseTail         <- SoftGap 'else' SoftGap (IfStmt / Block)
 GuardStmt        <- GuardReturnStmt / BreakStmt / ContinueStmt
 GuardReturnStmt  <- 'return' ReturnTail?
@@ -324,6 +326,7 @@ Expr             <- ExprNoParen
                   / ParenExpr
 ExprNoParen      <- AsyncAwaitExpr
                   / IfValueExpr
+                  / MatchExpr
                   / StreamWriterFinalizerExpr
                   / BuiltinCallExpr
                   / CallExpr
@@ -337,6 +340,16 @@ IfValueExpr      <- 'if' IfCondExpr IfValueBranch SoftGap 'else' SoftGap IfValue
 IfValueBranch    <- ValueBlock / ExprNoParen
 ValueBlock       <- '{' StmtGap? ValueStmtList? StmtGap? Expr StmtGap? '}'
 ValueStmtList    <- Stmt (StmtGap Stmt)* StmtGap
+
+MatchExpr        <- 'match' Expr MatchBlock
+MatchBlock       <- '{' StmtGap? MatchArm (StmtGap MatchArm)* StmtGap? '}'
+MatchArm         <- MatchPredicateArm / MatchPatternArm
+MatchPredicateArm <- MatchPredicate '->' MatchArmBody
+MatchPatternArm  <- MatchPattern '=>' (MatchGuard '->')? MatchArmBody
+MatchGuard       <- ExprNoParen
+MatchPredicate   <- LowerIdent ('(' ArgList? ')')?
+MatchPattern     <- '_' / '(' LowerIdent ParamTypeExpr ')' / IntLit / 'true' / 'false' / 'nil' / EnumBranchName
+MatchArmBody     <- Block / ReturnStmt / BreakStmt / ContinueStmt / ExprNoParen
 
 UpperValueExpr   <- EnumBranchName
 ExprIdent        <- !ReservedName LowerIdent / ReadonlyIdent
@@ -389,7 +402,10 @@ GetExpr          <- '@' 'get' '(' SoftGap CoreAccessTarget CommaSep CoreAccessAr
 SetExpr          <- '@' 'set' '(' SoftGap SetRawArgList TrailComma? SoftGap ')'
 SetRawArgList    <- SetTarget CommaSep SetPathArgList CommaSep SetValueArg
 SetTarget        <- Expr
-SetPathArgList   <- PathArg (CommaSep PathArg)*
+SetPathArgList   <- SetPathArg (CommaSep SetPathArg)*
+SetPathArg       <- IndexSelector / FieldSelector / PathArg
+IndexSelector    <- '.' '{' IntLit (CommaSep IntLit)* TrailComma? '}'
+FieldSelector    <- '.' '{' FieldInitName (CommaSep FieldInitName)* TrailComma? '}'
 SetValueArg      <- LambdaArg / Expr
 
 CoreAccessTarget <- Expr
@@ -432,7 +448,7 @@ AggExprList      <- Expr (CommaSep Expr)* TrailComma?
 
 Literal          <- IntLit / FloatLit / String / 'true' / 'false' / 'nil'
 
-ReservedWord     <- 'if' / 'else' / 'loop' / 'break' / 'continue' / 'return' / 'defer' / 'async' / 'await' / 'await_all' / 'await_any'
+ReservedWord     <- 'if' / 'else' / 'loop' / 'break' / 'continue' / 'return' / 'defer' / 'async' / 'await' / 'await_all' / 'await_any' / 'match'
                   / 'true' / 'false' / 'nil'
 BuiltinSpecialName <- 'is' / 'and' / 'or' / 'not' / 'recv' / 'fields' / 'close' / 'abort'
 ReservedCoreAccessName <- 'get' / 'set'

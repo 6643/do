@@ -99,6 +99,8 @@ HashMap<text, [User]>
 
 `Tuple<T0, T1, ...>` 是源码层大写内建泛型类型, 表示固定顺序的位置元组。它与 `@host_func` / `@host_async_func` 的 WIT 签名里的小写 `tuple<...>` 分离, 后者不能出现在普通源码类型位。
 
+Tuple 的左值位置解构目前是独立设计提案, 见 [Tuple 位置解构](./tuple.md)。
+
 ```do
 make_pair(flag bool, code u8) -> Tuple<bool, u8> {
     return Tuple<bool, u8>{flag, code}

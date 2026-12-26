@@ -349,14 +349,12 @@ EOF
         mkdir -p "$codegen_workspace/lib"
         cat > "$codegen_workspace/scalar-multivalue.do" <<'EOF'
 start() {
-    first i32 = 0
-    second bool = false
-    first, second = pair_values()
+    identity(7)
 }
 identity(item i32) -> i32 {
     return item
 }
-pair_values() -> i32, bool {
+pair_values(seed i32) -> i32, bool {
     return 7, true
 }
 sum(first i32, second i32) -> i32 {
@@ -373,6 +371,11 @@ no_op(first i32, second i32) {
     if @eq(first, 3) {
         message = "long"
     }
+    written usize = 0
+    status bool = false
+    first_result i32 = 0
+    second_result bool = false
+    first_result, second_result = pair_values(7)
 }
 EOF
         "$DO_BIN" build "$ROOT_DIR/src/selfhost/probe_codegen_multivalue.do" -o "$tmp_dir/probe.wat"

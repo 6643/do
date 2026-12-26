@@ -47,6 +47,7 @@ pub const ExprKind = enum {
     if_expr,
     conditional_assign,
     block_expr,
+    match_expr,
 };
 
 pub const ExprNodeData = union(enum) {
@@ -55,6 +56,7 @@ pub const ExprNodeData = union(enum) {
     child: usize,
     if_expr: struct { condition: usize, then_value: usize, else_value: usize },
     conditional_assign: struct { condition: usize, value: usize },
+    match_expr: struct { subject: usize, arms_start: usize, arms_end: usize },
 };
 
 pub const ExprNode = struct {
@@ -81,6 +83,29 @@ pub const ValueExpr = struct {
     root_expr_idx: usize,
     expected_arity: usize,
     context: ValueExprContext,
+};
+
+pub const TokenRange = struct {
+    start: usize,
+    end: usize,
+};
+
+pub const MatchArmShape = struct {
+    pattern: TokenRange,
+    predicate: ?TokenRange,
+    guard: ?TokenRange,
+    body: TokenRange,
+    body_is_block: bool,
+};
+
+pub const MatchExprShape = struct {
+    subject: TokenRange,
+    arms: []MatchArmShape,
+    end_idx: usize,
+
+    pub fn deinit(self: MatchExprShape, allocator: std.mem.Allocator) void {
+        allocator.free(self.arms);
+    }
 };
 
 pub const Program = struct {
@@ -846,6 +871,9 @@ fn parse_body_stmt(
     if (tok_eq(tokens[stmt_idx], "if")) {
         return parse_if_stmt(allocator, out_conds, out_values, out_nodes, tokens, stmt_idx, limit_idx, return_ctx);
     }
+    if (tok_eq(tokens[stmt_idx], "match")) {
+        return parse_match_stmt(allocator, out_conds, out_values, out_nodes, tokens, stmt_idx, limit_idx, return_ctx);
+    }
     if (tok_eq(tokens[stmt_idx], "loop")) {
         return parse_loop_stmt(allocator, out_conds, out_values, out_nodes, tokens, stmt_idx, limit_idx, return_ctx);
     }
@@ -947,6 +975,63 @@ fn parse_if_stmt(
     const line_end = find_line_end(tokens, parsed.next_idx, limit_idx);
     if (is_one_line_if_stmt_keyword(tokens[parsed.next_idx])) return line_end;
     return if_idx + 1;
+}
+
+fn parse_match_stmt(
+    allocator: std.mem.Allocator,
+    out_conds: *std.ArrayList(ConditionExpr),
+    out_values: *std.ArrayList(ValueExpr),
+    out_nodes: *std.ArrayList(ExprNode),
+    tokens: []const lexer.Token,
+    match_idx: usize,
+    limit_idx: usize,
+    return_ctx: ReturnContext,
+) anyerror!usize {
+    const subject = try parse_expr(allocator, out_nodes, tokens, match_idx + 1, limit_idx);
+    if (subject.next_idx >= limit_idx or !tok_eq(tokens[subject.next_idx], "{")) {
+        return mark_error_at(tokens, match_idx, error.InvalidExpr);
+    }
+    const close_brace = try find_matching_in_range(tokens, subject.next_idx, "{", "}", limit_idx);
+    const arms = try parse_match_arm_shapes(allocator, tokens, subject.next_idx + 1, close_brace);
+    defer allocator.free(arms);
+
+    for (arms) |arm| {
+        if (arm.predicate) |predicate| {
+            const parsed = try parse_expr(allocator, out_nodes, tokens, predicate.start, predicate.end);
+            if (parsed.next_idx != predicate.end) return mark_error_at(tokens, parsed.next_idx, error.InvalidExpr);
+            try out_conds.append(allocator, .{
+                .root_expr_idx = parsed.node_idx,
+                .context = .if_cond,
+                .line = tokens[predicate.start].line,
+            });
+        }
+        if (arm.guard) |guard| {
+            const parsed = try parse_condition_expr(allocator, out_nodes, tokens, guard.start, guard.end);
+            if (parsed.next_idx != guard.end) return mark_error_at(tokens, parsed.next_idx, error.InvalidExpr);
+            try out_conds.append(allocator, .{
+                .root_expr_idx = parsed.node_idx,
+                .context = .if_cond,
+                .line = tokens[guard.start].line,
+            });
+        }
+        if (arm.body_is_block) {
+            const body_close = arm.body.end - 1;
+            try collect_condition_exprs(allocator, out_conds, out_values, out_nodes, tokens, arm.body.start, body_close, return_ctx);
+            continue;
+        }
+        const body_end = try parse_body_stmt(
+            allocator,
+            out_conds,
+            out_values,
+            out_nodes,
+            tokens,
+            arm.body.start,
+            arm.body.end,
+            return_ctx,
+        );
+        if (body_end != arm.body.end) return mark_error_at(tokens, body_end, error.InvalidExpr);
+    }
+    return close_brace + 1;
 }
 
 fn parse_else_tail_end(
@@ -1323,7 +1408,8 @@ fn parse_assign_stmt(
     else
         find_assign_rhs_end(tokens, rhs_start, limit_idx);
     if (rhs_start >= rhs_end) return mark_error_at(tokens, eq_idx, error.InvalidAssignExpr);
-    if (!tok_eq(tokens[rhs_start], "if") and !is_line_string_token(tokens[rhs_start]) and
+    if (!tok_eq(tokens[rhs_start], "if") and !tok_eq(tokens[rhs_start], "match") and
+        !is_line_string_token(tokens[rhs_start]) and
         !range_is_on_line(tokens, rhs_start, rhs_end, tokens[eq_idx].line) and
         !range_contains_block_lambda(tokens, rhs_start, rhs_end))
     {
@@ -1644,6 +1730,10 @@ fn parse_expr_with_mode(
     if (start_idx >= limit_idx) return mark_error_at(tokens, start_idx, error.InvalidExpr);
     const t = tokens[start_idx];
 
+    if (tok_eq(t, "match") and mode == .value) {
+        return parse_match_value_expr(allocator, out_nodes, tokens, start_idx, limit_idx);
+    }
+
     if (tok_eq(t, "if") and mode == .value) {
         const condition = try parse_condition_expr(allocator, out_nodes, tokens, start_idx + 1, limit_idx);
         if (condition.next_idx >= limit_idx) return mark_error_at(tokens, start_idx, error.InvalidExpr);
@@ -1809,6 +1899,155 @@ fn parse_expr_with_mode(
     }
 
     return mark_error_at(tokens, start_idx, error.UnsupportedExpr);
+}
+
+fn parse_match_value_expr(
+    allocator: std.mem.Allocator,
+    out_nodes: *std.ArrayList(ExprNode),
+    tokens: []const lexer.Token,
+    match_idx: usize,
+    limit_idx: usize,
+) anyerror!ExprParse {
+    const subject = try parse_expr_with_mode(allocator, out_nodes, tokens, match_idx + 1, limit_idx, .value);
+    if (subject.next_idx >= limit_idx or !tok_eq(tokens[subject.next_idx], "{")) {
+        return mark_error_at(tokens, match_idx, error.InvalidExpr);
+    }
+
+    const open_brace = subject.next_idx;
+    const close_brace = try find_matching_in_range(tokens, open_brace, "{", "}", limit_idx);
+    const arms = try parse_match_arm_shapes(allocator, tokens, open_brace + 1, close_brace);
+    defer allocator.free(arms);
+    try parse_match_value_arms(allocator, out_nodes, tokens, arms);
+
+    const node_idx = try append_expr_node(allocator, out_nodes, .{
+        .kind = .match_expr,
+        .start_tok = match_idx,
+        .end_tok = close_brace + 1,
+        .data = .{ .match_expr = .{
+            .subject = subject.node_idx,
+            .arms_start = open_brace + 1,
+            .arms_end = close_brace,
+        } },
+    });
+    return .{ .next_idx = close_brace + 1, .node_idx = node_idx };
+}
+
+pub fn parse_match_expr_shape(
+    allocator: std.mem.Allocator,
+    tokens: []const lexer.Token,
+    match_idx: usize,
+    limit_idx: usize,
+) !MatchExprShape {
+    if (match_idx >= limit_idx or !tok_eq(tokens[match_idx], "match")) return error.InvalidExpr;
+
+    var nodes = std.ArrayList(ExprNode).empty;
+    defer nodes.deinit(allocator);
+    const subject = try parse_expr(allocator, &nodes, tokens, match_idx + 1, limit_idx);
+    if (subject.next_idx >= limit_idx or !tok_eq(tokens[subject.next_idx], "{")) return error.InvalidExpr;
+
+    const open_brace = subject.next_idx;
+    const close_brace = try find_matching_in_range(tokens, open_brace, "{", "}", limit_idx);
+    return .{
+        .subject = .{ .start = match_idx + 1, .end = subject.next_idx },
+        .arms = try parse_match_arm_shapes(allocator, tokens, open_brace + 1, close_brace),
+        .end_idx = close_brace + 1,
+    };
+}
+
+fn parse_match_value_arms(
+    allocator: std.mem.Allocator,
+    out_nodes: *std.ArrayList(ExprNode),
+    tokens: []const lexer.Token,
+    arms: []const MatchArmShape,
+) anyerror!void {
+    for (arms) |arm| {
+        if (arm.predicate) |predicate| {
+            const parsed_predicate = try parse_expr(allocator, out_nodes, tokens, predicate.start, predicate.end);
+            if (parsed_predicate.next_idx != predicate.end) return mark_error_at(tokens, parsed_predicate.next_idx, error.InvalidExpr);
+        }
+        if (arm.guard) |guard_range| {
+            const guard = try parse_condition_expr(allocator, out_nodes, tokens, guard_range.start, guard_range.end);
+            if (guard.next_idx != guard_range.end) return mark_error_at(tokens, guard.next_idx, error.InvalidExpr);
+        }
+
+        if (arm.body_is_block) {
+            const body = try parse_if_value_branch(allocator, out_nodes, tokens, arm.body.start, arm.body.end);
+            if (body.next_idx != arm.body.end) return mark_error_at(tokens, body.next_idx, error.InvalidBraceExpr);
+        } else {
+            const body = try parse_expr(allocator, out_nodes, tokens, arm.body.start, arm.body.end);
+            if (body.next_idx != arm.body.end) return mark_error_at(tokens, body.next_idx, error.InvalidExpr);
+        }
+    }
+}
+
+fn parse_match_arm_shapes(
+    allocator: std.mem.Allocator,
+    tokens: []const lexer.Token,
+    start_idx: usize,
+    end_idx: usize,
+) ![]MatchArmShape {
+    if (start_idx >= end_idx) return mark_error_at(tokens, start_idx, error.InvalidExpr);
+
+    var arms = std.ArrayList(MatchArmShape).empty;
+    errdefer arms.deinit(allocator);
+
+    var arm_start = start_idx;
+    while (arm_start < end_idx) {
+        const arm_line_end = find_line_end(tokens, arm_start, end_idx);
+        const fat_arrow = find_top_level_arrow(tokens, arm_start, arm_line_end, false);
+        const thin_arrow = find_top_level_arrow(tokens, arm_start, arm_line_end, true);
+        const separator = fat_arrow orelse thin_arrow orelse return mark_error_at(tokens, arm_start, error.InvalidExpr);
+        if (separator == arm_start) return mark_error_at(tokens, arm_start, error.InvalidExpr);
+
+        var body_start = separator + 2;
+        var guard: ?TokenRange = null;
+        const predicate: ?TokenRange = if (fat_arrow == null) .{ .start = arm_start, .end = separator } else null;
+        if (fat_arrow != null) {
+            const line_end = find_line_end(tokens, body_start, end_idx);
+            if (find_top_level_arrow(tokens, body_start, line_end, true)) |guard_arrow| {
+                guard = .{ .start = body_start, .end = guard_arrow };
+                body_start = guard_arrow + 2;
+            }
+        }
+        if (body_start >= end_idx) return mark_error_at(tokens, separator, error.InvalidExpr);
+
+        const body_is_block = tok_eq(tokens[body_start], "{");
+        const body_end = if (body_is_block)
+            (try find_matching_in_range(tokens, body_start, "{", "}", end_idx)) + 1
+        else
+            find_line_end(tokens, body_start, end_idx);
+        if (body_end <= body_start) return mark_error_at(tokens, body_start, error.InvalidExpr);
+
+        try arms.append(allocator, .{
+            .pattern = .{ .start = arm_start, .end = separator },
+            .predicate = predicate,
+            .guard = guard,
+            .body = .{ .start = body_start, .end = body_end },
+            .body_is_block = body_is_block,
+        });
+        arm_start = body_end;
+    }
+    return try arms.toOwnedSlice(allocator);
+}
+
+fn find_top_level_arrow(tokens: []const lexer.Token, start_idx: usize, end_idx: usize, return_arrow: bool) ?usize {
+    var depth_paren: usize = 0;
+    var depth_brace: usize = 0;
+    var depth_bracket: usize = 0;
+    var i = start_idx;
+    while (i < end_idx) : (i += 1) {
+        if (depth_paren == 0 and depth_brace == 0 and depth_bracket == 0) {
+            if (return_arrow and is_return_arrow_at(tokens, i)) return i;
+            if (!return_arrow and is_arrow_at(tokens, i)) return i;
+        }
+        if (tok_eq(tokens[i], "(")) depth_paren += 1;
+        if (tok_eq(tokens[i], ")") and depth_paren > 0) depth_paren -= 1;
+        if (tok_eq(tokens[i], "{")) depth_brace += 1;
+        if (tok_eq(tokens[i], "}") and depth_brace > 0) depth_brace -= 1;
+        if (tok_eq(tokens[i], "[")) depth_bracket += 1;
+        if (tok_eq(tokens[i], "]") and depth_bracket > 0) depth_bracket -= 1;
+    }
+    return null;
 }
 
 fn parse_if_value_branch(
@@ -3164,4 +3403,64 @@ test "collection loop requires value and index bindings in parser" {
     defer allocator.free(tokens);
 
     try std.testing.expectError(error.InvalidLoopHeader, parse_program(allocator, tokens, source.len));
+}
+
+test "match value parses guarded and fallback arms" {
+    const allocator = std.testing.allocator;
+    const source =
+        \\match value {
+        \\    (x u8) => @gt(x, 10) -> large(x)
+        \\    _ => small(value)
+        \\}
+    ;
+    const tokens = try lexer.tokenize(allocator, source);
+    defer allocator.free(tokens);
+
+    var nodes = try std.ArrayList(ExprNode).initCapacity(allocator, 0);
+    defer nodes.deinit(allocator);
+
+    const parsed = try parse_expr(allocator, &nodes, tokens, 0, tokens.len);
+    try std.testing.expectEqual(tokens.len, parsed.next_idx);
+    try std.testing.expectEqual(ExprKind.match_expr, nodes.items[parsed.node_idx].kind);
+    const shape = try parse_match_expr_shape(allocator, tokens, 0, tokens.len);
+    defer shape.deinit(allocator);
+    try std.testing.expectEqual(@as(usize, 2), shape.arms.len);
+    try std.testing.expect(shape.arms[0].guard != null);
+    try std.testing.expect(shape.arms[1].guard == null);
+}
+
+test "match statement parses control-transfer arms" {
+    const allocator = std.testing.allocator;
+    const source =
+        \\start() {
+        \\    value u8 = 2
+        \\    match value {
+        \\        1 => return
+        \\        _ => return
+        \\    }
+        \\}
+    ;
+    const tokens = try lexer.tokenize(allocator, source);
+    defer allocator.free(tokens);
+
+    var program = try parse_program(allocator, tokens, source.len);
+    defer program.deinit(allocator);
+    try std.testing.expectEqual(@as(usize, 1), program.func_sigs.len);
+}
+
+test "match parser records named predicate arms" {
+    const allocator = std.testing.allocator;
+    const source =
+        \\match value {
+        \\    is_two -> 10
+        \\    _ => 20
+        \\}
+    ;
+    const tokens = try lexer.tokenize(allocator, source);
+    defer allocator.free(tokens);
+    const shape = try parse_match_expr_shape(allocator, tokens, 0, tokens.len);
+    defer shape.deinit(allocator);
+    try std.testing.expectEqual(@as(usize, 2), shape.arms.len);
+    try std.testing.expect(shape.arms[0].predicate != null);
+    try std.testing.expect(shape.arms[1].predicate == null);
 }

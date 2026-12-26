@@ -1244,6 +1244,7 @@ pub fn is_keyword(name: []const u8) bool {
         "await",
         "await_all",
         "await_any",
+        "match",
         "test",
         "true",
         "false",

@@ -1,0 +1,3 @@
+call $replacement
+i32.ge_u
+array.set $do_u8

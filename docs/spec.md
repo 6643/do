@@ -37,8 +37,8 @@
 | 词法、命名、保留名                                          | `docs/spec_rules.md` 第 2 章        | `docs/grammar.peg`, `docs/syntax/README.md`                                                                                 |
 | 模块、导入、可见性                                          | `docs/spec_rules.md` 第 3 章        | `docs/syntax/module.md`                                                                                                     |
 | Host ABI / `@host_func` / `@host_async_func` / WIT lowering | `docs/spec_rules.md` 第 3, 13-14 章 | `docs/wit/wasi_p3_lowering.md`, `docs/wit/wasi_registry.json`                                                               |
-| 类型、结构体、union、enum、error                            | `docs/spec_rules.md` 第 4 章        | `docs/syntax/type.md`, `docs/syntax/struct.md`, `docs/syntax/union.md`, `docs/syntax/enum.md`, `docs/syntax/error.md`       |
-| 表达式、字面量、定型                                        | `docs/spec_rules.md` 第 5 章        | `docs/syntax/expression.md`, `docs/spec_examples.md`                                                                        |
+| 类型、结构体、union、enum、error                            | `docs/spec_rules.md` 第 4 章        | `docs/syntax/type.md`, `docs/syntax/struct.md`, `docs/syntax/union.md`                                                      |
+| 表达式、字面量、定型、模式匹配                              | `docs/spec_rules.md` 第 5, 11 章    | `docs/syntax/expression.md`, `docs/syntax/match.md`, `docs/spec_examples.md`                                                |
 | 绑定、赋值、作用域                                          | `docs/spec_rules.md` 第 6 章        | `docs/spec_examples.md`                                                                                                     |
 | 函数、调用、重载、返回                                      | `docs/spec_rules.md` 第 7 章        | `docs/syntax/function.md`                                                                                                   |
 | 泛型与接口约束                                              | `docs/spec_rules.md` 第 8 章        | `docs/syntax/generic.md`                                                                                                    |

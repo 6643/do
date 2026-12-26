@@ -595,7 +595,7 @@ write_module_header(output_base usize) -> usize {
     return cursor
 }
 
-emit_scalar_type_section(output_base usize, cursor usize, max_parameter_count usize, include_proc_exit bool, include_args bool, include_fd_io bool, include_path_open bool, include_multi_result bool, include_void_two_parameter bool, include_gc_array bool) -> usize {
+emit_scalar_type_section(output_base usize, cursor usize, max_parameter_count usize, multi_result_parameter_count usize, include_proc_exit bool, include_args bool, include_fd_io bool, include_path_open bool, include_multi_result bool, include_void_two_parameter bool, include_gc_array bool) -> usize {
     position usize = cursor
     type_start usize = begin_section(output_base, position, 1)
     position = type_start
@@ -670,7 +670,7 @@ emit_scalar_type_section(output_base usize, cursor usize, max_parameter_count us
         position = emit_scalar_path_open_function_type(output_base, position)
     }
     if include_multi_result {
-        position = emit_scalar_i32_function_type(output_base, position, 0, 2)
+        position = emit_scalar_i32_function_type(output_base, position, multi_result_parameter_count, 2)
     }
     if include_void_two_parameter {
         position = emit_scalar_i32_function_type(output_base, position, 2, 0)
@@ -823,7 +823,7 @@ emit_scalar_code_section(output_base usize, cursor usize, call_argument usize, h
 
 emit_scalar_call_module(output_base usize, call_argument usize, helper_operation usize, helper_constant usize, helper_has_local bool, start_if bool) -> usize {
     cursor usize = write_module_header(output_base)
-    cursor = emit_scalar_type_section(output_base, cursor, 0, false, false, false, false, false, false, false)
+    cursor = emit_scalar_type_section(output_base, cursor, 0, 0, false, false, false, false, false, false, false)
     cursor = emit_scalar_function_section(output_base, cursor)
     cursor = emit_memory_section(output_base, cursor, 0)
     cursor = emit_memory_start_exports(output_base, cursor, 1)
@@ -1088,7 +1088,13 @@ function_two_result_i32_shape(source_base usize, token_base usize, token_capacit
 }
 
 parse_two_constant_result_helper(source_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, function_node usize) -> usize, usize, usize, i32, usize {
-    if @not(@eq(function_parameter_count(node_base, node_capacity, function_node), 0)) return 0, 0, 0, 4, 0
+    parameter_count usize = function_parameter_count(node_base, node_capacity, function_node)
+    if @not(@le(parameter_count, 1)) return 0, 0, 0, 4, 0
+    if @ge(parameter_count, 1) {
+        parameter_node usize = node_field_at(node_base, node_capacity, 3, function_node)
+        parameter_name usize = node_field_at(node_base, node_capacity, 1, parameter_node)
+        if @not(token_is_i32(source_base, token_base, token_capacity, @add(parameter_name, 1))) return 0, 0, 0, 4, token_start_at(token_base, token_capacity, @add(parameter_name, 1))
+    }
     if @not(@eq(function_result_count(node_base, node_capacity, function_node), 2)) return 0, 0, 0, 4, 0
 
     result_shape_supported bool = false
@@ -1307,10 +1313,11 @@ emit_scalar_multi_function_body(output_base usize, cursor usize, source_base usi
         has_gc_local bool = false
         string_token usize = 0
         decoded_length usize = 0
+        scalar_local_count usize = 0
         body_length usize = 0
         diagnostic_code i32 = 0
         diagnostic_offset usize = 0
-        has_gc_local, string_token, decoded_length, body_length, diagnostic_code, diagnostic_offset = parse_gc_string_local_body(source_base, token_base, token_capacity, node_base, node_capacity, function_node)
+        has_gc_local, string_token, decoded_length, scalar_local_count, body_length, diagnostic_code, diagnostic_offset = parse_gc_string_local_body(source_base, token_base, token_capacity, node_base, node_capacity, module_node_start, module_node_count, function_node)
         if @not(@eq(diagnostic_code, 0)) return 0, diagnostic_code, diagnostic_offset
         _ = body_length
         if @eq(has_gc_local, true) {
@@ -1326,7 +1333,7 @@ emit_scalar_multi_function_body(output_base usize, cursor usize, source_base usi
             }
             local_node usize = node_field_at(node_base, node_capacity, 3, body_node)
             string_local usize = node_field_at(node_base, node_capacity, 1, local_node)
-            body_end, diagnostic_code, diagnostic_offset = emit_gc_string_local_with_if_body(output_base, cursor, source_base, token_base, token_capacity, node_base, node_capacity, function_node, string_local, string_token, decoded_length, gc_array_type_index)
+            body_end, diagnostic_code, diagnostic_offset = emit_gc_string_local_with_if_body(output_base, cursor, source_base, token_base, token_capacity, node_base, node_capacity, module_node_start, module_node_count, function_node, string_local, string_token, decoded_length, gc_array_type_index, scalar_local_count)
             return body_end, diagnostic_code, diagnostic_offset
         }
         body_start usize = begin_body(output_base, cursor)
@@ -1409,7 +1416,7 @@ emit_scalar_multi_function_code_section(output_base usize, cursor usize, graph_b
     return position, 0, 0
 }
 
-emit_scalar_multi_function_module(output_base usize, graph_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, module_count usize, start_node usize, start_function_index usize, call_argument usize, call_function_index usize, start_if bool, max_parameter_count usize, core_import_count usize, proc_exit_import_count usize, args_import_count usize, fd_io_import_count usize, path_open_import_count usize, include_multi_result bool, include_void_two_parameter bool, include_gc_array bool) -> usize, i32, usize {
+emit_scalar_multi_function_module(output_base usize, graph_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, module_count usize, start_node usize, start_function_index usize, call_argument usize, call_function_index usize, start_if bool, max_parameter_count usize, multi_result_parameter_count usize, core_import_count usize, proc_exit_import_count usize, args_import_count usize, fd_io_import_count usize, path_open_import_count usize, include_multi_result bool, include_void_two_parameter bool, include_gc_array bool) -> usize, i32, usize {
     position usize = write_module_header(output_base)
     diagnostic_code i32 = 0
     diagnostic_offset usize = 0
@@ -1418,7 +1425,7 @@ emit_scalar_multi_function_module(output_base usize, graph_base usize, token_bas
     include_args bool = @ge(args_import_count, 1)
     include_fd_io bool = @ge(fd_io_import_count, 1)
     include_path_open bool = @ge(path_open_import_count, 1)
-    position = emit_scalar_type_section(output_base, position, max_parameter_count, @ge(proc_exit_import_count, 1), include_args, include_fd_io, include_path_open, include_multi_result, include_void_two_parameter, include_gc_array)
+    position = emit_scalar_type_section(output_base, position, max_parameter_count, multi_result_parameter_count, @ge(proc_exit_import_count, 1), include_args, include_fd_io, include_path_open, include_multi_result, include_void_two_parameter, include_gc_array)
     base_type_count usize = 2
     if @ge(max_parameter_count, 2) {
         base_type_count = @add(max_parameter_count, 1)
@@ -1568,7 +1575,7 @@ write_gc_string_literal_elements(output_base usize, cursor usize, source_base us
     return position, 0, 0
 }
 
-gc_string_local_body_length(encoded_bytes usize, decoded_length usize, array_type_index usize, local_index usize) -> usize {
+gc_string_local_body_length(encoded_bytes usize, decoded_length usize, array_type_index usize, local_index usize, scalar_local_count usize) -> usize {
     body_length usize = 5
     body_length = @add(body_length, 3)
     body_length = @add(body_length, uleb_byte_count(array_type_index))
@@ -1578,15 +1585,34 @@ gc_string_local_body_length(encoded_bytes usize, decoded_length usize, array_typ
     body_length = @add(body_length, uleb_byte_count(decoded_length))
     body_length = @add(body_length, 1)
     body_length = @add(body_length, uleb_byte_count(local_index))
+    if @ge(scalar_local_count, 1) {
+        body_length = @add(body_length, 1)
+        body_length = @add(body_length, uleb_byte_count(scalar_local_count))
+        scalar_index usize = 0
+        loop {
+            if @ge(scalar_index, scalar_local_count) break
+            body_length = @add(body_length, 3)
+            body_length = @add(body_length, uleb_byte_count(@add(@add(local_index, 1), scalar_index)))
+            scalar_index = @add(scalar_index, 1)
+        }
+    }
     return @add(body_length, 1)
 }
 
-emit_gc_string_local_body(output_base usize, cursor usize, source_base usize, token_base usize, token_capacity usize, string_token usize, decoded_length usize, array_type_index usize, local_index usize) -> usize, i32, usize {
+emit_gc_string_local_body(output_base usize, cursor usize, source_base usize, token_base usize, token_capacity usize, string_token usize, decoded_length usize, array_type_index usize, local_index usize, scalar_local_count usize) -> usize, i32, usize {
     body_start usize = begin_body(output_base, cursor)
-    position usize = write_uleb(output_base, body_start, 1)
+    group_count usize = 1
+    if @ge(scalar_local_count, 1) {
+        group_count = 2
+    }
+    position usize = write_uleb(output_base, body_start, group_count)
     position = write_uleb(output_base, position, 1)
     position = write_byte(output_base, position, 99)
     position = write_uleb(output_base, position, array_type_index)
+    if @ge(scalar_local_count, 1) {
+        position = write_uleb(output_base, position, scalar_local_count)
+        position = write_byte(output_base, position, 127)
+    }
     diagnostic_code i32 = 0
     diagnostic_offset usize = 0
     position, diagnostic_code, diagnostic_offset = emit_gc_string_literal_value(output_base, position, source_base, token_base, token_capacity, string_token, decoded_length, array_type_index, local_index)
@@ -1594,6 +1620,134 @@ emit_gc_string_local_body(output_base usize, cursor usize, source_base usize, to
     position = write_byte(output_base, position, 11)
     body_end usize = finish_section(output_base, body_start, position)
     return body_end, 0, 0
+}
+
+parse_gc_scalar_local(source_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, local_node usize) -> usize, i32, usize {
+    local_first usize = node_field_at(node_base, node_capacity, 1, local_node)
+    local_token_count usize = node_field_at(node_base, node_capacity, 2, local_node)
+    if @not(@eq(node_field_at(node_base, node_capacity, 0, local_node), 6)) return 0, 4, token_start_at(token_base, token_capacity, local_first)
+    if @not(@eq(local_token_count, 4)) return 0, 4, token_start_at(token_base, token_capacity, local_first)
+    local_type usize = @add(local_first, 1)
+    supported_type bool = @or(token_is_i32(source_base, token_base, token_capacity, local_type), @or(token_is_usize(source_base, token_base, token_capacity, local_type), token_is_bool(source_base, token_base, token_capacity, local_type)))
+    if @not(supported_type) return 0, 4, token_start_at(token_base, token_capacity, local_type)
+    assign_token usize = @add(local_first, 2)
+    if @not(@eq(token_kind_at(token_base, assign_token), 61)) return 0, 4, token_start_at(token_base, token_capacity, assign_token)
+    initial_token usize = @add(local_first, 3)
+    if @not(@or(token_is_zero(source_base, token_base, token_capacity, initial_token), token_is_false(source_base, token_base, token_capacity, initial_token))) return 0, 4, token_start_at(token_base, token_capacity, initial_token)
+    return 0, 0, 0
+}
+
+result_type_token(node_base usize, node_capacity usize, function_node usize, result_index usize) -> usize {
+    result_node usize = node_field_at(node_base, node_capacity, 3, function_node)
+    loop {
+        if @eq(result_node, 4294967295) return 4294967295
+        if @not(@eq(node_field_at(node_base, node_capacity, 0, result_node), 4)) break
+        result_node = node_field_at(node_base, node_capacity, 4, result_node)
+    }
+    current usize = 0
+    loop {
+        if @eq(result_node, 4294967295) return 4294967295
+        if @not(@eq(node_field_at(node_base, node_capacity, 0, result_node), 5)) return 4294967295
+        if @eq(current, result_index) return node_field_at(node_base, node_capacity, 1, result_node)
+        current = @add(current, 1)
+        result_node = node_field_at(node_base, node_capacity, 4, result_node)
+    }
+    return 4294967295
+}
+
+module_function_index(node_base usize, node_capacity usize, module_node_start usize, module_node_count usize, target_node usize) -> usize {
+    function_index usize = 0
+    node_index usize = module_node_start
+    node_end usize = @add(module_node_start, module_node_count)
+    loop {
+        if @ge(node_index, node_end) break
+        if @eq(node_index, target_node) return function_index
+        if @eq(node_field_at(node_base, node_capacity, 0, node_index), 3) {
+            function_index = @add(function_index, 1)
+        }
+        node_index = @add(node_index, 1)
+    }
+    return 4294967295
+}
+
+parse_gc_scalar_pair_call(source_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, module_node_start usize, module_node_count usize, function_node usize, assignment_node usize) -> usize, usize, usize, usize, i32, usize {
+    assignment_first usize = node_field_at(node_base, node_capacity, 1, assignment_node)
+    assignment_count usize = node_field_at(node_base, node_capacity, 2, assignment_node)
+    if @not(@eq(node_field_at(node_base, node_capacity, 0, assignment_node), 7)) return 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, assignment_first)
+    if @not(@or(@eq(assignment_count, 7), @eq(assignment_count, 8))) return 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, assignment_first)
+    if @not(@eq(token_kind_at(token_base, @add(assignment_first, 1)), 44)) return 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, @add(assignment_first, 1))
+    if @not(@eq(token_kind_at(token_base, @add(assignment_first, 3)), 61)) return 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, @add(assignment_first, 3))
+    if @not(@eq(token_kind_at(token_base, @add(assignment_first, 5)), 40)) return 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, @add(assignment_first, 5))
+    call_parameter_count usize = @sub(assignment_count, 7)
+    call_close_token usize = @add(assignment_first, @add(6, call_parameter_count))
+    if @not(@eq(token_kind_at(token_base, call_close_token), 41)) return 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, call_close_token)
+    call_argument_token usize = @add(assignment_first, 6)
+    if @ge(call_parameter_count, 1) {
+        if @not(@eq(token_kind_at(token_base, call_argument_token), 2)) return 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, call_argument_token)
+    }
+
+    call_name usize = @add(assignment_first, 4)
+    call_node usize = find_module_function_by_name(source_base, token_base, token_capacity, node_base, node_capacity, module_node_start, module_node_count, call_name)
+    if @eq(call_node, 4294967295) return 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, call_name)
+    if @not(@eq(function_parameter_count(node_base, node_capacity, call_node), call_parameter_count)) return 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, call_name)
+    if @ge(call_parameter_count, 1) {
+        parameter_node usize = node_field_at(node_base, node_capacity, 3, call_node)
+        parameter_name usize = node_field_at(node_base, node_capacity, 1, parameter_node)
+        if @not(token_is_i32(source_base, token_base, token_capacity, @add(parameter_name, 1))) return 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, @add(parameter_name, 1))
+    }
+    if @not(@eq(function_result_count(node_base, node_capacity, call_node), 2)) return 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, call_name)
+    result_shape_supported bool = false
+    result_type_offset usize = 0
+    result_shape_supported, result_type_offset = function_two_result_i32_shape(source_base, token_base, token_capacity, node_base, node_capacity, call_node)
+    if @not(result_shape_supported) return 0, 0, 0, 0, 4, result_type_offset
+    first_result_type usize = result_type_token(node_base, node_capacity, call_node, 0)
+    second_result_type usize = result_type_token(node_base, node_capacity, call_node, 1)
+    if @or(@eq(first_result_type, 4294967295), @eq(second_result_type, 4294967295)) return 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, call_name)
+
+    first_target usize = @add(assignment_first, 0)
+    second_target usize = @add(assignment_first, 2)
+    first_local_index usize = 4294967295
+    second_local_index usize = 4294967295
+    first_local_type usize = 4294967295
+    second_local_type usize = 4294967295
+    body_node usize = node_field_at(node_base, node_capacity, 3, function_node)
+    loop {
+        if @eq(body_node, 4294967295) return 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, first_target)
+        if @eq(node_field_at(node_base, node_capacity, 0, body_node), 13) break
+        body_node = node_field_at(node_base, node_capacity, 4, body_node)
+    }
+    local_node usize = node_field_at(node_base, node_capacity, 3, body_node)
+    if @eq(local_node, 4294967295) return 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, first_target)
+    local_node = node_field_at(node_base, node_capacity, 4, local_node)
+    scalar_index usize = 0
+    parameter_count usize = function_parameter_count(node_base, node_capacity, function_node)
+    loop {
+        if @eq(local_node, 4294967295) break
+        if @eq(node_field_at(node_base, node_capacity, 0, local_node), 6) {
+            local_name usize = node_field_at(node_base, node_capacity, 1, local_node)
+            local_type usize = @add(local_name, 1)
+            if same_token_text(source_base, token_base, token_capacity, local_name, first_target) {
+                first_local_index = @add(@add(parameter_count, 1), scalar_index)
+                first_local_type = local_type
+            }
+            if same_token_text(source_base, token_base, token_capacity, local_name, second_target) {
+                second_local_index = @add(@add(parameter_count, 1), scalar_index)
+                second_local_type = local_type
+            }
+            scalar_index = @add(scalar_index, 1)
+        }
+        local_node = node_field_at(node_base, node_capacity, 4, local_node)
+    }
+    if @or(@eq(first_local_index, 4294967295), @eq(second_local_index, 4294967295)) return 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, first_target)
+    if @or(@eq(first_local_type, 4294967295), @eq(second_local_type, 4294967295)) return 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, first_target)
+    if @not(@and(same_token_text(source_base, token_base, token_capacity, first_local_type, first_result_type), same_token_text(source_base, token_base, token_capacity, second_local_type, second_result_type))) return 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, first_target)
+    call_index usize = module_function_index(node_base, node_capacity, module_node_start, module_node_count, call_node)
+    if @eq(call_index, 4294967295) return 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, call_name)
+    body_bytes usize = @add(3, @add(uleb_byte_count(call_index), @add(uleb_byte_count(first_local_index), uleb_byte_count(second_local_index))))
+    if @ge(call_parameter_count, 1) {
+        body_bytes = @add(body_bytes, @add(1, scalar_i32_sleb_length(small_decimal_value(source_base, token_base, token_capacity, call_argument_token))))
+    }
+    return call_index, first_local_index, second_local_index, body_bytes, 0, 0
 }
 
 emit_gc_string_literal_value(output_base usize, cursor usize, source_base usize, token_base usize, token_capacity usize, string_token usize, decoded_length usize, array_type_index usize, local_index usize) -> usize, i32, usize {
@@ -1649,7 +1803,7 @@ emit_gc_string_if_assignment(output_base usize, cursor usize, source_base usize,
     return position, 0, 0
 }
 
-emit_gc_string_local_with_if_body(output_base usize, cursor usize, source_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, function_node usize, string_local usize, string_token usize, decoded_length usize, array_type_index usize) -> usize, i32, usize {
+emit_gc_string_local_with_if_body(output_base usize, cursor usize, source_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, module_node_start usize, module_node_count usize, function_node usize, string_local usize, string_token usize, decoded_length usize, array_type_index usize, scalar_local_count usize) -> usize, i32, usize {
     local_index usize = function_parameter_count(node_base, node_capacity, function_node)
     body_node usize = node_field_at(node_base, node_capacity, 3, function_node)
     loop {
@@ -1660,20 +1814,64 @@ emit_gc_string_local_with_if_body(output_base usize, cursor usize, source_base u
     local_node usize = node_field_at(node_base, node_capacity, 3, body_node)
     control_node usize = node_field_at(node_base, node_capacity, 4, local_node)
     body_start usize = begin_body(output_base, cursor)
-    position usize = write_uleb(output_base, body_start, 1)
+    group_count usize = 1
+    if @ge(scalar_local_count, 1) {
+        group_count = 2
+    }
+    position usize = write_uleb(output_base, body_start, group_count)
     position = write_uleb(output_base, position, 1)
     position = write_byte(output_base, position, 99)
     position = write_uleb(output_base, position, array_type_index)
+    if @ge(scalar_local_count, 1) {
+        position = write_uleb(output_base, position, scalar_local_count)
+        position = write_byte(output_base, position, 127)
+    }
     diagnostic_code i32 = 0
     diagnostic_offset usize = 0
+    scalar_index usize = 0
     position, diagnostic_code, diagnostic_offset = emit_gc_string_literal_value(output_base, position, source_base, token_base, token_capacity, string_token, decoded_length, array_type_index, local_index)
     if @not(@eq(diagnostic_code, 0)) return 0, diagnostic_code, diagnostic_offset
     loop {
         if @eq(control_node, 4294967295) break
-        position, diagnostic_code, diagnostic_offset = emit_gc_string_if_assignment(output_base, position, source_base, token_base, token_capacity, node_base, node_capacity, function_node, string_local, control_node, array_type_index)
-        if @not(@eq(diagnostic_code, 0)) return 0, diagnostic_code, diagnostic_offset
+        node_kind usize = node_field_at(node_base, node_capacity, 0, control_node)
+        if @eq(node_kind, 8) {
+            position, diagnostic_code, diagnostic_offset = emit_gc_string_if_assignment(output_base, position, source_base, token_base, token_capacity, node_base, node_capacity, function_node, string_local, control_node, array_type_index)
+            if @not(@eq(diagnostic_code, 0)) return 0, diagnostic_code, diagnostic_offset
+        } else if @eq(node_kind, 6) {
+            initial_value usize = 0
+            initial_value, diagnostic_code, diagnostic_offset = parse_gc_scalar_local(source_base, token_base, token_capacity, node_base, node_capacity, control_node)
+            if @not(@eq(diagnostic_code, 0)) return 0, diagnostic_code, diagnostic_offset
+            position = write_byte(output_base, position, 65)
+            position = write_scalar_i32_const(output_base, position, initial_value)
+            position = write_byte(output_base, position, 33)
+            position = write_uleb(output_base, position, @add(@add(local_index, 1), scalar_index))
+            scalar_index = @add(scalar_index, 1)
+        } else if @eq(node_kind, 7) {
+            call_index usize = 0
+            first_local_index usize = 0
+            second_local_index usize = 0
+            body_bytes usize = 0
+            call_index, first_local_index, second_local_index, body_bytes, diagnostic_code, diagnostic_offset = parse_gc_scalar_pair_call(source_base, token_base, token_capacity, node_base, node_capacity, module_node_start, module_node_count, function_node, control_node)
+            if @not(@eq(diagnostic_code, 0)) return 0, diagnostic_code, diagnostic_offset
+            _ = body_bytes
+            assignment_first usize = node_field_at(node_base, node_capacity, 1, control_node)
+            if @eq(node_field_at(node_base, node_capacity, 2, control_node), 8) {
+                argument_value usize = small_decimal_value(source_base, token_base, token_capacity, @add(assignment_first, 6))
+                position = write_byte(output_base, position, 65)
+                position = write_scalar_i32_const(output_base, position, argument_value)
+            }
+            position = write_byte(output_base, position, 16)
+            position = write_uleb(output_base, position, call_index)
+            position = write_byte(output_base, position, 33)
+            position = write_uleb(output_base, position, second_local_index)
+            position = write_byte(output_base, position, 33)
+            position = write_uleb(output_base, position, first_local_index)
+        } else {
+            return 0, 4, token_start_at(token_base, token_capacity, node_field_at(node_base, node_capacity, 1, control_node))
+        }
         control_node = node_field_at(node_base, node_capacity, 4, control_node)
     }
+    if @not(@eq(scalar_index, scalar_local_count)) return 0, 4, 0
     position = write_byte(output_base, position, 11)
     body_end usize = finish_section(output_base, body_start, position)
     return body_end, 0, 0
@@ -1695,18 +1893,18 @@ parse_gc_string_local(source_base usize, token_base usize, token_capacity usize,
     return first_token, string_token, decoded_length, 0, 0
 }
 
-parse_gc_string_local_body(source_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, function_node usize) -> bool, usize, usize, usize, i32, usize {
+parse_gc_string_local_body(source_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, module_node_start usize, module_node_count usize, function_node usize) -> bool, usize, usize, usize, usize, i32, usize {
     body_node usize = node_field_at(node_base, node_capacity, 3, function_node)
     loop {
-        if @eq(body_node, 4294967295) return false, 0, 0, 0, 4, token_start_at(token_base, token_capacity, node_field_at(node_base, node_capacity, 1, function_node))
+        if @eq(body_node, 4294967295) return false, 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, node_field_at(node_base, node_capacity, 1, function_node))
         if @eq(node_field_at(node_base, node_capacity, 0, body_node), 13) break
         body_node = node_field_at(node_base, node_capacity, 4, body_node)
     }
 
     local_node usize = node_field_at(node_base, node_capacity, 3, body_node)
-    if @eq(local_node, 4294967295) return false, 0, 0, 0, 0, 0
+    if @eq(local_node, 4294967295) return false, 0, 0, 0, 0, 0, 0
     local_name usize = node_field_at(node_base, node_capacity, 1, local_node)
-    if @not(@eq(node_field_at(node_base, node_capacity, 0, local_node), 6)) return false, 0, 0, 0, 4, token_start_at(token_base, token_capacity, local_name)
+    if @not(@eq(node_field_at(node_base, node_capacity, 0, local_node), 6)) return false, 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, local_name)
 
     string_local usize = 0
     string_token usize = 0
@@ -1714,36 +1912,59 @@ parse_gc_string_local_body(source_base usize, token_base usize, token_capacity u
     diagnostic_code i32 = 0
     diagnostic_offset usize = 0
     string_local, string_token, decoded_length, diagnostic_code, diagnostic_offset = parse_gc_string_local(source_base, token_base, token_capacity, node_base, node_capacity, local_node)
-    if @not(@eq(diagnostic_code, 0)) return false, 0, 0, 0, diagnostic_code, diagnostic_offset
+    if @not(@eq(diagnostic_code, 0)) return false, 0, 0, 0, 0, diagnostic_code, diagnostic_offset
     encoded_bytes usize = 0
     encoded_bytes, diagnostic_code, diagnostic_offset = string_literal_const_bytes(source_base, token_base, token_capacity, string_token)
-    if @not(@eq(diagnostic_code, 0)) return false, 0, 0, 0, diagnostic_code, diagnostic_offset
+    if @not(@eq(diagnostic_code, 0)) return false, 0, 0, 0, 0, diagnostic_code, diagnostic_offset
     local_index usize = function_parameter_count(node_base, node_capacity, function_node)
-    body_length usize = gc_string_local_body_length(encoded_bytes, decoded_length, 0, local_index)
+    scalar_local_count usize = 0
+    body_length usize = 0
     gc_if_count usize = 0
     control_node usize = node_field_at(node_base, node_capacity, 4, local_node)
     loop {
         if @eq(control_node, 4294967295) break
-        if @not(@eq(node_field_at(node_base, node_capacity, 0, control_node), 8)) return false, 0, 0, 0, 4, token_start_at(token_base, token_capacity, node_field_at(node_base, node_capacity, 1, control_node))
-        parameter_index usize = 0
-        condition_value usize = 0
-        replacement_token usize = 0
-        replacement_length usize = 0
-        parameter_index, condition_value, replacement_token, replacement_length, diagnostic_code, diagnostic_offset = gc_string_if_assignment_info(source_base, token_base, token_capacity, node_base, node_capacity, function_node, string_local, control_node)
-        if @not(@eq(diagnostic_code, 0)) return false, 0, 0, 0, diagnostic_code, diagnostic_offset
-        if @eq(parameter_index, 4294967295) return false, 0, 0, 0, 4, token_start_at(token_base, token_capacity, node_field_at(node_base, node_capacity, 1, control_node))
-        replacement_bytes usize = 0
-        replacement_bytes, diagnostic_code, diagnostic_offset = string_literal_const_bytes(source_base, token_base, token_capacity, replacement_token)
-        if @not(@eq(diagnostic_code, 0)) return false, 0, 0, 0, diagnostic_code, diagnostic_offset
-        body_length = @add(body_length, gc_string_if_assignment_extra_length(parameter_index, condition_value, replacement_bytes, replacement_length, 0, local_index))
-        gc_if_count = @add(gc_if_count, 1)
+        node_kind usize = node_field_at(node_base, node_capacity, 0, control_node)
+        if @eq(node_kind, 8) {
+            parameter_index usize = 0
+            condition_value usize = 0
+            replacement_token usize = 0
+            replacement_length usize = 0
+            parameter_index, condition_value, replacement_token, replacement_length, diagnostic_code, diagnostic_offset = gc_string_if_assignment_info(source_base, token_base, token_capacity, node_base, node_capacity, function_node, string_local, control_node)
+            if @not(@eq(diagnostic_code, 0)) return false, 0, 0, 0, 0, diagnostic_code, diagnostic_offset
+            if @eq(parameter_index, 4294967295) return false, 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, node_field_at(node_base, node_capacity, 1, control_node))
+            replacement_bytes usize = 0
+            replacement_bytes, diagnostic_code, diagnostic_offset = string_literal_const_bytes(source_base, token_base, token_capacity, replacement_token)
+            if @not(@eq(diagnostic_code, 0)) return false, 0, 0, 0, 0, diagnostic_code, diagnostic_offset
+            body_length = @add(body_length, gc_string_if_assignment_extra_length(parameter_index, condition_value, replacement_bytes, replacement_length, 0, local_index))
+            gc_if_count = @add(gc_if_count, 1)
+        } else if @eq(node_kind, 6) {
+            scalar_value usize = 0
+            scalar_value, diagnostic_code, diagnostic_offset = parse_gc_scalar_local(source_base, token_base, token_capacity, node_base, node_capacity, control_node)
+            if @not(@eq(diagnostic_code, 0)) return false, 0, 0, 0, 0, diagnostic_code, diagnostic_offset
+            _ = scalar_value
+            scalar_local_count = @add(scalar_local_count, 1)
+        } else if @eq(node_kind, 7) {
+            call_index usize = 0
+            first_local_index usize = 0
+            second_local_index usize = 0
+            call_body_length usize = 0
+            call_index, first_local_index, second_local_index, call_body_length, diagnostic_code, diagnostic_offset = parse_gc_scalar_pair_call(source_base, token_base, token_capacity, node_base, node_capacity, module_node_start, module_node_count, function_node, control_node)
+            if @not(@eq(diagnostic_code, 0)) return false, 0, 0, 0, 0, diagnostic_code, diagnostic_offset
+            _ = call_index
+            _ = first_local_index
+            _ = second_local_index
+            body_length = @add(body_length, call_body_length)
+        } else {
+            return false, 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, node_field_at(node_base, node_capacity, 1, control_node))
+        }
         control_node = node_field_at(node_base, node_capacity, 4, control_node)
     }
-    if @not(@eq(control_node, 4294967295)) return false, 0, 0, 0, 4, token_start_at(token_base, token_capacity, node_field_at(node_base, node_capacity, 1, control_node))
+    if @not(@eq(control_node, 4294967295)) return false, 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, node_field_at(node_base, node_capacity, 1, control_node))
+    body_length = @add(body_length, gc_string_local_body_length(encoded_bytes, decoded_length, 0, local_index, scalar_local_count))
     if @ge(gc_if_count, 1) {
         string_token = @add(2147483648, @add(@mul(gc_if_count, 16777216), string_token))
     }
-    return true, string_token, decoded_length, body_length, 0, 0
+    return true, string_token, decoded_length, scalar_local_count, body_length, 0, 0
 }
 
 gc_string_if_assignment_info(source_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, function_node usize, string_local usize, control_node usize) -> usize, usize, usize, usize, i32, usize {
@@ -1836,7 +2057,7 @@ emit_gc_string_literal_start_body(output_base usize, cursor usize, source_base u
     body_end usize = 0
     diagnostic_code i32 = 0
     diagnostic_offset usize = 0
-    body_end, diagnostic_code, diagnostic_offset = emit_gc_string_local_body(output_base, cursor, source_base, token_base, token_capacity, string_token, decoded_length, 0, 0)
+    body_end, diagnostic_code, diagnostic_offset = emit_gc_string_local_body(output_base, cursor, source_base, token_base, token_capacity, string_token, decoded_length, 0, 0, 0)
     return body_end, diagnostic_code, diagnostic_offset
 }
 
@@ -2904,14 +3125,16 @@ scalar_multi_parameter_type_extra_bytes(max_parameter_count usize) -> usize {
     return extra_bytes
 }
 
-scalar_multi_result_type_extra_bytes(max_parameter_count usize) -> usize {
+scalar_multi_result_type_extra_bytes(max_parameter_count usize, multi_result_parameter_count usize) -> usize {
     type_count usize = 2
     if @ge(max_parameter_count, 2) {
         type_count = @add(max_parameter_count, 1)
     }
     type_count_length usize = uleb_byte_count(type_count)
     result_type_count_length usize = uleb_byte_count(@add(type_count, 1))
-    return @add(5, @sub(result_type_count_length, type_count_length))
+    base_result_type_bytes usize = @add(5, multi_result_parameter_count)
+    prefix_size_delta usize = @sub(result_type_count_length, type_count_length)
+    return @add(base_result_type_bytes, prefix_size_delta)
 }
 
 try_emit_scalar_core_import_module(source_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, graph_base usize, graph_module_count usize, module_node_start usize, module_node_count usize, import_count usize, output_base usize, output_capacity usize) -> bool, usize, i32, usize {
@@ -3053,6 +3276,7 @@ try_emit_multi_parameter_scalar_module(source_base usize, token_base usize, toke
 
     body_bytes usize = scalar_start_body_length(call_argument, call_function_index, start_if, start_local_count)
     has_multi_result bool = false
+    multi_result_parameter_count usize = 0
     has_void_two_parameter bool = false
     has_gc_array bool = false
     gc_string_local_count usize = 0
@@ -3072,19 +3296,24 @@ try_emit_multi_parameter_scalar_module(source_base usize, token_base usize, toke
                 _ = first_value
                 _ = second_value
                 if @not(@eq(diagnostic_code, 0)) return true, 0, diagnostic_code, diagnostic_offset
+                helper_multi_result_parameter_count usize = function_parameter_count(node_base, node_capacity, node_index)
+                if @and(has_multi_result, @not(@eq(multi_result_parameter_count, helper_multi_result_parameter_count))) return true, 0, 4, token_start_at(token_base, token_capacity, node_field_at(node_base, node_capacity, 1, node_index))
                 has_multi_result = true
+                multi_result_parameter_count = helper_multi_result_parameter_count
             } else if @eq(result_count, 0) {
                 if @not(@eq(parameter_count, 2)) return true, 0, 4, token_start_at(token_base, token_capacity, node_field_at(node_base, node_capacity, 1, node_index))
                 has_gc_local bool = false
                 string_token usize = 0
                 decoded_length usize = 0
-                has_gc_local, string_token, decoded_length, helper_body_bytes, diagnostic_code, diagnostic_offset = parse_gc_string_local_body(source_base, token_base, token_capacity, node_base, node_capacity, node_index)
+                scalar_local_count usize = 0
+                has_gc_local, string_token, decoded_length, scalar_local_count, helper_body_bytes, diagnostic_code, diagnostic_offset = parse_gc_string_local_body(source_base, token_base, token_capacity, node_base, node_capacity, module_node_start, module_node_count, node_index)
                 if @not(@eq(diagnostic_code, 0)) return true, 0, diagnostic_code, diagnostic_offset
                 if @eq(has_gc_local, true) {
                     has_gc_array = true
                     gc_string_local_count = @add(gc_string_local_count, 1)
                     gc_string_if_count = @add(gc_string_if_count, @rem(@div(string_token, 16777216), 128))
                 }
+                _ = scalar_local_count
                 has_void_two_parameter = true
             } else if @ge(parameter_count, 2) {
                 ignored_parameter_index usize = 0
@@ -3103,7 +3332,7 @@ try_emit_multi_parameter_scalar_module(source_base usize, token_base usize, toke
 
     type_bytes usize = scalar_multi_parameter_type_extra_bytes(max_parameter_count)
     if has_multi_result {
-        type_bytes = @add(type_bytes, scalar_multi_result_type_extra_bytes(max_parameter_count))
+        type_bytes = @add(type_bytes, scalar_multi_result_type_extra_bytes(max_parameter_count, multi_result_parameter_count))
     }
     if has_void_two_parameter {
         type_count usize = 2
@@ -3131,7 +3360,7 @@ try_emit_multi_parameter_scalar_module(source_base usize, token_base usize, toke
     required_capacity usize = @add(scalar_multi_function_required_capacity(function_count, start_function_index, body_bytes), type_bytes)
     if @not(@le(required_capacity, output_capacity)) return true, 0, 3, 0
     output_length usize = 0
-    output_length, diagnostic_code, diagnostic_offset = emit_scalar_multi_function_module(output_base, graph_base, token_base, token_capacity, node_base, node_capacity, graph_module_count, start_node, start_function_index, call_argument, call_function_index, start_if, max_parameter_count, 0, 0, 0, 0, 0, has_multi_result, has_void_two_parameter, has_gc_array)
+    output_length, diagnostic_code, diagnostic_offset = emit_scalar_multi_function_module(output_base, graph_base, token_base, token_capacity, node_base, node_capacity, graph_module_count, start_node, start_function_index, call_argument, call_function_index, start_if, max_parameter_count, multi_result_parameter_count, 0, 0, 0, 0, 0, has_multi_result, has_void_two_parameter, has_gc_array)
     if @not(@eq(diagnostic_code, 0)) return true, 0, diagnostic_code, diagnostic_offset
     if @not(@eq(output_length, required_capacity)) return true, 0, 4, 0
     return true, output_length, 0, 0
@@ -3223,6 +3452,7 @@ try_emit_scalar_multi_function_module(source_base usize, token_base usize, token
 
     body_bytes usize = scalar_start_body_length(call_argument, call_function_index, start_if, start_local_count)
     has_multi_result bool = false
+    multi_result_parameter_count usize = 0
     has_void_two_parameter bool = false
     has_gc_array bool = false
     gc_string_local_count usize = 0
@@ -3247,19 +3477,24 @@ try_emit_scalar_multi_function_module(source_base usize, token_base usize, token
                     first_value, second_value, helper_body_bytes, diagnostic_code, diagnostic_offset = parse_two_constant_result_helper(helper_source_base, token_base, token_capacity, node_base, node_capacity, node_index)
                     _ = first_value
                     _ = second_value
+                    helper_multi_result_parameter_count usize = function_parameter_count(node_base, node_capacity, node_index)
+                    if @and(has_multi_result, @not(@eq(multi_result_parameter_count, helper_multi_result_parameter_count))) return true, 0, 4, token_start_at(token_base, token_capacity, node_field_at(node_base, node_capacity, 1, node_index))
                     has_multi_result = true
+                    multi_result_parameter_count = helper_multi_result_parameter_count
                 } else if @eq(result_count, 0) {
                     if @not(@eq(function_parameter_count(node_base, node_capacity, node_index), 2)) return true, 0, 4, token_start_at(token_base, token_capacity, node_field_at(node_base, node_capacity, 1, node_index))
                     has_gc_local bool = false
                     string_token usize = 0
                     decoded_length usize = 0
-                    has_gc_local, string_token, decoded_length, helper_body_bytes, diagnostic_code, diagnostic_offset = parse_gc_string_local_body(helper_source_base, token_base, token_capacity, node_base, node_capacity, node_index)
+                    scalar_local_count usize = 0
+                    has_gc_local, string_token, decoded_length, scalar_local_count, helper_body_bytes, diagnostic_code, diagnostic_offset = parse_gc_string_local_body(helper_source_base, token_base, token_capacity, node_base, node_capacity, helper_node_start, helper_node_count, node_index)
                     if @not(@eq(diagnostic_code, 0)) return true, 0, diagnostic_code, diagnostic_offset
                     string_local usize = 0
                     if @eq(has_gc_local, true) {
                         has_gc_array = true
                         gc_string_local_count = @add(gc_string_local_count, 1)
                     }
+                    _ = scalar_local_count
                     gc_string_if_count = @add(gc_string_if_count, @rem(@div(string_token, 16777216), 128))
                     has_void_two_parameter = true
                 } else {
@@ -3315,7 +3550,9 @@ try_emit_scalar_multi_function_module(source_base usize, token_base usize, token
         if @ge(path_open_import_count, 1) {
             type_count = @add(type_count, 1)
         }
-        result_type_bytes usize = @add(5, @sub(uleb_byte_count(@add(type_count, 1)), uleb_byte_count(type_count)))
+        base_result_type_bytes usize = @add(5, multi_result_parameter_count)
+        result_type_count_delta usize = @sub(uleb_byte_count(@add(type_count, 1)), uleb_byte_count(type_count))
+        result_type_bytes usize = @add(base_result_type_bytes, result_type_count_delta)
         required_capacity = @add(required_capacity, result_type_bytes)
     }
     if has_void_two_parameter {
@@ -3378,7 +3615,7 @@ try_emit_scalar_multi_function_module(source_base usize, token_base usize, token
     if @ge(fd_io_import_count, 1) {
         path_open_type_index = @add(path_open_type_index, 1)
     }
-    output_length, diagnostic_code, diagnostic_offset = emit_scalar_multi_function_module(output_base, graph_base, token_base, token_capacity, node_base, node_capacity, graph_module_count, start_node, start_function_index, call_argument, call_function_index, start_if, 0, core_import_count, proc_exit_import_count, args_import_count, fd_io_import_count, path_open_import_count, has_multi_result, has_void_two_parameter, has_gc_array)
+    output_length, diagnostic_code, diagnostic_offset = emit_scalar_multi_function_module(output_base, graph_base, token_base, token_capacity, node_base, node_capacity, graph_module_count, start_node, start_function_index, call_argument, call_function_index, start_if, 0, multi_result_parameter_count, core_import_count, proc_exit_import_count, args_import_count, fd_io_import_count, path_open_import_count, has_multi_result, has_void_two_parameter, has_gc_array)
     if @not(@eq(diagnostic_code, 0)) return true, 0, diagnostic_code, diagnostic_offset
     if @not(@eq(output_length, required_capacity)) return true, 0, 4, 0
     return true, output_length, 0, 0

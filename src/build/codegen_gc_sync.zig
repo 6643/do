@@ -119,6 +119,11 @@ const CallShape = struct {
     close_idx: usize,
 };
 
+const MatchBinding = struct {
+    name: []const u8,
+    ty: []const u8,
+};
+
 const ExprRange = struct { start: usize, end: usize };
 
 const UnionPayloadSource = union(enum) {
@@ -245,14 +250,18 @@ const GenericNestedFieldPath = struct {
 
 const GcListTemps = struct {
     bytes_next_name: []u8,
+    bytes_value_name: []u8,
     scalar_next_names: [gc_layout.scalar_array_specs.len][]u8,
+    scalar_value_names: [gc_layout.scalar_array_specs.len][]u8,
     has_scalar_arrays: [gc_layout.scalar_array_specs.len]bool,
     managed_next_names: [][]u8,
     length_name: []u8,
 
     fn deinit(self: GcListTemps, allocator: std.mem.Allocator) void {
         allocator.free(self.bytes_next_name);
+        allocator.free(self.bytes_value_name);
         for (self.scalar_next_names) |name| allocator.free(name);
+        for (self.scalar_value_names) |name| allocator.free(name);
         for (self.managed_next_names) |name| allocator.free(name);
         allocator.free(self.managed_next_names);
         allocator.free(self.length_name);
@@ -314,6 +323,14 @@ const BodyEmitter = struct {
         if (gc_layout.scalar_array_spec_for_type(list_ty)) |spec| return spec.array_name;
         for (self.gc_managed_arrays) |managed_array| {
             if (std.mem.eql(u8, managed_array.list_ty, list_ty)) return managed_array.array_name;
+        }
+        return error.UnsupportedGcSyncType;
+    }
+
+    fn list_update_value_name(self: *const BodyEmitter, list_ty: []const u8) ![]const u8 {
+        if (std.mem.eql(u8, list_ty, "[u8]")) return self.gc_list_temps.bytes_value_name;
+        for (gc_layout.scalar_array_specs, 0..) |spec, index| {
+            if (std.mem.eql(u8, list_ty, spec.list_ty)) return self.gc_list_temps.scalar_value_names[index];
         }
         return error.UnsupportedGcSyncType;
     }
@@ -2479,6 +2496,26 @@ const BodyEmitter = struct {
         if (value_end != close_idx) return error.UnsupportedGcSyncExpression;
         try ensure_compatible(expected, list_ty);
         const elem_ty = type_name.storage_elem_type_from_name(list_ty) orelse return error.UnsupportedGcSyncType;
+        const is_index_selector = index_start + 1 < index_end and tok_eq(self.tokens[index_start], ".") and
+            tok_eq(self.tokens[index_start + 1], "{");
+        var selector_close: usize = 0;
+        if (is_index_selector) {
+            selector_close = find_matching_in_range(self.tokens, index_start + 1, "{", "}", index_end) catch
+                return error.UnsupportedGcSyncExpression;
+            if (selector_close + 1 != index_end) return error.UnsupportedGcSyncExpression;
+            var selector_idx = index_start + 2;
+            var selector_count: usize = 0;
+            while (selector_idx < selector_close) {
+                if (self.tokens[selector_idx].kind != .number) return error.UnsupportedGcSyncExpression;
+                _ = std.fmt.parseInt(usize, self.tokens[selector_idx].lexeme, 10) catch return error.UnsupportedGcSyncExpression;
+                selector_count += 1;
+                selector_idx += 1;
+                if (selector_idx == selector_close) break;
+                if (!tok_eq(self.tokens[selector_idx], ",")) return error.UnsupportedGcSyncExpression;
+                selector_idx += 1;
+            }
+            if (selector_count == 0) return error.UnsupportedGcSyncExpression;
+        }
         const array_name = try self.list_array_name(list_ty);
         const next_name = try self.list_next_name(list_ty);
 
@@ -2518,18 +2555,42 @@ const BodyEmitter = struct {
             .length = self.gc_list_temps.length_name,
             .array = array_name,
         });
+        if (is_index_selector) {
+            var selector_idx = index_start + 2;
+            while (selector_idx < selector_close) {
+                _ = try self.emit_expr(selector_idx, selector_idx + 1, "usize");
+                try self.append_fmt("    local.get ${[name]s}\n    i32.ge_u\n    if unreachable end\n", .{
+                    .name = self.gc_list_temps.length_name,
+                });
+                selector_idx += 1;
+                if (selector_idx < selector_close and tok_eq(self.tokens[selector_idx], ",")) selector_idx += 1;
+            }
+        }
+        const update_value_name: ?[]const u8 = if (is_index_selector) blk: {
+            const actual_ty = try self.emit_expr(value_start, value_end, elem_ty);
+            if (!std.mem.eql(u8, actual_ty, elem_ty)) return error.UnsupportedGcSyncType;
+            const value_name = try self.list_update_value_name(list_ty);
+            try self.append_fmt("    local.set ${[name]s}\n", .{ .name = value_name });
+            break :blk value_name;
+        } else null;
+        if (update_value_name) |value_name| {
+            var selector_idx = index_start + 2;
+            while (selector_idx < selector_close) {
+                try self.append_fmt("    local.get ${[name]s}\n", .{ .name = next_name });
+                _ = try self.emit_expr(selector_idx, selector_idx + 1, "usize");
+                try self.append_fmt("    local.get ${[name]s}\n", .{ .name = value_name });
+                try self.append_fmt("    array.set {[array]s}\n", .{ .array = array_name });
+                selector_idx += 1;
+                if (selector_idx < selector_close and tok_eq(self.tokens[selector_idx], ",")) selector_idx += 1;
+            }
+        } else {
+            try self.append_fmt("    local.get ${[name]s}\n", .{ .name = next_name });
+            _ = try self.emit_expr(index_start, index_end, "usize");
+            const value_ty = try self.emit_expr(value_start, value_end, elem_ty);
+            if (!std.mem.eql(u8, value_ty, elem_ty)) return error.UnsupportedGcSyncType;
+            try self.append_fmt("    array.set {[array]s}\n", .{ .array = array_name });
+        }
         try self.append_fmt("    local.get ${[name]s}\n", .{ .name = next_name });
-        _ = try self.emit_expr(index_start, index_end, "usize");
-        const value_ty = try self.emit_expr(value_start, value_end, elem_ty);
-        if (!std.mem.eql(u8, value_ty, elem_ty)) return error.UnsupportedGcSyncType;
-        try self.append_fmt_block(4,
-            \\array.set {[array]s}
-            \\local.get ${[next]s}
-            \\
-        , .{
-            .array = array_name,
-            .next = next_name,
-        });
         return list_ty;
     }
 
@@ -3487,9 +3548,315 @@ const BodyEmitter = struct {
         return "bool";
     }
 
+    fn emit_match_value_expr(self: *BodyEmitter, start_idx: usize, end_idx: usize, expected: ?[]const u8) anyerror![]const u8 {
+        const result_ty = expected orelse return error.UnsupportedGcSyncType;
+        const result_wasm_ty = gc_scalar_slot_wasm_type(self.tokens, result_ty, self.ctx.value_enums) orelse
+            return error.UnsupportedGcSyncType;
+        const shape = parser.parse_match_expr_shape(self.allocator, self.tokens, start_idx, end_idx) catch
+            return error.UnsupportedGcSyncExpression;
+        defer shape.deinit(self.allocator);
+        if (shape.end_idx != end_idx) return error.UnsupportedGcSyncExpression;
+
+        const subject = trim_parens(self.tokens, shape.subject.start, shape.subject.end);
+        if (subject.end != subject.start + 1 or self.tokens[subject.start].kind != .ident) {
+            return error.UnsupportedGcSyncExpression;
+        }
+        const subject_name = self.tokens[subject.start].lexeme;
+        const union_local = find_union_local(self.locals.union_locals.items, subject_name);
+        const subject_ty = find_local_type(self.locals.locals.items, subject_name) orelse
+            if (union_local) |value| value.layout.source_ty else return error.UnknownGcSyncLocal;
+        const subject_local = find_local_name(self.locals.locals.items, subject_name) orelse
+            if (union_local) |value| value.name else return error.UnknownGcSyncLocal;
+
+        try self.emit_match_value_arm(shape.arms, 0, subject_local, subject_ty, union_local, result_ty, result_wasm_ty);
+        return result_ty;
+    }
+
+    fn emit_match_value_arm(
+        self: *BodyEmitter,
+        arms: []const parser.MatchArmShape,
+        arm_index: usize,
+        subject_local: []const u8,
+        subject_ty: []const u8,
+        union_local: ?codegen_model.UnionLocal,
+        result_ty: []const u8,
+        result_wasm_ty: []const u8,
+    ) anyerror!void {
+        if (arm_index >= arms.len) return error.UnsupportedGcSyncExpression;
+        const arm = arms[arm_index];
+        const binding = self.match_typed_binding(arm.pattern);
+        const scope_len = self.locals.locals.items.len;
+        if (binding) |matched| {
+            const binding_local = if (union_local) |value| blk: {
+                const branch = match_union_branch(value.layout, matched.ty) orelse return error.GcSyncTypeMismatch;
+                if (branch.payload_len != 1) return error.UnsupportedGcSyncType;
+                break :blk try self.union_payload_local(value.name, branch.payload_start);
+            } else blk: {
+                if (!std.mem.eql(u8, matched.ty, subject_ty)) return error.GcSyncTypeMismatch;
+                break :blk subject_local;
+            };
+            try self.locals.locals.append(self.allocator, .{
+                .name = binding_local,
+                .source_name = matched.name,
+                .ty = matched.ty,
+                .emit_decl = false,
+            });
+        }
+        const wildcard = arm.pattern.end == arm.pattern.start + 1 and tok_eq(self.tokens[arm.pattern.start], "_");
+        const unconditional_binding = binding != null and union_local == null;
+        if ((wildcard or unconditional_binding) and arm.guard == null) {
+            if (arm_index + 1 != arms.len) return error.UnsupportedGcSyncExpression;
+            try self.emit_if_value_branch(arm.body.start, arm.body.end, result_ty);
+            self.locals.locals.shrinkRetainingCapacity(scope_len);
+            return;
+        }
+
+        try self.emit_match_condition(arm, subject_local, subject_ty, union_local, binding, wildcard);
+
+        try self.append_fmt("    if (result {[wasm]s})\n", .{ .wasm = result_wasm_ty });
+        try self.emit_if_value_branch(arm.body.start, arm.body.end, result_ty);
+        try self.append_static("    else\n");
+        self.locals.locals.shrinkRetainingCapacity(scope_len);
+        try self.emit_match_value_arm(arms, arm_index + 1, subject_local, subject_ty, union_local, result_ty, result_wasm_ty);
+        try self.append_static("    end\n");
+        self.locals.locals.shrinkRetainingCapacity(scope_len);
+    }
+
+    fn emit_match_condition(
+        self: *BodyEmitter,
+        arm: parser.MatchArmShape,
+        subject_local: []const u8,
+        subject_ty: []const u8,
+        union_local: ?codegen_model.UnionLocal,
+        binding: ?MatchBinding,
+        wildcard: bool,
+    ) anyerror!void {
+        if (arm.predicate) |predicate| {
+            try self.emit_match_predicate(predicate, subject_local, subject_ty);
+        } else if (binding) |matched| {
+            if (union_local) |value| {
+                const branch = match_union_branch(value.layout, matched.ty) orelse return error.GcSyncTypeMismatch;
+                try self.append_fmt("    local.get ${[name]s}\n    i32.const {[tag]d}\n    i32.eq\n", .{
+                    .name = try self.union_tag_local(value.name),
+                    .tag = branch.tag,
+                });
+            } else if (!std.mem.eql(u8, matched.ty, subject_ty)) {
+                return error.GcSyncTypeMismatch;
+            }
+        } else if (!wildcard) {
+            if (arm.pattern.end != arm.pattern.start + 1) return error.UnsupportedGcSyncExpression;
+            const pattern = self.tokens[arm.pattern.start];
+            if (tok_eq(pattern, "nil")) {
+                const value = union_local orelse return error.UnsupportedGcSyncExpression;
+                const branch = match_union_branch(value.layout, "nil") orelse return error.GcSyncTypeMismatch;
+                try self.append_fmt("    local.get ${[name]s}\n    i32.const {[tag]d}\n    i32.eq\n", .{
+                    .name = try self.union_tag_local(value.name),
+                    .tag = branch.tag,
+                });
+            } else if (union_local) |value| {
+                if (pattern.kind == .ident and try self.emit_match_error_case(value, pattern.lexeme)) {
+                    // The helper emitted both the branch-tag and error-value tests.
+                } else {
+                    try self.emit_match_scalar_pattern(arm.pattern.start, subject_local, subject_ty);
+                }
+            } else {
+                try self.emit_match_scalar_pattern(arm.pattern.start, subject_local, subject_ty);
+            }
+        }
+        if (arm.guard) |guard| {
+            const guard_ty = try self.emit_expr(guard.start, guard.end, "bool");
+            try ensure_compatible("bool", guard_ty);
+            if (!wildcard and (binding == null or union_local != null)) try self.append_static("    i32.and\n");
+        }
+    }
+
+    fn emit_match_scalar_pattern(
+        self: *BodyEmitter,
+        pattern_idx: usize,
+        subject_local: []const u8,
+        subject_ty: []const u8,
+    ) anyerror!void {
+        const pattern = self.tokens[pattern_idx];
+        if (pattern.kind != .number and
+            !tok_eq(pattern, "true") and
+            !tok_eq(pattern, "false") and
+            (pattern.kind != .ident or value_enum_branch_value(self.ctx, self.tokens, subject_ty, pattern.lexeme) == null))
+        {
+            return error.UnsupportedGcSyncExpression;
+        }
+
+        try self.append_fmt("    local.get ${[name]s}\n", .{ .name = subject_local });
+        const pattern_ty = try self.emit_expr(pattern_idx, pattern_idx + 1, subject_ty);
+        try ensure_compatible(subject_ty, pattern_ty);
+        const subject_wasm_ty = gc_scalar_slot_wasm_type(self.tokens, subject_ty, self.ctx.value_enums) orelse
+            return error.UnsupportedGcSyncType;
+        const equal_op = if (std.mem.eql(u8, subject_wasm_ty, "i64"))
+            "i64.eq"
+        else if (std.mem.eql(u8, subject_wasm_ty, "f32"))
+            "f32.eq"
+        else if (std.mem.eql(u8, subject_wasm_ty, "f64"))
+            "f64.eq"
+        else
+            "i32.eq";
+        try self.append_fmt("    {[op]s}\n", .{ .op = equal_op });
+    }
+
+    fn emit_match_error_case(self: *BodyEmitter, union_local: codegen_model.UnionLocal, case_name: []const u8) anyerror!bool {
+        if (!is_gc_scalar_union_layout(self.tokens, union_local.layout)) return false;
+        for (union_local.layout.branches) |branch| {
+            if (branch.payload_len != 1) continue;
+            const branch_value = error_enum_branch_value(self.tokens, branch.ty, case_name) orelse continue;
+            const payload_ty = union_local.layout.payload_tys[branch.payload_start];
+            const payload_wasm_ty = gc_scalar_slot_wasm_type(self.tokens, payload_ty, self.ctx.value_enums) orelse continue;
+            if (!std.mem.eql(u8, payload_wasm_ty, "i32")) continue;
+            try self.append_fmt_block(4,
+                \\local.get ${[tag_name]s}
+                \\i32.const {[tag]d}
+                \\i32.eq
+                \\local.get ${[payload_name]s}
+                \\i32.const {[value]d}
+                \\i32.eq
+                \\i32.and
+                \\
+            , .{
+                .tag_name = try self.union_tag_local(union_local.name),
+                .tag = branch.tag,
+                .payload_name = try self.union_payload_local(union_local.name, branch.payload_start),
+                .value = branch_value,
+            });
+            return true;
+        }
+        return false;
+    }
+
+    fn emit_match_predicate(
+        self: *BodyEmitter,
+        predicate: parser.TokenRange,
+        subject_local: []const u8,
+        subject_ty: []const u8,
+    ) anyerror!void {
+        const range = trim_parens(self.tokens, predicate.start, predicate.end);
+        const call = self.parse_call(range.start, range.end);
+        const name_idx = if (call) |shape| shape.name_idx else if (range.end == range.start + 1 and
+            self.tokens[range.start].kind == .ident) range.start else return error.UnsupportedGcSyncExpression;
+        const name = self.tokens[name_idx].lexeme;
+        const func = self.find_func(name, "bool") orelse return error.NoMatchingCall;
+        if (func.results.len != 1 or !std.mem.eql(u8, func.results[0], "bool")) return error.GcSyncTypeMismatch;
+        if (func.params.len == 0 or !std.mem.eql(u8, func.params[0].ty, subject_ty)) return error.GcSyncTypeMismatch;
+
+        var arg_idx = if (call) |shape| shape.open_idx + 1 else range.end;
+        const arg_end_limit = if (call) |shape| shape.close_idx else range.end;
+        var env_index: usize = 0;
+        try self.append_fmt("    local.get ${[name]s}\n", .{ .name = subject_local });
+        while (arg_idx < arg_end_limit) {
+            const parameter_index = env_index + 1;
+            if (parameter_index >= func.params.len) return error.GcSyncArityMismatch;
+            const arg_end = find_arg_end(self.tokens, arg_idx, arg_end_limit);
+            if (arg_end <= arg_idx) return error.GcSyncArityMismatch;
+            const actual_ty = try self.emit_expr(arg_idx, arg_end, func.params[parameter_index].ty);
+            try ensure_compatible(func.params[parameter_index].ty, actual_ty);
+            env_index += 1;
+            arg_idx = arg_end;
+            if (arg_idx < arg_end_limit and tok_eq(self.tokens[arg_idx], ",")) arg_idx += 1;
+        }
+        if (env_index + 1 != func.params.len) return error.GcSyncArityMismatch;
+
+        try self.append_fmt("    call ${[name]s}\n", .{ .name = func.name });
+    }
+
+    fn emit_match_statement(self: *BodyEmitter, start_idx: usize, end_idx: usize, result_ty: ?[]const u8, deferred: *std.ArrayList(DeferredCall)) anyerror!void {
+        const shape = parser.parse_match_expr_shape(self.allocator, self.tokens, start_idx, end_idx) catch
+            return error.UnsupportedGcSyncExpression;
+        defer shape.deinit(self.allocator);
+        if (shape.end_idx != end_idx) return error.UnsupportedGcSyncExpression;
+
+        const subject = trim_parens(self.tokens, shape.subject.start, shape.subject.end);
+        if (subject.end != subject.start + 1 or self.tokens[subject.start].kind != .ident) {
+            return error.UnsupportedGcSyncExpression;
+        }
+        const subject_name = self.tokens[subject.start].lexeme;
+        const union_local = find_union_local(self.locals.union_locals.items, subject_name);
+        const subject_ty = find_local_type(self.locals.locals.items, subject_name) orelse
+            if (union_local) |value| value.layout.source_ty else return error.UnknownGcSyncLocal;
+        const subject_local = find_local_name(self.locals.locals.items, subject_name) orelse
+            if (union_local) |value| value.name else return error.UnknownGcSyncLocal;
+        try self.emit_match_statement_arm(shape.arms, 0, subject_local, subject_ty, union_local, result_ty, deferred);
+    }
+
+    fn emit_match_statement_arm(
+        self: *BodyEmitter,
+        arms: []const parser.MatchArmShape,
+        arm_index: usize,
+        subject_local: []const u8,
+        subject_ty: []const u8,
+        union_local: ?codegen_model.UnionLocal,
+        result_ty: ?[]const u8,
+        deferred: *std.ArrayList(DeferredCall),
+    ) anyerror!void {
+        if (arm_index >= arms.len) return error.UnsupportedGcSyncExpression;
+        const arm = arms[arm_index];
+        const binding = self.match_typed_binding(arm.pattern);
+        const scope_len = self.locals.locals.items.len;
+        if (binding) |matched| {
+            const binding_local = if (union_local) |value| blk: {
+                const branch = match_union_branch(value.layout, matched.ty) orelse return error.GcSyncTypeMismatch;
+                if (branch.payload_len != 1) return error.UnsupportedGcSyncType;
+                break :blk try self.union_payload_local(value.name, branch.payload_start);
+            } else blk: {
+                if (!std.mem.eql(u8, matched.ty, subject_ty)) return error.GcSyncTypeMismatch;
+                break :blk subject_local;
+            };
+            try self.locals.locals.append(self.allocator, .{
+                .name = binding_local,
+                .source_name = matched.name,
+                .ty = matched.ty,
+                .emit_decl = false,
+            });
+        }
+        const wildcard = arm.pattern.end == arm.pattern.start + 1 and tok_eq(self.tokens[arm.pattern.start], "_");
+        const unconditional_binding = binding != null and union_local == null;
+        if ((wildcard or unconditional_binding) and arm.guard == null) {
+            if (arm_index + 1 != arms.len) return error.UnsupportedGcSyncExpression;
+            try self.emit_match_statement_body(arm.body, result_ty, deferred);
+            self.locals.locals.shrinkRetainingCapacity(scope_len);
+            return;
+        }
+
+        try self.emit_match_condition(arm, subject_local, subject_ty, union_local, binding, wildcard);
+        try self.append_static("    if\n");
+        try self.emit_match_statement_body(arm.body, result_ty, deferred);
+        try self.append_static("    else\n");
+        self.locals.locals.shrinkRetainingCapacity(scope_len);
+        try self.emit_match_statement_arm(arms, arm_index + 1, subject_local, subject_ty, union_local, result_ty, deferred);
+        try self.append_static("    end\n");
+        self.locals.locals.shrinkRetainingCapacity(scope_len);
+    }
+
+    fn match_typed_binding(self: *const BodyEmitter, pattern: parser.TokenRange) ?MatchBinding {
+        if (pattern.end != pattern.start + 4 or !tok_eq(self.tokens[pattern.start], "(") or
+            !tok_eq(self.tokens[pattern.start + 3], ")") or self.tokens[pattern.start + 1].kind != .ident or
+            self.tokens[pattern.start + 2].kind != .ident) return null;
+        const ty = self.tokens[pattern.start + 2].lexeme;
+        return .{ .name = self.tokens[pattern.start + 1].lexeme, .ty = ty };
+    }
+
+    fn emit_match_statement_body(
+        self: *BodyEmitter,
+        body: parser.TokenRange,
+        result_ty: ?[]const u8,
+        deferred: *std.ArrayList(DeferredCall),
+    ) anyerror!void {
+        const start = if (tok_eq(self.tokens[body.start], "{")) body.start + 1 else body.start;
+        const end = if (tok_eq(self.tokens[body.start], "{")) body.end - 1 else body.end;
+        _ = try self.emit_body(start, end, result_ty, deferred, true);
+    }
+
     fn emit_expr(self: *BodyEmitter, start_idx: usize, end_idx: usize, expected: ?[]const u8) anyerror![]const u8 {
         const range = trim_parens(self.tokens, start_idx, end_idx);
         if (range.start >= range.end) return error.UnsupportedGcSyncExpression;
+        if (tok_eq(self.tokens[range.start], "match")) {
+            return self.emit_match_value_expr(range.start, range.end, expected);
+        }
         if (tok_eq(self.tokens[range.start], "if")) {
             const parts = self.if_value_parts(range.start, range.end) orelse return error.UnsupportedGcSyncExpression;
             if (parts.else_end != range.end) return error.UnsupportedGcSyncExpression;
@@ -4216,6 +4583,8 @@ const BodyEmitter = struct {
                 {
                     try self.emit_if(i, stmt_end, result_ty, deferred);
                 }
+            } else if (tok_eq(self.tokens[i], "match")) {
+                try self.emit_match_statement(i, stmt_end, result_ty, deferred);
             } else if (tok_eq(self.tokens[i], "loop")) {
                 if (codegen_body.field_reflection_loop_header(self.tokens, i, stmt_end, self.ctx, self.locals) != null) {
                     try self.emit_field_reflection_loop(i, stmt_end, result_ty, deferred);
@@ -4274,6 +4643,13 @@ const BodyEmitter = struct {
 
 fn is_supported_type(ty: []const u8) bool {
     return gc_adapter.is_supported_type(ty);
+}
+
+fn match_union_branch(layout: codegen_union_layout.UnionLayout, ty: []const u8) ?codegen_union_layout.UnionBranch {
+    for (layout.branches) |branch| {
+        if (std.mem.eql(u8, branch.ty, ty)) return branch;
+    }
+    return null;
 }
 
 fn is_bounded_multi_result_type(ty: []const u8) bool {
@@ -4936,6 +5312,19 @@ fn append_gc_locals(
     }
     try append_fmt(allocator, out, "    (local ${[length_name]s} i32)\n", .{ .length_name = gc_list_temps.length_name });
 
+    const batch_value_types = gc_batch_set_value_types(tokens, locals.locals.items);
+    if (batch_value_types.bytes) {
+        try append_fmt(allocator, out, "    (local ${[name]s} i32)\n", .{ .name = gc_list_temps.bytes_value_name });
+    }
+    for (gc_layout.scalar_array_specs, 0..) |spec, index| {
+        if (!batch_value_types.scalar[index]) continue;
+        const wasm_ty = gc_scalar_slot_wasm_type(tokens, spec.elem_ty, value_enums) orelse return error.UnsupportedGcSyncType;
+        try append_fmt(allocator, out, "    (local ${[name]s} {[type]s})\n", .{
+            .name = gc_list_temps.scalar_value_names[index],
+            .type = wasm_ty,
+        });
+    }
+
     var needs_numeric_select_temps = false;
     var token_idx: usize = 0;
     while (token_idx + 2 < tokens.len) : (token_idx += 1) {
@@ -4996,6 +5385,38 @@ fn is_unneeded_compiler_local(name: []const u8) bool {
         !std.mem.startsWith(u8, name, "__field_");
 }
 
+const GcBatchSetValueTypes = struct {
+    bytes: bool,
+    scalar: [gc_layout.scalar_array_specs.len]bool,
+};
+
+fn gc_batch_set_value_types(tokens: []const lexer.Token, locals: []const codegen_model.Local) GcBatchSetValueTypes {
+    var result: GcBatchSetValueTypes = .{ .bytes = false, .scalar = @splat(false) };
+    var token_idx: usize = 0;
+    while (token_idx + 2 < tokens.len) : (token_idx += 1) {
+        if (!tok_eq(tokens[token_idx], "@") or !tok_eq(tokens[token_idx + 1], "set") or
+            !tok_eq(tokens[token_idx + 2], "(")) continue;
+        const close_idx = find_matching_in_range(tokens, token_idx + 2, "(", ")", tokens.len) catch continue;
+        const target_start = token_idx + 3;
+        const target_end = find_arg_end(tokens, target_start, close_idx);
+        if (target_end != target_start + 1 or tokens[target_start].kind != .ident or
+            target_end + 2 >= close_idx or !tok_eq(tokens[target_end + 1], ".") or
+            !tok_eq(tokens[target_end + 2], "{")) continue;
+        const selector_close = find_matching_in_range(tokens, target_end + 2, "{", "}", close_idx) catch continue;
+        const selector_end = find_arg_end(tokens, target_end + 1, close_idx);
+        if (selector_close + 1 != selector_end) continue;
+        const list_ty = find_local_type(locals, tokens[target_start].lexeme) orelse continue;
+        if (std.mem.eql(u8, list_ty, "[u8]")) {
+            result.bytes = true;
+            continue;
+        }
+        for (gc_layout.scalar_array_specs, 0..) |spec, index| {
+            if (std.mem.eql(u8, list_ty, spec.list_ty)) result.scalar[index] = true;
+        }
+    }
+    return result;
+}
+
 fn choose_gc_list_temps(
     allocator: std.mem.Allocator,
     locals: []const codegen_model.Local,
@@ -5009,6 +5430,11 @@ fn choose_gc_list_temps(
         else
             try std.fmt.allocPrint(allocator, "__gc_list_next_{d}", .{suffix});
         errdefer allocator.free(bytes_next_name);
+        const bytes_value_name = if (suffix == 0)
+            try allocator.dupe(u8, "__gc_set_u8_value")
+        else
+            try std.fmt.allocPrint(allocator, "__gc_set_u8_value_{d}", .{suffix});
+        errdefer allocator.free(bytes_value_name);
         var scalar_next_names: [gc_layout.scalar_array_specs.len][]u8 = undefined;
         var allocated: usize = 0;
         errdefer for (scalar_next_names[0..allocated]) |name| allocator.free(name);
@@ -5018,6 +5444,16 @@ fn choose_gc_list_temps(
             else
                 try std.fmt.allocPrint(allocator, "__gc_{s}_list_next_{d}", .{ spec.elem_ty, suffix });
             allocated += 1;
+        }
+        var scalar_value_names: [gc_layout.scalar_array_specs.len][]u8 = undefined;
+        var value_allocated: usize = 0;
+        errdefer for (scalar_value_names[0..value_allocated]) |name| allocator.free(name);
+        for (gc_layout.scalar_array_specs, 0..) |spec, index| {
+            scalar_value_names[index] = if (suffix == 0)
+                try std.fmt.allocPrint(allocator, "__gc_set_{s}_value", .{spec.elem_ty})
+            else
+                try std.fmt.allocPrint(allocator, "__gc_set_{s}_value_{d}", .{ spec.elem_ty, suffix });
+            value_allocated += 1;
         }
         const managed_next_names = try allocator.alloc([]u8, managed_arrays.len);
         var managed_allocated: usize = 0;
@@ -5037,14 +5473,26 @@ fn choose_gc_list_temps(
         else
             try std.fmt.allocPrint(allocator, "__gc_list_length_{d}", .{suffix});
         errdefer allocator.free(length_name);
-        var collision = has_wat_local_name(locals, bytes_next_name) or has_wat_local_name(locals, length_name);
+        var collision = has_wat_local_name(locals, bytes_next_name) or has_wat_local_name(locals, bytes_value_name) or
+            has_wat_local_name(locals, length_name);
         for (scalar_next_names) |name| collision = collision or has_wat_local_name(locals, name);
+        for (scalar_value_names) |name| collision = collision or has_wat_local_name(locals, name);
         for (managed_next_names) |name| collision = collision or has_wat_local_name(locals, name);
         if (!collision) {
-            return .{ .bytes_next_name = bytes_next_name, .scalar_next_names = scalar_next_names, .has_scalar_arrays = scalar_arrays, .managed_next_names = managed_next_names, .length_name = length_name };
+            return .{
+                .bytes_next_name = bytes_next_name,
+                .bytes_value_name = bytes_value_name,
+                .scalar_next_names = scalar_next_names,
+                .scalar_value_names = scalar_value_names,
+                .has_scalar_arrays = scalar_arrays,
+                .managed_next_names = managed_next_names,
+                .length_name = length_name,
+            };
         }
         allocator.free(bytes_next_name);
+        allocator.free(bytes_value_name);
         for (scalar_next_names) |name| allocator.free(name);
+        for (scalar_value_names) |name| allocator.free(name);
         for (managed_next_names) |name| allocator.free(name);
         allocator.free(managed_next_names);
         allocator.free(length_name);
@@ -8103,4 +8551,174 @@ test "GC sync admits a dynamic byte-list put in a managed union producer" {
     defer std.testing.allocator.free(wat);
     try std.testing.expect(std.mem.indexOf(u8, wat, "array.copy $do_u8 $do_u8") != null);
     try std.testing.expect(std.mem.indexOf(u8, wat, "struct.new $do_union") != null);
+}
+
+test "GC sync lowers a value match with literal arms and wildcard" {
+    const source =
+        \\start() {
+        \\    value u8 = 2
+        \\    result u8 = match value {
+        \\        1 => 10
+        \\        2 => @eq(value, 2) -> 20
+        \\        _ => 30
+        \\    }
+        \\}
+    ;
+    const wat = try emit_test_source(std.testing.allocator, source);
+    defer std.testing.allocator.free(wat);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "local.get $value") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "i32.eq") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "i32.and") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "i32.const 30") != null);
+}
+
+test "GC sync lowers a statement match with literal arms and wildcard" {
+    const source =
+        \\done(value u8) -> nil {
+        \\    return
+        \\}
+        \\start() {
+        \\    value u8 = 2
+        \\    match value {
+        \\        1 => done(value)
+        \\        _ => done(value)
+        \\    }
+        \\}
+    ;
+    const wat = try emit_test_source(std.testing.allocator, source);
+    defer std.testing.allocator.free(wat);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "i32.eq") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "call $done") != null);
+}
+
+test "GC sync lowers a named match predicate" {
+    const source =
+        \\is_two(value u8) -> bool {
+        \\    return @eq(value, 2)
+        \\}
+        \\start() {
+        \\    value u8 = 2
+        \\    result u8 = match value {
+        \\        is_two -> 10
+        \\        _ => 20
+        \\    }
+        \\}
+    ;
+    const wat = try emit_test_source(std.testing.allocator, source);
+    defer std.testing.allocator.free(wat);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "call $is_two") != null);
+}
+
+test "GC sync passes explicit match predicate environment" {
+    const source =
+        \\is_value(value u8, wanted u8) -> bool {
+        \\    return @eq(value, wanted)
+        \\}
+        \\start() {
+        \\    value u8 = 2
+        \\    result u8 = match value {
+        \\        is_value(2) -> 10
+        \\        _ => 20
+        \\    }
+        \\}
+    ;
+    const wat = try emit_test_source(std.testing.allocator, source);
+    defer std.testing.allocator.free(wat);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "call $is_value") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "i32.const 2") != null);
+}
+
+test "GC sync binds a scalar value pattern inside its arm" {
+    const source =
+        \\start() {
+        \\    value u8 = 2
+        \\    result u8 = match value {
+        \\        (number u8) => @eq(number, 2) -> number
+        \\        _ => 30
+        \\    }
+        \\}
+    ;
+    const wat = try emit_test_source(std.testing.allocator, source);
+    defer std.testing.allocator.free(wat);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "local.get $value") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "i32.const 30") != null);
+}
+
+test "GC sync matches a value-enum branch" {
+    const source =
+        \\Color u8 = Red(1) | Blue(2)
+        \\start() {
+        \\    value Color = Blue
+        \\    result u8 = match value {
+        \\        Red => 10
+        \\        _ => 20
+        \\    }
+        \\}
+    ;
+    const wat = try emit_test_source(std.testing.allocator, source);
+    defer std.testing.allocator.free(wat);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "i32.const 1") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "i32.eq") != null);
+}
+
+test "GC sync narrows a union type pattern in match" {
+    const source =
+        \\start() {
+        \\    value u8 | nil = nil
+        \\    value = 2
+        \\    result u8 = match value {
+        \\        (number u8) => number
+        \\        _ => 0
+        \\    }
+        \\}
+    ;
+    const wat = try emit_test_source(std.testing.allocator, source);
+    defer std.testing.allocator.free(wat);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "$value.__union_tag") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "$value.__union_payload_0") != null);
+}
+
+test "GC sync matches a nil union branch" {
+    const source =
+        \\start() {
+        \\    value u8 | nil = nil
+        \\    result u8 = match value {
+        \\        nil => 0
+        \\        _ => 1
+        \\    }
+        \\}
+    ;
+    const wat = try emit_test_source(std.testing.allocator, source);
+    defer std.testing.allocator.free(wat);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "$value.__union_tag") != null);
+}
+
+test "GC sync matches an error-enum branch inside a union" {
+    const source =
+        \\Failure error = Bad | Other
+        \\start() {
+        \\    value u8 | Failure = Bad
+        \\    result u8 = match value {
+        \\        Bad => 1
+        \\        _ => 0
+        \\    }
+        \\}
+    ;
+    const wat = try emit_test_source(std.testing.allocator, source);
+    defer std.testing.allocator.free(wat);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "$value.__union_tag") != null);
+    try std.testing.expect(std.mem.indexOf(u8, wat, "$value.__union_payload_0") != null);
+}
+
+test "GC sync applies one scalar replacement to multiple array indexes" {
+    const source =
+        \\start() {
+        \\    values [u8] = .{1, 2, 3}
+        \\    changed [u8] = @set(values, .{0, 2}, 9)
+        \\}
+    ;
+    const wat = try emit_test_source(std.testing.allocator, source);
+    defer std.testing.allocator.free(wat);
+    try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, wat, "array.copy $do_u8 $do_u8"));
+    try std.testing.expectEqual(@as(usize, 2), std.mem.count(u8, wat, "array.set $do_u8"));
 }

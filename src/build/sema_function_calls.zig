@@ -339,7 +339,7 @@ fn known_expr_type(program: parser.Program, tokens: []const lexer.Token, funcs: 
         .call => known_call_return_type(funcs, node.data.call.func_name, node.data.call.arg_count),
         .struct_lit => tokens[node.start_tok].lexeme,
         .if_expr => known_if_branch_common_type(program, tokens, funcs, node.data.if_expr),
-        .lambda, .inferred_agg_lit, .conditional_assign => null,
+        .lambda, .inferred_agg_lit, .conditional_assign, .match_expr => null,
     };
 }
 
@@ -1277,7 +1277,7 @@ pub fn classify_known_bool(
 
     return switch (node.kind) {
         .paren => try classify_known_bool(allocator, program, funcs, tokens, node.data.child),
-        .if_expr, .conditional_assign, .block_expr => .unknown,
+        .if_expr, .conditional_assign, .block_expr, .match_expr => .unknown,
         .literal => classify_literal_bool(tokens, node.start_tok),
         .ident => classify_typed_ident_bool(tokens, node.start_tok),
         .call => try classify_call_bool(allocator, funcs, tokens, node),

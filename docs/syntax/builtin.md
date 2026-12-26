@@ -220,6 +220,9 @@ if @is(result, FileError) {
 // 索引更新
 @set(items, index, value)
 
+// 多索引更新
+@set(items, .{0, 2}, value)
+
 // 多段路径更新
 @set(state, .users, index, .name, "amy")
 
@@ -228,6 +231,8 @@ if @is(result, FileError) {
 ```
 
 `[T]` 索引由调用方保证在 `0..@len(items)` 范围内。直接可知长度的聚合字面量配非负十进制整数字面量索引时，越界会编译报错；普通变量、函数返回和更新后的长度不做数据流推导，越界在运行期触发 trap。Tuple 的数字索引必须是编译期整数字面量，且越界在编译期报错。
+
+`@set(items, .{0, 2}, value)` 按书写顺序更新同一个 `[T]` 中的多个索引。当前 GC sync lowering 要求 `items` 是已绑定 `[T]` scalar local, selector 非空, 每项是非负十进制整数字面量, 更新值求值一次, 所有索引通过边界检查后才执行更新.
 
 ## 字段反射
 

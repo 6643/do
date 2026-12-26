@@ -115,6 +115,15 @@ start() {
         return
     }
 
+    nested_intrinsic_source [u8] = "start() {\n    one usize = 1\n    two usize = 2\n    fixed usize = @add(one, two)\n    delta usize = @sub(two, one)\n    value usize = @add(fixed, delta)\n}"
+    symbol_count, diagnostic_code, diagnostic_offset = run_analysis(nested_intrinsic_source, graph_base, token_base, token_capacity, node_base, node_capacity, stack_base, stack_capacity, semantic_base, semantic_capacity)
+    if @not(@eq(diagnostic_code, 0)) {
+        proc_exit(46)
+        invalid_nested_intrinsic [i32] = .{}
+        _ = @get(invalid_nested_intrinsic, 0)
+        return
+    }
+
     discard_source [u8] = "discard_value(value i32) {\n    _ = value\n}\nstart() {}"
     symbol_count, diagnostic_code, diagnostic_offset = run_analysis(discard_source, graph_base, token_base, token_capacity, node_base, node_capacity, stack_base, stack_capacity, semantic_base, semantic_capacity)
     discard_ok bool = @eq(diagnostic_code, 0)

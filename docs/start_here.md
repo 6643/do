@@ -2,7 +2,7 @@
 
 这是当前主线的接手入口。状态以本文为准; 计划摘要见 `docs/master_plan.md`; 近期变更见 `CHANGELOG.md`。不保留向后兼容旧路径或历史流水账。
 
-当前基线日期: `2026-12-14`.
+当前基线日期: `2026-12-26`.
 
 当前最高优先级为 Do 自托管 compiler。Phase 0 的 SoA/flat-state parser 和
 Core WASI prerequisite gate 均已通过 Wasmtime AOT。Do GC route 已接纳固定
@@ -12,11 +12,12 @@ linear-memory scratch 基址并传给 wrappers, 在 GC `[u8]` 与 WASI iovec 之
 零容量 read 返回 `EINVAL`, 不伪报 EOF。
 `[Token]` record arrays 和 nested-branch parser spelling 仍未接纳。Stage 1 lexer、
 parser、module graph、sema 和 WASI driver probes 已通过 AOT。module graph 聚合源码上限为
-1,048,576 bytes, exact-capacity 和超限一字节用例均通过。codegen 现有 source-driven
-binary slices 覆盖空 `start`, 参数/结果签名、`@eq`, `@add`, 源函数名驱动的 helper 调用和空 `if`;
-完整 Stage 1 源码图通过 graph/sema 后在 codegen 返回 unsupported diagnostic。`bootstrap-smoke.do`
-中的 locals、`[u8]` operations 和完整条件体尚未接入。完整 smoke codegen 与 bootstrap
-fixed point 仍未通过, 后续继续接入 locals、WASI imports、控制流和 GC arrays。
+1,048,576 bytes, exact-capacity 和超限一字节用例均通过。Stage 1 的 14 个 gates 全部通过,
+其中 `codegen-multivalue` 验证 GC `[u8]` local、条件更新和后续 scalar locals。完整源码图
+在 Stage 1 codegen 停于 `main.do:25` 的 `wasi_write` 多结果赋值, source offset 为 `990`。
+Stage 0 新增 `match` 受限子集和 `[T]` 批量索引 `@set` selector, 但它们还未加入 Stage 1
+subset。`bootstrap-smoke.do` 的完整 source-driven codegen 和 bootstrap fixed point 仍未通过,
+后续继续接入 multi-result calls、WASI imports、控制流和 GC arrays。
 设计、Core WASI 计划和实测子集见
 `docs/superpowers/specs/2026-12-13-wasm-gc-self-hosting-design.md`,
 `docs/superpowers/specs/2026-12-14-wasm-gc-self-hosting-core-wasi-design.md`,

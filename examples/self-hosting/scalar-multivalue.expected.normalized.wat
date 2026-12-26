@@ -2,27 +2,22 @@
   (type (;0;) (func (param i32) (result i32)))
   (type (;1;) (func))
   (type (;2;) (func (param i32 i32) (result i32)))
-  (type (;3;) (func (result i32 i32)))
+  (type (;3;) (func (param i32) (result i32 i32)))
   (type (;4;) (func (param i32 i32)))
   (type (;5;) (array (mut i8)))
   (memory (;0;) 0)
   (export "memory" (memory 0))
   (export "_start" (func 0))
   (func (;0;) (type 1)
-    (local i32 i32)
-    i32.const 0
-    local.set 0
-    i32.const 0
-    local.set 1
-    call 2
-    local.set 1
-    local.set 0
+    i32.const 7
+    call 1
+    drop
   )
   (func (;1;) (type 0) (param i32) (result i32)
     local.get 0
     return
   )
-  (func (;2;) (type 3) (result i32 i32)
+  (func (;2;) (type 3) (param i32) (result i32 i32)
     i32.const 7
     i32.const 1
     return
@@ -34,7 +29,7 @@
     return
   )
   (func (;4;) (type 4) (param i32 i32)
-    (local (ref null 5))
+    (local (ref null 5) i32 i32 i32 i32)
     i32.const 65
     i32.const 10
     i32.const 34
@@ -105,5 +100,17 @@
       array.new_fixed 5 4
       local.set 2
     end
+    i32.const 0
+    local.set 3
+    i32.const 0
+    local.set 4
+    i32.const 0
+    local.set 5
+    i32.const 0
+    local.set 6
+    i32.const 7
+    call 2
+    local.set 6
+    local.set 5
   )
 )

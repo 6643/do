@@ -173,7 +173,8 @@ test -f "$option_resource_wit_snapshot"
 cmp "$option_resource_wit_source" "$option_resource_wit_snapshot"
 
 wasm_tools_version=$(wasm-tools --version)
-if [[ "$wasm_tools_version" != "wasm-tools 1.263.0" ]]; then
+read -r wasm_tools_name wasm_tools_semver _ <<< "$wasm_tools_version"
+if [[ "$wasm_tools_name" != "wasm-tools" || "$wasm_tools_semver" != "1.263.0" ]]; then
   printf 'expected wasm-tools 1.263.0, found %s\n' "$wasm_tools_version" >&2
   exit 1
 fi

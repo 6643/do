@@ -77,7 +77,7 @@
 ### 2.2 保留词与保留标识符
 
 ```
-if else loop break continue return defer do
+if else loop break continue return defer match do
 true false nil
 ```
 
@@ -603,6 +603,9 @@ Datetime = @wasi_record("…", { seconds i64, nanoseconds u32 })
     - pure-scalar 具名 struct 可作为 Tuple 直接子槽进入 `[Tuple]` storage: 子区域按字段声明序 + 对齐写入 (嵌套类型/路径不变)。含 managed 字段的 struct 直接子槽仍报 `UnsupportedTupleStorageLeaf`。`loop v, i = items { @get(v, N) }` 已支持。
     - 位置构造中明显字面量与类型参数不匹配 (例如 `bool` 位写整数字面量、`u8` 位写 `true`) 报 `InvalidTypedLiteral`; 复杂表达式的类型检查仍可能落到后续阶段的 `NoMatchingCall`。
     - 位置构造允许尾逗号, 尾逗号不计入 arity。
+28. `match` 可作为语句或值表达式. Subject 只求值一次, 分支按源码顺序匹配. 无守卫分支写 `pattern => body`; 内联守卫写 `pattern => bool_expr -> body`; 具名谓词写 `predicate(env...) -> body`, subject 作为谓词第一个参数, 后续显式参数是环境值. Guard 在模式通过后运行, false 时继续查找后续 arm.
+29. 值型 `match` 每个正常产生结果的分支必须与外部目标类型兼容. `return/break/continue` 仍控制包围 `match` 的函数或 loop, `match` 不创建额外控制边界. 当前不执行 exhaustiveness 或 unreachable-arm 诊断.
+30. 当前 GC sync `match` lowering 子集仅覆盖 scalar local subject 的数字/布尔字面量、`_`、已声明 value-enum 分支、scalar `(name Type)` pattern、scalar union 的 `nil` 与单 scalar error-enum case, 以及具名 bool predicate 和显式环境参数. Struct field pattern, payload-enum payload binding, literal alternatives, arbitrary subject expressions, general union payloads and full exhaustiveness remain unsupported. Unsupported patterns must fail compilation before producing an artifact.
 
 ## 6. 绑定、赋值与作用域
 
@@ -1077,6 +1080,8 @@ Handler {
 14. 索引段允许 `Expr`，但只有目标类型是 `[T]` 或路径当前位置是 `[T]` 时才合法；普通 struct 字段段使用 `.lower_ident`。
 15. 私有字段路径段在声明该结构体的模块内使用。
 16. `@get/@set` 的求值顺序不同于普通调用的“全部实参先求值”：target 先求值；`@get` 把 target 之后的所有参数作为路径段，`@set` 先把 target 之后的最后一个参数固定为最终 `value`，再把中间参数作为路径段；路径从左到右推进。只有当当前位置是 `[T]` 时，才求值当前索引表达式并立即做边界检查；对直接可知长度的聚合字面量和编译期已知的 Tuple 索引，静态越界编译报错；普通变量、函数返回及更新后的长度不做数据流推导，运行时越界立即触发 trap / safety failure，后续路径段不再求值。`@set(target, path..., value)` 的最终 `value` 表达式只在完整路径全部成功后求值；若路径检查失败，`value` 不求值。
+17. `@set` 路径段可使用 `.{i, j}` 选择当前位置 `[T]` 上的多个直接索引。selector 非空, 每项是非负十进制整数字面量, 且不作为普通聚合值传递. 选择按书写顺序检查和更新, 重复索引保留重复顺序. 最终 `value` 表达式只求值一次, 所有索引都通过边界检查后才求值. 目标按 GC-first 值语义生成新逻辑值. 对直接聚合字面量目标, 每个 selector index 在编译期做静态越界检查; 普通 storage 的越界仍在运行时 trap. `@get` 不接收 index selector. 当前 lowering 限于已绑定的 `[T]` scalar local, 不含结构体多字段 selector、predicate selector 与多条深层路径.
+18. 第一阶段 `match` 有语句和表达式两种使用位置, subject 先求值一次. 分支按源码顺序选择, `pattern => body` 是无守卫分支, `pattern => bool_expr -> body` 是有守卫分支, `predicate(env...) -> body` 使用具名 bool 函数并将 subject 作为第一个实参. Guard 只在 pattern 成功后执行, 返回 false 时继续检查下一分支. 支持的 pattern 与静态穷尽性以 `docs/syntax/match.md` 当前实现边界为准; 尚未支持的模式必须在语义或 codegen 阶段拒绝, 不得假设 parser 接受即代表可编译.
 
 ### 11.3 调用示例
 
