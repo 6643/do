@@ -40,6 +40,10 @@ fn parse_operation(args: []const []const u8) !ParsedOperation {
         if (args.len != 4 or !std.mem.eql(u8, args[2], "-o")) return error.InvalidOperationArgs;
         return .{ .operation = .parse_core, .args = .{ .parse_core = .{ .input = args[1], .output = args[3] } } };
     }
+    if (std.mem.eql(u8, name, "print-core")) {
+        if (args.len != 4 or !std.mem.eql(u8, args[2], "-o")) return error.InvalidOperationArgs;
+        return .{ .operation = .print_core, .args = .{ .print_core = .{ .input = args[1], .output = args[3] } } };
+    }
     if (std.mem.eql(u8, name, "strip-core")) {
         if (args.len != 4 or !std.mem.eql(u8, args[2], "-o")) return error.InvalidOperationArgs;
         return .{ .operation = .strip_core, .args = .{ .strip_core = .{ .input = args[1], .output = args[3] } } };
@@ -191,7 +195,7 @@ fn probe(init: std.process.Init, tools: *const toolchain.Toolchain) !void {
 fn usage(io: std.Io, code: u8) !void {
     var buffer: [1024]u8 = undefined;
     var out = std.Io.File.stderr().writer(io, &buffer);
-    try out.interface.writeAll("usage: do-toolchain probe | parse-core <input> -o <output> | strip-core <input> -o <output> | validate-core <wasm> | compile-core-gc <input> -o <output> | invoke-core-gc <module> --export <name> | run-core-gc <module> [--allow-precompiled] [--dir <host-dir>::<guest-dir>] [-- <guest-args...>] | embed-component <wit> <core> <world> [--features <none|component-async|component-map|component-async-map|core-gc-async>] -o <output> | embed-component-template <wit> <world> [--features <none|component-async|component-map|component-async-map|core-gc-async>] | new-component <embedded> -o <output> | validate-component <component> [--features <none|component-async|component-map|component-async-map|core-gc-async>] | component-wit <component> [--world <world>] | component-targets <wit> <component> --world <world> | print-component <component> | run-wasmtime <component> [-- <args...>]\n");
+    try out.interface.writeAll("usage: do-toolchain probe | parse-core <input> -o <output> | print-core <input> -o <output> | strip-core <input> -o <output> | validate-core <wasm> | compile-core-gc <input> -o <output> | invoke-core-gc <module> --export <name> | run-core-gc <module> [--allow-precompiled] [--dir <host-dir>::<guest-dir>] [-- <guest-args...>] | embed-component <wit> <core> <world> [--features <none|component-async|component-map|component-async-map|core-gc-async>] -o <output> | embed-component-template <wit> <world> [--features <none|component-async|component-map|component-async-map|core-gc-async>] | new-component <embedded> -o <output> | validate-component <component> [--features <none|component-async|component-map|component-async-map|core-gc-async>] | component-wit <component> [--world <world>] | component-targets <wit> <component> --world <world> | print-component <component> | run-wasmtime <component> [-- <args...>]\n");
     try out.interface.flush();
     std.process.exit(code);
 }

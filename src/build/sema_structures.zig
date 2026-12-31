@@ -567,6 +567,33 @@ pub fn check_tuple_ctor_arity(tokens: []const lexer.Token) !void {
     }
 }
 
+pub fn check_tuple_destructure_arity(tokens: []const lexer.Token) !void {
+    var i: usize = 0;
+    while (i + 1 < tokens.len) : (i += 1) {
+        if (!tok_eq(tokens[i], ".") or !tok_eq(tokens[i + 1], "{")) continue;
+        const pattern_close = find_matching(tokens, i + 1, "{", "}") catch continue;
+        if (pattern_close + 2 >= tokens.len or !tok_eq(tokens[pattern_close + 1], "Tuple") or !tok_eq(tokens[pattern_close + 2], "<")) continue;
+        const type_close = find_matching(tokens, pattern_close + 2, "<", ">") catch continue;
+        if (type_close + 1 >= tokens.len or !tok_eq(tokens[type_close + 1], "=")) continue;
+
+        const expected = count_type_args(tokens, pattern_close + 3, type_close);
+        const actual = count_tuple_pattern_names(tokens, i + 1, pattern_close);
+        if (actual != expected) return mark_error_at(tokens, i, error.InvalidTypedLiteral);
+        i = type_close;
+    }
+}
+
+fn count_tuple_pattern_names(tokens: []const lexer.Token, open_idx: usize, close_idx: usize) usize {
+    if (open_idx + 1 >= close_idx) return 0;
+    var count: usize = 1;
+    var i = open_idx + 1;
+    while (i < close_idx) : (i += 1) {
+        if (tok_eq(tokens[i], ",")) count += 1;
+    }
+    if (close_idx > open_idx + 1 and tok_eq(tokens[close_idx - 1], ",")) count -= 1;
+    return count;
+}
+
 
 fn tuple_ctor_body_has_named_field(tokens: []const lexer.Token, start_idx: usize, end_idx: usize) bool {
     var depth_paren: usize = 0;

@@ -14,17 +14,17 @@ check(condition bool, code i32) {
 start() {
     old_pages usize = 0
     grew bool = false
-    old_pages, grew = @linear_memory_grow(140)
+    old_pages, grew = @linear_memory_grow(160)
     check(grew, 20)
 
     graph_base usize = @mul(old_pages, 65536)
-    token_base usize = @add(graph_base, @mul(54, 65536))
-    node_base usize = @add(graph_base, @mul(79, 65536))
+    token_base usize = @add(graph_base, @mul(58, 65536))
+    node_base usize = @add(graph_base, @mul(100, 65536))
     node_capacity usize = 131136
     delimiter_stack_base usize = @add(node_base, @mul(node_capacity, 24))
     delimiter_stack_capacity usize = 65536
-    graph_capacity usize = 3538944
-    token_capacity usize = 131136
+    graph_capacity usize = 3801088
+    token_capacity usize = 200000
 
     scratch_base usize = 0
     scratch_ok bool = false
@@ -37,7 +37,7 @@ start() {
     graph_module_count, diagnostic_code, diagnostic_offset = load_module_graph("entry.do", scratch_base, graph_base, graph_capacity, token_base, token_capacity, node_base, node_capacity, delimiter_stack_base, delimiter_stack_capacity)
     valid_graph bool = @eq(diagnostic_code, 0)
     valid_graph = @and(valid_graph, @eq(graph_module_count, 4))
-    header_base usize = @add(graph_base, 3538880)
+    header_base usize = @add(graph_base, 3801024)
     valid_graph = @and(valid_graph, @eq(@linear_memory_load_u32(@add(header_base, 0)), 4))
     valid_graph = @and(valid_graph, @eq(@linear_memory_load_u32(@add(header_base, 12)), 12))
     valid_graph = @and(valid_graph, @ge(@linear_memory_load_u32(@add(header_base, 4)), 1))
@@ -52,7 +52,7 @@ start() {
     valid_graph = @and(valid_graph, @eq(@linear_memory_load_u32(@add(path_lengths_base, 4)), 9))
     valid_graph = @and(valid_graph, @eq(@linear_memory_load_u32(@add(path_lengths_base, 8)), 9))
     valid_graph = @and(valid_graph, @eq(@linear_memory_load_u32(@add(path_lengths_base, 12)), 14))
-    graph_path_pool usize = @add(graph_base, 1048576)
+    graph_path_pool usize = @add(graph_base, 3538880)
     shared_path usize = @add(graph_path_pool, 8)
     valid_graph = @and(valid_graph, @eq(@linear_memory_load_u8(shared_path), 115))
     valid_graph = @and(valid_graph, @eq(@linear_memory_load_u8(@add(shared_path, 1)), 104))
@@ -105,7 +105,7 @@ start() {
     source_lengths_base usize = @add(path_columns_base, @mul(64, 12))
     last_module_source_start usize = @as(usize, @linear_memory_load_u32(@add(source_starts_base, 36)))
     last_module_source_length usize = @as(usize, @linear_memory_load_u32(@add(source_lengths_base, 36)))
-    exact_capacity_ok = @and(exact_capacity_ok, @eq(@add(last_module_source_start, last_module_source_length), 1048576))
+    exact_capacity_ok = @and(exact_capacity_ok, @eq(@add(last_module_source_start, last_module_source_length), 1300000))
     if @not(exact_capacity_ok) {
         proc_exit(30)
         invalid_exact_source_capacity [i32] = .{}

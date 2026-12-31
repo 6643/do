@@ -42,7 +42,6 @@ const is_type_decl_start = sema_tokens.is_type_decl_start;
 const is_valid_declared_type_name = sema_tokens.is_valid_declared_type_name;
 const is_valid_func_decl_name = sema_tokens.is_valid_func_decl_name;
 const is_value_enum_decl_start = sema_tokens.is_value_enum_decl_start;
-const is_visible_binding_or_callable_name = sema_function_support.is_visible_binding_or_callable_name;
 const is_wit_only_source_type_name = sema_tokens.is_wit_only_source_type_name;
 const mark_error_at = sema_tokens.mark_error_at;
 const parse_import_decl_end = sema_function_support.parse_import_decl_end;
@@ -169,6 +168,13 @@ pub fn check_async_function_return_types(tokens: []const lexer.Token) !void {
 }
 
 pub fn check_func_param_names(allocator: std.mem.Allocator, tokens: []const lexer.Token) !void {
+    var visible_names = std.StringHashMapUnmanaged(void){};
+    defer visible_names.deinit(allocator);
+    var bindings: sema_function_support.VisibleBindingIterator = .{ .tokens = tokens };
+    while (bindings.next(null)) |idx| {
+        try visible_names.put(allocator, sema_tokens.public_func_name(tokens[idx].lexeme), {});
+    }
+
     var depth_brace: usize = 0;
     var i: usize = 0;
     while (i < tokens.len) : (i += 1) {
@@ -194,12 +200,12 @@ pub fn check_func_param_names(allocator: std.mem.Allocator, tokens: []const lexe
         if (i + 1 >= tokens.len or !tok_eq(tokens[i + 1], "(")) continue;
 
         const close_paren = find_matching(tokens, i + 1, "(", ")") catch return mark_error_at(tokens, i + 1, error.InvalidParamName);
-        try validate_func_param_names(allocator, tokens, i + 2, close_paren);
+        try validate_func_param_names(allocator, tokens, i + 2, close_paren, &visible_names);
         i = close_paren;
     }
 }
 
-pub fn validate_func_param_names(allocator: std.mem.Allocator, tokens: []const lexer.Token, start_idx: usize, end_idx: usize) !void {
+fn validate_func_param_names(allocator: std.mem.Allocator, tokens: []const lexer.Token, start_idx: usize, end_idx: usize, visible_names: *const std.StringHashMapUnmanaged(void)) !void {
     var expect_name = true;
     var saw_variadic = false;
     var expect_variadic_type = false;
@@ -253,7 +259,7 @@ pub fn validate_func_param_names(allocator: std.mem.Allocator, tokens: []const l
         const name = tokens[i].lexeme;
         if (!is_valid_func_param_name(name)) return mark_error_at(tokens, i, error.InvalidParamName);
         if (contains_name(seen.items, name)) return mark_error_at(tokens, i, error.InvalidParamName);
-        if (is_visible_binding_or_callable_name(tokens, name, start_idx)) return mark_error_at(tokens, i, error.InvalidParamName);
+        if (visible_names.contains(name)) return mark_error_at(tokens, i, error.InvalidParamName);
         try seen.append(allocator, name);
         expect_name = false;
     }

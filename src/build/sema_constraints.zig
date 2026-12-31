@@ -550,7 +550,8 @@ pub fn check_assignment_constraints(allocator: std.mem.Allocator, tokens: []cons
             continue;
         }
 
-        if (line_start < i and tokens[line_start].kind == .ident and tokens[line_start].lexeme.len > 0 and tokens[line_start].lexeme[0] == '.') {
+        const tuple_destructure = parse_tuple_destructure_lhs(tokens, line_start, stmt_eq_idx);
+        if (tuple_destructure == null and line_start < i and tokens[line_start].kind == .ident and tokens[line_start].lexeme.len > 0 and tokens[line_start].lexeme[0] == '.') {
             if (is_top_level and is_top_level_decl_head(tokens, line_start) and is_type_decl_start(tokens, line_start)) {
                 continue;
             }
@@ -568,26 +569,76 @@ pub fn check_assignment_constraints(allocator: std.mem.Allocator, tokens: []cons
             continue;
         }
 
-        try validate_assignment_lhs_names(tokens, line_start, stmt_eq_idx);
-        try register_single_lhs_binding(allocator, tokens, line_start, stmt_eq_idx, &scopes);
+        if (tuple_destructure) |binding| {
+            try register_tuple_destructure_bindings(allocator, tokens, binding, &scopes);
+        } else {
+            try validate_assignment_lhs_names(tokens, line_start, stmt_eq_idx);
+            try register_single_lhs_binding(allocator, tokens, line_start, stmt_eq_idx, &scopes);
+        }
 
-        var k = line_start;
-        while (k < i) : (k += 1) {
-            const t = tokens[k];
-            if (t.kind != .ident) continue;
-            if (t.lexeme.len == 0) continue;
+        if (tuple_destructure == null) {
+            var k = line_start;
+            while (k < i) : (k += 1) {
+                const t = tokens[k];
+                if (t.kind != .ident) continue;
+                if (t.lexeme.len == 0) continue;
 
-            if (t.lexeme[0] == '.') return mark_error_at(tokens, k, error.PrivateIdentCannotBeLValue);
-            if (scopes_contain_loop_binding(scopes.items, t.lexeme)) return mark_error_at(tokens, k, error.InvalidAssignExpr);
-            if (k == line_start and t.lexeme[0] != '_') continue;
-            if (std.mem.eql(u8, t.lexeme, "_")) continue;
+                if (t.lexeme[0] == '.') return mark_error_at(tokens, k, error.PrivateIdentCannotBeLValue);
+                if (scopes_contain_loop_binding(scopes.items, t.lexeme)) return mark_error_at(tokens, k, error.InvalidAssignExpr);
+                if (k == line_start and t.lexeme[0] != '_') continue;
+                if (std.mem.eql(u8, t.lexeme, "_")) continue;
 
-            if (t.lexeme[0] == '_') {
-                if (scopes_contain(scopes.items, t.lexeme)) return mark_error_at(tokens, k, error.DuplicateImmutableBinding);
-                var current = &scopes.items[scopes.items.len - 1];
-                try current.names.append(allocator, t.lexeme);
+                if (t.lexeme[0] == '_') {
+                    if (scopes_contain(scopes.items, t.lexeme)) return mark_error_at(tokens, k, error.DuplicateImmutableBinding);
+                    var current = &scopes.items[scopes.items.len - 1];
+                    try current.names.append(allocator, t.lexeme);
+                }
             }
         }
+    }
+}
+
+const TupleDestructureLhs = struct {
+    pattern_open: usize,
+    pattern_close: usize,
+};
+
+fn parse_tuple_destructure_lhs(tokens: []const lexer.Token, start_idx: usize, eq_idx: usize) ?TupleDestructureLhs {
+    if (start_idx + 1 >= eq_idx or !tok_eq(tokens[start_idx], ".") or !tok_eq(tokens[start_idx + 1], "{")) return null;
+    const pattern_close = find_matching(tokens, start_idx + 1, "{", "}") catch return null;
+    if (pattern_close + 3 >= eq_idx or !tok_eq(tokens[pattern_close + 1], "Tuple") or !tok_eq(tokens[pattern_close + 2], "<")) return null;
+    const type_close = find_matching(tokens, pattern_close + 2, "<", ">") catch return null;
+    if (type_close + 1 != eq_idx) return null;
+    return .{ .pattern_open = start_idx + 1, .pattern_close = pattern_close };
+}
+
+fn register_tuple_destructure_bindings(
+    allocator: std.mem.Allocator,
+    tokens: []const lexer.Token,
+    binding: TupleDestructureLhs,
+    scopes: *std.ArrayList(Scope),
+) !void {
+    var name_idx = binding.pattern_open + 1;
+    while (name_idx < binding.pattern_close) {
+        if (tokens[name_idx].kind != .ident or !is_valid_local_binding_name(tokens[name_idx].lexeme)) {
+            return mark_error_at(tokens, name_idx, error.InvalidBindingName);
+        }
+        const name = tokens[name_idx].lexeme;
+        if (find_enclosing_func_param_type_name(tokens, name_idx, name) != null or
+            scopes_contain_loop_binding(scopes.items, name))
+        {
+            return mark_error_at(tokens, name_idx, error.InvalidAssignExpr);
+        }
+        if (scopes_contain(scopes.items, name)) {
+            const err = if (name[0] == '_') error.DuplicateImmutableBinding else error.DuplicateLocalBinding;
+            return mark_error_at(tokens, name_idx, err);
+        }
+        try scopes.items[scopes.items.len - 1].names.append(allocator, name);
+
+        name_idx += 1;
+        if (name_idx == binding.pattern_close) break;
+        if (!tok_eq(tokens[name_idx], ",")) return mark_error_at(tokens, name_idx, error.InvalidAssignExpr);
+        name_idx += 1;
     }
 }
 

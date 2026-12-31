@@ -759,42 +759,54 @@ pub fn lambda_body_start(tokens: []const lexer.Token, start_idx: usize, end_idx:
 }
 
 
-pub fn is_visible_binding_or_callable_name(tokens: []const lexer.Token, name: []const u8, before_idx: usize) bool {
-    var depth_brace: usize = 0;
-    var i: usize = 0;
-    while (i < tokens.len) : (i += 1) {
-        if (tok_eq(tokens[i], "{")) {
-            if (skip_top_level_import_brace(tokens, i, depth_brace)) |skip_i| {
-                i = skip_i;
+pub const VisibleBindingIterator = struct {
+    tokens: []const lexer.Token,
+    cursor: usize = 0,
+    depth_brace: usize = 0,
+
+    pub fn next(self: *VisibleBindingIterator, requested_name: ?[]const u8) ?usize {
+        const tokens = self.tokens;
+        while (self.cursor < tokens.len) {
+            const i = self.cursor;
+            self.cursor += 1;
+            if (tok_eq(tokens[i], "{")) {
+                if (skip_top_level_import_brace(tokens, i, self.depth_brace)) |skip_i| {
+                    self.cursor = skip_i + 1;
+                    continue;
+                }
+                self.depth_brace += 1;
                 continue;
             }
-            depth_brace += 1;
-            continue;
+            if (tok_eq(tokens[i], "}")) {
+                if (self.depth_brace > 0) self.depth_brace -= 1;
+                continue;
+            }
+            if (self.depth_brace != 0 or tokens[i].kind != .ident) continue;
+            if (!is_top_level_decl_head(tokens, i) or is_keyword(tokens[i].lexeme)) continue;
+            const name = tokens[i].lexeme;
+            if (requested_name) |requested| {
+                if (!std.mem.eql(u8, public_func_name(name), requested)) continue;
+            }
+            if (is_func_decl_start(tokens, i)) return i;
+            if (is_modern_import_assign(tokens, i)) {
+                const eq_idx = top_level_line_assign_idx(tokens, i) orelse continue;
+                if (eq_idx + 2 >= tokens.len) continue;
+                if (!tok_eq(tokens[eq_idx + 1], "@") or tokens[eq_idx + 2].kind != .ident) continue;
+                const import_kind = tokens[eq_idx + 2].lexeme;
+                if (std.mem.eql(u8, import_kind, "host_func") or std.mem.eql(u8, import_kind, "host_async_func")) return i;
+                if (std.mem.eql(u8, import_kind, "lib") and (is_lower_ident_name(public_func_name(name)) or is_readonly_ident_name(name))) return i;
+                continue;
+            }
+            if (is_top_level_value_decl_start(tokens, i)) return i;
         }
-        if (tok_eq(tokens[i], "}")) {
-            if (depth_brace > 0) depth_brace -= 1;
-            continue;
-        }
-        if (depth_brace != 0) continue;
-        if (!is_top_level_decl_head(tokens, i)) continue;
-        if (i == before_idx) continue;
-        if (tokens[i].kind != .ident) continue;
-        if (is_keyword(tokens[i].lexeme)) continue;
+        return null;
+    }
+};
 
-        const public_name = public_func_name(tokens[i].lexeme);
-        if (!std.mem.eql(u8, public_name, name)) continue;
-        if (is_func_decl_start(tokens, i)) return true;
-        if (is_modern_import_assign(tokens, i)) {
-            const eq_idx = top_level_line_assign_idx(tokens, i) orelse continue;
-            if (eq_idx + 2 >= tokens.len) continue;
-            if (!tok_eq(tokens[eq_idx + 1], "@")) continue;
-            if (tokens[eq_idx + 2].kind != .ident) continue;
-            const import_kind = tokens[eq_idx + 2].lexeme;
-            if (std.mem.eql(u8, import_kind, "host_func") or std.mem.eql(u8, import_kind, "host_async_func")) return true;
-            if (std.mem.eql(u8, import_kind, "lib") and (is_lower_ident_name(public_name) or is_readonly_ident_name(tokens[i].lexeme))) return true;
-            continue;
-        }
-        if (is_top_level_value_decl_start(tokens, i)) return true;
+pub fn is_visible_binding_or_callable_name(tokens: []const lexer.Token, name: []const u8, before_idx: usize) bool {
+    var bindings: VisibleBindingIterator = .{ .tokens = tokens };
+    while (bindings.next(name)) |i| {
+        if (i != before_idx) return true;
     }
     return false;
 }

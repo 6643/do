@@ -25,11 +25,11 @@ is_allowed_string_escape(byte u8) -> bool {
 }
 
 lex_to_memory(source_base usize, source_length usize, token_base usize, token_capacity usize, token_start usize) -> usize, i32, usize {
-    if @not(@le(source_length, 1048575)) {
+    if @not(@le(source_length, 1100000)) {
         return 0, 3, 0
     }
     minimum_capacity usize = @add(source_length, 1)
-    if @not(@le(token_capacity, 1048576)) {
+    if @not(@le(token_capacity, 1300000)) {
         return 0, 3, 0
     }
     if @not(@le(token_start, token_capacity)) {

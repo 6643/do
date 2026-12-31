@@ -406,8 +406,7 @@ pub fn find_codegen_import_by_alias(tokens: []const lexer.Token, alias: []const 
 }
 
 pub fn parse_codegen_import(tokens: []const lexer.Token, idx: usize) ?CodegenImportRef {
-    const line_end = find_line_end(tokens, idx);
-    if (idx + 8 >= line_end) return null;
+    if (idx >= tokens.len or tokens.len - idx < 9) return null;
     if (tokens[idx].kind != .ident) return null;
     if (!tok_eq(tokens[idx + 1], "=")) return null;
     if (!tok_eq(tokens[idx + 2], "@")) return null;
@@ -417,7 +416,7 @@ pub fn parse_codegen_import(tokens: []const lexer.Token, idx: usize) ?CodegenImp
     if (!tok_eq(tokens[idx + 6], ",")) return null;
     if (tokens[idx + 7].kind != .ident) return null;
     if (!tok_eq(tokens[idx + 8], ")")) return null;
-    if (idx + 9 != line_end) return null;
+    if (idx + 9 != find_line_end(tokens, idx)) return null;
 
     var file_path = string_token_body(tokens[idx + 5].lexeme) orelse return null;
     var prefix: CodegenImportPrefix = .std;

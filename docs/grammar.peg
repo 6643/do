@@ -282,11 +282,15 @@ DeferCondition  <- '(' Expr ')'
 DeferCall       <- CallExpr
 DeferBlock      <- Block
 
-AssignStmt       <- TypedBind '=' RhsExpr
+AssignStmt       <- TupleDestructureBind '=' RhsExpr
+                  / TypedBind '=' RhsExpr
                   / AssignTargetList '=' ConditionalAssignExpr
                   / AssignTargetList '=' RhsExpr
 ConditionalAssignExpr <- 'if' IfCondExpr ExprNoParen
 TypedBind        <- BindName ValueTypeExpr
+TupleDestructureBind <- TupleBindingPattern TupleType
+TupleBindingPattern <- '.' '{' SoftGap BindName (CommaSep BindName)* TrailComma? SoftGap '}'
+TupleType        <- 'Tuple' TypeArgs
 AssignTargetList <- AssignTarget (CommaSep AssignTarget)*
 AssignTarget     <- BindName / DiscardTarget
 DiscardTarget    <- '_'

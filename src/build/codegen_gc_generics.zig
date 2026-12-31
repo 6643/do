@@ -135,7 +135,7 @@ pub fn collect_generic_func_instances_for_start(allocator: std.mem.Allocator, to
             functions,
         );
     }
-    try collect_generic_func_instances_for_concrete_funcs(allocator, tokens, structs, value_enums, payload_enums, struct_layouts, host_imports, wasi_imports, string_data, modules, imported_alias_ctx, functions);
+        try collect_generic_func_instances_for_concrete_funcs(allocator, tokens, structs, value_enums, payload_enums, struct_layouts, host_imports, wasi_imports, string_data, modules, imported_alias_ctx, functions);
 }
 
 fn collect_generic_func_instances_in_start_body(

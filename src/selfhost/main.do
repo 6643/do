@@ -26,9 +26,6 @@ write_error(scratch_base usize, code i32) {
     _ = written
     _ = status
     proc_exit(code)
-    invalid_error [i32] = .{}
-    _ = @get(invalid_error, 0)
-    return
 }
 
 copy_output(output_base usize, output_length usize) -> [u8] {
@@ -87,28 +84,27 @@ start() {
 
     old_pages usize = 0
     grew bool = false
-    old_pages, grew = @linear_memory_grow(256)
+    old_pages, grew = @linear_memory_grow(440)
     if @not(grew) {
         write_error(scratch_base, 28)
         return
     }
     arena_base usize = @mul(old_pages, 65536)
     graph_base usize = arena_base
-    token_base usize = @add(arena_base, @mul(54, 65536))
-    token_capacity usize = 350000
-    node_base usize = @add(arena_base, @mul(119, 65536))
+    token_base usize = @add(arena_base, @mul(58, 65536))
+    token_capacity usize = 1300000
+    node_base usize = @add(arena_base, @mul(298, 65536))
     node_capacity usize = 131136
     delimiter_stack_base usize = @add(node_base, @mul(node_capacity, 24))
-    semantic_base usize = @add(arena_base, @mul(169, 65536))
+    semantic_base usize = @add(arena_base, @mul(348, 65536))
     semantic_capacity usize = 131136
-    output_base usize = @add(arena_base, @mul(218, 65536))
+    output_base usize = @add(arena_base, @mul(398, 65536))
 
     module_count usize = 0
     diagnostic_code i32 = 0
     diagnostic_offset usize = 0
-    module_count, diagnostic_code, diagnostic_offset = load_module_graph(entry_path, scratch_base, graph_base, 3538944, token_base, token_capacity, node_base, node_capacity, delimiter_stack_base, 65536)
+    module_count, diagnostic_code, diagnostic_offset = load_module_graph(entry_path, scratch_base, graph_base, 3801088, token_base, token_capacity, node_base, node_capacity, delimiter_stack_base, 65536)
     _ = module_count
-    _ = diagnostic_offset
     if @not(@eq(diagnostic_code, 0)) {
         write_error(scratch_base, diagnostic_code)
         return
@@ -117,7 +113,6 @@ start() {
     symbol_count usize = 0
     symbol_count, diagnostic_code, diagnostic_offset = analyze_module_graph(graph_base, token_base, token_capacity, node_base, node_capacity, semantic_base, semantic_capacity)
     _ = symbol_count
-    _ = diagnostic_offset
     if @not(@eq(diagnostic_code, 0)) {
         write_error(scratch_base, diagnostic_code)
         return
@@ -125,7 +120,6 @@ start() {
 
     generated_length usize = 0
     generated_length, diagnostic_code, diagnostic_offset = emit_module_wasm(graph_base, token_base, token_capacity, node_base, node_capacity, semantic_base, semantic_capacity, output_base, 2097152)
-    _ = diagnostic_offset
     if @not(@eq(diagnostic_code, 0)) {
         write_error(scratch_base, diagnostic_code)
         return

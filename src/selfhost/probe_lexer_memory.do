@@ -12,10 +12,19 @@ store_source(bytes [u8], source_base usize) -> usize {
     return length
 }
 
+fill_source(source_base usize, length usize) {
+    index usize = 0
+    loop {
+        if @ge(index, length) break
+        @linear_memory_store_u8(@add(source_base, index), 43)
+        index = @add(index, 1)
+    }
+}
+
 start() {
     old_pages usize = 0
     memory_grew bool = false
-    old_pages, memory_grew = @linear_memory_grow(2)
+    old_pages, memory_grew = @linear_memory_grow(220)
     source_base usize = @mul(old_pages, 65536)
     token_base usize = @mul(@add(old_pages, 1), 65536)
     source [u8] = "alpha"
@@ -277,7 +286,7 @@ start() {
         return
     }
     out_of_bounds_count usize = 0
-    out_of_bounds_base usize = @add(token_base, 65536)
+    out_of_bounds_base usize = @mul(@linear_memory_size_pages(), 65536)
     out_of_bounds_count, diagnostic_code, diagnostic_offset = lex_to_memory(source_base, undersized_length, out_of_bounds_base, 2, 0)
     out_of_bounds_ok bool = @eq(diagnostic_code, 3)
     out_of_bounds_ok = @and(out_of_bounds_ok, @eq(out_of_bounds_count, 0))
@@ -286,7 +295,7 @@ start() {
         _ = @get(invalid_token_memory, 0)
         return
     }
-    out_of_bounds_source usize = @add(token_base, 65536)
+    out_of_bounds_source usize = out_of_bounds_base
     source_bounds_count usize = 0
     source_bounds_count, diagnostic_code, diagnostic_offset = lex_to_memory(out_of_bounds_source, undersized_length, token_base, 2, 0)
     source_bounds_ok bool = @eq(diagnostic_code, 3)
@@ -329,6 +338,32 @@ start() {
     if @not(carriage_return_ok) {
         invalid_carriage_return [i32] = .{}
         _ = @get(invalid_carriage_return, 0)
+        return
+    }
+
+    maximum_source_length usize = 1100000
+    maximum_source_base usize = source_base
+    maximum_token_base usize = @add(source_base, @mul(18, 65536))
+    maximum_token_capacity usize = @add(maximum_source_length, 1)
+    fill_source(maximum_source_base, maximum_source_length)
+    maximum_count usize = 0
+    maximum_count, diagnostic_code, diagnostic_offset = lex_to_memory(maximum_source_base, maximum_source_length, maximum_token_base, maximum_token_capacity, 0)
+    maximum_ok bool = @eq(diagnostic_code, 0)
+    maximum_ok = @and(maximum_ok, @eq(maximum_count, maximum_token_capacity))
+    if @not(maximum_ok) {
+        invalid_maximum_source [i32] = .{}
+        _ = @get(invalid_maximum_source, 0)
+        return
+    }
+
+    @linear_memory_store_u8(@add(maximum_source_base, maximum_source_length), 43)
+    over_maximum_count usize = 0
+    over_maximum_count, diagnostic_code, diagnostic_offset = lex_to_memory(maximum_source_base, @add(maximum_source_length, 1), maximum_token_base, @add(maximum_token_capacity, 1), 0)
+    over_maximum_ok bool = @eq(diagnostic_code, 3)
+    over_maximum_ok = @and(over_maximum_ok, @eq(over_maximum_count, 0))
+    if @not(over_maximum_ok) {
+        invalid_over_maximum_source [i32] = .{}
+        _ = @get(invalid_over_maximum_source, 0)
         return
     }
 }

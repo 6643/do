@@ -37,7 +37,7 @@ set_import_field(graph_base usize, column usize, import_index usize, value usize
 }
 
 finish_graph(graph_base usize, module_count usize, token_count usize, node_count usize, import_count usize, diagnostic_code i32, diagnostic_offset usize) -> usize, i32, usize {
-    header_base usize = @add(graph_base, 3538880)
+    header_base usize = @add(graph_base, 3801024)
     @linear_memory_store_u32(@add(header_base, 0), @as(u32, module_count))
     @linear_memory_store_u32(@add(header_base, 4), @as(u32, token_count))
     @linear_memory_store_u32(@add(header_base, 8), @as(u32, node_count))
@@ -257,7 +257,7 @@ module_path_equals(graph_base usize, module_index usize, path_base usize, path_l
     if @not(@eq(stored_length, path_length)) {
         return false
     }
-    path_pool_base usize = @add(graph_base, 1048576)
+    path_pool_base usize = @add(graph_base, 3538880)
     index usize = 0
     loop {
         if @ge(index, path_length) break
@@ -269,32 +269,6 @@ module_path_equals(graph_base usize, module_index usize, path_base usize, path_l
         index = @add(index, 1)
     }
     return true
-}
-
-line_end_token(token_base usize, token_capacity usize, cursor usize, limit usize) -> usize {
-    line_end usize = cursor
-    scanning bool = true
-    loop {
-        if @or(@not(scanning), @ge(@add(line_end, 1), limit)) break
-        current_end usize = @add(token_start_at(token_base, token_capacity, line_end), token_length_at(token_base, token_capacity, line_end))
-        next_token usize = @add(line_end, 1)
-        next_start usize = token_start_at(token_base, token_capacity, next_token)
-        gap usize = @sub(next_start, current_end)
-        index usize = 0
-        loop {
-            if @ge(index, gap) break
-            byte u8 = @linear_memory_load_u8(@add(current_end, index))
-            if @or(@eq(byte, 10), @eq(byte, 13)) {
-                scanning = false
-                break
-            }
-            index = @add(index, 1)
-        }
-        if scanning {
-            line_end = next_token
-        }
-    }
-    return line_end
 }
 
 core_expected_argument(member_source usize, member_token_base usize, token_capacity usize, member_token usize, argument_index usize) -> [u8] {
@@ -376,7 +350,7 @@ memory_ranges_overlap(left_start usize, left_end usize, right_start usize, right
 }
 
 load_module_source(path [u8], scratch_base usize, graph_base usize, source_offset usize, token_base usize, token_capacity usize, token_start usize, node_base usize, node_capacity usize, node_start usize, module_index usize, delimiter_stack_base usize, delimiter_stack_capacity usize) -> usize, usize, usize, i32, usize {
-    if @not(@le(source_offset, 1048576)) {
+    if @not(@le(source_offset, 1300000)) {
         return 0, 0, 0, 3, 0
     }
     fd i32 = -1
@@ -395,11 +369,11 @@ load_module_source(path [u8], scratch_base usize, graph_base usize, source_offse
             status = 3
             break
         }
-        if @not(@le(source_end, 1048576)) {
+        if @not(@le(source_end, 1300000)) {
             status = 3
             break
         }
-        remaining usize = @sub(1048576, source_end)
+        remaining usize = @sub(1300000, source_end)
         if @eq(remaining, 0) {
             extra_byte [u8] = .{}
             extra_count usize = 0
@@ -452,11 +426,11 @@ load_module_source(path [u8], scratch_base usize, graph_base usize, source_offse
 }
 
 load_module_graph(entry_path [u8], scratch_base usize, graph_base usize, graph_capacity usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, delimiter_stack_base usize, delimiter_stack_capacity usize) -> usize, i32, usize {
-    if @not(@ge(graph_capacity, 3538944)) {
+    if @not(@ge(graph_capacity, 3801088)) {
         return 0, 3, 0
     }
     memory_bytes_total usize = @mul(@linear_memory_size_pages(), 65536)
-    graph_end usize = @add(graph_base, 3538944)
+    graph_end usize = @add(graph_base, 3801088)
     graph_valid bool = @ge(graph_end, graph_base)
     graph_valid = @and(graph_valid, @eq(@and(graph_base, 65535), 0))
     graph_valid = @and(graph_valid, @le(graph_end, memory_bytes_total))
@@ -533,7 +507,7 @@ load_module_graph(entry_path [u8], scratch_base usize, graph_base usize, graph_c
     matrix_offset usize = 0
     copy_index usize = 0
     byte u8 = 0
-    graph_path_pool usize = @add(graph_base, 1048576)
+    graph_path_pool usize = @add(graph_base, 3538880)
     normalized_path_base usize = @add(graph_base, 3414016)
     empty_base [u8] = .{}
     normalized_length usize = 0

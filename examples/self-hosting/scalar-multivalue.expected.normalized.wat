@@ -112,5 +112,9 @@
     call 2
     local.set 6
     local.set 5
+    local.get 5
+    drop
+    local.get 6
+    drop
   )
 )

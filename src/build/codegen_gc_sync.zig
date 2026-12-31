@@ -370,24 +370,26 @@ const BodyEmitter = struct {
     }
 
     fn find_func(self: *BodyEmitter, name: []const u8, expected: ?[]const u8) ?FuncDecl {
-        const explicit_import = codegen_imports.find_codegen_import_by_alias(self.tokens, name) != null;
         for (self.functions) |func| {
-            if (func.is_generic_template or
-                (!module_tokens_equal(func.tokens, self.tokens) and
-                    !(explicit_import and std.mem.eql(u8, func.name, name)))) continue;
-            if (std.mem.eql(u8, public_decl_name(func.name), public_decl_name(name))) return func;
+            if (func.is_generic_template or !std.mem.eql(u8, public_decl_name(func.name), public_decl_name(name))) continue;
+            if (self.function_visible(func, name)) return func;
         }
         for (self.functions) |func| {
             if (func.is_generic_template or
-                (!module_tokens_equal(func.tokens, self.tokens) and
-                    !(explicit_import and std.mem.eql(u8, func.name, name))) or
-                !std.mem.eql(u8, public_decl_name(func.source_name), public_decl_name(name))) continue;
+                !std.mem.eql(u8, public_decl_name(func.source_name), public_decl_name(name)) or
+                !self.function_visible(func, name)) continue;
             const result_matches = expected == null or
                 (func.results.len == 1 and std.mem.eql(u8, func.results[0], expected.?)) or
                 (func.result_union != null and std.mem.eql(u8, func.result_union.?.source_ty, expected.?));
             if (result_matches) return func;
         }
         return null;
+    }
+
+    fn function_visible(self: *const BodyEmitter, func: FuncDecl, name: []const u8) bool {
+        if (module_tokens_equal(func.tokens, self.tokens)) return true;
+        return std.mem.eql(u8, func.name, name) and
+            codegen_imports.find_codegen_import_by_alias(self.tokens, name) != null;
     }
 
     fn find_payload_union(self: *BodyEmitter, name: []const u8) ?gc_layout.GcPayloadUnionLayout {
@@ -1101,7 +1103,10 @@ const BodyEmitter = struct {
         var arg_idx = shape.open_idx + 1;
         var param_idx: usize = 0;
         while (arg_idx < shape.close_idx) {
-            if (param_idx >= func.params.len) return error.GcSyncArityMismatch;
+            if (param_idx >= func.params.len) {
+                std.debug.print("DBG call arity excess {s} params={d} at={d}\n", .{ name, func.params.len, arg_idx });
+                return error.GcSyncArityMismatch;
+            }
             const arg_end = find_arg_end(self.tokens, arg_idx, shape.close_idx);
             if (arg_end <= arg_idx) return error.GcSyncArityMismatch;
             const actual_ty = try self.emit_expr(arg_idx, arg_end, func.params[param_idx].ty);
@@ -1110,7 +1115,10 @@ const BodyEmitter = struct {
             arg_idx = arg_end;
             if (arg_idx < shape.close_idx and tok_eq(self.tokens[arg_idx], ",")) arg_idx += 1;
         }
-        if (param_idx != func.params.len) return error.GcSyncArityMismatch;
+        if (param_idx != func.params.len) {
+            std.debug.print("DBG call arity short {s} params={d} args={d}\n", .{ name, func.params.len, param_idx });
+            return error.GcSyncArityMismatch;
+        }
         try self.append_fmt("    call ${[name]s}\n", .{ .name = func.name });
         if (func.results.len == 0) {
             if (expected != null) return error.GcSyncTypeMismatch;
@@ -3852,6 +3860,11 @@ const BodyEmitter = struct {
     }
 
     fn emit_expr(self: *BodyEmitter, start_idx: usize, end_idx: usize, expected: ?[]const u8) anyerror![]const u8 {
+        errdefer std.debug.print("DBG expr fail {s}..{s} expected={s}\n", .{
+            if (start_idx < self.tokens.len) self.tokens[start_idx].lexeme else "<end>",
+            if (end_idx > 0 and end_idx <= self.tokens.len) self.tokens[end_idx - 1].lexeme else "<end>",
+            expected orelse "<none>",
+        });
         const range = trim_parens(self.tokens, start_idx, end_idx);
         if (range.start >= range.end) return error.UnsupportedGcSyncExpression;
         if (tok_eq(self.tokens[range.start], "match")) {
@@ -4064,6 +4077,11 @@ const BodyEmitter = struct {
         };
         const close_brace = find_matching_in_range(self.tokens, open_brace, "{", "}", range.end) catch return error.UnsupportedGcSyncExpression;
         if (close_brace + 1 != range.end) return error.UnsupportedGcSyncExpression;
+        if (tok_eq(self.tokens[range.start], "Tuple")) {
+            const literal_ty = try codegen_tokens.compact_token_text(self.allocator, self.tokens, range.start, open_brace);
+            defer self.allocator.free(literal_ty);
+            if (!std.mem.eql(u8, literal_ty, tuple_ty)) return error.GcSyncTypeMismatch;
+        }
         var item_start = open_brace + 1;
         for (elements) |elem_ty| {
             if (item_start >= close_brace) return error.GcSyncArityMismatch;
@@ -4095,6 +4113,55 @@ const BodyEmitter = struct {
             start = i + 1;
         }
         return elements.toOwnedSlice(self.allocator);
+    }
+
+    fn emit_tuple_destructure_assignment(self: *BodyEmitter, start_idx: usize, end_idx: usize) anyerror!bool {
+        var owned_types = std.ArrayList([]const u8).empty;
+        defer {
+            for (owned_types.items) |owned| self.allocator.free(owned);
+            owned_types.deinit(self.allocator);
+        }
+        const binding = (try codegen_body.typed_tuple_destructure_binding(
+            self.allocator,
+            self.tokens,
+            start_idx,
+            end_idx,
+            self.ctx,
+            &owned_types,
+        )) orelse return false;
+        const elements = try self.scalar_tuple_element_types(binding.ty);
+        defer self.allocator.free(elements);
+        if (binding.eq_idx + 1 >= end_idx) return error.UnsupportedGcSyncStatement;
+
+        const value_start = binding.eq_idx + 1;
+        if (self.if_value_parts(value_start, end_idx)) |parts| {
+            try self.emit_scalar_tuple_if(parts, binding.ty);
+        } else {
+            try self.emit_scalar_tuple_branch(value_start, end_idx, binding.ty, elements);
+        }
+
+        const first_name_idx = binding.pattern_open + 1;
+        var after_names_idx = first_name_idx;
+        for (elements, 0..) |_, element_idx| {
+            const name_idx = first_name_idx + element_idx * 2;
+            if (name_idx >= binding.pattern_close or self.tokens[name_idx].kind != .ident) return error.GcSyncArityMismatch;
+            if (element_idx + 1 < elements.len and !tok_eq(self.tokens[name_idx + 1], ",")) return error.GcSyncArityMismatch;
+            after_names_idx = name_idx + 1;
+        }
+        if (after_names_idx < binding.pattern_close and tok_eq(self.tokens[after_names_idx], ",")) after_names_idx += 1;
+        if (after_names_idx != binding.pattern_close) return error.GcSyncArityMismatch;
+
+        var element_idx = elements.len;
+        while (element_idx > 0) {
+            element_idx -= 1;
+            const name_idx = first_name_idx + element_idx * 2;
+            const name = self.tokens[name_idx].lexeme;
+            const local_name = find_local_name(self.locals.locals.items, name) orelse return error.UnknownGcSyncLocal;
+            const local_ty = find_local_type(self.locals.locals.items, name) orelse return error.UnknownGcSyncLocal;
+            try ensure_compatible(elements[element_idx], local_ty);
+            try self.append_fmt("    local.set ${[name]s}\n", .{ .name = local_name });
+        }
+        return true;
     }
 
     fn emit_if_value_branch(self: *BodyEmitter, start: usize, end: usize, expected: []const u8) anyerror!void {
@@ -4620,6 +4687,8 @@ const BodyEmitter = struct {
             } else if (tok_eq(self.tokens[i], "#") and i + 1 < stmt_end and self.tokens[i + 1].kind == .ident) {
                 // A label declaration belongs to the following loop and has
                 // no direct WAT instruction of its own.
+            } else if (try self.emit_tuple_destructure_assignment(i, stmt_end)) {
+                // Tuple positional binding emitted into its declared locals.
             } else if (self.tokens[i].kind == .ident and find_top_level_token(self.tokens, i + 1, stmt_end, "=") != null) {
                 const eq_idx = find_top_level_token(self.tokens, i + 1, stmt_end, "=") orelse return error.UnsupportedGcSyncStatement;
                 if (find_top_level_token(self.tokens, i, eq_idx, ",") != null) {
@@ -5995,7 +6064,10 @@ fn emit_gc_wat_for_supported_program_with_tests(
     if (has_linear_memory_grow) try emit_linear_memory_grow_helper(allocator, &out);
     for (functions.items) |func| {
         if (!func.is_generic_template) {
-            try emit_func(allocator, &out, func, functions.items, base_ctx, gc_structs, gc_layouts.items, payload_unions.items, managed_arrays.items, scalar_arrays, gc_host_route, allow_text_len);
+            emit_func(allocator, &out, func, functions.items, base_ctx, gc_structs, gc_layouts.items, payload_unions.items, managed_arrays.items, scalar_arrays, gc_host_route, allow_text_len) catch |err| {
+                std.debug.print("DBG emit {s} {s}\n", .{ func.name, @errorName(err) });
+                return err;
+            };
         }
     }
     if (test_decls.len != 0) {
