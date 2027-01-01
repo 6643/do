@@ -286,6 +286,19 @@ pub fn collect_body_locals_with_mode(allocator: std.mem.Allocator, tokens: []con
             // Block locals collected recursively.
         } else if (recurse_nested and try collect_defer_block_locals(allocator, tokens, i, stmt_end, ctx, out)) {
             // Cleanup block locals collected recursively.
+        } else if (try typed_tuple_destructure_binding(allocator, tokens, i, stmt_end, ctx, &out.owned_names)) |binding| {
+            const arity = tuple_arity(binding.ty) orelse return error.UnsupportedLowering;
+            var name_idx = binding.pattern_open + 1;
+            for (0..arity) |element_idx| {
+                if (name_idx >= binding.pattern_close or tokens[name_idx].kind != .ident) return error.NoMatchingCall;
+                const element_ty = tuple_element_type_at(binding.ty, element_idx) orelse return error.UnsupportedLowering;
+                try append_typed_local_with_decl(allocator, out, tokens[name_idx].lexeme, element_ty, ctx, true);
+                name_idx += 2;
+            }
+            if (name_idx == binding.pattern_close and name_idx > binding.pattern_open + 1 and tok_eq(tokens[name_idx - 1], ",")) {
+                name_idx += 1;
+            }
+            if (name_idx != binding.pattern_close + 1) return error.NoMatchingCall;
         } else if (try typed_union_binding_layout(allocator, tokens, i, stmt_end, ctx, &out.owned_names)) |layout| {
             defer free_union_layout(allocator, layout);
             const local_layout = try clone_union_layout(allocator, layout);
@@ -1253,4 +1266,29 @@ pub fn typed_tuple_binding_type(allocator: std.mem.Allocator, tokens: []const le
     const ty = try substitute_generic_type_owned(allocator, parsed_ty.ty, ctx.type_bindings, owned_types);
     if (!is_tuple_type_name(ty)) return null;
     return ty;
+}
+
+pub const TupleDestructureBinding = struct {
+    pattern_open: usize,
+    pattern_close: usize,
+    eq_idx: usize,
+    ty: []const u8,
+};
+
+pub fn typed_tuple_destructure_binding(
+    allocator: std.mem.Allocator,
+    tokens: []const lexer.Token,
+    start_idx: usize,
+    end_idx: usize,
+    ctx: CodegenContext,
+    owned_types: *std.ArrayList([]const u8),
+) CodegenError!?TupleDestructureBinding {
+    if (start_idx + 1 >= end_idx or !tok_eq(tokens[start_idx], ".") or !tok_eq(tokens[start_idx + 1], "{")) return null;
+    const pattern_close = find_matching_in_range(tokens, start_idx + 1, "{", "}", end_idx) catch return null;
+    const eq_idx = find_top_level_token(tokens, pattern_close + 1, end_idx, "=") orelse return null;
+    const parsed_type = (try parse_codegen_type_expr(allocator, tokens, pattern_close + 1, eq_idx, owned_types)) orelse return null;
+    if (parsed_type.next_idx != eq_idx) return null;
+    const ty = try substitute_generic_type_owned(allocator, parsed_type.ty, ctx.type_bindings, owned_types);
+    if (!is_tuple_type_name(ty)) return null;
+    return .{ .pattern_open = start_idx + 1, .pattern_close = pattern_close, .eq_idx = eq_idx, .ty = ty };
 }

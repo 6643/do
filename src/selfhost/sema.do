@@ -84,24 +84,20 @@ scope_contains_token(node_base usize, node_capacity usize, scope_node usize, tok
 }
 
 containing_function(node_base usize, node_capacity usize, module_node_start usize, module_node_count usize, token_index usize) -> usize {
-    module_node_end usize = @add(module_node_start, module_node_count)
-    cursor usize = module_node_start
-    best_function usize = 4294967295
-    best_span usize = 4294967295
+    if @eq(module_node_count, 0) return 4294967295
+    // The module root links only top-level declarations, in source order.
+    cursor usize = node_field_at(node_base, node_capacity, 3, module_node_start)
     loop {
-        if @ge(cursor, module_node_end) break
-        if @eq(node_kind(node_base, node_capacity, cursor), 3) {
-            if scope_contains_token(node_base, node_capacity, cursor, token_index) {
-                span usize = node_field_at(node_base, node_capacity, 2, cursor)
-                if @not(@ge(span, best_span)) {
-                    best_function = cursor
-                    best_span = span
-                }
-            }
+        if @eq(cursor, 4294967295) break
+        first_token usize = node_field_at(node_base, node_capacity, 1, cursor)
+        if @not(@ge(token_index, first_token)) break
+        if @eq(node_field_at(node_base, node_capacity, 0, cursor), 3) {
+            span usize = node_field_at(node_base, node_capacity, 2, cursor)
+            if @not(@ge(@sub(token_index, first_token), span)) return cursor
         }
-        cursor = @add(cursor, 1)
+        cursor = node_field_at(node_base, node_capacity, 4, cursor)
     }
-    return best_function
+    return 4294967295
 }
 
 containing_block(node_base usize, node_capacity usize, module_node_start usize, module_node_count usize, function_node usize, token_index usize) -> usize {
@@ -131,7 +127,7 @@ same_symbol_name(graph_base usize, token_base usize, token_capacity usize, seman
     return tokens_equal_across_modules(graph_base, token_base, token_capacity, left_module, left_token, right_module, right_token)
 }
 
-add_symbol(graph_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, semantic_base usize, semantic_capacity usize, symbol_count usize, module_index usize, name_token usize, scope_parent usize, symbol_type usize, declaration_node usize) -> usize, usize, i32, usize {
+add_symbol(graph_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, semantic_base usize, semantic_capacity usize, symbol_count usize, module_index usize, name_token usize, scope_parent usize, symbol_type usize, declaration_node usize) -> i32 {
     cursor usize = 0
     loop {
         if @ge(cursor, symbol_count) break
@@ -139,13 +135,13 @@ add_symbol(graph_base usize, token_base usize, token_capacity usize, node_base u
         prior_scope usize = semantic_field_at(semantic_base, semantic_capacity, 4, cursor)
         if @and(@eq(prior_module, module_index), @eq(prior_scope, scope_parent)) {
             if same_symbol_name(graph_base, token_base, token_capacity, semantic_base, semantic_capacity, module_index, name_token, cursor) {
-                return 0, symbol_count, 2, token_absolute_offset(graph_base, token_base, token_capacity, module_index, name_token)
+                    return 2
             }
         }
         cursor = @add(cursor, 1)
     }
     if @ge(symbol_count, semantic_capacity) {
-        return 0, symbol_count, 4, token_absolute_offset(graph_base, token_base, token_capacity, module_index, name_token)
+        return 4
     }
     set_semantic_field(semantic_base, semantic_capacity, 2, symbol_count, name_token)
     set_semantic_field(semantic_base, semantic_capacity, 3, symbol_count, module_index)
@@ -155,7 +151,7 @@ add_symbol(graph_base usize, token_base usize, token_capacity usize, node_base u
         set_semantic_field(semantic_base, semantic_capacity, 0, declaration_node, symbol_count)
         set_semantic_field(semantic_base, semantic_capacity, 1, declaration_node, symbol_type)
     }
-    return symbol_count, @add(symbol_count, 1), 0, 0
+    return 0
 }
 
 find_containing_function_for_scope(node_base usize, node_capacity usize, module_node_start usize, module_node_count usize, scope_node usize) -> usize {
@@ -166,10 +162,9 @@ find_containing_function_for_scope(node_base usize, node_capacity usize, module_
     return containing_function(node_base, node_capacity, module_node_start, module_node_count, scope_start)
 }
 
-find_symbol(graph_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, semantic_base usize, semantic_capacity usize, symbol_count usize, module_index usize, function_node usize, name_token usize, use_token usize) -> usize, usize {
+find_symbol(graph_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, semantic_base usize, semantic_capacity usize, symbol_count usize, module_index usize, function_node usize, name_token usize, use_token usize) -> usize {
     cursor usize = 0
     best_symbol usize = 4294967295
-    best_type usize = 0
     best_scope_span usize = 4294967295
     module_node_start usize = module_field_at(graph_base, 6, module_index)
     module_node_count usize = module_field_at(graph_base, 7, module_index)
@@ -196,7 +191,6 @@ find_symbol(graph_base usize, token_base usize, token_capacity usize, node_base 
                 if visible {
                     if @or(@eq(best_symbol, 4294967295), @not(@ge(scope_span, best_scope_span))) {
                         best_symbol = cursor
-                        best_type = semantic_field_at(semantic_base, semantic_capacity, 5, cursor)
                         best_scope_span = scope_span
                     }
                 }
@@ -204,7 +198,7 @@ find_symbol(graph_base usize, token_base usize, token_capacity usize, node_base 
         }
         cursor = @add(cursor, 1)
     }
-    return best_symbol, best_type
+    return best_symbol
 }
 
 count_function_items(node_base usize, node_capacity usize, function_node usize, item_kind i32) -> usize {
@@ -407,7 +401,7 @@ function_node_for_symbol(node_base usize, node_capacity usize, semantic_base usi
 core_result_count(graph_base usize, token_base usize, token_capacity usize, semantic_base usize, semantic_capacity usize, symbol_id usize) -> usize {
     module_index usize = semantic_field_at(semantic_base, semantic_capacity, 3, symbol_id)
     alias_token usize = semantic_field_at(semantic_base, semantic_capacity, 2, symbol_id)
-    import_count usize = @as(usize, @linear_memory_load_u32(@add(@add(graph_base, 3538880), 12)))
+    import_count usize = @as(usize, @linear_memory_load_u32(@add(@add(graph_base, 3801024), 12)))
     import_index usize = 0
     loop {
         if @ge(import_index, import_count) break
@@ -443,7 +437,7 @@ function_parameter_type(source_base usize, token_base usize, token_capacity usiz
 core_member_id(graph_base usize, token_base usize, token_capacity usize, semantic_base usize, semantic_capacity usize, symbol_id usize) -> usize {
     module_index usize = semantic_field_at(semantic_base, semantic_capacity, 3, symbol_id)
     alias_token usize = semantic_field_at(semantic_base, semantic_capacity, 2, symbol_id)
-    import_count usize = @as(usize, @linear_memory_load_u32(@add(@add(graph_base, 3538880), 12)))
+    import_count usize = @as(usize, @linear_memory_load_u32(@add(@add(graph_base, 3801024), 12)))
     import_index usize = 0
     loop {
         if @ge(import_index, import_count) break
@@ -492,7 +486,7 @@ core_result_type(member_id usize, result_index usize) -> usize {
 find_imported_function(graph_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, semantic_base usize, semantic_capacity usize, symbol_id usize) -> usize, usize, usize, bool {
     source_module usize = semantic_field_at(semantic_base, semantic_capacity, 3, symbol_id)
     alias_token usize = semantic_field_at(semantic_base, semantic_capacity, 2, symbol_id)
-    import_count usize = @as(usize, @linear_memory_load_u32(@add(@add(graph_base, 3538880), 12)))
+    import_count usize = @as(usize, @linear_memory_load_u32(@add(@add(graph_base, 3801024), 12)))
     import_index usize = 0
     loop {
         if @ge(import_index, import_count) break
@@ -632,9 +626,9 @@ atomic_expression_type(graph_base usize, token_base usize, token_capacity usize,
             return type_id
         }
         symbol_id usize = 0
-        symbol_type usize = 0
-        symbol_id, symbol_type = find_symbol(graph_base, token_base, token_capacity, node_base, node_capacity, semantic_base, semantic_capacity, @as(usize, @linear_memory_load_u32(@sub(semantic_base, 4))), module_index, function_node, first_token, first_token)
+        symbol_id = find_symbol(graph_base, token_base, token_capacity, node_base, node_capacity, semantic_base, semantic_capacity, @as(usize, @linear_memory_load_u32(@sub(semantic_base, 4))), module_index, function_node, first_token, first_token)
         if @not(@eq(symbol_id, 4294967295)) {
+            symbol_type usize = semantic_field_at(semantic_base, semantic_capacity, 5, symbol_id)
             if @eq(symbol_type, 12) {
                 if @eq(token_kind_at(token_base, token_capacity, @add(first_token, 1)), 40) {
                     module_node_start usize = module_field_at(graph_base, 6, module_index)
@@ -923,10 +917,11 @@ call_signature(graph_base usize, token_base usize, token_capacity usize, node_ba
     }
 
     symbol_count = @as(usize, @linear_memory_load_u32(@sub(semantic_base, 4)))
-    symbol_id, symbol_type = find_symbol(graph_base, token_base, token_capacity, node_base, node_capacity, semantic_base, semantic_capacity, symbol_count, module_index, function_node, name_token, name_token)
+    symbol_id = find_symbol(graph_base, token_base, token_capacity, node_base, node_capacity, semantic_base, semantic_capacity, symbol_count, module_index, function_node, name_token, name_token)
     if @eq(symbol_id, 4294967295) {
         return 0, 0, 1, token_start_at(token_base, token_capacity, name_token)
     }
+    symbol_type = semantic_field_at(semantic_base, semantic_capacity, 5, symbol_id)
     if @eq(symbol_type, 13) {
         member_id usize = core_member_id(graph_base, token_base, token_capacity, semantic_base, semantic_capacity, symbol_id)
         if @eq(member_id, 0) {
@@ -1077,9 +1072,9 @@ expression_result_type_at(graph_base usize, token_base usize, token_capacity usi
         if @not(@eq(result_index, 0)) {
             symbol_count usize = @as(usize, @linear_memory_load_u32(@sub(semantic_base, 4)))
             symbol_id usize = 4294967295
-            symbol_type usize = 0
-            symbol_id, symbol_type = find_symbol(graph_base, token_base, token_capacity, node_base, node_capacity, semantic_base, semantic_capacity, symbol_count, module_index, function_node, first_token, first_token)
+            symbol_id = find_symbol(graph_base, token_base, token_capacity, node_base, node_capacity, semantic_base, semantic_capacity, symbol_count, module_index, function_node, first_token, first_token)
             if @eq(symbol_id, 4294967295) return 0
+            symbol_type usize = semantic_field_at(semantic_base, semantic_capacity, 5, symbol_id)
             target_module usize = module_index
             target_function usize = 4294967295
             imported_index usize = 4294967295
@@ -1247,9 +1242,7 @@ validate_expression_range(graph_base usize, token_base usize, token_capacity usi
                 } else if next_is_open {
                     _ = call_result_type
                 } else if @not(previous_is_at) {
-                    resolved_symbol usize = 0
-                    resolved_type usize = 0
-                    resolved_symbol, resolved_type = find_symbol(graph_base, token_base, token_capacity, node_base, node_capacity, semantic_base, semantic_capacity, symbol_count, module_index, function_node, cursor, cursor)
+                    resolved_symbol usize = find_symbol(graph_base, token_base, token_capacity, node_base, node_capacity, semantic_base, semantic_capacity, symbol_count, module_index, function_node, cursor, cursor)
                     if @eq(resolved_symbol, 4294967295) {
                         return 1, token_absolute_offset(graph_base, token_base, token_capacity, module_index, cursor)
                     }
@@ -1384,8 +1377,11 @@ validate_assignment_arity(graph_base usize, token_base usize, token_capacity usi
                 target_index = @add(target_index, 1)
             } else {
                 target_symbol usize = 4294967295
+                target_symbol = find_symbol(graph_base, token_base, token_capacity, node_base, node_capacity, semantic_base, semantic_capacity, symbol_count, module_index, function_node, target_token, target_token)
                 target_type usize = 0
-                target_symbol, target_type = find_symbol(graph_base, token_base, token_capacity, node_base, node_capacity, semantic_base, semantic_capacity, symbol_count, module_index, function_node, target_token, target_token)
+                if @not(@eq(target_symbol, 4294967295)) {
+                    target_type = semantic_field_at(semantic_base, semantic_capacity, 5, target_symbol)
+                }
                 if @or(@eq(target_symbol, 4294967295), @or(@eq(target_type, 0), @ge(target_type, 12))) {
                     return 3, token_absolute_offset(graph_base, token_base, token_capacity, module_index, target_token)
                 }
@@ -1431,7 +1427,9 @@ validate_return_shape(graph_base usize, token_base usize, token_capacity usize, 
     call_offset usize = 0
     call_count usize = 0
     call_type usize = 0
+    top_level_commas usize = 0
     if @not(@ge(value_start, token_limit)) {
+        top_level_commas = top_level_comma_count(token_base, token_capacity, value_start, token_limit)
         if @and(@eq(token_kind_at(token_base, token_capacity, value_start), 1), @eq(token_kind_at(token_base, token_capacity, @add(value_start, 1)), 40)) {
             _ = call_result_count
         }
@@ -1439,11 +1437,11 @@ validate_return_shape(graph_base usize, token_base usize, token_capacity usize, 
         call_type = 0
         call_count, call_type = infer_expression_type(graph_base, token_base, token_capacity, node_base, node_capacity, semantic_base, semantic_capacity, module_index, function_node, value_start, token_limit)
         actual_first_type = call_type
-        is_call_result = @or(@and(@eq(token_kind_at(token_base, token_capacity, value_start), 1), @eq(token_kind_at(token_base, token_capacity, @add(value_start, 1)), 40)), @and(@eq(token_kind_at(token_base, token_capacity, value_start), 64), @eq(call_count, 2)))
-        if @ge(call_count, 2) {
+        is_call_result = @and(@eq(top_level_commas, 0), @or(@and(@eq(token_kind_at(token_base, token_capacity, value_start), 1), @eq(token_kind_at(token_base, token_capacity, @add(value_start, 1)), 40)), @and(@eq(token_kind_at(token_base, token_capacity, value_start), 64), @eq(call_count, 2))))
+        if is_call_result {
             actual_count = call_count
         } else {
-            actual_count = @add(top_level_comma_count(token_base, token_capacity, value_start, token_limit), 1)
+            actual_count = @add(top_level_commas, 1)
         }
     }
     if @not(@eq(actual_count, expected_count)) {
@@ -1454,6 +1452,7 @@ validate_return_shape(graph_base usize, token_base usize, token_capacity usize, 
         if @ge(result_index, expected_count) break
         expected_type usize = function_result_type(module_source_base(graph_base, module_index), token_base, token_capacity, node_base, node_capacity, function_node, result_index)
         actual_type usize = 0
+        expression_count usize = 0
         expression_start usize = 0
         expression_end usize = 0
         has_expression bool = false
@@ -1467,7 +1466,6 @@ validate_return_shape(graph_base usize, token_base usize, token_capacity usize, 
             actual_type = expression_result_type_at(graph_base, token_base, token_capacity, node_base, node_capacity, semantic_base, semantic_capacity, module_index, function_node, value_start, token_limit, result_index)
         } else {
             if has_expression {
-                expression_count usize = 0
                 expression_count, actual_type = infer_expression_type(graph_base, token_base, token_capacity, node_base, node_capacity, semantic_base, semantic_capacity, module_index, function_node, expression_start, expression_end)
             }
         }
@@ -1492,7 +1490,7 @@ validate_return_shape(graph_base usize, token_base usize, token_capacity usize, 
             }
             return 3, token_absolute_offset(graph_base, token_base, token_capacity, module_index, value_start)
         }
-        if @or(@not(has_expression), @not(expression_type_compatible(expected_type, actual_type, token_base, token_capacity, expression_start, expression_end))) {
+        if @or(@not(has_expression), @or(@and(@not(is_call_result), @not(@eq(expression_count, 1))), @not(expression_type_compatible(expected_type, actual_type, token_base, token_capacity, expression_start, expression_end)))) {
             return 3, token_absolute_offset(graph_base, token_base, token_capacity, module_index, value_start)
         }
         result_index = @add(result_index, 1)
@@ -1687,11 +1685,11 @@ validate_expression_nodes(graph_base usize, token_base usize, token_capacity usi
 }
 
 analyze_module_graph(graph_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, semantic_base usize, semantic_capacity usize) -> usize, i32, usize {
-    if @not(@eq(@linear_memory_load_u32(@add(@add(graph_base, 3538880), 16)), 0)) {
+    if @not(@eq(@linear_memory_load_u32(@add(@add(graph_base, 3801024), 16)), 0)) {
         return 0, 4, 0
     }
-    module_count usize = @as(usize, @linear_memory_load_u32(@add(graph_base, 3538880)))
-    node_count usize = @as(usize, @linear_memory_load_u32(@add(@add(graph_base, 3538880), 8)))
+    module_count usize = @as(usize, @linear_memory_load_u32(@add(graph_base, 3801024)))
+    node_count usize = @as(usize, @linear_memory_load_u32(@add(@add(graph_base, 3801024), 8)))
     module_node_start usize = 0
     module_node_count usize = 0
     module_node_end usize = 0
@@ -1727,19 +1725,16 @@ analyze_module_graph(graph_base usize, token_base usize, token_capacity usize, n
             kind i32 = node_kind(node_base, node_capacity, cursor)
             if @or(@eq(kind, 2), @eq(kind, 3)) {
                 name_token usize = node_field_at(node_base, node_capacity, 1, cursor)
-                new_symbol usize = 0
-                next_count usize = 0
                 diagnostic_code i32 = 0
-                diagnostic_offset usize = 0
                 symbol_type usize = 13
                 if @eq(kind, 3) {
                     symbol_type = 12
                 }
-                new_symbol, next_count, diagnostic_code, diagnostic_offset = add_symbol(graph_base, token_base, token_capacity, node_base, node_capacity, semantic_base, semantic_capacity, symbol_count, module_index, name_token, 4294967295, symbol_type, cursor)
+                diagnostic_code = add_symbol(graph_base, token_base, token_capacity, node_base, node_capacity, semantic_base, semantic_capacity, symbol_count, module_index, name_token, 4294967295, symbol_type, cursor)
                 if @not(@eq(diagnostic_code, 0)) {
-                    return symbol_count, diagnostic_code, diagnostic_offset
+                    return symbol_count, diagnostic_code, token_absolute_offset(graph_base, token_base, token_capacity, module_index, name_token)
                 }
-                symbol_count = next_count
+                symbol_count = @add(symbol_count, 1)
             }
             cursor = @add(cursor, 1)
         }
@@ -1772,15 +1767,13 @@ analyze_module_graph(graph_base usize, token_base usize, token_capacity usize, n
                         if @eq(parameter_type, 0) {
                             return symbol_count, 1, token_absolute_offset(graph_base, token_base, token_capacity, module_index, @add(parameter_first, 1))
                         }
-                        parameter_symbol usize = 0
-                        next_count usize = 0
+                        parameter_symbol usize = symbol_count
                         diagnostic_code i32 = 0
-                        diagnostic_offset usize = 0
-                        parameter_symbol, next_count, diagnostic_code, diagnostic_offset = add_symbol(graph_base, token_base, token_capacity, node_base, node_capacity, semantic_base, semantic_capacity, symbol_count, module_index, parameter_first, function_node, parameter_type, child)
+                        diagnostic_code = add_symbol(graph_base, token_base, token_capacity, node_base, node_capacity, semantic_base, semantic_capacity, symbol_count, module_index, parameter_first, function_node, parameter_type, child)
                         if @not(@eq(diagnostic_code, 0)) {
-                            return symbol_count, diagnostic_code, diagnostic_offset
+                            return symbol_count, diagnostic_code, token_absolute_offset(graph_base, token_base, token_capacity, module_index, parameter_first)
                         }
-                        symbol_count = next_count
+                        symbol_count = @add(symbol_count, 1)
                         set_semantic_field(semantic_base, semantic_capacity, 0, child, parameter_symbol)
                         set_semantic_field(semantic_base, semantic_capacity, 1, child, parameter_type)
                     }
@@ -1809,15 +1802,13 @@ analyze_module_graph(graph_base usize, token_base usize, token_capacity usize, n
                     return symbol_count, 1, token_absolute_offset(graph_base, token_base, token_capacity, module_index, @add(local_first, 1))
                 }
                 local_scope usize = containing_block(node_base, node_capacity, module_node_start, module_node_count, function_node, local_first)
-                local_symbol usize = 0
-                next_count usize = 0
+                local_symbol usize = symbol_count
                 diagnostic_code i32 = 0
-                diagnostic_offset usize = 0
-                local_symbol, next_count, diagnostic_code, diagnostic_offset = add_symbol(graph_base, token_base, token_capacity, node_base, node_capacity, semantic_base, semantic_capacity, symbol_count, module_index, local_first, local_scope, local_type, cursor)
+                diagnostic_code = add_symbol(graph_base, token_base, token_capacity, node_base, node_capacity, semantic_base, semantic_capacity, symbol_count, module_index, local_first, local_scope, local_type, cursor)
                 if @not(@eq(diagnostic_code, 0)) {
-                    return symbol_count, diagnostic_code, diagnostic_offset
+                    return symbol_count, diagnostic_code, token_absolute_offset(graph_base, token_base, token_capacity, module_index, local_first)
                 }
-                symbol_count = next_count
+                symbol_count = @add(symbol_count, 1)
                 set_semantic_field(semantic_base, semantic_capacity, 0, cursor, local_symbol)
                 set_semantic_field(semantic_base, semantic_capacity, 1, cursor, local_type)
             }

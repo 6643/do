@@ -19,11 +19,11 @@ start() {
     check(grew, 10)
     arena_base usize = @mul(old_pages, 65536)
     graph_base usize = arena_base
-    token_base usize = @add(arena_base, @mul(54, 65536))
-    node_base usize = @add(arena_base, @mul(79, 65536))
+    token_base usize = @add(arena_base, @mul(58, 65536))
+    node_base usize = @add(arena_base, @mul(83, 65536))
     node_capacity usize = 131136
     delimiter_stack_base usize = @add(node_base, @mul(node_capacity, 24))
-    semantic_base usize = @add(arena_base, @mul(129, 65536))
+    semantic_base usize = @add(arena_base, @mul(133, 65536))
     semantic_capacity usize = 131136
     scratch_base usize = 0
     scratch_ok bool = false
@@ -33,7 +33,7 @@ start() {
     module_count usize = 0
     diagnostic_code i32 = 0
     diagnostic_offset usize = 0
-    module_count, diagnostic_code, diagnostic_offset = load_module_graph("entry.do", scratch_base, graph_base, 3538944, token_base, 131136, node_base, node_capacity, delimiter_stack_base, 65536)
+    module_count, diagnostic_code, diagnostic_offset = load_module_graph("entry.do", scratch_base, graph_base, 3801088, token_base, 131136, node_base, node_capacity, delimiter_stack_base, 65536)
     graph_ok bool = @eq(diagnostic_code, 0)
     graph_ok = @and(graph_ok, @eq(module_count, 2))
     if @not(graph_ok) {
@@ -53,7 +53,7 @@ start() {
         return
     }
 
-    module_count, diagnostic_code, diagnostic_offset = load_module_graph("bad-call.do", scratch_base, graph_base, 3538944, token_base, 131136, node_base, node_capacity, delimiter_stack_base, 65536)
+    module_count, diagnostic_code, diagnostic_offset = load_module_graph("bad-call.do", scratch_base, graph_base, 3801088, token_base, 131136, node_base, node_capacity, delimiter_stack_base, 65536)
     if @not(@eq(diagnostic_code, 0)) {
         proc_exit(22)
         invalid_bad_call_graph [i32] = .{}
@@ -70,7 +70,7 @@ start() {
         return
     }
 
-    module_count, diagnostic_code, diagnostic_offset = load_module_graph("bad-core-call.do", scratch_base, graph_base, 3538944, token_base, 131136, node_base, node_capacity, delimiter_stack_base, 65536)
+    module_count, diagnostic_code, diagnostic_offset = load_module_graph("bad-core-call.do", scratch_base, graph_base, 3801088, token_base, 131136, node_base, node_capacity, delimiter_stack_base, 65536)
     if @not(@eq(diagnostic_code, 0)) {
         proc_exit(24)
         invalid_bad_core_graph [i32] = .{}

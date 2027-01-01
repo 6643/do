@@ -1,22 +1,22 @@
 tokens_equal_across_modules = @lib("./module_graph.do", tokens_equal_across_modules)
 token_equals = @lib("./module_graph.do", token_equals)
-
-module_field_at(graph_base usize, column usize, module_index usize) -> usize {
-    column_base usize = @add(graph_base, 1310720)
-    column_base = @add(column_base, @mul(@mul(64, 4), column))
-    return @as(usize, @linear_memory_load_u32(@add(column_base, @mul(module_index, 4))))
-}
+module_field_at = @lib("./module_graph.do", module_field_at)
 
 token_kind_at(token_base usize, token_index usize) -> i32 {
-    return @as(i32, @linear_memory_load_u32(@add(token_base, @mul(token_index, 4))))
+    address usize = @add(token_base, @mul(token_index, 4))
+    return @as(i32, @linear_memory_load_u32(address))
 }
 
 token_start_at(token_base usize, token_capacity usize, token_index usize) -> usize {
-    return @as(usize, @linear_memory_load_u32(@add(@add(token_base, @mul(token_capacity, 4)), @mul(token_index, 4))))
+    column_base usize = @add(token_base, @mul(token_capacity, 4))
+    address usize = @add(column_base, @mul(token_index, 4))
+    return @as(usize, @linear_memory_load_u32(address))
 }
 
 token_length_at(token_base usize, token_capacity usize, token_index usize) -> usize {
-    return @as(usize, @linear_memory_load_u32(@add(@add(token_base, @mul(token_capacity, 8)), @mul(token_index, 4))))
+    column_base usize = @add(token_base, @mul(token_capacity, 8))
+    address usize = @add(column_base, @mul(token_index, 4))
+    return @as(usize, @linear_memory_load_u32(address))
 }
 
 node_field_at(node_base usize, node_capacity usize, column usize, node_index usize) -> usize {
@@ -24,10 +24,15 @@ node_field_at(node_base usize, node_capacity usize, column usize, node_index usi
     return @as(usize, @linear_memory_load_u32(@add(column_base, @mul(node_index, 4))))
 }
 
-import_field_at(graph_base usize, column usize, import_index usize) -> usize {
+import_field_address(graph_base usize, column usize, import_index usize) -> usize {
     column_base usize = @add(graph_base, 1312768)
     column_base = @add(column_base, @mul(@mul(131072, 4), column))
-    return @as(usize, @linear_memory_load_u32(@add(column_base, @mul(import_index, 4))))
+    return @add(column_base, @mul(import_index, 4))
+}
+
+import_field_at(graph_base usize, column usize, import_index usize) -> usize {
+    address usize = import_field_address(graph_base, column, import_index)
+    return @as(usize, @linear_memory_load_u32(address))
 }
 
 write_byte(output_base usize, cursor usize, value usize) -> usize {
@@ -244,6 +249,22 @@ emit_scalar_i32_function_type(output_base usize, cursor usize, parameter_count u
         result_index = @add(result_index, 1)
     }
     return position
+}
+
+void_helper_type_count(max_parameter_count usize) -> usize {
+    type_count usize = 1
+    if @ge(max_parameter_count, 4) {
+        type_count = 2
+    }
+    return type_count
+}
+
+void_helper_type_bytes(max_parameter_count usize) -> usize {
+    type_bytes usize = 5
+    if @ge(max_parameter_count, 4) {
+        type_bytes = @add(type_bytes, 7)
+    }
+    return type_bytes
 }
 
 emit_scalar_path_open_function_type(output_base usize, cursor usize) -> usize {
@@ -595,7 +616,7 @@ write_module_header(output_base usize) -> usize {
     return cursor
 }
 
-emit_scalar_type_section(output_base usize, cursor usize, max_parameter_count usize, multi_result_parameter_count usize, include_proc_exit bool, include_args bool, include_fd_io bool, include_path_open bool, include_multi_result bool, include_void_two_parameter bool, include_gc_array bool) -> usize {
+emit_scalar_type_section(output_base usize, cursor usize, max_parameter_count usize, two_result_type_count usize, three_result_type_count usize, graph_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, include_proc_exit bool, include_args bool, include_fd_io bool, include_path_open bool, include_type_info bool, include_call_argument_span bool, include_find_imported_function bool, include_validate_intrinsic_types bool, include_void_helper_types bool, include_void_five_parameter bool, include_gc_array bool, include_gc_array_parameter bool, include_gc_array_multi_result bool, include_gc_array_return bool, include_gc_array_bool_result bool, include_gc_array_three_parameter_return bool, include_gc_array_five_parameter_return bool, include_gc_guest_path_normalizer bool, include_load_module_source bool, include_load_module_graph bool, include_gc_i32_array bool, include_call_signature bool, include_infer_expression_type bool, include_validate_local_initializer bool, include_validate_assignment_arity bool, include_validate_nodes bool, include_validate_return_nodes bool, gc_array_type_index usize) -> usize {
     position usize = cursor
     type_start usize = begin_section(output_base, position, 1)
     position = type_start
@@ -616,13 +637,77 @@ emit_scalar_type_section(output_base usize, cursor usize, max_parameter_count us
     if include_path_open {
         type_count = @add(type_count, 1)
     }
-    if include_multi_result {
+    type_count = @add(type_count, two_result_type_count)
+    if include_type_info {
         type_count = @add(type_count, 1)
     }
-    if include_void_two_parameter {
+    type_count = @add(type_count, three_result_type_count)
+    if include_call_argument_span {
+        type_count = @add(type_count, 1)
+    }
+    if include_find_imported_function {
+        type_count = @add(type_count, 1)
+    }
+    if include_validate_intrinsic_types {
+        type_count = @add(type_count, 1)
+    }
+    void_type_count usize = 0
+    if include_void_helper_types {
+        void_type_count = void_helper_type_count(max_parameter_count)
+        type_count = @add(type_count, void_type_count)
+    }
+    if include_void_five_parameter {
         type_count = @add(type_count, 1)
     }
     if include_gc_array {
+        type_count = @add(type_count, 1)
+    }
+    if include_gc_array_parameter {
+        type_count = @add(type_count, 1)
+    }
+    if include_gc_array_multi_result {
+        type_count = @add(type_count, 1)
+    }
+    if include_gc_array_return {
+        type_count = @add(type_count, 1)
+    }
+    if include_gc_array_bool_result {
+        type_count = @add(type_count, 1)
+    }
+    if include_gc_array_three_parameter_return {
+        type_count = @add(type_count, 1)
+    }
+    if include_gc_array_five_parameter_return {
+        type_count = @add(type_count, 1)
+    }
+    if include_gc_guest_path_normalizer {
+        type_count = @add(type_count, 1)
+    }
+    if include_load_module_source {
+        type_count = @add(type_count, 1)
+    }
+    if include_load_module_graph {
+        type_count = @add(type_count, 1)
+    }
+    if include_gc_i32_array {
+        type_count = @add(type_count, 1)
+    }
+    if include_call_signature {
+        type_count = @add(type_count, 1)
+    }
+    if include_infer_expression_type {
+        type_count = @add(type_count, 1)
+    }
+    if include_validate_local_initializer {
+        type_count = @add(type_count, 1)
+    }
+    if include_validate_assignment_arity {
+        type_count = @add(type_count, 1)
+    }
+    if include_validate_nodes {
+        type_count = @add(type_count, 1)
+    }
+    if include_validate_return_nodes {
         type_count = @add(type_count, 1)
     }
     position = write_uleb(output_base, position, type_count)
@@ -669,16 +754,137 @@ emit_scalar_type_section(output_base usize, cursor usize, max_parameter_count us
     if include_path_open {
         position = emit_scalar_path_open_function_type(output_base, position)
     }
-    if include_multi_result {
-        position = emit_scalar_i32_function_type(output_base, position, multi_result_parameter_count, 2)
+    if @ge(two_result_type_count, 1) {
+        two_arity usize = 0
+        loop {
+            if @ge(two_arity, @add(max_parameter_count, 1)) break
+            if has_scalar_result_arity(graph_base, token_base, token_capacity, node_base, node_capacity, two_arity, 2) {
+                position = emit_scalar_i32_function_type(output_base, position, two_arity, 2)
+            }
+            two_arity = @add(two_arity, 1)
+        }
     }
-    if include_void_two_parameter {
+    if include_type_info {
+        position = emit_scalar_i32_function_type(output_base, position, 5, 2)
+    }
+    if @ge(three_result_type_count, 1) {
+        three_arity usize = 0
+        loop {
+            if @ge(three_arity, @add(max_parameter_count, 1)) break
+            if has_scalar_result_arity(graph_base, token_base, token_capacity, node_base, node_capacity, three_arity, 3) {
+                position = emit_scalar_i32_function_type(output_base, position, three_arity, 3)
+            }
+            three_arity = @add(three_arity, 1)
+        }
+    }
+    if include_call_argument_span {
+        position = emit_scalar_i32_function_type(output_base, position, 5, 3)
+    }
+    if include_find_imported_function {
+        position = emit_scalar_i32_function_type(output_base, position, 8, 4)
+    }
+    if include_validate_intrinsic_types {
+        position = emit_scalar_i32_function_type(output_base, position, 12, 2)
+    }
+    if include_void_helper_types {
         position = emit_scalar_i32_function_type(output_base, position, 2, 0)
+        if @ge(max_parameter_count, 4) {
+            position = emit_scalar_i32_function_type(output_base, position, 4, 0)
+        }
+    }
+    if include_void_five_parameter {
+        position = emit_scalar_i32_function_type(output_base, position, 5, 0)
     }
     if include_gc_array {
         position = emit_gc_byte_array_type_definition(output_base, position)
     }
+    if include_gc_array_parameter {
+        position = emit_gc_byte_array_parameter_function_type(output_base, position, gc_array_type_index)
+    }
+    if include_gc_array_multi_result {
+        position = emit_gc_byte_array_multi_result_function_type(output_base, position, gc_array_type_index)
+    }
+    if include_gc_array_return {
+        position = emit_gc_byte_array_return_function_type(output_base, position, gc_array_type_index)
+    }
+    if include_gc_array_bool_result {
+        position = emit_gc_byte_array_bool_result_function_type(output_base, position, gc_array_type_index)
+    }
+    if include_gc_array_three_parameter_return {
+        position = emit_gc_byte_array_three_parameter_return_function_type(output_base, position, gc_array_type_index)
+    }
+    if include_gc_array_five_parameter_return {
+        position = emit_gc_byte_array_five_parameter_return_function_type(output_base, position, gc_array_type_index)
+    }
+    if include_gc_guest_path_normalizer {
+        position = emit_gc_guest_path_normalizer_function_type(output_base, position, gc_array_type_index)
+    }
+    if include_load_module_source {
+        position = emit_load_module_source_function_type(output_base, position, gc_array_type_index)
+    }
+    if include_load_module_graph {
+        position = write_byte(output_base, position, 96)
+        position = write_uleb(output_base, position, 10)
+        position = write_byte(output_base, position, 99)
+        position = write_uleb(output_base, position, 1)
+        load_graph_parameter_index usize = 0
+        loop {
+            if @ge(load_graph_parameter_index, 9) break
+            position = write_byte(output_base, position, 127)
+            load_graph_parameter_index = @add(load_graph_parameter_index, 1)
+        }
+        position = write_uleb(output_base, position, 3)
+        position = write_byte(output_base, position, 127)
+        position = write_byte(output_base, position, 127)
+        position = write_byte(output_base, position, 127)
+    }
+    if include_gc_i32_array {
+        position = emit_gc_i32_array_type_definition(output_base, position)
+    }
+    if include_call_signature {
+        position = emit_scalar_i32_function_type(output_base, position, 12, 4)
+    }
+    if include_infer_expression_type {
+        position = emit_scalar_i32_function_type(output_base, position, 11, 2)
+    }
+    if include_validate_local_initializer {
+        position = emit_scalar_i32_function_type(output_base, position, 10, 2)
+    }
+    if include_validate_assignment_arity {
+        position = emit_scalar_i32_function_type(output_base, position, 10, 2)
+    }
+    if include_validate_nodes {
+        position = emit_scalar_i32_function_type(output_base, position, 9, 2)
+    }
+    if include_validate_return_nodes {
+        position = emit_scalar_i32_function_type(output_base, position, 8, 2)
+    }
     position = finish_section(output_base, type_start, position)
+    return position
+}
+
+emit_load_module_source_function_type(output_base usize, cursor usize, array_type_index usize) -> usize {
+    position usize = write_byte(output_base, cursor, 96)
+    position = write_uleb(output_base, position, 13)
+    position = write_byte(output_base, position, 99)
+    position = write_uleb(output_base, position, array_type_index)
+    parameter_index usize = 1
+    loop {
+        if @ge(parameter_index, 13) break
+        position = write_byte(output_base, position, 127)
+        parameter_index = @add(parameter_index, 1)
+    }
+    position = write_uleb(output_base, position, 5)
+    result_index usize = 0
+    loop {
+        if @ge(result_index, 5) break
+        result_type usize = 127
+        if @eq(result_index, 3) {
+            result_type = 127
+        }
+        position = write_byte(output_base, position, result_type)
+        result_index = @add(result_index, 1)
+    }
     return position
 }
 
@@ -764,6 +970,54 @@ emit_scalar_helper_body(output_base usize, cursor usize, helper_operation usize,
     return finish_section(output_base, helper_body, position)
 }
 
+emit_type_name_token_equals_call(output_base usize, cursor usize, token_equals_call_index usize, name_index usize) -> usize {
+    expected_name [u8] = "u8"
+    if @eq(name_index, 1) {
+        expected_name = "i32"
+    } else if @eq(name_index, 2) {
+        expected_name = "u32"
+    } else if @eq(name_index, 3) {
+        expected_name = "i64"
+    } else if @eq(name_index, 4) {
+        expected_name = "u64"
+    } else if @eq(name_index, 5) {
+        expected_name = "usize"
+    } else if @eq(name_index, 6) {
+        expected_name = "bool"
+    } else if @eq(name_index, 7) {
+        expected_name = "nil"
+    }
+    expected_length usize = @len(expected_name)
+    position usize = cursor
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 0)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 1)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 2)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 3)
+    index usize = 0
+    loop {
+        if @ge(index, expected_length) break
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, @as(usize, @get(expected_name, index)))
+        index = @add(index, 1)
+    }
+    position = write_byte(output_base, position, 251)
+    position = write_uleb(output_base, position, 8)
+    position = write_uleb(output_base, position, 0)
+    position = write_uleb(output_base, position, expected_length)
+    position = write_byte(output_base, position, 16)
+    position = write_uleb(output_base, position, token_equals_call_index)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, 1)
+    position = write_byte(output_base, position, 15)
+    return write_byte(output_base, position, 11)
+}
+
 emit_scalar_start_body(output_base usize, cursor usize, call_argument usize, call_function_index usize, start_if bool, node_base usize, node_capacity usize, start_node usize, start_local_count usize) -> usize {
     position usize = cursor
     start_body usize = begin_body(output_base, position)
@@ -823,7 +1077,7 @@ emit_scalar_code_section(output_base usize, cursor usize, call_argument usize, h
 
 emit_scalar_call_module(output_base usize, call_argument usize, helper_operation usize, helper_constant usize, helper_has_local bool, start_if bool) -> usize {
     cursor usize = write_module_header(output_base)
-    cursor = emit_scalar_type_section(output_base, cursor, 0, 0, false, false, false, false, false, false, false)
+    cursor = emit_scalar_type_section(output_base, cursor, 0, 0, 0, 0, 0, 0, 0, 0, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, 0)
     cursor = emit_scalar_function_section(output_base, cursor)
     cursor = emit_memory_section(output_base, cursor, 0)
     cursor = emit_memory_start_exports(output_base, cursor, 1)
@@ -1087,64 +1341,717 @@ function_two_result_i32_shape(source_base usize, token_base usize, token_capacit
     return true, 0
 }
 
-parse_two_constant_result_helper(source_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, function_node usize) -> usize, usize, usize, i32, usize {
-    parameter_count usize = function_parameter_count(node_base, node_capacity, function_node)
-    if @not(@le(parameter_count, 1)) return 0, 0, 0, 4, 0
-    if @ge(parameter_count, 1) {
-        parameter_node usize = node_field_at(node_base, node_capacity, 3, function_node)
-        parameter_name usize = node_field_at(node_base, node_capacity, 1, parameter_node)
-        if @not(token_is_i32(source_base, token_base, token_capacity, @add(parameter_name, 1))) return 0, 0, 0, 4, token_start_at(token_base, token_capacity, @add(parameter_name, 1))
-    }
-    if @not(@eq(function_result_count(node_base, node_capacity, function_node), 2)) return 0, 0, 0, 4, 0
-
-    result_shape_supported bool = false
-    result_type_offset usize = 0
-    result_shape_supported, result_type_offset = function_two_result_i32_shape(source_base, token_base, token_capacity, node_base, node_capacity, function_node)
-    if @not(result_shape_supported) return 0, 0, 0, 4, result_type_offset
-
-    body_node usize = node_field_at(node_base, node_capacity, 3, function_node)
+wasi_write_signature(source_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, function_node usize) -> bool {
+    if @not(@eq(function_parameter_count(node_base, node_capacity, function_node), 3)) return false
+    supported bool = false
+    offset usize = 0
+    supported, offset = function_two_result_i32_shape(source_base, token_base, token_capacity, node_base, node_capacity, function_node)
+    _ = offset
+    if @not(supported) return false
+    parameter usize = node_field_at(node_base, node_capacity, 3, function_node)
+    parameter_index usize = 0
     loop {
-        if @eq(body_node, 4294967295) return 0, 0, 0, 4, 0
-        if @eq(node_field_at(node_base, node_capacity, 0, body_node), 13) break
-        body_node = node_field_at(node_base, node_capacity, 4, body_node)
+        if @ge(parameter_index, 3) break
+        type_token usize = @add(node_field_at(node_base, node_capacity, 1, parameter), 1)
+        type_kind usize = scalar_body_type(source_base, token_base, token_capacity, type_token)
+        if @eq(parameter_index, 2) return @eq(type_kind, 4)
+        if @not(scalar_body_has_value(type_kind)) return false
+        parameter = node_field_at(node_base, node_capacity, 4, parameter)
+        parameter_index = @add(parameter_index, 1)
     }
-    return_node usize = node_field_at(node_base, node_capacity, 3, body_node)
-    if @not(@eq(node_field_at(node_base, node_capacity, 0, return_node), 11)) return 0, 0, 0, 4, 0
-    if @not(@eq(node_field_at(node_base, node_capacity, 4, return_node), 4294967295)) return 0, 0, 0, 4, token_start_at(token_base, token_capacity, node_field_at(node_base, node_capacity, 1, return_node))
-    return_first usize = node_field_at(node_base, node_capacity, 1, return_node)
-    if @not(@eq(node_field_at(node_base, node_capacity, 2, return_node), 4)) return 0, 0, 0, 4, token_start_at(token_base, token_capacity, return_first)
-
-    first_value_token usize = @add(return_first, 1)
-    comma_token usize = @add(return_first, 2)
-    second_value_token usize = @add(return_first, 3)
-    if @not(@eq(token_kind_at(token_base, first_value_token), 2)) return 0, 0, 0, 4, token_start_at(token_base, token_capacity, first_value_token)
-    if @not(@eq(token_kind_at(token_base, comma_token), 44)) return 0, 0, 0, 4, token_start_at(token_base, token_capacity, comma_token)
-    if @not(@or(token_is_true(source_base, token_base, token_capacity, second_value_token), token_is_false(source_base, token_base, token_capacity, second_value_token))) return 0, 0, 0, 4, token_start_at(token_base, token_capacity, second_value_token)
-
-    first_value usize = small_decimal_value(source_base, token_base, token_capacity, first_value_token)
-    second_value usize = 0
-    if token_is_true(source_base, token_base, token_capacity, second_value_token) {
-        second_value = 1
-    }
-    body_bytes usize = @add(10, @add(scalar_i32_sleb_length(first_value), scalar_i32_sleb_length(second_value)))
-    return first_value, second_value, body_bytes, 0, 0
+    return false
 }
 
-emit_two_constant_result_function_body(output_base usize, cursor usize, first_value usize, second_value usize) -> usize {
-    body_payload_start usize = begin_body(output_base, cursor)
-    position usize = body_payload_start
+parse_token_kind_helper(source_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, function_node usize) -> bool, usize, i32, usize {
+    helper_name usize = node_field_at(node_base, node_capacity, 1, function_node)
+    if @not(token_equals(source_base, token_base, token_capacity, helper_name, "token_kind_at")) return false, 0, 0, 0
+    parameter_count usize = function_parameter_count(node_base, node_capacity, function_node)
+    if @not(@or(@eq(parameter_count, 2), @eq(parameter_count, 3))) return false, 0, 0, 0
+    if @not(@eq(function_result_count(node_base, node_capacity, function_node), 1)) return true, 0, 4, token_start_at(token_base, token_capacity, helper_name)
+
+    first_parameter usize = node_field_at(node_base, node_capacity, 3, function_node)
+    first_parameter_name usize = node_field_at(node_base, node_capacity, 1, first_parameter)
+    second_parameter usize = node_field_at(node_base, node_capacity, 4, first_parameter)
+    second_parameter_name usize = node_field_at(node_base, node_capacity, 1, second_parameter)
+    if @not(token_is_usize(source_base, token_base, token_capacity, @add(first_parameter_name, 1))) return true, 0, 4, 2003
+    if @not(token_is_usize(source_base, token_base, token_capacity, @add(second_parameter_name, 1))) return true, 0, 4, 2004
+    index_name usize = second_parameter_name
+    if @eq(parameter_count, 3) {
+        third_parameter usize = node_field_at(node_base, node_capacity, 4, second_parameter)
+        index_name = node_field_at(node_base, node_capacity, 1, third_parameter)
+        if @not(token_is_usize(source_base, token_base, token_capacity, @add(index_name, 1))) return true, 0, 4, 2005
+    }
+    result_type usize = result_type_token(node_base, node_capacity, function_node, 0)
+    if @not(token_is_i32(source_base, token_base, token_capacity, result_type)) return true, 0, 4, 2006
+
+    body_node usize = function_body_node(node_base, node_capacity, function_node)
+    if @eq(body_node, 4294967295) return true, 0, 4, 2007
+    local_node usize = node_field_at(node_base, node_capacity, 3, body_node)
+    local_first usize = node_field_at(node_base, node_capacity, 1, local_node)
+    if @not(@eq(node_field_at(node_base, node_capacity, 0, local_node), 6)) return true, 0, 4, 2008
+    if @not(@eq(node_field_at(node_base, node_capacity, 2, local_node), 16)) return true, 0, 4, 2009
+    if @not(token_is_usize(source_base, token_base, token_capacity, @add(local_first, 1))) return true, 0, 4, 2010
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 2)), 61)) return true, 0, 4, 2011
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 3)), 64)) return true, 0, 4, 2012
+    if @not(token_is_add(source_base, token_base, token_capacity, @add(local_first, 4))) return true, 0, 4, 2013
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 5)), 40)) return true, 0, 4, 2014
+    if @not(same_token_text(source_base, token_base, token_capacity, first_parameter_name, @add(local_first, 6))) return true, 0, 4, 2015
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 7)), 44)) return true, 0, 4, 2016
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 8)), 64)) return true, 0, 4, 2017
+    if @not(token_equals(source_base, token_base, token_capacity, @add(local_first, 9), "mul")) return true, 0, 4, 2018
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 10)), 40)) return true, 0, 4, 2019
+    if @not(same_token_text(source_base, token_base, token_capacity, index_name, @add(local_first, 11))) return true, 0, 4, 2020
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 12)), 44)) return true, 0, 4, 2021
+    if @not(token_equals(source_base, token_base, token_capacity, @add(local_first, 13), "4")) return true, 0, 4, 2022
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 14)), 41)) return true, 0, 4, 2023
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 15)), 41)) return true, 0, 4, 2024
+
+    return_node usize = node_field_at(node_base, node_capacity, 4, local_node)
+    return_first usize = node_field_at(node_base, node_capacity, 1, return_node)
+    if @not(@eq(node_field_at(node_base, node_capacity, 0, return_node), 11)) return true, 0, 4, 2025
+    if @not(@eq(node_field_at(node_base, node_capacity, 2, return_node), 12)) return true, 0, 4, 2026
+    if @not(@eq(token_kind_at(token_base, @add(return_first, 1)), 64)) return true, 0, 4, 2027
+    if @not(token_equals(source_base, token_base, token_capacity, @add(return_first, 2), "as")) return true, 0, 4, 2028
+    if @not(@eq(token_kind_at(token_base, @add(return_first, 3)), 40)) return true, 0, 4, 2029
+    if @not(token_is_i32(source_base, token_base, token_capacity, @add(return_first, 4))) return true, 0, 4, 2030
+    if @not(@eq(token_kind_at(token_base, @add(return_first, 5)), 44)) return true, 0, 4, 2031
+    if @not(@eq(token_kind_at(token_base, @add(return_first, 6)), 64)) return true, 0, 4, 2032
+    if @not(token_equals(source_base, token_base, token_capacity, @add(return_first, 7), "linear_memory_load_u32")) return true, 0, 4, 2033
+    if @not(@eq(token_kind_at(token_base, @add(return_first, 8)), 40)) return true, 0, 4, 2034
+    if @not(same_token_text(source_base, token_base, token_capacity, local_first, @add(return_first, 9))) return true, 0, 4, 2035
+    if @not(@eq(token_kind_at(token_base, @add(return_first, 10)), 41)) return true, 0, 4, 2036
+    if @not(@eq(token_kind_at(token_base, @add(return_first, 11)), 41)) return true, 0, 4, 2037
+    if @not(@eq(node_field_at(node_base, node_capacity, 4, return_node), 4294967295)) return true, 0, 4, token_start_at(token_base, token_capacity, return_first)
+    return true, 25, 0, 0
+}
+parse_token_column_helper(source_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, function_node usize) -> bool, usize, usize, i32, usize {
+    helper_name usize = node_field_at(node_base, node_capacity, 1, function_node)
+    is_token_start bool = token_equals(source_base, token_base, token_capacity, helper_name, "token_start_at")
+    is_token_length bool = token_equals(source_base, token_base, token_capacity, helper_name, "token_length_at")
+    if @not(@or(is_token_start, is_token_length)) return false, 0, 0, 0, 0
+    if @not(@eq(function_parameter_count(node_base, node_capacity, function_node), 3)) return true, 0, 0, 4, token_start_at(token_base, token_capacity, helper_name)
+    if @not(@eq(function_result_count(node_base, node_capacity, function_node), 1)) return true, 0, 0, 4, token_start_at(token_base, token_capacity, helper_name)
+
+    first_parameter usize = node_field_at(node_base, node_capacity, 3, function_node)
+    first_parameter_name usize = node_field_at(node_base, node_capacity, 1, first_parameter)
+    second_parameter usize = node_field_at(node_base, node_capacity, 4, first_parameter)
+    second_parameter_name usize = node_field_at(node_base, node_capacity, 1, second_parameter)
+    third_parameter usize = node_field_at(node_base, node_capacity, 4, second_parameter)
+    third_parameter_name usize = node_field_at(node_base, node_capacity, 1, third_parameter)
+    if @not(token_is_usize(source_base, token_base, token_capacity, @add(first_parameter_name, 1))) return true, 0, 0, 4, token_start_at(token_base, token_capacity, @add(first_parameter_name, 1))
+    if @not(token_is_usize(source_base, token_base, token_capacity, @add(second_parameter_name, 1))) return true, 0, 0, 4, token_start_at(token_base, token_capacity, @add(second_parameter_name, 1))
+    if @not(token_is_usize(source_base, token_base, token_capacity, @add(third_parameter_name, 1))) return true, 0, 0, 4, token_start_at(token_base, token_capacity, @add(third_parameter_name, 1))
+    result_type usize = result_type_token(node_base, node_capacity, function_node, 0)
+    if @not(token_is_usize(source_base, token_base, token_capacity, result_type)) return true, 0, 0, 4, token_start_at(token_base, token_capacity, result_type)
+
+    body_node usize = function_body_node(node_base, node_capacity, function_node)
+    if @eq(body_node, 4294967295) return true, 0, 0, 4, token_start_at(token_base, token_capacity, helper_name)
+    column_local usize = node_field_at(node_base, node_capacity, 3, body_node)
+    column_first usize = node_field_at(node_base, node_capacity, 1, column_local)
+    if @not(@eq(node_field_at(node_base, node_capacity, 0, column_local), 6)) return true, 0, 0, 4, token_start_at(token_base, token_capacity, column_first)
+    if @not(@eq(node_field_at(node_base, node_capacity, 2, column_local), 16)) return true, 0, 0, 4, token_start_at(token_base, token_capacity, column_first)
+    if @not(token_is_usize(source_base, token_base, token_capacity, @add(column_first, 1))) return true, 0, 0, 4, token_start_at(token_base, token_capacity, @add(column_first, 1))
+    if @not(@eq(token_kind_at(token_base, @add(column_first, 2)), 61)) return true, 0, 0, 4, token_start_at(token_base, token_capacity, @add(column_first, 2))
+    if @not(token_is_add(source_base, token_base, token_capacity, @add(column_first, 4))) return true, 0, 0, 4, token_start_at(token_base, token_capacity, @add(column_first, 4))
+    if @not(same_token_text(source_base, token_base, token_capacity, first_parameter_name, @add(column_first, 6))) return true, 0, 0, 4, token_start_at(token_base, token_capacity, @add(column_first, 6))
+    if @not(token_equals(source_base, token_base, token_capacity, @add(column_first, 9), "mul")) return true, 0, 0, 4, token_start_at(token_base, token_capacity, @add(column_first, 9))
+    if @not(same_token_text(source_base, token_base, token_capacity, second_parameter_name, @add(column_first, 11))) return true, 0, 0, 4, token_start_at(token_base, token_capacity, @add(column_first, 11))
+    column_scale usize = 4
+    if is_token_length {
+        column_scale = 8
+    }
+    if @and(is_token_start, @not(token_equals(source_base, token_base, token_capacity, @add(column_first, 13), "4"))) return true, 0, 0, 4, token_start_at(token_base, token_capacity, @add(column_first, 13))
+    if @and(is_token_length, @not(token_equals(source_base, token_base, token_capacity, @add(column_first, 13), "8"))) return true, 0, 0, 4, token_start_at(token_base, token_capacity, @add(column_first, 13))
+
+    address_local usize = node_field_at(node_base, node_capacity, 4, column_local)
+    address_first usize = node_field_at(node_base, node_capacity, 1, address_local)
+    if @not(@eq(node_field_at(node_base, node_capacity, 0, address_local), 6)) return true, 0, 0, 4, token_start_at(token_base, token_capacity, address_first)
+    if @not(@eq(node_field_at(node_base, node_capacity, 2, address_local), 16)) return true, 0, 0, 4, token_start_at(token_base, token_capacity, address_first)
+    if @not(token_is_usize(source_base, token_base, token_capacity, @add(address_first, 1))) return true, 0, 0, 4, token_start_at(token_base, token_capacity, @add(address_first, 1))
+    if @not(@eq(token_kind_at(token_base, @add(address_first, 2)), 61)) return true, 0, 0, 4, token_start_at(token_base, token_capacity, @add(address_first, 2))
+    if @not(token_is_add(source_base, token_base, token_capacity, @add(address_first, 4))) return true, 0, 0, 4, token_start_at(token_base, token_capacity, @add(address_first, 4))
+    if @not(same_token_text(source_base, token_base, token_capacity, column_first, @add(address_first, 6))) return true, 0, 0, 4, token_start_at(token_base, token_capacity, @add(address_first, 6))
+    if @not(token_equals(source_base, token_base, token_capacity, @add(address_first, 9), "mul")) return true, 0, 0, 4, token_start_at(token_base, token_capacity, @add(address_first, 9))
+    if @not(same_token_text(source_base, token_base, token_capacity, third_parameter_name, @add(address_first, 11))) return true, 0, 0, 4, token_start_at(token_base, token_capacity, @add(address_first, 11))
+    if @not(token_equals(source_base, token_base, token_capacity, @add(address_first, 13), "4")) return true, 0, 0, 4, token_start_at(token_base, token_capacity, @add(address_first, 13))
+
+    return_node usize = node_field_at(node_base, node_capacity, 4, address_local)
+    return_first usize = node_field_at(node_base, node_capacity, 1, return_node)
+    if @not(@eq(node_field_at(node_base, node_capacity, 0, return_node), 11)) return true, 0, 0, 4, token_start_at(token_base, token_capacity, return_first)
+    if @not(@eq(node_field_at(node_base, node_capacity, 2, return_node), 12)) return true, 0, 0, 4, token_start_at(token_base, token_capacity, return_first)
+    if @not(token_equals(source_base, token_base, token_capacity, @add(return_first, 2), "as")) return true, 0, 0, 4, token_start_at(token_base, token_capacity, @add(return_first, 2))
+    if @not(token_is_usize(source_base, token_base, token_capacity, @add(return_first, 4))) return true, 0, 0, 4, token_start_at(token_base, token_capacity, @add(return_first, 4))
+    if @not(token_equals(source_base, token_base, token_capacity, @add(return_first, 7), "linear_memory_load_u32")) return true, 0, 0, 4, token_start_at(token_base, token_capacity, @add(return_first, 7))
+    if @not(same_token_text(source_base, token_base, token_capacity, address_first, @add(return_first, 9))) return true, 0, 0, 4, token_start_at(token_base, token_capacity, @add(return_first, 9))
+    return true, column_scale, 31, 0, 0
+}
+
+validate_token_equals_signature(source_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, function_node usize) -> bool, i32, usize {
+    helper_name usize = node_field_at(node_base, node_capacity, 1, function_node)
+    if @not(token_equals(source_base, token_base, token_capacity, helper_name, "token_equals")) return false, 0, 0
+    if @not(@eq(function_parameter_count(node_base, node_capacity, function_node), 5)) return true, 4, token_start_at(token_base, token_capacity, helper_name)
+    if @not(@eq(function_result_count(node_base, node_capacity, function_node), 1)) return true, 4, token_start_at(token_base, token_capacity, helper_name)
+
+    parameter_node usize = node_field_at(node_base, node_capacity, 3, function_node)
+    parameter_index usize = 0
+    loop {
+        if @ge(parameter_index, 4) break
+        parameter_name usize = node_field_at(node_base, node_capacity, 1, parameter_node)
+        if @not(token_is_usize(source_base, token_base, token_capacity, @add(parameter_name, 1))) return true, 4, token_start_at(token_base, token_capacity, @add(parameter_name, 1))
+        parameter_node = node_field_at(node_base, node_capacity, 4, parameter_node)
+        parameter_index = @add(parameter_index, 1)
+    }
+    array_parameter_name usize = node_field_at(node_base, node_capacity, 1, parameter_node)
+    if @not(@eq(token_kind_at(token_base, @add(array_parameter_name, 1)), 91)) return true, 4, token_start_at(token_base, token_capacity, @add(array_parameter_name, 1))
+    if @not(token_is_u8(source_base, token_base, token_capacity, @add(array_parameter_name, 2))) return true, 4, token_start_at(token_base, token_capacity, @add(array_parameter_name, 2))
+    if @not(@eq(token_kind_at(token_base, @add(array_parameter_name, 3)), 93)) return true, 4, token_start_at(token_base, token_capacity, @add(array_parameter_name, 3))
+    result_type usize = result_type_token(node_base, node_capacity, function_node, 0)
+    if @not(token_is_bool(source_base, token_base, token_capacity, result_type)) return true, 4, token_start_at(token_base, token_capacity, result_type)
+    return true, 0, 0
+}
+
+parse_tokens_equal_across_modules_helper(source_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, function_node usize) -> bool, usize, i32, usize {
+    helper_name usize = node_field_at(node_base, node_capacity, 1, function_node)
+    if @not(token_equals(source_base, token_base, token_capacity, helper_name, "tokens_equal_across_modules")) return false, 0, 0, 0
+    if @not(@eq(function_parameter_count(node_base, node_capacity, function_node), 7)) return true, 0, 4, token_start_at(token_base, token_capacity, helper_name)
+    if @not(@eq(function_result_count(node_base, node_capacity, function_node), 1)) return true, 0, 4, token_start_at(token_base, token_capacity, helper_name)
+
+    parameter_node usize = node_field_at(node_base, node_capacity, 3, function_node)
+    graph_base_name usize = node_field_at(node_base, node_capacity, 1, parameter_node)
+    parameter_node = node_field_at(node_base, node_capacity, 4, parameter_node)
+    token_base_name usize = node_field_at(node_base, node_capacity, 1, parameter_node)
+    parameter_node = node_field_at(node_base, node_capacity, 4, parameter_node)
+    token_capacity_name usize = node_field_at(node_base, node_capacity, 1, parameter_node)
+    parameter_node = node_field_at(node_base, node_capacity, 4, parameter_node)
+    left_module_name usize = node_field_at(node_base, node_capacity, 1, parameter_node)
+    parameter_node = node_field_at(node_base, node_capacity, 4, parameter_node)
+    left_token_name usize = node_field_at(node_base, node_capacity, 1, parameter_node)
+    parameter_node = node_field_at(node_base, node_capacity, 4, parameter_node)
+    right_module_name usize = node_field_at(node_base, node_capacity, 1, parameter_node)
+    parameter_node = node_field_at(node_base, node_capacity, 4, parameter_node)
+    right_token_name usize = node_field_at(node_base, node_capacity, 1, parameter_node)
+
+    parameter_node = node_field_at(node_base, node_capacity, 3, function_node)
+    parameter_index usize = 0
+    loop {
+        if @ge(parameter_index, 7) break
+        parameter_name usize = node_field_at(node_base, node_capacity, 1, parameter_node)
+        if @not(token_is_usize(source_base, token_base, token_capacity, @add(parameter_name, 1))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(parameter_name, 1))
+        parameter_node = node_field_at(node_base, node_capacity, 4, parameter_node)
+        parameter_index = @add(parameter_index, 1)
+    }
+    result_type usize = result_type_token(node_base, node_capacity, function_node, 0)
+    if @not(token_is_bool(source_base, token_base, token_capacity, result_type)) return true, 0, 4, token_start_at(token_base, token_capacity, result_type)
+
+    body_node usize = function_body_node(node_base, node_capacity, function_node)
+    if @eq(body_node, 4294967295) return true, 0, 4, token_start_at(token_base, token_capacity, helper_name)
+    statement usize = node_field_at(node_base, node_capacity, 3, body_node)
+
+    local_first usize = node_field_at(node_base, node_capacity, 1, statement)
+    if @not(@and(@eq(node_field_at(node_base, node_capacity, 0, statement), 6), @eq(node_field_at(node_base, node_capacity, 2, statement), 11))) return true, 0, 4, token_start_at(token_base, token_capacity, local_first)
+    if @not(token_equals(source_base, token_base, token_capacity, local_first, "left_source_start")) return true, 0, 4, token_start_at(token_base, token_capacity, local_first)
+    if @not(token_is_usize(source_base, token_base, token_capacity, @add(local_first, 1))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 1))
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 2)), 61)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 2))
+    if @not(token_equals(source_base, token_base, token_capacity, @add(local_first, 3), "module_field_at")) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 3))
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 4)), 40)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 4))
+    if @not(same_token_text(source_base, token_base, token_capacity, graph_base_name, @add(local_first, 5))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 5))
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 6)), 44)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 6))
+    if @not(token_equals(source_base, token_base, token_capacity, @add(local_first, 7), "2")) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 7))
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 8)), 44)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 8))
+    if @not(same_token_text(source_base, token_base, token_capacity, left_module_name, @add(local_first, 9))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 9))
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 10)), 41)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 10))
+
+    left_source_start usize = local_first
+    statement = node_field_at(node_base, node_capacity, 4, statement)
+    local_first = node_field_at(node_base, node_capacity, 1, statement)
+    if @not(@and(@eq(node_field_at(node_base, node_capacity, 0, statement), 6), @eq(node_field_at(node_base, node_capacity, 2, statement), 11))) return true, 0, 4, token_start_at(token_base, token_capacity, local_first)
+    if @not(token_equals(source_base, token_base, token_capacity, local_first, "right_source_start")) return true, 0, 4, token_start_at(token_base, token_capacity, local_first)
+    if @not(token_is_usize(source_base, token_base, token_capacity, @add(local_first, 1))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 1))
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 2)), 61)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 2))
+    if @not(token_equals(source_base, token_base, token_capacity, @add(local_first, 3), "module_field_at")) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 3))
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 4)), 40)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 4))
+    if @not(same_token_text(source_base, token_base, token_capacity, graph_base_name, @add(local_first, 5))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 5))
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 6)), 44)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 6))
+    if @not(token_equals(source_base, token_base, token_capacity, @add(local_first, 7), "2")) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 7))
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 8)), 44)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 8))
+    if @not(same_token_text(source_base, token_base, token_capacity, right_module_name, @add(local_first, 9))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 9))
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 10)), 41)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 10))
+    right_source_start usize = local_first
+
+    statement = node_field_at(node_base, node_capacity, 4, statement)
+    local_first = node_field_at(node_base, node_capacity, 1, statement)
+    if @not(@and(@eq(node_field_at(node_base, node_capacity, 0, statement), 6), @eq(node_field_at(node_base, node_capacity, 2, statement), 10))) return true, 0, 4, token_start_at(token_base, token_capacity, local_first)
+    if @not(token_equals(source_base, token_base, token_capacity, local_first, "left_source_base")) return true, 0, 4, token_start_at(token_base, token_capacity, local_first)
+    if @not(token_is_usize(source_base, token_base, token_capacity, @add(local_first, 1))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 1))
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 2)), 61)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 2))
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 3)), 64)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 3))
+    if @not(token_equals(source_base, token_base, token_capacity, @add(local_first, 4), "add")) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 4))
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 5)), 40)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 5))
+    if @not(same_token_text(source_base, token_base, token_capacity, graph_base_name, @add(local_first, 6))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 6))
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 7)), 44)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 7))
+    if @not(same_token_text(source_base, token_base, token_capacity, left_source_start, @add(local_first, 8))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 8))
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 9)), 41)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 9))
+    left_source_base usize = local_first
+
+    statement = node_field_at(node_base, node_capacity, 4, statement)
+    local_first = node_field_at(node_base, node_capacity, 1, statement)
+    if @not(@and(@eq(node_field_at(node_base, node_capacity, 0, statement), 6), @eq(node_field_at(node_base, node_capacity, 2, statement), 10))) return true, 0, 4, token_start_at(token_base, token_capacity, local_first)
+    if @not(token_equals(source_base, token_base, token_capacity, local_first, "right_source_base")) return true, 0, 4, token_start_at(token_base, token_capacity, local_first)
+    if @not(token_is_usize(source_base, token_base, token_capacity, @add(local_first, 1))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 1))
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 2)), 61)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 2))
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 3)), 64)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 3))
+    if @not(token_equals(source_base, token_base, token_capacity, @add(local_first, 4), "add")) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 4))
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 5)), 40)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 5))
+    if @not(same_token_text(source_base, token_base, token_capacity, graph_base_name, @add(local_first, 6))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 6))
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 7)), 44)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 7))
+    if @not(same_token_text(source_base, token_base, token_capacity, right_source_start, @add(local_first, 8))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 8))
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 9)), 41)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 9))
+    right_source_base usize = local_first
+
+    statement = node_field_at(node_base, node_capacity, 4, statement)
+    local_first = node_field_at(node_base, node_capacity, 1, statement)
+    if @not(@and(@eq(node_field_at(node_base, node_capacity, 0, statement), 6), @eq(node_field_at(node_base, node_capacity, 2, statement), 11))) return true, 0, 4, token_start_at(token_base, token_capacity, local_first)
+    if @not(token_equals(source_base, token_base, token_capacity, local_first, "left_length")) return true, 0, 4, token_start_at(token_base, token_capacity, local_first)
+    if @not(token_is_usize(source_base, token_base, token_capacity, @add(local_first, 1))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 1))
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 2)), 61)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 2))
+    if @not(token_equals(source_base, token_base, token_capacity, @add(local_first, 3), "token_length_at")) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 3))
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 4)), 40)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 4))
+    if @not(same_token_text(source_base, token_base, token_capacity, token_base_name, @add(local_first, 5))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 5))
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 6)), 44)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 6))
+    if @not(same_token_text(source_base, token_base, token_capacity, token_capacity_name, @add(local_first, 7))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 7))
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 8)), 44)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 8))
+    if @not(same_token_text(source_base, token_base, token_capacity, left_token_name, @add(local_first, 9))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 9))
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 10)), 41)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 10))
+    left_length usize = local_first
+
+    statement = node_field_at(node_base, node_capacity, 4, statement)
+    local_first = node_field_at(node_base, node_capacity, 1, statement)
+    if @not(@and(@eq(node_field_at(node_base, node_capacity, 0, statement), 6), @eq(node_field_at(node_base, node_capacity, 2, statement), 11))) return true, 0, 4, token_start_at(token_base, token_capacity, local_first)
+    if @not(token_equals(source_base, token_base, token_capacity, local_first, "right_length")) return true, 0, 4, token_start_at(token_base, token_capacity, local_first)
+    if @not(token_is_usize(source_base, token_base, token_capacity, @add(local_first, 1))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 1))
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 2)), 61)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 2))
+    if @not(token_equals(source_base, token_base, token_capacity, @add(local_first, 3), "token_length_at")) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 3))
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 4)), 40)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 4))
+    if @not(same_token_text(source_base, token_base, token_capacity, token_base_name, @add(local_first, 5))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 5))
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 6)), 44)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 6))
+    if @not(same_token_text(source_base, token_base, token_capacity, token_capacity_name, @add(local_first, 7))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 7))
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 8)), 44)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 8))
+    if @not(same_token_text(source_base, token_base, token_capacity, right_token_name, @add(local_first, 9))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 9))
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 10)), 41)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 10))
+    right_length usize = local_first
+
+    statement = node_field_at(node_base, node_capacity, 4, statement)
+    guard_first usize = node_field_at(node_base, node_capacity, 1, statement)
+    if @not(@and(@eq(node_field_at(node_base, node_capacity, 0, statement), 8), @eq(node_field_at(node_base, node_capacity, 2, statement), 12))) return true, 0, 4, token_start_at(token_base, token_capacity, guard_first)
+    if @not(token_equals(source_base, token_base, token_capacity, guard_first, "if")) return true, 0, 4, token_start_at(token_base, token_capacity, guard_first)
+    if @not(token_equals(source_base, token_base, token_capacity, @add(guard_first, 2), "not")) return true, 0, 4, token_start_at(token_base, token_capacity, @add(guard_first, 2))
+    if @not(token_equals(source_base, token_base, token_capacity, @add(guard_first, 5), "eq")) return true, 0, 4, token_start_at(token_base, token_capacity, @add(guard_first, 5))
+    if @not(same_token_text(source_base, token_base, token_capacity, left_length, @add(guard_first, 7))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(guard_first, 7))
+    if @not(same_token_text(source_base, token_base, token_capacity, right_length, @add(guard_first, 9))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(guard_first, 9))
+    false_branch usize = node_field_at(node_base, node_capacity, 3, statement)
+    false_return usize = false_branch
+    if @eq(node_field_at(node_base, node_capacity, 0, false_branch), 13) {
+        false_return = node_field_at(node_base, node_capacity, 3, false_branch)
+    }
+    if @not(@and(@eq(node_field_at(node_base, node_capacity, 0, false_return), 11), @eq(node_field_at(node_base, node_capacity, 2, false_return), 2))) return true, 0, 4, token_start_at(token_base, token_capacity, node_field_at(node_base, node_capacity, 1, false_return))
+    if @not(token_equals(source_base, token_base, token_capacity, @add(node_field_at(node_base, node_capacity, 1, false_return), 1), "false")) return true, 0, 4, token_start_at(token_base, token_capacity, @add(node_field_at(node_base, node_capacity, 1, false_return), 1))
+
+    statement = node_field_at(node_base, node_capacity, 4, statement)
+    local_first = node_field_at(node_base, node_capacity, 1, statement)
+    if @not(@and(@eq(node_field_at(node_base, node_capacity, 0, statement), 6), @eq(node_field_at(node_base, node_capacity, 2, statement), 11))) return true, 0, 4, token_start_at(token_base, token_capacity, local_first)
+    if @not(token_equals(source_base, token_base, token_capacity, local_first, "left_start")) return true, 0, 4, token_start_at(token_base, token_capacity, local_first)
+    if @not(token_is_usize(source_base, token_base, token_capacity, @add(local_first, 1))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 1))
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 2)), 61)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 2))
+    if @not(token_equals(source_base, token_base, token_capacity, @add(local_first, 3), "token_start_at")) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 3))
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 4)), 40)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 4))
+    if @not(same_token_text(source_base, token_base, token_capacity, token_base_name, @add(local_first, 5))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 5))
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 6)), 44)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 6))
+    if @not(same_token_text(source_base, token_base, token_capacity, token_capacity_name, @add(local_first, 7))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 7))
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 8)), 44)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 8))
+    if @not(same_token_text(source_base, token_base, token_capacity, left_token_name, @add(local_first, 9))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 9))
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 10)), 41)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 10))
+    left_start usize = local_first
+
+    statement = node_field_at(node_base, node_capacity, 4, statement)
+    local_first = node_field_at(node_base, node_capacity, 1, statement)
+    if @not(@and(@eq(node_field_at(node_base, node_capacity, 0, statement), 6), @eq(node_field_at(node_base, node_capacity, 2, statement), 11))) return true, 0, 4, token_start_at(token_base, token_capacity, local_first)
+    if @not(token_equals(source_base, token_base, token_capacity, local_first, "right_start")) return true, 0, 4, token_start_at(token_base, token_capacity, local_first)
+    if @not(token_is_usize(source_base, token_base, token_capacity, @add(local_first, 1))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 1))
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 2)), 61)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 2))
+    if @not(token_equals(source_base, token_base, token_capacity, @add(local_first, 3), "token_start_at")) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 3))
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 4)), 40)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 4))
+    if @not(same_token_text(source_base, token_base, token_capacity, token_base_name, @add(local_first, 5))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 5))
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 6)), 44)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 6))
+    if @not(same_token_text(source_base, token_base, token_capacity, token_capacity_name, @add(local_first, 7))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 7))
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 8)), 44)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 8))
+    if @not(same_token_text(source_base, token_base, token_capacity, right_token_name, @add(local_first, 9))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 9))
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 10)), 41)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 10))
+    right_start usize = local_first
+
+    statement = node_field_at(node_base, node_capacity, 4, statement)
+    local_first = node_field_at(node_base, node_capacity, 1, statement)
+    if @not(@and(@eq(node_field_at(node_base, node_capacity, 0, statement), 6), @eq(node_field_at(node_base, node_capacity, 2, statement), 4))) return true, 0, 4, token_start_at(token_base, token_capacity, local_first)
+    if @not(token_equals(source_base, token_base, token_capacity, local_first, "index")) return true, 0, 4, token_start_at(token_base, token_capacity, local_first)
+    if @not(token_equals(source_base, token_base, token_capacity, @add(local_first, 3), "0")) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 3))
+    index_local usize = local_first
+
+    statement = node_field_at(node_base, node_capacity, 4, statement)
+    loop_node usize = statement
+    if @not(@and(@eq(node_field_at(node_base, node_capacity, 0, loop_node), 9), @eq(node_field_at(node_base, node_capacity, 2, loop_node), 1))) return true, 0, 4, token_start_at(token_base, token_capacity, node_field_at(node_base, node_capacity, 1, loop_node))
+    loop_body usize = node_field_at(node_base, node_capacity, 3, loop_node)
+    if @not(@eq(node_field_at(node_base, node_capacity, 0, loop_body), 13)) return true, 0, 4, token_start_at(token_base, token_capacity, node_field_at(node_base, node_capacity, 1, loop_node))
+    loop_statement usize = node_field_at(node_base, node_capacity, 3, loop_body)
+    loop_guard_first usize = node_field_at(node_base, node_capacity, 1, loop_statement)
+    if @not(@and(@eq(node_field_at(node_base, node_capacity, 0, loop_statement), 8), @eq(node_field_at(node_base, node_capacity, 2, loop_statement), 8))) return true, 0, 4, token_start_at(token_base, token_capacity, loop_guard_first)
+    if @not(token_equals(source_base, token_base, token_capacity, loop_guard_first, "if")) return true, 0, 4, token_start_at(token_base, token_capacity, loop_guard_first)
+    if @not(token_equals(source_base, token_base, token_capacity, @add(loop_guard_first, 2), "ge")) return true, 0, 4, token_start_at(token_base, token_capacity, @add(loop_guard_first, 2))
+    if @not(same_token_text(source_base, token_base, token_capacity, index_local, @add(loop_guard_first, 4))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(loop_guard_first, 4))
+    if @not(same_token_text(source_base, token_base, token_capacity, left_length, @add(loop_guard_first, 6))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(loop_guard_first, 6))
+    loop_break usize = node_field_at(node_base, node_capacity, 3, loop_statement)
+    if @not(@and(@eq(node_field_at(node_base, node_capacity, 0, loop_break), 10), token_equals(source_base, token_base, token_capacity, node_field_at(node_base, node_capacity, 1, loop_break), "break"))) return true, 0, 4, token_start_at(token_base, token_capacity, loop_guard_first)
+
+    statement = node_field_at(node_base, node_capacity, 4, loop_statement)
+    local_first = node_field_at(node_base, node_capacity, 1, statement)
+    if @not(@and(@eq(node_field_at(node_base, node_capacity, 0, statement), 6), @eq(node_field_at(node_base, node_capacity, 2, statement), 20))) return true, 0, 4, token_start_at(token_base, token_capacity, local_first)
+    if @not(token_equals(source_base, token_base, token_capacity, local_first, "left_byte")) return true, 0, 4, token_start_at(token_base, token_capacity, local_first)
+    if @not(token_is_u8(source_base, token_base, token_capacity, @add(local_first, 1))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 1))
+    if @not(token_equals(source_base, token_base, token_capacity, @add(local_first, 4), "linear_memory_load_u8")) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 4))
+    if @not(token_equals(source_base, token_base, token_capacity, @add(local_first, 7), "add")) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 7))
+    if @not(same_token_text(source_base, token_base, token_capacity, left_source_base, @add(local_first, 9))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 9))
+    if @not(token_equals(source_base, token_base, token_capacity, @add(local_first, 12), "add")) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 12))
+    if @not(same_token_text(source_base, token_base, token_capacity, left_start, @add(local_first, 14))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 14))
+    if @not(same_token_text(source_base, token_base, token_capacity, index_local, @add(local_first, 16))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 16))
+    left_byte usize = local_first
+
+    statement = node_field_at(node_base, node_capacity, 4, statement)
+    local_first = node_field_at(node_base, node_capacity, 1, statement)
+    if @not(@and(@eq(node_field_at(node_base, node_capacity, 0, statement), 6), @eq(node_field_at(node_base, node_capacity, 2, statement), 20))) return true, 0, 4, token_start_at(token_base, token_capacity, local_first)
+    if @not(token_equals(source_base, token_base, token_capacity, local_first, "right_byte")) return true, 0, 4, token_start_at(token_base, token_capacity, local_first)
+    if @not(token_equals(source_base, token_base, token_capacity, @add(local_first, 4), "linear_memory_load_u8")) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 4))
+    if @not(token_equals(source_base, token_base, token_capacity, @add(local_first, 7), "add")) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 7))
+    if @not(same_token_text(source_base, token_base, token_capacity, right_source_base, @add(local_first, 9))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 9))
+    if @not(token_equals(source_base, token_base, token_capacity, @add(local_first, 12), "add")) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 12))
+    if @not(same_token_text(source_base, token_base, token_capacity, right_start, @add(local_first, 14))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 14))
+    if @not(same_token_text(source_base, token_base, token_capacity, index_local, @add(local_first, 16))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 16))
+    right_byte usize = local_first
+
+    statement = node_field_at(node_base, node_capacity, 4, statement)
+    byte_compare_first usize = node_field_at(node_base, node_capacity, 1, statement)
+    if @not(@and(@eq(node_field_at(node_base, node_capacity, 0, statement), 8), @eq(node_field_at(node_base, node_capacity, 2, statement), 12))) return true, 0, 4, token_start_at(token_base, token_capacity, byte_compare_first)
+    if @not(token_equals(source_base, token_base, token_capacity, byte_compare_first, "if")) return true, 0, 4, token_start_at(token_base, token_capacity, byte_compare_first)
+    if @not(token_equals(source_base, token_base, token_capacity, @add(byte_compare_first, 2), "not")) return true, 0, 4, token_start_at(token_base, token_capacity, @add(byte_compare_first, 2))
+    if @not(token_equals(source_base, token_base, token_capacity, @add(byte_compare_first, 5), "eq")) return true, 0, 4, token_start_at(token_base, token_capacity, @add(byte_compare_first, 5))
+    if @not(same_token_text(source_base, token_base, token_capacity, left_byte, @add(byte_compare_first, 7))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(byte_compare_first, 7))
+    if @not(same_token_text(source_base, token_base, token_capacity, right_byte, @add(byte_compare_first, 9))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(byte_compare_first, 9))
+    compare_body usize = node_field_at(node_base, node_capacity, 3, statement)
+    compare_return usize = node_field_at(node_base, node_capacity, 3, compare_body)
+    if @not(@and(@eq(node_field_at(node_base, node_capacity, 0, compare_body), 13), @and(@eq(node_field_at(node_base, node_capacity, 0, compare_return), 11), token_equals(source_base, token_base, token_capacity, @add(node_field_at(node_base, node_capacity, 1, compare_return), 1), "false")))) return true, 0, 4, token_start_at(token_base, token_capacity, byte_compare_first)
+
+    statement = node_field_at(node_base, node_capacity, 4, statement)
+    assignment_first usize = node_field_at(node_base, node_capacity, 1, statement)
+    if @not(@and(@eq(node_field_at(node_base, node_capacity, 0, statement), 7), @eq(node_field_at(node_base, node_capacity, 2, statement), 9))) return true, 0, 4, token_start_at(token_base, token_capacity, assignment_first)
+    if @not(same_token_text(source_base, token_base, token_capacity, index_local, assignment_first)) return true, 0, 4, token_start_at(token_base, token_capacity, assignment_first)
+    if @not(token_equals(source_base, token_base, token_capacity, @add(assignment_first, 3), "add")) return true, 0, 4, token_start_at(token_base, token_capacity, @add(assignment_first, 3))
+    if @not(same_token_text(source_base, token_base, token_capacity, index_local, @add(assignment_first, 5))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(assignment_first, 5))
+    if @not(token_equals(source_base, token_base, token_capacity, @add(assignment_first, 7), "1")) return true, 0, 4, token_start_at(token_base, token_capacity, @add(assignment_first, 7))
+    if @not(@eq(node_field_at(node_base, node_capacity, 4, statement), 4294967295)) return true, 0, 4, token_start_at(token_base, token_capacity, assignment_first)
+
+    statement = node_field_at(node_base, node_capacity, 4, loop_node)
+    if @not(@and(@eq(node_field_at(node_base, node_capacity, 0, statement), 11), token_equals(source_base, token_base, token_capacity, @add(node_field_at(node_base, node_capacity, 1, statement), 1), "true"))) return true, 0, 4, token_start_at(token_base, token_capacity, node_field_at(node_base, node_capacity, 1, statement))
+    if @not(@eq(node_field_at(node_base, node_capacity, 4, statement), 4294967295)) return true, 0, 4, token_start_at(token_base, token_capacity, node_field_at(node_base, node_capacity, 1, statement))
+    return true, 213, 0, 0
+}
+
+emit_token_kind_function_body(output_base usize, cursor usize, parameter_count usize) -> usize {
+    body_start usize = begin_body(output_base, cursor)
+    position usize = write_uleb(output_base, body_start, 1)
+    position = write_uleb(output_base, position, 1)
+    position = write_byte(output_base, position, 127)
+    position = write_byte(output_base, position, 32)
     position = write_uleb(output_base, position, 0)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, @sub(parameter_count, 1))
     position = write_byte(output_base, position, 65)
-    position = write_scalar_i32_const(output_base, position, first_value)
-    position = write_byte(output_base, position, 65)
-    position = write_scalar_i32_const(output_base, position, second_value)
+    position = write_scalar_i32_const(output_base, position, 4)
+    position = write_byte(output_base, position, 108)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 33)
+    position = write_uleb(output_base, position, parameter_count)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, parameter_count)
+    position = write_byte(output_base, position, 40)
+    position = write_uleb(output_base, position, 2)
+    position = write_uleb(output_base, position, 0)
     position = write_byte(output_base, position, 15)
     position = write_byte(output_base, position, 11)
-    return finish_section(output_base, body_payload_start, position)
+    return finish_section(output_base, body_start, position)
 }
 
-emit_scalar_module_function_types(output_base usize, cursor usize, source_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, module_node_start usize, module_node_count usize, is_start_module bool, max_parameter_count usize, multi_result_type_index usize, void_two_parameter_type_index usize) -> usize {
+emit_token_column_function_body(output_base usize, cursor usize, column_scale usize) -> usize {
+    body_start usize = begin_body(output_base, cursor)
+    position usize = write_uleb(output_base, body_start, 1)
+    position = write_uleb(output_base, position, 1)
+    position = write_byte(output_base, position, 127)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 0)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 1)
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, column_scale)
+    position = write_byte(output_base, position, 108)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 33)
+    position = write_uleb(output_base, position, 3)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 3)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 2)
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, 4)
+    position = write_byte(output_base, position, 108)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 40)
+    position = write_uleb(output_base, position, 2)
+    position = write_uleb(output_base, position, 0)
+    position = write_byte(output_base, position, 15)
+    position = write_byte(output_base, position, 11)
+    return finish_section(output_base, body_start, position)
+}
+
+
+emit_tokens_equal_across_modules_function_body(output_base usize, cursor usize) -> usize {
+    body_start usize = begin_body(output_base, cursor)
+    position usize = write_uleb(output_base, body_start, 1)
+    position = write_uleb(output_base, position, 11)
+    position = write_byte(output_base, position, 127)
+
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 0)
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, 1311232)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 3)
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, 4)
+    position = write_byte(output_base, position, 108)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 40)
+    position = write_uleb(output_base, position, 2)
+    position = write_uleb(output_base, position, 0)
+    position = write_byte(output_base, position, 33)
+    position = write_uleb(output_base, position, 7)
+
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 0)
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, 1311232)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 5)
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, 4)
+    position = write_byte(output_base, position, 108)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 40)
+    position = write_uleb(output_base, position, 2)
+    position = write_uleb(output_base, position, 0)
+    position = write_byte(output_base, position, 33)
+    position = write_uleb(output_base, position, 8)
+
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 0)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 7)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 33)
+    position = write_uleb(output_base, position, 9)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 0)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 8)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 33)
+    position = write_uleb(output_base, position, 10)
+
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 1)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 2)
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, 8)
+    position = write_byte(output_base, position, 108)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 4)
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, 4)
+    position = write_byte(output_base, position, 108)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 40)
+    position = write_uleb(output_base, position, 2)
+    position = write_uleb(output_base, position, 0)
+    position = write_byte(output_base, position, 33)
+    position = write_uleb(output_base, position, 11)
+
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 1)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 2)
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, 8)
+    position = write_byte(output_base, position, 108)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 6)
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, 4)
+    position = write_byte(output_base, position, 108)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 40)
+    position = write_uleb(output_base, position, 2)
+    position = write_uleb(output_base, position, 0)
+    position = write_byte(output_base, position, 33)
+    position = write_uleb(output_base, position, 12)
+
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 11)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 12)
+    position = write_byte(output_base, position, 71)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, 0)
+    position = write_byte(output_base, position, 15)
+    position = write_byte(output_base, position, 11)
+
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 1)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 2)
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, 4)
+    position = write_byte(output_base, position, 108)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 4)
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, 4)
+    position = write_byte(output_base, position, 108)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 40)
+    position = write_uleb(output_base, position, 2)
+    position = write_uleb(output_base, position, 0)
+    position = write_byte(output_base, position, 33)
+    position = write_uleb(output_base, position, 13)
+
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 1)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 2)
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, 4)
+    position = write_byte(output_base, position, 108)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 6)
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, 4)
+    position = write_byte(output_base, position, 108)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 40)
+    position = write_uleb(output_base, position, 2)
+    position = write_uleb(output_base, position, 0)
+    position = write_byte(output_base, position, 33)
+    position = write_uleb(output_base, position, 14)
+
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, 0)
+    position = write_byte(output_base, position, 33)
+    position = write_uleb(output_base, position, 15)
+
+    position = write_byte(output_base, position, 3)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 15)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 11)
+    position = write_byte(output_base, position, 79)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 12)
+    position = write_uleb(output_base, position, 1)
+    position = write_byte(output_base, position, 11)
+
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 9)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 13)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 15)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 45)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 33)
+    position = write_uleb(output_base, position, 16)
+
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 10)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 14)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 15)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 45)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 33)
+    position = write_uleb(output_base, position, 17)
+
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 16)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 17)
+    position = write_byte(output_base, position, 71)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, 0)
+    position = write_byte(output_base, position, 15)
+    position = write_byte(output_base, position, 11)
+
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 15)
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, 1)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 33)
+    position = write_uleb(output_base, position, 15)
+    position = write_byte(output_base, position, 12)
+    position = write_uleb(output_base, position, 0)
+    position = write_byte(output_base, position, 11)
+
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, 1)
+    position = write_byte(output_base, position, 15)
+    position = write_byte(output_base, position, 11)
+    return finish_section(output_base, body_start, position)
+}
+
+emit_scalar_module_function_types(output_base usize, cursor usize, graph_base usize, source_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, module_node_start usize, module_node_count usize, is_start_module bool, max_parameter_count usize, multi_result_type_index usize, type_info_type_index usize, three_result_type_index usize, call_argument_span_type_index usize, find_imported_function_type_index usize, validate_intrinsic_types_type_index usize, call_signature_type_index usize, infer_expression_type_type_index usize, validate_local_initializer_type_index usize, validate_assignment_arity_type_index usize, validate_nodes_type_index usize, validate_return_nodes_type_index usize, void_two_parameter_type_index usize, array_parameter_function_type_index usize, array_multi_result_function_type_index usize, array_return_function_type_index usize, array_bool_result_function_type_index usize, array_three_parameter_return_function_type_index usize, array_five_parameter_return_function_type_index usize, gc_guest_path_normalizer_function_type_index usize, include_gc_array_five_parameter_return bool, include_gc_guest_path_normalizer bool, include_void_five_parameter bool, include_load_module_graph bool) -> usize {
     position usize = cursor
+    load_module_source_type_index usize = gc_guest_path_normalizer_function_type_index
+    if include_gc_array_five_parameter_return {
+        load_module_source_type_index = @add(load_module_source_type_index, 1)
+    }
+    if include_gc_guest_path_normalizer {
+        load_module_source_type_index = @add(load_module_source_type_index, 1)
+    }
+    load_module_graph_type_index usize = @add(load_module_source_type_index, 1)
     node_index usize = module_node_start
     node_end usize = @add(module_node_start, module_node_count)
     loop {
@@ -1154,12 +2061,78 @@ emit_scalar_module_function_types(output_base usize, cursor usize, source_base u
             type_index usize = 0
             parameter_count usize = function_parameter_count(node_base, node_capacity, node_index)
             result_count usize = function_result_count(node_base, node_capacity, node_index)
-            if @and(is_start_module, token_is_start(source_base, token_base, token_capacity, function_name)) {
+            if token_equals(source_base, token_base, token_capacity, function_name, "type_info") {
+                type_index = type_info_type_index
+            } else if token_equals(source_base, token_base, token_capacity, function_name, "load_module_graph") {
+                type_index = load_module_graph_type_index
+            } else if token_equals(source_base, token_base, token_capacity, function_name, "token_bytes") {
+                type_index = array_bool_result_function_type_index
+            } else if token_equals(source_base, token_base, token_capacity, function_name, "memory_bytes") {
+                type_index = array_three_parameter_return_function_type_index
+            } else if token_equals(source_base, token_base, token_capacity, function_name, "normalize_guest_path") {
+                type_index = gc_guest_path_normalizer_function_type_index
+            } else if token_equals(source_base, token_base, token_capacity, function_name, "load_module_source") {
+                type_index = load_module_source_type_index
+            } else if token_equals(source_base, token_base, token_capacity, function_name, "core_expected_argument") {
+                type_index = array_five_parameter_return_function_type_index
+            } else if @and(is_start_module, token_is_start(source_base, token_base, token_capacity, function_name)) {
                 type_index = 1
+            } else if token_equals(source_base, token_base, token_capacity, function_name, "token_equals") {
+                type_index = array_parameter_function_type_index
+            } else if function_returns_gc_byte_array(source_base, token_base, token_capacity, node_base, node_capacity, node_index) {
+                type_index = array_return_function_type_index
+            } else if token_equals(source_base, token_base, token_capacity, function_name, "wasi_write") {
+                type_index = array_multi_result_function_type_index
+            } else if token_equals(source_base, token_base, token_capacity, function_name, "call_argument_span") {
+                type_index = call_argument_span_type_index
+            } else if token_equals(source_base, token_base, token_capacity, function_name, "find_imported_function") {
+                type_index = find_imported_function_type_index
+            } else if token_equals(source_base, token_base, token_capacity, function_name, "validate_intrinsic_types") {
+                type_index = validate_intrinsic_types_type_index
+            } else if token_equals(source_base, token_base, token_capacity, function_name, "call_signature") {
+                type_index = call_signature_type_index
+            } else if token_equals(source_base, token_base, token_capacity, function_name, "infer_expression_type") {
+                type_index = infer_expression_type_type_index
+            } else if token_equals(source_base, token_base, token_capacity, function_name, "top_level_value_span") {
+                type_index = call_argument_span_type_index
+            } else if token_equals(source_base, token_base, token_capacity, function_name, "validate_expression_range") {
+                type_index = infer_expression_type_type_index
+            } else if token_equals(source_base, token_base, token_capacity, function_name, "validate_local_initializer") {
+                type_index = validate_local_initializer_type_index
+            } else if token_equals(source_base, token_base, token_capacity, function_name, "validate_assignment_arity") {
+                type_index = validate_assignment_arity_type_index
+            } else if @or(token_equals(source_base, token_base, token_capacity, function_name, "validate_return_shape"), @or(token_equals(source_base, token_base, token_capacity, function_name, "validate_statement_nodes"), @or(token_equals(source_base, token_base, token_capacity, function_name, "validate_local_nodes"), @or(token_equals(source_base, token_base, token_capacity, function_name, "validate_assignment_nodes"), token_equals(source_base, token_base, token_capacity, function_name, "validate_expression_nodes"))))) {
+                type_index = validate_nodes_type_index
+            } else if token_equals(source_base, token_base, token_capacity, function_name, "validate_return_nodes") {
+                type_index = validate_return_nodes_type_index
             } else if @eq(result_count, 0) {
                 type_index = void_two_parameter_type_index
-            } else if @ge(result_count, 2) {
+                if @eq(parameter_count, 4) {
+                    type_index = @add(void_two_parameter_type_index, 1)
+                }
+                if @and(include_void_five_parameter, @eq(parameter_count, 5)) {
+                    type_index = @add(void_two_parameter_type_index, void_helper_type_count(max_parameter_count))
+                }
+            } else if @eq(result_count, 3) {
+                type_index = three_result_type_index
+                three_arity usize = 0
+                loop {
+                    if @ge(three_arity, parameter_count) break
+                    if has_scalar_result_arity(graph_base, token_base, token_capacity, node_base, node_capacity, three_arity, 3) {
+                        type_index = @add(type_index, 1)
+                    }
+                    three_arity = @add(three_arity, 1)
+                }
+            } else if @eq(result_count, 2) {
                 type_index = multi_result_type_index
+                two_arity usize = 0
+                loop {
+                    if @ge(two_arity, parameter_count) break
+                    if has_scalar_result_arity(graph_base, token_base, token_capacity, node_base, node_capacity, two_arity, 2) {
+                        type_index = @add(type_index, 1)
+                    }
+                    two_arity = @add(two_arity, 1)
+                }
             } else if @and(@ge(max_parameter_count, 2), @ge(parameter_count, 2)) {
                 type_index = parameter_count
             }
@@ -1170,7 +2143,7 @@ emit_scalar_module_function_types(output_base usize, cursor usize, source_base u
     return position
 }
 
-emit_scalar_multi_function_section(output_base usize, cursor usize, graph_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, module_count usize, max_parameter_count usize, multi_result_type_index usize, void_two_parameter_type_index usize) -> usize {
+emit_scalar_multi_function_section(output_base usize, cursor usize, graph_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, module_count usize, max_parameter_count usize, multi_result_type_index usize, type_info_type_index usize, three_result_type_index usize, call_argument_span_type_index usize, find_imported_function_type_index usize, validate_intrinsic_types_type_index usize, call_signature_type_index usize, infer_expression_type_type_index usize, validate_local_initializer_type_index usize, validate_assignment_arity_type_index usize, validate_nodes_type_index usize, validate_return_nodes_type_index usize, void_two_parameter_type_index usize, array_parameter_function_type_index usize, array_multi_result_function_type_index usize, array_return_function_type_index usize, array_bool_result_function_type_index usize, array_three_parameter_return_function_type_index usize, array_five_parameter_return_function_type_index usize, gc_guest_path_normalizer_function_type_index usize, include_gc_array_five_parameter_return bool, include_gc_guest_path_normalizer bool, include_void_five_parameter bool, include_load_module_graph bool) -> usize {
     position usize = begin_section(output_base, cursor, 3)
     section_start usize = position
     function_count usize = count_graph_functions(graph_base, node_base, node_capacity, module_count)
@@ -1184,7 +2157,7 @@ emit_scalar_multi_function_section(output_base usize, cursor usize, graph_base u
         module_node_start usize = module_field_at(graph_base, 6, module_index)
         module_node_count usize = module_field_at(graph_base, 7, module_index)
         is_start_module bool = @eq(module_index, 0)
-        position = emit_scalar_module_function_types(output_base, position, source_base, token_base, token_capacity, node_base, node_capacity, module_node_start, module_node_count, is_start_module, max_parameter_count, multi_result_type_index, void_two_parameter_type_index)
+        position = emit_scalar_module_function_types(output_base, position, graph_base, source_base, token_base, token_capacity, node_base, node_capacity, module_node_start, module_node_count, is_start_module, max_parameter_count, multi_result_type_index, type_info_type_index, three_result_type_index, call_argument_span_type_index, find_imported_function_type_index, validate_intrinsic_types_type_index, call_signature_type_index, infer_expression_type_type_index, validate_local_initializer_type_index, validate_assignment_arity_type_index, validate_nodes_type_index, validate_return_nodes_type_index, void_two_parameter_type_index, array_parameter_function_type_index, array_multi_result_function_type_index, array_return_function_type_index, array_bool_result_function_type_index, array_three_parameter_return_function_type_index, array_five_parameter_return_function_type_index, gc_guest_path_normalizer_function_type_index, include_gc_array_five_parameter_return, include_gc_guest_path_normalizer, include_void_five_parameter, include_load_module_graph)
         module_index = @add(module_index, 1)
     }
     return finish_section(output_base, section_start, position)
@@ -1211,14 +2184,775 @@ emit_scalar_helper_function_body(output_base usize, cursor usize, source_base us
     return body_end, 0, 0
 }
 
+emit_scalar_zero_result_body(output_base usize, cursor usize) -> usize {
+    body_start usize = begin_body(output_base, cursor)
+    position usize = write_uleb(output_base, body_start, 0)
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, 0)
+    position = write_byte(output_base, position, 15)
+    position = write_byte(output_base, position, 11)
+    return finish_section(output_base, body_start, position)
+}
+
+module_path_equals_body_length(call_index usize) -> usize {
+    call_index_bytes usize = uleb_byte_count(call_index)
+    body_content_bytes usize = 3
+    body_content_bytes = @add(body_content_bytes, @add(9, call_index_bytes))
+    body_content_bytes = @add(body_content_bytes, @add(9, call_index_bytes))
+    body_content_bytes = @add(body_content_bytes, 12)
+    body_content_bytes = @add(body_content_bytes, @add(6, scalar_i32_sleb_length(3538880)))
+    body_content_bytes = @add(body_content_bytes, 4)
+    body_content_bytes = @add(body_content_bytes, 57)
+    body_content_bytes = @add(body_content_bytes, 4)
+    return @add(5, body_content_bytes)
+}
+
+parse_module_path_equals_helper(graph_base usize, module_index usize, source_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, module_node_start usize, module_node_count usize, function_node usize) -> bool, usize, i32, usize {
+    helper_name usize = node_field_at(node_base, node_capacity, 1, function_node)
+    if @not(token_equals(source_base, token_base, token_capacity, helper_name, "module_path_equals")) return false, 0, 0, 0
+    if @not(@eq(function_parameter_count(node_base, node_capacity, function_node), 4)) return true, 0, 4, token_start_at(token_base, token_capacity, helper_name)
+    if @not(@eq(function_result_count(node_base, node_capacity, function_node), 1)) return true, 0, 4, token_start_at(token_base, token_capacity, helper_name)
+
+    parameter_node usize = node_field_at(node_base, node_capacity, 3, function_node)
+    parameter_index usize = 0
+    loop {
+        if @ge(parameter_index, 4) break
+        parameter_name usize = node_field_at(node_base, node_capacity, 1, parameter_node)
+        if @not(token_is_usize(source_base, token_base, token_capacity, @add(parameter_name, 1))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(parameter_name, 1))
+        parameter_node = node_field_at(node_base, node_capacity, 4, parameter_node)
+        parameter_index = @add(parameter_index, 1)
+    }
+    result_type usize = result_type_token(node_base, node_capacity, function_node, 0)
+    if @not(token_is_bool(source_base, token_base, token_capacity, result_type)) return true, 0, 4, token_start_at(token_base, token_capacity, result_type)
+
+    module_field_node usize = module_node_start
+    module_node_end usize = @add(module_node_start, module_node_count)
+    loop {
+        if @ge(module_field_node, module_node_end) break
+        if @and(@eq(node_field_at(node_base, node_capacity, 0, module_field_node), 3), token_equals(source_base, token_base, token_capacity, node_field_at(node_base, node_capacity, 1, module_field_node), "module_field_at")) break
+        module_field_node = @add(module_field_node, 1)
+    }
+    if @ge(module_field_node, module_node_end) return true, 0, 4, token_start_at(token_base, token_capacity, helper_name)
+    call_index usize = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, module_field_node)
+    if @eq(call_index, 4294967295) return true, 0, 4, token_start_at(token_base, token_capacity, helper_name)
+    return true, call_index, 0, 0
+}
+load_module_source_body_length(array_type_index usize) -> usize {
+    type_index_extra_bytes usize = @sub(uleb_byte_count(array_type_index), 1)
+    return @add(565, @mul(type_index_extra_bytes, 7))
+}
+
+parse_load_module_source_helper(source_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, function_node usize) -> bool, i32, usize {
+    helper_name usize = node_field_at(node_base, node_capacity, 1, function_node)
+    if @not(token_equals(source_base, token_base, token_capacity, helper_name, "load_module_source")) return false, 0, 0
+    if @not(@eq(function_parameter_count(node_base, node_capacity, function_node), 13)) return true, 4, token_start_at(token_base, token_capacity, helper_name)
+    if @not(@eq(function_result_count(node_base, node_capacity, function_node), 5)) return true, 4, token_start_at(token_base, token_capacity, helper_name)
+
+    parameter_node usize = node_field_at(node_base, node_capacity, 3, function_node)
+    path_name usize = node_field_at(node_base, node_capacity, 1, parameter_node)
+    path_type usize = @add(path_name, 1)
+    if @not(@eq(token_kind_at(token_base, path_type), 91)) return true, 4, token_start_at(token_base, token_capacity, path_type)
+    if @not(token_is_u8(source_base, token_base, token_capacity, @add(path_type, 1))) return true, 4, token_start_at(token_base, token_capacity, @add(path_type, 1))
+    if @not(@eq(token_kind_at(token_base, @add(path_type, 2)), 93)) return true, 4, token_start_at(token_base, token_capacity, @add(path_type, 2))
+    parameter_node = node_field_at(node_base, node_capacity, 4, parameter_node)
+    parameter_index usize = 1
+    loop {
+        if @ge(parameter_index, 13) break
+        parameter_name usize = node_field_at(node_base, node_capacity, 1, parameter_node)
+        if @not(token_is_usize(source_base, token_base, token_capacity, @add(parameter_name, 1))) return true, 4, token_start_at(token_base, token_capacity, @add(parameter_name, 1))
+        parameter_node = node_field_at(node_base, node_capacity, 4, parameter_node)
+        parameter_index = @add(parameter_index, 1)
+    }
+    if @not(token_is_usize(source_base, token_base, token_capacity, result_type_token(node_base, node_capacity, function_node, 0))) return true, 4, token_start_at(token_base, token_capacity, result_type_token(node_base, node_capacity, function_node, 0))
+    if @not(token_is_usize(source_base, token_base, token_capacity, result_type_token(node_base, node_capacity, function_node, 1))) return true, 4, token_start_at(token_base, token_capacity, result_type_token(node_base, node_capacity, function_node, 1))
+    if @not(token_is_usize(source_base, token_base, token_capacity, result_type_token(node_base, node_capacity, function_node, 2))) return true, 4, token_start_at(token_base, token_capacity, result_type_token(node_base, node_capacity, function_node, 2))
+    if @not(token_is_i32(source_base, token_base, token_capacity, result_type_token(node_base, node_capacity, function_node, 3))) return true, 4, token_start_at(token_base, token_capacity, result_type_token(node_base, node_capacity, function_node, 3))
+    if @not(token_is_usize(source_base, token_base, token_capacity, result_type_token(node_base, node_capacity, function_node, 4))) return true, 4, token_start_at(token_base, token_capacity, result_type_token(node_base, node_capacity, function_node, 4))
+    return true, 0, 0
+}
+
+// The scalar body walker counts and writes the same instruction stream.
+// Context columns are source, tokens, token capacity, nodes, node capacity,
+// graph, module, output arena, module node range, write mode, byte array type, and result count.
+scalar_body_byte(context [usize], position usize, value usize) -> usize {
+    if @eq(@get(context, 10), 0) return @add(position, 1)
+    return write_byte(@get(context, 7), position, value)
+}
+
+scalar_body_uleb(context [usize], position usize, value usize) -> usize {
+    if @eq(@get(context, 10), 0) return @add(position, uleb_byte_count(value))
+    return write_uleb(@get(context, 7), position, value)
+}
+
+scalar_body_const(context [usize], position usize, value usize) -> usize {
+    next usize = scalar_body_byte(context, position, 65)
+    return scalar_body_sleb(context, next, value)
+}
+
+scalar_body_sleb(context [usize], position usize, value usize) -> usize {
+    next usize = position
+    current usize = value
+    loop {
+        digit usize = @rem(current, 128)
+        negative bool = @ge(current, 2147483648)
+        current = @div(current, 128)
+        if negative {
+            current = @add(current, 4261412864)
+        }
+        positive_end bool = @and(@eq(current, 0), @not(@ge(digit, 64)))
+        negative_end bool = @and(@eq(current, 4294967295), @ge(digit, 64))
+        if @or(positive_end, negative_end) return scalar_body_byte(context, next, digit)
+        next = scalar_body_byte(context, next, @add(digit, 128))
+    }
+    return next
+}
+
+scalar_body_local(locals [usize], source_base usize, token_base usize, token_capacity usize, name usize) -> usize {
+    index usize = 0
+    loop {
+        if @ge(index, @len(locals)) break
+        if same_token_text(source_base, token_base, token_capacity, @get(locals, index), name) return index
+        index = @add(index, 1)
+    }
+    return 4294967295
+}
+
+scalar_body_opcode(source_base usize, token_base usize, token_capacity usize, name usize) -> usize, usize {
+    if token_equals(source_base, token_base, token_capacity, name, "add") return 106, 2
+    if token_equals(source_base, token_base, token_capacity, name, "sub") return 107, 2
+    if token_equals(source_base, token_base, token_capacity, name, "mul") return 108, 2
+    if token_equals(source_base, token_base, token_capacity, name, "div") return 110, 2
+    if token_equals(source_base, token_base, token_capacity, name, "rem") return 112, 2
+    if token_equals(source_base, token_base, token_capacity, name, "eq") return 70, 2
+    if token_equals(source_base, token_base, token_capacity, name, "ge") return 79, 2
+    if token_equals(source_base, token_base, token_capacity, name, "le") return 77, 2
+    if token_equals(source_base, token_base, token_capacity, name, "and") return 113, 2
+    if token_equals(source_base, token_base, token_capacity, name, "or") return 114, 2
+    if token_equals(source_base, token_base, token_capacity, name, "not") return 69, 1
+    // Values above 255 encode an opcode under the Wasm GC prefix.
+    if token_equals(source_base, token_base, token_capacity, name, "len") return 271, 1
+    if token_equals(source_base, token_base, token_capacity, name, "get") return 269, 2
+    if token_equals(source_base, token_base, token_capacity, name, "linear_memory_load_u32") return 40, 1
+    if token_equals(source_base, token_base, token_capacity, name, "linear_memory_load_u8") return 45, 1
+    if token_equals(source_base, token_base, token_capacity, name, "linear_memory_store_u32") return 54, 2
+    if token_equals(source_base, token_base, token_capacity, name, "linear_memory_store_u8") return 58, 2
+    return 0, 0
+}
+
+scalar_body_has_value(kind usize) -> bool {
+    return @or(@eq(kind, 1), @or(@eq(kind, 3), @eq(kind, 5)))
+}
+
+scalar_body_value_count(kind usize) -> usize {
+    if @eq(kind, 2) return 0
+    if @ge(kind, 8) return @sub(kind, 6)
+    return 1
+}
+
+scalar_body_type(source_base usize, token_base usize, token_capacity usize, type_token usize) -> usize {
+    if token_is_i32(source_base, token_base, token_capacity, type_token) return 3
+    if token_is_bool(source_base, token_base, token_capacity, type_token) return 5
+    if @or(token_is_u8(source_base, token_base, token_capacity, type_token), @or(token_is_usize(source_base, token_base, token_capacity, type_token), token_equals(source_base, token_base, token_capacity, type_token, "u32"))) return 1
+    if @eq(token_kind_at(token_base, type_token), 91) {
+        if token_is_u8(source_base, token_base, token_capacity, @add(type_token, 1)) return 4
+    }
+    return 0
+}
+
+has_scalar_result_type(source_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, function_node usize, result_count usize) -> bool {
+    if @not(@eq(function_result_count(node_base, node_capacity, function_node), result_count)) return false
+    name usize = node_field_at(node_base, node_capacity, 1, function_node)
+    if @eq(result_count, 3) {
+        if token_equals(source_base, token_base, token_capacity, name, "call_argument_span") return false
+        if token_equals(source_base, token_base, token_capacity, name, "top_level_value_span") return false
+    } else {
+        if token_equals(source_base, token_base, token_capacity, name, "type_info") return false
+        if token_equals(source_base, token_base, token_capacity, name, "validate_intrinsic_types") return false
+        if token_equals(source_base, token_base, token_capacity, name, "infer_expression_type") return false
+        if token_equals(source_base, token_base, token_capacity, name, "validate_expression_range") return false
+        if token_equals(source_base, token_base, token_capacity, name, "validate_local_initializer") return false
+        if token_equals(source_base, token_base, token_capacity, name, "validate_assignment_arity") return false
+        if token_equals(source_base, token_base, token_capacity, name, "validate_return_shape") return false
+        if token_equals(source_base, token_base, token_capacity, name, "validate_statement_nodes") return false
+        if token_equals(source_base, token_base, token_capacity, name, "validate_local_nodes") return false
+        if token_equals(source_base, token_base, token_capacity, name, "validate_assignment_nodes") return false
+        if token_equals(source_base, token_base, token_capacity, name, "validate_expression_nodes") return false
+        if token_equals(source_base, token_base, token_capacity, name, "validate_return_nodes") return false
+    }
+    item usize = node_field_at(node_base, node_capacity, 3, function_node)
+    loop {
+        if @eq(item, 4294967295) break
+        kind usize = node_field_at(node_base, node_capacity, 0, item)
+        if @not(@or(@eq(kind, 4), @eq(kind, 5))) break
+        type_token usize = node_field_at(node_base, node_capacity, 1, item)
+        if @eq(kind, 4) {
+            type_token = @add(type_token, 1)
+        }
+        if @not(scalar_body_has_value(scalar_body_type(source_base, token_base, token_capacity, type_token))) return false
+        item = node_field_at(node_base, node_capacity, 4, item)
+    }
+    return true
+}
+
+has_scalar_result_arity(graph_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, arity usize, result_count usize) -> bool {
+    module_count usize = @as(usize, @linear_memory_load_u32(@add(graph_base, 3801024)))
+    module_index usize = 0
+    loop {
+        if @ge(module_index, module_count) break
+        source_base usize = @add(graph_base, module_field_at(graph_base, 2, module_index))
+        root usize = module_field_at(graph_base, 6, module_index)
+        node usize = node_field_at(node_base, node_capacity, 3, root)
+        loop {
+            if @eq(node, 4294967295) break
+            if @and(@eq(node_field_at(node_base, node_capacity, 0, node), 3), @eq(function_parameter_count(node_base, node_capacity, node), arity)) {
+                if has_scalar_result_type(source_base, token_base, token_capacity, node_base, node_capacity, node, result_count) return true
+            }
+            node = node_field_at(node_base, node_capacity, 4, node)
+        }
+        module_index = @add(module_index, 1)
+    }
+    return false
+}
+
+scalar_result_type_size(graph_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, max_parameter_count usize, result_count usize) -> usize, usize {
+    type_count usize = 0
+    type_bytes usize = 0
+    arity usize = 0
+    loop {
+        if @ge(arity, @add(max_parameter_count, 1)) break
+        if has_scalar_result_arity(graph_base, token_base, token_capacity, node_base, node_capacity, arity, result_count) {
+            type_count = @add(type_count, 1)
+            type_bytes = @add(type_bytes, @add(@add(2, uleb_byte_count(arity)), @add(arity, result_count)))
+        }
+        arity = @add(arity, 1)
+    }
+    return type_count, type_bytes
+}
+
+scalar_body_string(context [usize], position usize, token usize) -> usize, bool {
+    source_base usize = @get(context, 0)
+    token_base usize = @get(context, 1)
+    token_capacity usize = @get(context, 2)
+    length usize = 0
+    status i32 = 0
+    offset usize = 0
+    length, status, offset = string_literal_decoded_length(source_base, token_base, token_capacity, token)
+    _ = offset
+    if @not(@eq(status, 0)) return position, false
+    array_type usize = @get(context, 11)
+    if @eq(@get(context, 10), 0) {
+        const_bytes usize = 0
+        const_bytes, status, offset = string_literal_const_bytes(source_base, token_base, token_capacity, token)
+        _ = offset
+        if @not(@eq(status, 0)) return position, false
+        bytes usize = @add(@add(const_bytes, 2), @add(uleb_byte_count(array_type), uleb_byte_count(length)))
+        return @add(position, bytes), true
+    }
+    next usize = 0
+    next, status, offset = emit_gc_string_value(@get(context, 7), position, source_base, token_base, token_capacity, token, length, array_type)
+    _ = offset
+    return next, @eq(status, 0)
+}
+
+scalar_body_expression(context [usize], locals [usize], first usize, limit usize, position usize, depth usize) -> usize, usize, usize {
+    if @or(@ge(first, limit), @ge(depth, 128)) return first, position, 0
+    source_base usize = @get(context, 0)
+    token_base usize = @get(context, 1)
+    token_capacity usize = @get(context, 2)
+    first_kind i32 = token_kind_at(token_base, first)
+    next_token usize = @add(first, 1)
+    if @eq(first_kind, 3) {
+        string_end usize = 0
+        string_ok bool = false
+        string_end, string_ok = scalar_body_string(context, position, first)
+        if @not(string_ok) return first, position, 0
+        return next_token, string_end, 4
+    }
+    negative bool = @eq(first_kind, 45)
+    if @or(@eq(first_kind, 2), negative) {
+        number usize = first
+        if negative {
+            if @or(@ge(next_token, limit), @not(@eq(token_kind_at(token_base, next_token), 2))) return first, position, 0
+            number = next_token
+            next_token = @add(next_token, 1)
+        }
+        number_start usize = @add(source_base, token_start_at(token_base, token_capacity, number))
+        number_length usize = token_length_at(token_base, token_capacity, number)
+        value usize = 0
+        index usize = 0
+        loop {
+            if @ge(index, number_length) break
+            digit usize = @sub(@as(usize, @linear_memory_load_u8(@add(number_start, index))), 48)
+            if @or(@ge(value, 429496730), @and(@eq(value, 429496729), @ge(digit, 6))) return first, position, 0
+            value = @add(@mul(value, 10), digit)
+            index = @add(index, 1)
+        }
+        if negative {
+            if @ge(value, 2147483649) return first, position, 0
+            return next_token, scalar_body_const(context, position, @sub(0, value)), 3
+        }
+        return next_token, scalar_body_const(context, position, value), 1
+    }
+    if token_is_true(source_base, token_base, token_capacity, first) return next_token, scalar_body_const(context, position, 1), 5
+    if token_is_false(source_base, token_base, token_capacity, first) return next_token, scalar_body_const(context, position, 0), 5
+
+    intrinsic bool = @eq(first_kind, 64)
+    name usize = first
+    if intrinsic {
+        name = next_token
+    }
+    open usize = @add(name, 1)
+    if @and(@not(intrinsic), @or(@ge(open, limit), @not(@eq(token_kind_at(token_base, open), 40)))) {
+        local_index usize = scalar_body_local(locals, source_base, token_base, token_capacity, name)
+        if @eq(local_index, 4294967295) return first, position, 0
+        type_token usize = @add(@get(locals, local_index), 1)
+        local_type usize = scalar_body_type(source_base, token_base, token_capacity, type_token)
+        local_position usize = scalar_body_byte(context, position, 32)
+        return next_token, scalar_body_uleb(context, local_position, local_index), local_type
+    }
+    if @or(@ge(open, limit), @not(@eq(token_kind_at(token_base, open), 40))) return first, position, 0
+    argument usize = @add(open, 1)
+    lowered usize = position
+    operand_count usize = 0
+    opcode usize = 0
+    call_index usize = 4294967295
+    call_result_kind usize = 1
+    called_parameter usize = 4294967295
+    called_source usize = source_base
+    cast_kind usize = 0
+    if @and(intrinsic, token_equals(source_base, token_base, token_capacity, name, "as")) {
+        if @ge(@add(argument, 1), limit) return first, position, 0
+        if token_is_u8(source_base, token_base, token_capacity, argument) {
+            cast_kind = 1
+        } else if token_is_i32(source_base, token_base, token_capacity, argument) {
+            cast_kind = 3
+        } else if @or(token_is_usize(source_base, token_base, token_capacity, argument), token_equals(source_base, token_base, token_capacity, argument, "u32")) {
+            cast_kind = 2
+        } else {
+            return argument, position, 0
+        }
+        if @not(@eq(token_kind_at(token_base, @add(argument, 1)), 44)) return argument, position, 0
+        argument = @add(argument, 2)
+        operand_count = 1
+    } else if intrinsic {
+        opcode, operand_count = scalar_body_opcode(source_base, token_base, token_capacity, name)
+        if @eq(opcode, 0) return name, position, 0
+    } else {
+        node_base usize = @get(context, 3)
+        node_capacity usize = @get(context, 4)
+        graph_base usize = @get(context, 5)
+        called usize = 4294967295
+        called_module usize = 4294967295
+        called_module, called = resolve_module_function(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, @get(context, 6), @get(context, 8), @get(context, 9), name)
+        if @eq(called, 4294967295) return name, position, 0
+        called_source = @add(graph_base, module_field_at(graph_base, 2, called_module))
+        result_count usize = function_result_count(node_base, node_capacity, called)
+        call_result_kind = 2
+        result_index usize = 0
+        loop {
+            if @ge(result_index, result_count) break
+            result_type usize = result_type_token(node_base, node_capacity, called, result_index)
+            call_result_kind = scalar_body_type(called_source, token_base, token_capacity, result_type)
+            if @not(@or(scalar_body_has_value(call_result_kind), @eq(call_result_kind, 4))) return name, position, 0
+            result_index = @add(result_index, 1)
+        }
+        if @ge(result_count, 2) {
+            call_result_kind = @add(6, result_count)
+        }
+        call_index = module_field_at_call_index(graph_base, node_base, node_capacity, called_module, called)
+        if @eq(call_index, 4294967295) return name, position, 0
+        operand_count = function_parameter_count(node_base, node_capacity, called)
+        called_parameter = node_field_at(node_base, node_capacity, 3, called)
+    }
+    index usize = 0
+    signed bool = false
+    logical bool = @or(@eq(opcode, 113), @eq(opcode, 114))
+    short_circuit bool = false
+    loop {
+        if @ge(index, operand_count) break
+        value_kind usize = 0
+        argument, lowered, value_kind = scalar_body_expression(context, locals, argument, limit, lowered, @add(depth, 1))
+        if @not(@or(scalar_body_has_value(value_kind), @eq(value_kind, 4))) return argument, position, 0
+        if @not(intrinsic) {
+            parameter_token usize = node_field_at(@get(context, 3), @get(context, 4), 1, called_parameter)
+            parameter_kind usize = scalar_body_type(called_source, token_base, token_capacity, @add(parameter_token, 1))
+            if @eq(parameter_kind, 0) return argument, position, 0
+            if @not(@eq(@eq(parameter_kind, 4), @eq(value_kind, 4))) return argument, position, 0
+            called_parameter = node_field_at(@get(context, 3), @get(context, 4), 4, called_parameter)
+        } else if @and(@ge(opcode, 256), @eq(index, 0)) {
+            if @not(@eq(value_kind, 4)) return argument, position, 0
+            lowered = scalar_body_byte(context, lowered, 212)
+        } else if @not(scalar_body_has_value(value_kind)) {
+            return argument, position, 0
+        }
+        if @and(logical, @eq(index, 0)) {
+            short_circuit = @eq(value_kind, 5)
+            if short_circuit {
+                lowered = scalar_body_byte(context, lowered, 4)
+                lowered = scalar_body_byte(context, lowered, 127)
+                if @eq(opcode, 114) {
+                    lowered = scalar_body_const(context, lowered, 1)
+                    lowered = scalar_body_byte(context, lowered, 5)
+                }
+            }
+        }
+        if @and(short_circuit, @not(@eq(value_kind, 5))) return argument, position, 0
+        if @eq(value_kind, 3) {
+            signed = true
+        }
+        index = @add(index, 1)
+        if @ge(index, operand_count) break
+        if @or(@ge(argument, limit), @not(@eq(token_kind_at(token_base, argument), 44))) return argument, position, 0
+        argument = @add(argument, 1)
+    }
+    if @or(@ge(argument, limit), @not(@eq(token_kind_at(token_base, argument), 41))) return argument, position, 0
+    next_token = @add(argument, 1)
+    if @not(@eq(cast_kind, 0)) {
+        if @eq(cast_kind, 1) {
+            lowered = scalar_body_const(context, lowered, 255)
+            lowered = scalar_body_byte(context, lowered, 113)
+        }
+        if @eq(cast_kind, 3) return next_token, lowered, 3
+        return next_token, lowered, 1
+    }
+    if @not(intrinsic) {
+        lowered = scalar_body_byte(context, lowered, 16)
+        return next_token, scalar_body_uleb(context, lowered, call_index), call_result_kind
+    }
+    if short_circuit {
+        if @eq(opcode, 113) {
+            lowered = scalar_body_byte(context, lowered, 5)
+            lowered = scalar_body_const(context, lowered, 0)
+        }
+        return next_token, scalar_body_byte(context, lowered, 11), 5
+    }
+    if @ge(opcode, 256) {
+        lowered = scalar_body_byte(context, lowered, 251)
+        lowered = scalar_body_uleb(context, lowered, @sub(opcode, 256))
+        if @eq(opcode, 269) {
+            lowered = scalar_body_uleb(context, lowered, @get(context, 11))
+        }
+        return next_token, lowered, 1
+    }
+    if @and(signed, @or(@or(@eq(opcode, 110), @eq(opcode, 112)), @or(@eq(opcode, 77), @eq(opcode, 79)))) {
+        opcode = @sub(opcode, 1)
+    }
+    lowered = scalar_body_byte(context, lowered, opcode)
+    if @or(@eq(opcode, 40), @eq(opcode, 45)) {
+        alignment usize = 0
+        if @eq(opcode, 40) {
+            alignment = 2
+        }
+        lowered = scalar_body_byte(context, lowered, alignment)
+        return next_token, scalar_body_byte(context, lowered, 0), 1
+    }
+    if @or(@eq(opcode, 54), @eq(opcode, 58)) {
+        alignment usize = 0
+        if @eq(opcode, 54) {
+            alignment = 2
+        }
+        lowered = scalar_body_byte(context, lowered, alignment)
+        return next_token, scalar_body_byte(context, lowered, 0), 2
+    }
+    if @le(opcode, 79) return next_token, lowered, 5
+    if signed return next_token, lowered, 3
+    return next_token, lowered, 1
+}
+
+scalar_body_statements(context [usize], locals [usize], first_node usize, initial_position usize, loop_depth usize, depth usize) -> usize, i32, usize {
+    node_base usize = @get(context, 3)
+    node_capacity usize = @get(context, 4)
+    token_base usize = @get(context, 1)
+    token_capacity usize = @get(context, 2)
+    source_base usize = @get(context, 0)
+    statement usize = first_node
+    position usize = initial_position
+    loop {
+        if @eq(statement, 4294967295) break
+        first usize = node_field_at(node_base, node_capacity, 1, statement)
+        if @ge(depth, 128) return 0, 4, token_start_at(token_base, token_capacity, first)
+        end usize = @add(first, node_field_at(node_base, node_capacity, 2, statement))
+        kind usize = node_field_at(node_base, node_capacity, 0, statement)
+
+        if @or(@eq(kind, 8), @eq(kind, 9)) {
+            branch usize = node_field_at(node_base, node_capacity, 3, statement)
+            if @eq(branch, 4294967295) return 0, 4, token_start_at(token_base, token_capacity, first)
+            inner_loop_depth usize = loop_depth
+            if @eq(kind, 8) {
+                condition_end usize = 0
+                value_kind usize = 0
+                condition_end, position, value_kind = scalar_body_expression(context, locals, @add(first, 1), end, position, 0)
+                if @not(@and(@eq(value_kind, 5), @eq(condition_end, end))) return 0, 4, token_start_at(token_base, token_capacity, condition_end)
+                position = scalar_body_byte(context, position, 4)
+                if @not(@eq(loop_depth, 0)) {
+                    inner_loop_depth = @add(loop_depth, 1)
+                }
+            } else {
+                position = scalar_body_byte(context, position, 2)
+                position = scalar_body_byte(context, position, 64)
+                position = scalar_body_byte(context, position, 3)
+                inner_loop_depth = 1
+            }
+            position = scalar_body_byte(context, position, 64)
+            child usize = branch
+            if @eq(node_field_at(node_base, node_capacity, 0, branch), 13) {
+                child = node_field_at(node_base, node_capacity, 3, branch)
+            }
+            status i32 = 0
+            offset usize = 0
+            position, status, offset = scalar_body_statements(context, locals, child, position, inner_loop_depth, @add(depth, 1))
+            if @not(@eq(status, 0)) return 0, status, offset
+            if @eq(kind, 9) {
+                position = scalar_body_byte(context, position, 12)
+                position = scalar_body_uleb(context, position, 0)
+                position = scalar_body_byte(context, position, 11)
+            } else {
+                else_branch usize = node_field_at(node_base, node_capacity, 4, branch)
+                if @not(@eq(else_branch, 4294967295)) {
+                    position = scalar_body_byte(context, position, 5)
+                    child = node_field_at(node_base, node_capacity, 3, else_branch)
+                    position, status, offset = scalar_body_statements(context, locals, child, position, inner_loop_depth, @add(depth, 1))
+                    if @not(@eq(status, 0)) return 0, status, offset
+                }
+            }
+            position = scalar_body_byte(context, position, 11)
+        } else if @or(@eq(kind, 10), @eq(kind, 14)) {
+            if @or(@eq(loop_depth, 0), @not(@eq(end, @add(first, 1)))) return 0, 4, token_start_at(token_base, token_capacity, first)
+            label usize = loop_depth
+            if @eq(kind, 14) {
+                label = @sub(label, 1)
+            }
+            position = scalar_body_byte(context, position, 12)
+            position = scalar_body_uleb(context, position, label)
+        } else if @eq(kind, 11) {
+            result_token usize = @add(first, 1)
+            result_count usize = @get(context, 12)
+            result_index usize = 0
+            loop {
+                if @ge(result_index, result_count) break
+                result_kind usize = 0
+                result_token, position, result_kind = scalar_body_expression(context, locals, result_token, end, position, 0)
+                if @and(@eq(result_index, 0), @ge(result_kind, 8)) {
+                    if @not(@eq(scalar_body_value_count(result_kind), result_count)) return 0, 4, token_start_at(token_base, token_capacity, result_token)
+                    break
+                }
+                if @not(scalar_body_has_value(result_kind)) return 0, 4, token_start_at(token_base, token_capacity, result_token)
+                result_index = @add(result_index, 1)
+                if @ge(result_index, result_count) break
+                if @not(@eq(token_kind_at(token_base, result_token), 44)) return 0, 4, token_start_at(token_base, token_capacity, result_token)
+                result_token = @add(result_token, 1)
+            }
+            if @not(@eq(result_token, end)) return 0, 4, token_start_at(token_base, token_capacity, result_token)
+            position = scalar_body_byte(context, position, 15)
+        } else {
+            expression usize = first
+            assignment bool = @or(@eq(kind, 6), @eq(kind, 7))
+            target_count usize = 1
+            last_target usize = first
+            if assignment {
+                assignment_token usize = @add(first, 1)
+                if @eq(kind, 6) {
+                    assignment_token = @add(assignment_token, 1)
+                    if @eq(token_kind_at(token_base, @add(first, 1)), 91) {
+                        assignment_token = @add(assignment_token, 2)
+                    }
+                } else {
+                    loop {
+                        if @ge(assignment_token, end) break
+                        if @not(@eq(token_kind_at(token_base, assignment_token), 44)) break
+                        last_target = @add(assignment_token, 1)
+                        target_count = @add(target_count, 1)
+                        assignment_token = @add(last_target, 1)
+                    }
+                }
+                if @ge(assignment_token, end) return 0, 4, token_start_at(token_base, token_capacity, first)
+                if @not(@eq(token_kind_at(token_base, assignment_token), 61)) return 0, 4, token_start_at(token_base, token_capacity, first)
+                expression = @add(assignment_token, 1)
+            } else if @not(@eq(kind, 12)) {
+                return 0, 4, token_start_at(token_base, token_capacity, first)
+            }
+            next_token usize = 0
+            value_kind usize = 0
+            next_token, position, value_kind = scalar_body_expression(context, locals, expression, end, position, 0)
+            if @or(@eq(value_kind, 0), @not(@eq(next_token, end))) return 0, 4, token_start_at(token_base, token_capacity, next_token)
+            value_count usize = scalar_body_value_count(value_kind)
+            if assignment {
+                if @not(@eq(target_count, value_count)) return 0, 4, token_start_at(token_base, token_capacity, first)
+                loop {
+                    if token_equals(source_base, token_base, token_capacity, last_target, "_") {
+                        position = scalar_body_byte(context, position, 26)
+                    } else {
+                        local_index usize = scalar_body_local(locals, source_base, token_base, token_capacity, last_target)
+                        if @eq(local_index, 4294967295) return 0, 4, token_start_at(token_base, token_capacity, last_target)
+                        local_kind usize = scalar_body_type(source_base, token_base, token_capacity, @add(@get(locals, local_index), 1))
+                        if @and(@eq(value_count, 1), @not(@eq(@eq(local_kind, 4), @eq(value_kind, 4)))) return 0, 4, token_start_at(token_base, token_capacity, last_target)
+                        position = scalar_body_byte(context, position, 33)
+                        position = scalar_body_uleb(context, position, local_index)
+                    }
+                    if @eq(last_target, first) break
+                    last_target = @sub(last_target, 2)
+                }
+            } else {
+                used_count usize = 0
+                loop {
+                    if @ge(used_count, value_count) break
+                    position = scalar_body_byte(context, position, 26)
+                    used_count = @add(used_count, 1)
+                }
+            }
+        }
+        statement = node_field_at(node_base, node_capacity, 4, statement)
+    }
+    return position, 0, 0
+}
+
+has_scalar_statement_body(source_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, function_node usize) -> bool {
+    if @not(@eq(function_result_count(node_base, node_capacity, function_node), 1)) return false
+    result_type usize = result_type_token(node_base, node_capacity, function_node, 0)
+    is_bool bool = token_is_bool(source_base, token_base, token_capacity, result_type)
+    if @not(@or(is_bool, token_is_usize(source_base, token_base, token_capacity, result_type))) return false
+    body usize = function_body_node(node_base, node_capacity, function_node)
+    if @eq(body, 4294967295) return false
+    child usize = node_field_at(node_base, node_capacity, 3, body)
+    has_statement bool = is_bool
+    last_kind usize = 0
+    loop {
+        if @eq(child, 4294967295) break
+        last_kind = node_field_at(node_base, node_capacity, 0, child)
+        if @or(@or(@eq(last_kind, 7), @eq(last_kind, 8)), @or(@eq(last_kind, 9), @eq(last_kind, 12))) {
+            has_statement = true
+        }
+        child = node_field_at(node_base, node_capacity, 4, child)
+    }
+    return @and(has_statement, @eq(last_kind, 11))
+}
+
+scalar_body_gc_refs(source_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, function_node usize) -> usize, usize {
+    body usize = function_body_node(node_base, node_capacity, function_node)
+    token usize = node_field_at(node_base, node_capacity, 1, body)
+    limit usize = @add(token, node_field_at(node_base, node_capacity, 2, body))
+    op_count usize = 0
+    local_count usize = 0
+    loop {
+        if @ge(token, limit) break
+        kind i32 = token_kind_at(token_base, token)
+        if @eq(kind, 3) {
+            op_count = @add(op_count, 1)
+        } else if @and(@eq(kind, 64), token_is_get(source_base, token_base, token_capacity, @add(token, 1))) {
+            op_count = @add(op_count, 1)
+        } else if @eq(kind, 91) {
+            local_count = @add(local_count, 1)
+        }
+        token = @add(token, 1)
+    }
+    return op_count, local_count
+}
+
+lower_scalar_statement_body(output_base usize, cursor usize, graph_base usize, module_index usize, source_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, module_node_start usize, module_node_count usize, function_node usize, write_output usize, array_type usize) -> usize, i32, usize {
+    context [usize] = .{}
+    context = @put(context, source_base)
+    context = @put(context, token_base)
+    context = @put(context, token_capacity)
+    context = @put(context, node_base)
+    context = @put(context, node_capacity)
+    context = @put(context, graph_base)
+    context = @put(context, module_index)
+    context = @put(context, output_base)
+    context = @put(context, module_node_start)
+    context = @put(context, module_node_count)
+    context = @put(context, write_output)
+    context = @put(context, array_type)
+    context = @put(context, function_result_count(node_base, node_capacity, function_node))
+    names [usize] = .{}
+    local_count usize = 0
+    array_locals bool = false
+    first_token usize = node_field_at(node_base, node_capacity, 1, function_node)
+    array_parameter_signature bool = @or(token_equals(source_base, token_base, token_capacity, first_token, "token_equals"), token_equals(source_base, token_base, token_capacity, first_token, "wasi_write"))
+    end_token usize = @add(first_token, node_field_at(node_base, node_capacity, 2, function_node))
+    node usize = @add(function_node, 1)
+    node_end usize = @add(module_node_start, module_node_count)
+    loop {
+        if @ge(node, node_end) break
+        name usize = node_field_at(node_base, node_capacity, 1, node)
+        if @ge(name, end_token) break
+        kind usize = node_field_at(node_base, node_capacity, 0, node)
+        if @or(@eq(kind, 4), @eq(kind, 6)) {
+            type_token usize = @add(name, 1)
+            local_type usize = scalar_body_type(source_base, token_base, token_capacity, type_token)
+            if @not(@or(scalar_body_has_value(local_type), @eq(local_type, 4))) return 0, 4, token_start_at(token_base, token_capacity, type_token)
+            if @and(@eq(kind, 4), @and(@eq(local_type, 4), @not(array_parameter_signature))) return 0, 4, token_start_at(token_base, token_capacity, type_token)
+            if @not(@eq(scalar_body_local(names, source_base, token_base, token_capacity, name), 4294967295)) return 0, 4, token_start_at(token_base, token_capacity, name)
+            names = @put(names, name)
+            if @eq(kind, 6) {
+                local_count = @add(local_count, 1)
+                array_locals = @or(array_locals, @eq(local_type, 4))
+            }
+        }
+        node = @add(node, 1)
+    }
+    body usize = function_body_node(node_base, node_capacity, function_node)
+    if @eq(body, 4294967295) return 0, 4, token_start_at(token_base, token_capacity, first_token)
+    position usize = @add(cursor, 5)
+    if @not(@eq(write_output, 0)) {
+        position = begin_body(output_base, cursor)
+    }
+    body_start usize = position
+    if @eq(local_count, 0) {
+        position = scalar_body_byte(context, position, 0)
+    } else if array_locals {
+        position = scalar_body_uleb(context, position, local_count)
+        local_index usize = @sub(@len(names), local_count)
+        loop {
+            if @ge(local_index, @len(names)) break
+            local_type usize = scalar_body_type(source_base, token_base, token_capacity, @add(@get(names, local_index), 1))
+            position = scalar_body_byte(context, position, 1)
+            if @eq(local_type, 4) {
+                position = scalar_body_byte(context, position, 99)
+                position = scalar_body_sleb(context, position, array_type)
+            } else {
+                position = scalar_body_byte(context, position, 127)
+            }
+            local_index = @add(local_index, 1)
+        }
+    } else {
+        position = scalar_body_byte(context, position, 1)
+        position = scalar_body_uleb(context, position, local_count)
+        position = scalar_body_byte(context, position, 127)
+    }
+    diagnostic i32 = 0
+    offset usize = 0
+    child usize = node_field_at(node_base, node_capacity, 3, body)
+    position, diagnostic, offset = scalar_body_statements(context, names, child, position, 0, 0)
+    if @not(@eq(diagnostic, 0)) return 0, diagnostic, offset
+    position = scalar_body_byte(context, position, 11)
+    if @eq(write_output, 0) return position, 0, 0
+    return finish_section(output_base, body_start, position), 0, 0
+}
+
 parse_multi_parameter_return_helper(source_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, module_node_start usize, module_node_count usize, helper_node usize) -> usize, usize, i32, usize {
     if @not(@eq(node_field_at(node_base, node_capacity, 0, helper_node), 3)) return 0, 0, 4, 0
 
+    function_first_token usize = node_field_at(node_base, node_capacity, 1, helper_node)
     first_parameter usize = node_field_at(node_base, node_capacity, 3, helper_node)
     parameter_count usize = function_parameter_count(node_base, node_capacity, helper_node)
     if @not(@ge(parameter_count, 2)) return 0, 0, 4, 0
 
-    function_first_token usize = node_field_at(node_base, node_capacity, 1, helper_node)
+    if token_equals(source_base, token_base, token_capacity, function_first_token, "node_field_at") {
+        if @not(@eq(parameter_count, 4)) return 0, 0, 4, token_start_at(token_base, token_capacity, function_first_token)
+        if @not(@eq(function_result_count(node_base, node_capacity, helper_node), 1)) return 0, 0, 4, token_start_at(token_base, token_capacity, function_first_token)
+        return 4294967293, 28, 0, 0
+    }
+    if token_equals(source_base, token_base, token_capacity, function_first_token, "semantic_field_at") {
+        if @not(@eq(parameter_count, 4)) return 0, 0, 4, token_start_at(token_base, token_capacity, function_first_token)
+        if @not(@eq(function_result_count(node_base, node_capacity, helper_node), 1)) return 0, 0, 4, token_start_at(token_base, token_capacity, function_first_token)
+        return 4294967293, 28, 0, 0
+    }
+    if token_equals(source_base, token_base, token_capacity, function_first_token, "node_kind") {
+        if @not(@eq(parameter_count, 3)) return 0, 0, 4, token_start_at(token_base, token_capacity, function_first_token)
+        if @not(@eq(function_result_count(node_base, node_capacity, helper_node), 1)) return 0, 0, 4, token_start_at(token_base, token_capacity, function_first_token)
+        return 4294967292, 19, 0, 0
+    }
+
     function_token_count usize = node_field_at(node_base, node_capacity, 2, helper_node)
     function_token_end usize = @add(function_first_token, function_token_count)
     body_open_token usize = 4294967295
@@ -1281,6 +3015,2609 @@ parse_multi_parameter_return_helper(source_base usize, token_base usize, token_c
     return 0, 0, 4, token_start_at(token_base, token_capacity, left_name)
 }
 
+module_field_address_body_length(base_value usize, column_scale usize) -> usize {
+    body_length usize = 33
+    body_length = @add(body_length, scalar_i32_sleb_length(base_value))
+    body_length = @add(body_length, scalar_i32_sleb_length(column_scale))
+    return body_length
+}
+
+parse_module_field_address_helper(source_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, function_node usize) -> bool, usize, i32, usize {
+    helper_name usize = node_field_at(node_base, node_capacity, 1, function_node)
+    is_module_address bool = token_equals(source_base, token_base, token_capacity, helper_name, "module_field_address")
+    is_import_address bool = token_equals(source_base, token_base, token_capacity, helper_name, "import_field_address")
+    if @not(@or(is_module_address, is_import_address)) return false, 0, 0, 0
+    base_value usize = 1310720
+    column_scale usize = 256
+    if is_import_address {
+        base_value = 1312768
+        column_scale = 524288
+    }
+    if @not(@eq(function_parameter_count(node_base, node_capacity, function_node), 3)) return true, 0, 4, token_start_at(token_base, token_capacity, helper_name)
+    if @not(@eq(function_result_count(node_base, node_capacity, function_node), 1)) return true, 0, 4, token_start_at(token_base, token_capacity, helper_name)
+
+    first_parameter usize = node_field_at(node_base, node_capacity, 3, function_node)
+    first_parameter_name usize = node_field_at(node_base, node_capacity, 1, first_parameter)
+    first_parameter_type usize = @add(first_parameter_name, 1)
+    if @not(token_is_usize(source_base, token_base, token_capacity, first_parameter_type)) return true, 0, 4, token_start_at(token_base, token_capacity, first_parameter_type)
+    second_parameter usize = node_field_at(node_base, node_capacity, 4, first_parameter)
+    second_parameter_name usize = node_field_at(node_base, node_capacity, 1, second_parameter)
+    second_parameter_type usize = @add(second_parameter_name, 1)
+    if @not(token_is_usize(source_base, token_base, token_capacity, second_parameter_type)) return true, 0, 4, token_start_at(token_base, token_capacity, second_parameter_type)
+    third_parameter usize = node_field_at(node_base, node_capacity, 4, second_parameter)
+    third_parameter_name usize = node_field_at(node_base, node_capacity, 1, third_parameter)
+    third_parameter_type usize = @add(third_parameter_name, 1)
+    if @not(token_is_usize(source_base, token_base, token_capacity, third_parameter_type)) return true, 0, 4, token_start_at(token_base, token_capacity, third_parameter_type)
+    result_node usize = node_field_at(node_base, node_capacity, 4, third_parameter)
+    result_type usize = node_field_at(node_base, node_capacity, 1, result_node)
+    if @not(token_is_usize(source_base, token_base, token_capacity, result_type)) return true, 0, 4, token_start_at(token_base, token_capacity, result_type)
+
+    body_node usize = function_body_node(node_base, node_capacity, function_node)
+    if @eq(body_node, 4294967295) return true, 0, 4, token_start_at(token_base, token_capacity, helper_name)
+    local_node usize = node_field_at(node_base, node_capacity, 3, body_node)
+    local_first usize = node_field_at(node_base, node_capacity, 1, local_node)
+    if @not(@eq(node_field_at(node_base, node_capacity, 0, local_node), 6)) return true, 0, 4, token_start_at(token_base, token_capacity, local_first)
+    if @not(@eq(node_field_at(node_base, node_capacity, 2, local_node), 10)) return true, 0, 4, token_start_at(token_base, token_capacity, local_first)
+    if @not(token_is_usize(source_base, token_base, token_capacity, @add(local_first, 1))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 1))
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 2)), 61)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 2))
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 3)), 64)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 3))
+    if @not(token_is_add(source_base, token_base, token_capacity, @add(local_first, 4))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 4))
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 5)), 40)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 5))
+    if @not(same_token_text(source_base, token_base, token_capacity, first_parameter_name, @add(local_first, 6))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 6))
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 7)), 44)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 7))
+    base_token usize = @add(local_first, 8)
+    if @and(is_module_address, @not(token_equals(source_base, token_base, token_capacity, base_token, "1310720"))) return true, 0, 4, token_start_at(token_base, token_capacity, base_token)
+    if @and(is_import_address, @not(token_equals(source_base, token_base, token_capacity, base_token, "1312768"))) return true, 0, 4, token_start_at(token_base, token_capacity, base_token)
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 9)), 41)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 9))
+
+    assignment_node usize = node_field_at(node_base, node_capacity, 4, local_node)
+    assignment_first usize = node_field_at(node_base, node_capacity, 1, assignment_node)
+    if @not(@eq(node_field_at(node_base, node_capacity, 0, assignment_node), 7)) return true, 0, 4, token_start_at(token_base, token_capacity, assignment_first)
+    if @not(@eq(node_field_at(node_base, node_capacity, 2, assignment_node), 21)) return true, 0, 4, token_start_at(token_base, token_capacity, assignment_first)
+    if @not(same_token_text(source_base, token_base, token_capacity, local_first, assignment_first)) return true, 0, 4, token_start_at(token_base, token_capacity, assignment_first)
+    if @not(@eq(token_kind_at(token_base, @add(assignment_first, 1)), 61)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(assignment_first, 1))
+    if @not(@eq(token_kind_at(token_base, @add(assignment_first, 2)), 64)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(assignment_first, 2))
+    if @not(token_is_add(source_base, token_base, token_capacity, @add(assignment_first, 3))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(assignment_first, 3))
+    if @not(@eq(token_kind_at(token_base, @add(assignment_first, 4)), 40)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(assignment_first, 4))
+    if @not(same_token_text(source_base, token_base, token_capacity, local_first, @add(assignment_first, 5))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(assignment_first, 5))
+    if @not(@eq(token_kind_at(token_base, @add(assignment_first, 6)), 44)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(assignment_first, 6))
+    if @not(@eq(token_kind_at(token_base, @add(assignment_first, 7)), 64)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(assignment_first, 7))
+    if @not(token_equals(source_base, token_base, token_capacity, @add(assignment_first, 8), "mul")) return true, 0, 4, token_start_at(token_base, token_capacity, @add(assignment_first, 8))
+    if @not(@eq(token_kind_at(token_base, @add(assignment_first, 9)), 40)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(assignment_first, 9))
+    if @not(@eq(token_kind_at(token_base, @add(assignment_first, 10)), 64)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(assignment_first, 10))
+    if @not(token_equals(source_base, token_base, token_capacity, @add(assignment_first, 11), "mul")) return true, 0, 4, token_start_at(token_base, token_capacity, @add(assignment_first, 11))
+    if @not(@eq(token_kind_at(token_base, @add(assignment_first, 12)), 40)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(assignment_first, 12))
+    row_token usize = @add(assignment_first, 13)
+    if @and(is_module_address, @not(token_equals(source_base, token_base, token_capacity, row_token, "64"))) return true, 0, 4, token_start_at(token_base, token_capacity, row_token)
+    if @and(is_import_address, @not(token_equals(source_base, token_base, token_capacity, row_token, "131072"))) return true, 0, 4, token_start_at(token_base, token_capacity, row_token)
+    if @not(@eq(token_kind_at(token_base, @add(assignment_first, 14)), 44)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(assignment_first, 14))
+    if @not(token_equals(source_base, token_base, token_capacity, @add(assignment_first, 15), "4")) return true, 0, 4, token_start_at(token_base, token_capacity, @add(assignment_first, 15))
+    if @not(@eq(token_kind_at(token_base, @add(assignment_first, 16)), 41)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(assignment_first, 16))
+    if @not(@eq(token_kind_at(token_base, @add(assignment_first, 17)), 44)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(assignment_first, 17))
+    if @not(same_token_text(source_base, token_base, token_capacity, second_parameter_name, @add(assignment_first, 18))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(assignment_first, 18))
+    if @not(@eq(token_kind_at(token_base, @add(assignment_first, 19)), 41)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(assignment_first, 19))
+    if @not(@eq(token_kind_at(token_base, @add(assignment_first, 20)), 41)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(assignment_first, 20))
+
+    return_node usize = node_field_at(node_base, node_capacity, 4, assignment_node)
+    return_first usize = node_field_at(node_base, node_capacity, 1, return_node)
+    if @not(@eq(node_field_at(node_base, node_capacity, 0, return_node), 11)) return true, 0, 4, token_start_at(token_base, token_capacity, return_first)
+    if @not(@eq(node_field_at(node_base, node_capacity, 2, return_node), 14)) return true, 0, 4, token_start_at(token_base, token_capacity, return_first)
+    if @not(@eq(node_field_at(node_base, node_capacity, 4, return_node), 4294967295)) return true, 0, 4, token_start_at(token_base, token_capacity, return_first)
+    if @not(@eq(token_kind_at(token_base, @add(return_first, 1)), 64)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(return_first, 1))
+    if @not(token_is_add(source_base, token_base, token_capacity, @add(return_first, 2))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(return_first, 2))
+    if @not(@eq(token_kind_at(token_base, @add(return_first, 3)), 40)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(return_first, 3))
+    if @not(same_token_text(source_base, token_base, token_capacity, local_first, @add(return_first, 4))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(return_first, 4))
+    if @not(@eq(token_kind_at(token_base, @add(return_first, 5)), 44)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(return_first, 5))
+    if @not(@eq(token_kind_at(token_base, @add(return_first, 6)), 64)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(return_first, 6))
+    if @not(token_equals(source_base, token_base, token_capacity, @add(return_first, 7), "mul")) return true, 0, 4, token_start_at(token_base, token_capacity, @add(return_first, 7))
+    if @not(@eq(token_kind_at(token_base, @add(return_first, 8)), 40)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(return_first, 8))
+    if @not(same_token_text(source_base, token_base, token_capacity, third_parameter_name, @add(return_first, 9))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(return_first, 9))
+    if @not(@eq(token_kind_at(token_base, @add(return_first, 10)), 44)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(return_first, 10))
+    if @not(token_equals(source_base, token_base, token_capacity, @add(return_first, 11), "4")) return true, 0, 4, token_start_at(token_base, token_capacity, @add(return_first, 11))
+    if @not(@eq(token_kind_at(token_base, @add(return_first, 12)), 41)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(return_first, 12))
+    if @not(@eq(token_kind_at(token_base, @add(return_first, 13)), 41)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(return_first, 13))
+    return true, module_field_address_body_length(base_value, column_scale), 0, 0
+}
+
+parse_module_field_at_helper(source_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, module_node_start usize, module_node_count usize, function_node usize) -> bool, usize, i32, usize {
+    helper_name usize = node_field_at(node_base, node_capacity, 1, function_node)
+    is_module_field_at bool = token_equals(source_base, token_base, token_capacity, helper_name, "module_field_at")
+    is_import_field_at bool = token_equals(source_base, token_base, token_capacity, helper_name, "import_field_at")
+    if @not(@or(is_module_field_at, is_import_field_at)) return false, 4294967295, 0, 0
+    if @not(@eq(function_parameter_count(node_base, node_capacity, function_node), 3)) return true, 4294967295, 4, token_start_at(token_base, token_capacity, helper_name)
+    if @not(@eq(function_result_count(node_base, node_capacity, function_node), 1)) return true, 4294967295, 4, token_start_at(token_base, token_capacity, helper_name)
+
+    first_parameter usize = node_field_at(node_base, node_capacity, 3, function_node)
+    first_parameter_name usize = node_field_at(node_base, node_capacity, 1, first_parameter)
+    second_parameter usize = node_field_at(node_base, node_capacity, 4, first_parameter)
+    second_parameter_name usize = node_field_at(node_base, node_capacity, 1, second_parameter)
+    third_parameter usize = node_field_at(node_base, node_capacity, 4, second_parameter)
+    third_parameter_name usize = node_field_at(node_base, node_capacity, 1, third_parameter)
+    result_node usize = node_field_at(node_base, node_capacity, 4, third_parameter)
+    result_type usize = node_field_at(node_base, node_capacity, 1, result_node)
+    if @not(token_is_usize(source_base, token_base, token_capacity, @add(first_parameter_name, 1))) return true, 4294967295, 4, token_start_at(token_base, token_capacity, @add(first_parameter_name, 1))
+    if @not(token_is_usize(source_base, token_base, token_capacity, @add(second_parameter_name, 1))) return true, 4294967295, 4, token_start_at(token_base, token_capacity, @add(second_parameter_name, 1))
+    if @not(token_is_usize(source_base, token_base, token_capacity, @add(third_parameter_name, 1))) return true, 4294967295, 4, token_start_at(token_base, token_capacity, @add(third_parameter_name, 1))
+    if @not(token_is_usize(source_base, token_base, token_capacity, result_type)) return true, 4294967295, 4, token_start_at(token_base, token_capacity, result_type)
+
+    body_node usize = function_body_node(node_base, node_capacity, function_node)
+    if @eq(body_node, 4294967295) return true, 4294967295, 4, token_start_at(token_base, token_capacity, helper_name)
+    local_node usize = node_field_at(node_base, node_capacity, 3, body_node)
+    local_first usize = node_field_at(node_base, node_capacity, 1, local_node)
+    if @not(@eq(node_field_at(node_base, node_capacity, 0, local_node), 6)) return true, 4294967295, 4, token_start_at(token_base, token_capacity, local_first)
+    if @not(@eq(node_field_at(node_base, node_capacity, 2, local_node), 11)) return true, 4294967295, 4, token_start_at(token_base, token_capacity, local_first)
+    if @not(token_is_usize(source_base, token_base, token_capacity, @add(local_first, 1))) return true, 4294967295, 4, token_start_at(token_base, token_capacity, @add(local_first, 1))
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 2)), 61)) return true, 4294967295, 4, token_start_at(token_base, token_capacity, @add(local_first, 2))
+    address_name usize = @add(local_first, 3)
+    address_name_matches bool = token_equals(source_base, token_base, token_capacity, address_name, "module_field_address")
+    import_address_name_matches bool = token_equals(source_base, token_base, token_capacity, address_name, "import_field_address")
+    if @not(@or(address_name_matches, import_address_name_matches)) return true, 4294967295, 4, token_start_at(token_base, token_capacity, address_name)
+    if @and(is_module_field_at, @not(address_name_matches)) return true, 4294967295, 4, token_start_at(token_base, token_capacity, address_name)
+    if @and(is_import_field_at, @not(import_address_name_matches)) return true, 4294967295, 4, token_start_at(token_base, token_capacity, address_name)
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 4)), 40)) return true, 4294967295, 4, token_start_at(token_base, token_capacity, @add(local_first, 4))
+    if @not(same_token_text(source_base, token_base, token_capacity, first_parameter_name, @add(local_first, 5))) return true, 4294967295, 4, token_start_at(token_base, token_capacity, @add(local_first, 5))
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 6)), 44)) return true, 4294967295, 4, token_start_at(token_base, token_capacity, @add(local_first, 6))
+    if @not(same_token_text(source_base, token_base, token_capacity, second_parameter_name, @add(local_first, 7))) return true, 4294967295, 4, token_start_at(token_base, token_capacity, @add(local_first, 7))
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 8)), 44)) return true, 4294967295, 4, token_start_at(token_base, token_capacity, @add(local_first, 8))
+    if @not(same_token_text(source_base, token_base, token_capacity, third_parameter_name, @add(local_first, 9))) return true, 4294967295, 4, token_start_at(token_base, token_capacity, @add(local_first, 9))
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 10)), 41)) return true, 4294967295, 4, token_start_at(token_base, token_capacity, @add(local_first, 10))
+
+    return_node usize = node_field_at(node_base, node_capacity, 4, local_node)
+    return_first usize = node_field_at(node_base, node_capacity, 1, return_node)
+    if @not(@eq(node_field_at(node_base, node_capacity, 0, return_node), 11)) return true, 4294967295, 4, token_start_at(token_base, token_capacity, return_first)
+    if @not(@eq(node_field_at(node_base, node_capacity, 2, return_node), 12)) return true, 4294967295, 4, token_start_at(token_base, token_capacity, return_first)
+    if @not(@eq(token_kind_at(token_base, @add(return_first, 1)), 64)) return true, 4294967295, 4, token_start_at(token_base, token_capacity, @add(return_first, 1))
+    if @not(token_equals(source_base, token_base, token_capacity, @add(return_first, 2), "as")) return true, 4294967295, 4, token_start_at(token_base, token_capacity, @add(return_first, 2))
+    if @not(@eq(token_kind_at(token_base, @add(return_first, 3)), 40)) return true, 4294967295, 4, token_start_at(token_base, token_capacity, @add(return_first, 3))
+    if @not(token_is_usize(source_base, token_base, token_capacity, @add(return_first, 4))) return true, 4294967295, 4, token_start_at(token_base, token_capacity, @add(return_first, 4))
+    if @not(@eq(token_kind_at(token_base, @add(return_first, 5)), 44)) return true, 4294967295, 4, token_start_at(token_base, token_capacity, @add(return_first, 5))
+    if @not(@eq(token_kind_at(token_base, @add(return_first, 6)), 64)) return true, 4294967295, 4, token_start_at(token_base, token_capacity, @add(return_first, 6))
+    if @not(token_equals(source_base, token_base, token_capacity, @add(return_first, 7), "linear_memory_load_u32")) return true, 4294967295, 4, token_start_at(token_base, token_capacity, @add(return_first, 7))
+    if @not(@eq(token_kind_at(token_base, @add(return_first, 8)), 40)) return true, 4294967295, 4, token_start_at(token_base, token_capacity, @add(return_first, 8))
+    if @not(same_token_text(source_base, token_base, token_capacity, local_first, @add(return_first, 9))) return true, 4294967295, 4, token_start_at(token_base, token_capacity, @add(return_first, 9))
+    if @not(@eq(token_kind_at(token_base, @add(return_first, 10)), 41)) return true, 4294967295, 4, token_start_at(token_base, token_capacity, @add(return_first, 10))
+    if @not(@eq(token_kind_at(token_base, @add(return_first, 11)), 41)) return true, 4294967295, 4, token_start_at(token_base, token_capacity, @add(return_first, 11))
+
+    call_name usize = @add(local_first, 3)
+    call_node usize = find_module_function_by_name(source_base, token_base, token_capacity, node_base, node_capacity, module_node_start, module_node_count, call_name)
+    if @eq(call_node, 4294967295) return true, 4294967295, 4, token_start_at(token_base, token_capacity, call_name)
+    return true, call_node, 0, 0
+}
+
+module_field_at_body_length(call_index usize) -> usize {
+    return @add(24, uleb_byte_count(call_index))
+}
+
+module_field_set_body_length(base_value usize, column_scale usize) -> usize {
+    body_length usize = 5
+    body_length = @add(body_length, 3)
+    body_length = @add(body_length, 2)
+    body_length = @add(body_length, @add(1, scalar_i32_sleb_length(base_value)))
+    body_length = @add(body_length, 1)
+    body_length = @add(body_length, 2)
+    body_length = @add(body_length, 2)
+    body_length = @add(body_length, @add(1, scalar_i32_sleb_length(column_scale)))
+    body_length = @add(body_length, 2)
+    body_length = @add(body_length, 1)
+    body_length = @add(body_length, 1)
+    body_length = @add(body_length, 2)
+    body_length = @add(body_length, 2)
+    body_length = @add(body_length, 2)
+    body_length = @add(body_length, @add(1, scalar_i32_sleb_length(4)))
+    body_length = @add(body_length, 1)
+    body_length = @add(body_length, 1)
+    body_length = @add(body_length, 2)
+    body_length = @add(body_length, 3)
+    return @add(body_length, 1)
+}
+
+parse_module_field_set_helper(source_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, function_node usize) -> bool, usize, i32, usize {
+    helper_name usize = node_field_at(node_base, node_capacity, 1, function_node)
+    is_module_field_set bool = token_equals(source_base, token_base, token_capacity, helper_name, "set_module_field")
+    is_import_field_set bool = token_equals(source_base, token_base, token_capacity, helper_name, "set_import_field")
+    if @not(@or(is_module_field_set, is_import_field_set)) return false, 0, 0, 0
+    base_value usize = 1310720
+    column_scale usize = 256
+    if is_import_field_set {
+        base_value = 1312768
+        column_scale = 524288
+    }
+    if @not(@eq(function_parameter_count(node_base, node_capacity, function_node), 4)) return true, 0, 4, token_start_at(token_base, token_capacity, helper_name)
+    if @not(@eq(function_result_count(node_base, node_capacity, function_node), 0)) return true, 0, 4, token_start_at(token_base, token_capacity, helper_name)
+
+    first_parameter usize = node_field_at(node_base, node_capacity, 3, function_node)
+    first_parameter_name usize = node_field_at(node_base, node_capacity, 1, first_parameter)
+    second_parameter usize = node_field_at(node_base, node_capacity, 4, first_parameter)
+    second_parameter_name usize = node_field_at(node_base, node_capacity, 1, second_parameter)
+    third_parameter usize = node_field_at(node_base, node_capacity, 4, second_parameter)
+    third_parameter_name usize = node_field_at(node_base, node_capacity, 1, third_parameter)
+    fourth_parameter usize = node_field_at(node_base, node_capacity, 4, third_parameter)
+    fourth_parameter_name usize = node_field_at(node_base, node_capacity, 1, fourth_parameter)
+    if @not(token_is_usize(source_base, token_base, token_capacity, @add(first_parameter_name, 1))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(first_parameter_name, 1))
+    if @not(token_is_usize(source_base, token_base, token_capacity, @add(second_parameter_name, 1))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(second_parameter_name, 1))
+    if @not(token_is_usize(source_base, token_base, token_capacity, @add(third_parameter_name, 1))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(third_parameter_name, 1))
+    if @not(token_is_usize(source_base, token_base, token_capacity, @add(fourth_parameter_name, 1))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(fourth_parameter_name, 1))
+
+    body_node usize = function_body_node(node_base, node_capacity, function_node)
+    if @eq(body_node, 4294967295) return true, 0, 4, token_start_at(token_base, token_capacity, helper_name)
+    local_node usize = node_field_at(node_base, node_capacity, 3, body_node)
+    local_first usize = node_field_at(node_base, node_capacity, 1, local_node)
+    if @not(@eq(node_field_at(node_base, node_capacity, 0, local_node), 6)) return true, 0, 4, token_start_at(token_base, token_capacity, local_first)
+    if @not(@eq(node_field_at(node_base, node_capacity, 2, local_node), 11)) return true, 0, 4, token_start_at(token_base, token_capacity, local_first)
+    if @not(token_is_usize(source_base, token_base, token_capacity, @add(local_first, 1))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 1))
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 2)), 61)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 2))
+    address_name usize = @add(local_first, 3)
+    module_address_name_matches bool = token_equals(source_base, token_base, token_capacity, address_name, "module_field_address")
+    import_address_name_matches bool = token_equals(source_base, token_base, token_capacity, address_name, "import_field_address")
+    if @and(is_module_field_set, @not(module_address_name_matches)) return true, 0, 4, token_start_at(token_base, token_capacity, address_name)
+    if @and(is_import_field_set, @not(import_address_name_matches)) return true, 0, 4, token_start_at(token_base, token_capacity, address_name)
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 4)), 40)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 4))
+    if @not(same_token_text(source_base, token_base, token_capacity, first_parameter_name, @add(local_first, 5))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 5))
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 6)), 44)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 6))
+    if @not(same_token_text(source_base, token_base, token_capacity, second_parameter_name, @add(local_first, 7))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 7))
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 8)), 44)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 8))
+    if @not(same_token_text(source_base, token_base, token_capacity, third_parameter_name, @add(local_first, 9))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 9))
+    if @not(@eq(token_kind_at(token_base, @add(local_first, 10)), 41)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(local_first, 10))
+
+    store_node usize = node_field_at(node_base, node_capacity, 4, local_node)
+    store_first usize = node_field_at(node_base, node_capacity, 1, store_node)
+    if @not(@eq(node_field_at(node_base, node_capacity, 0, store_node), 12)) return true, 0, 4, token_start_at(token_base, token_capacity, store_first)
+    if @not(@eq(node_field_at(node_base, node_capacity, 2, store_node), 13)) return true, 0, 4, token_start_at(token_base, token_capacity, store_first)
+    if @not(@eq(token_kind_at(token_base, store_first), 64)) return true, 0, 4, token_start_at(token_base, token_capacity, store_first)
+    if @not(token_equals(source_base, token_base, token_capacity, @add(store_first, 1), "linear_memory_store_u32")) return true, 0, 4, token_start_at(token_base, token_capacity, @add(store_first, 1))
+    if @not(@eq(token_kind_at(token_base, @add(store_first, 2)), 40)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(store_first, 2))
+    if @not(same_token_text(source_base, token_base, token_capacity, local_first, @add(store_first, 3))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(store_first, 3))
+    if @not(@eq(token_kind_at(token_base, @add(store_first, 4)), 44)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(store_first, 4))
+    if @not(@eq(token_kind_at(token_base, @add(store_first, 5)), 64)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(store_first, 5))
+    if @not(token_equals(source_base, token_base, token_capacity, @add(store_first, 6), "as")) return true, 0, 4, token_start_at(token_base, token_capacity, @add(store_first, 6))
+    if @not(@eq(token_kind_at(token_base, @add(store_first, 7)), 40)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(store_first, 7))
+    if @not(token_equals(source_base, token_base, token_capacity, @add(store_first, 8), "u32")) return true, 0, 4, token_start_at(token_base, token_capacity, @add(store_first, 8))
+    if @not(@eq(token_kind_at(token_base, @add(store_first, 9)), 44)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(store_first, 9))
+    if @not(same_token_text(source_base, token_base, token_capacity, fourth_parameter_name, @add(store_first, 10))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(store_first, 10))
+    if @not(@eq(token_kind_at(token_base, @add(store_first, 11)), 41)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(store_first, 11))
+    if @not(@eq(token_kind_at(token_base, @add(store_first, 12)), 41)) return true, 0, 4, token_start_at(token_base, token_capacity, @add(store_first, 12))
+    if @not(@eq(node_field_at(node_base, node_capacity, 4, store_node), 4294967295)) return true, 0, 4, token_start_at(token_base, token_capacity, store_first)
+    return true, module_field_set_body_length(base_value, column_scale), 0, 0
+}
+
+module_field_at_call_index(graph_base usize, node_base usize, node_capacity usize, module_index usize, call_node usize) -> usize {
+    graph_header usize = @add(graph_base, 3801024)
+    graph_module_count usize = @as(usize, @linear_memory_load_u32(graph_header))
+    call_index usize = function_index_for_graph_node(graph_base, node_base, node_capacity, graph_module_count, module_index, call_node)
+    if @eq(call_index, 4294967295) return call_index
+    graph_import_count usize = @as(usize, @linear_memory_load_u32(@add(graph_header, 12)))
+    core_import_count usize = 0
+    import_scan usize = 0
+    loop {
+        if @ge(import_scan, graph_import_count) break
+        if @eq(import_field_at(graph_base, 1, import_scan), 4294967295) {
+            core_import_count = @add(core_import_count, 1)
+        }
+        import_scan = @add(import_scan, 1)
+    }
+    return @add(call_index, core_import_count)
+}
+
+emit_module_field_at_function_body(output_base usize, cursor usize, call_index usize) -> usize {
+    body_start usize = begin_body(output_base, cursor)
+    position usize = write_uleb(output_base, body_start, 1)
+    position = write_uleb(output_base, position, 1)
+    position = write_byte(output_base, position, 127)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 0)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 1)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 2)
+    position = write_byte(output_base, position, 16)
+    position = write_uleb(output_base, position, call_index)
+    position = write_byte(output_base, position, 33)
+    position = write_uleb(output_base, position, 3)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 3)
+    position = write_byte(output_base, position, 40)
+    position = write_uleb(output_base, position, 2)
+    position = write_uleb(output_base, position, 0)
+    position = write_byte(output_base, position, 15)
+    position = write_byte(output_base, position, 11)
+    return finish_section(output_base, body_start, position)
+}
+
+emit_module_path_equals_function_body(output_base usize, cursor usize, call_index usize) -> usize {
+    body_start usize = begin_body(output_base, cursor)
+    position usize = write_uleb(output_base, body_start, 1)
+    position = write_uleb(output_base, position, 6)
+    position = write_byte(output_base, position, 127)
+
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 0)
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, 0)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 1)
+    position = write_byte(output_base, position, 16)
+    position = write_uleb(output_base, position, call_index)
+    position = write_byte(output_base, position, 33)
+    position = write_uleb(output_base, position, 4)
+
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 0)
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, 1)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 1)
+    position = write_byte(output_base, position, 16)
+    position = write_uleb(output_base, position, call_index)
+    position = write_byte(output_base, position, 33)
+    position = write_uleb(output_base, position, 5)
+
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 5)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 3)
+    position = write_byte(output_base, position, 70)
+    position = write_byte(output_base, position, 69)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, 0)
+    position = write_byte(output_base, position, 15)
+    position = write_byte(output_base, position, 11)
+
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 0)
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, 3538880)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 33)
+    position = write_uleb(output_base, position, 6)
+
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, 0)
+    position = write_byte(output_base, position, 33)
+    position = write_uleb(output_base, position, 7)
+    position = write_byte(output_base, position, 2)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 3)
+    position = write_byte(output_base, position, 64)
+
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 7)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 3)
+    position = write_byte(output_base, position, 79)
+    position = write_byte(output_base, position, 13)
+    position = write_uleb(output_base, position, 1)
+
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 2)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 7)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 45)
+    position = write_uleb(output_base, position, 0)
+    position = write_uleb(output_base, position, 0)
+    position = write_byte(output_base, position, 33)
+    position = write_uleb(output_base, position, 8)
+
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 6)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 4)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 7)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 45)
+    position = write_uleb(output_base, position, 0)
+    position = write_uleb(output_base, position, 0)
+    position = write_byte(output_base, position, 33)
+    position = write_uleb(output_base, position, 9)
+
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 8)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 9)
+    position = write_byte(output_base, position, 70)
+    position = write_byte(output_base, position, 69)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, 0)
+    position = write_byte(output_base, position, 15)
+    position = write_byte(output_base, position, 11)
+
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 7)
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, 1)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 33)
+    position = write_uleb(output_base, position, 7)
+    position = write_byte(output_base, position, 12)
+    position = write_uleb(output_base, position, 0)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, 1)
+    position = write_byte(output_base, position, 15)
+    position = write_byte(output_base, position, 11)
+    return finish_section(output_base, body_start, position)
+}
+
+emit_load_module_source_function_body(output_base usize, cursor usize, array_type_index usize) -> usize {
+    body_start usize = begin_body(output_base, cursor)
+    position usize = body_start
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 8)
+    position = write_byte(output_base, position, 127)
+    position = write_byte(output_base, position, 1)
+    position = write_byte(output_base, position, 99)
+    position = write_uleb(output_base, position, array_type_index)
+    position = write_byte(output_base, position, 1)
+    position = write_byte(output_base, position, 127)
+    position = write_byte(output_base, position, 1)
+    position = write_byte(output_base, position, 99)
+    position = write_uleb(output_base, position, array_type_index)
+    position = write_byte(output_base, position, 7)
+    position = write_byte(output_base, position, 127)
+    position = write_byte(output_base, position, 1)
+    position = write_byte(output_base, position, 99)
+    position = write_uleb(output_base, position, array_type_index)
+    position = write_byte(output_base, position, 1)
+    position = write_byte(output_base, position, 99)
+    position = write_uleb(output_base, position, array_type_index)
+    position = write_byte(output_base, position, 2)
+    position = write_byte(output_base, position, 127)
+    position = write_byte(output_base, position, 1)
+    position = write_byte(output_base, position, 126)
+    position = write_byte(output_base, position, 2)
+    position = write_byte(output_base, position, 127)
+    position = write_byte(output_base, position, 2)
+    position = write_byte(output_base, position, 126)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 3)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 128)
+    position = write_byte(output_base, position, 128)
+    position = write_byte(output_base, position, 192)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 77)
+    position = write_byte(output_base, position, 69)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 3)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 15)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 127)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 13)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 14)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 1)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 16)
+    position = write_byte(output_base, position, 197)
+    position = write_byte(output_base, position, 2)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 14)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 13)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 14)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 70)
+    position = write_byte(output_base, position, 69)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 14)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 15)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 15)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 16)
+    position = write_byte(output_base, position, 2)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 3)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 16)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 127)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 1)
+    position = write_byte(output_base, position, 5)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 14)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 70)
+    position = write_byte(output_base, position, 69)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 12)
+    position = write_byte(output_base, position, 2)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 3)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 15)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 19)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 19)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 3)
+    position = write_byte(output_base, position, 79)
+    position = write_byte(output_base, position, 69)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 3)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 14)
+    position = write_byte(output_base, position, 12)
+    position = write_byte(output_base, position, 2)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 19)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 128)
+    position = write_byte(output_base, position, 128)
+    position = write_byte(output_base, position, 192)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 77)
+    position = write_byte(output_base, position, 69)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 3)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 14)
+    position = write_byte(output_base, position, 12)
+    position = write_byte(output_base, position, 2)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 128)
+    position = write_byte(output_base, position, 128)
+    position = write_byte(output_base, position, 192)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 19)
+    position = write_byte(output_base, position, 107)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 20)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 20)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 70)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 251)
+    position = write_byte(output_base, position, 7)
+    position = write_uleb(output_base, position, array_type_index)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 21)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 22)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 1)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 13)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 1)
+    position = write_byte(output_base, position, 16)
+    position = write_byte(output_base, position, 196)
+    position = write_byte(output_base, position, 2)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 14)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 22)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 21)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 14)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 70)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 127)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 22)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 70)
+    position = write_byte(output_base, position, 5)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 1)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 16)
+    position = write_byte(output_base, position, 5)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 14)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 70)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 3)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 14)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 5)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 251)
+    position = write_byte(output_base, position, 7)
+    position = write_uleb(output_base, position, array_type_index)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 23)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 24)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 1)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 13)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 20)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 36)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 128)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 37)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 36)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 37)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 36)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 37)
+    position = write_byte(output_base, position, 73)
+    position = write_byte(output_base, position, 27)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 36)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 36)
+    position = write_byte(output_base, position, 16)
+    position = write_byte(output_base, position, 196)
+    position = write_byte(output_base, position, 2)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 14)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 24)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 23)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 14)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 70)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 127)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 24)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 70)
+    position = write_byte(output_base, position, 5)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 1)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 16)
+    position = write_byte(output_base, position, 5)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 14)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 70)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 17)
+    position = write_byte(output_base, position, 2)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 3)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 17)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 24)
+    position = write_byte(output_base, position, 79)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 12)
+    position = write_byte(output_base, position, 2)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 23)
+    position = write_byte(output_base, position, 212)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 17)
+    position = write_byte(output_base, position, 251)
+    position = write_byte(output_base, position, 13)
+    position = write_uleb(output_base, position, array_type_index)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 18)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 2)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 3)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 15)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 18)
+    position = write_byte(output_base, position, 58)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 15)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 1)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 15)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 17)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 1)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 17)
+    position = write_byte(output_base, position, 12)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 12)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 13)
+    position = write_byte(output_base, position, 16)
+    position = write_byte(output_base, position, 17)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 25)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 14)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 70)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 127)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 25)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 70)
+    position = write_byte(output_base, position, 69)
+    position = write_byte(output_base, position, 5)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 25)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 14)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 14)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 70)
+    position = write_byte(output_base, position, 69)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 15)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 14)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 15)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 2)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 3)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 26)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 27)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 28)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 29)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 26)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 15)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 5)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 6)
+    position = write_byte(output_base, position, 16)
+    position = write_byte(output_base, position, 189)
+    position = write_byte(output_base, position, 2)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 29)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 28)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 27)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 28)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 70)
+    position = write_byte(output_base, position, 69)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 15)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 27)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 28)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 29)
+    position = write_byte(output_base, position, 15)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 30)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 26)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 15)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 5)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 6)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 27)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 7)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 8)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 9)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 10)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 12)
+    position = write_byte(output_base, position, 16)
+    position = write_byte(output_base, position, 158)
+    position = write_byte(output_base, position, 2)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 29)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 28)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 30)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 28)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 70)
+    position = write_byte(output_base, position, 69)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 15)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 27)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 30)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 28)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 29)
+    position = write_byte(output_base, position, 15)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 15)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 27)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 30)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 15)
+    position = write_byte(output_base, position, 11)
+    return finish_section(output_base, body_start, position)
+}
+emit_module_field_set_function_body(output_base usize, cursor usize, base_value usize, column_scale usize) -> usize {
+    body_start usize = begin_body(output_base, cursor)
+    position usize = write_uleb(output_base, body_start, 1)
+    position = write_uleb(output_base, position, 1)
+    position = write_byte(output_base, position, 127)
+
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 0)
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, base_value)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 33)
+    position = write_uleb(output_base, position, 4)
+
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 4)
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, column_scale)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 1)
+    position = write_byte(output_base, position, 108)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 33)
+    position = write_uleb(output_base, position, 4)
+
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 4)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 2)
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, 4)
+    position = write_byte(output_base, position, 108)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 3)
+    position = write_byte(output_base, position, 54)
+    position = write_uleb(output_base, position, 2)
+    position = write_uleb(output_base, position, 0)
+    position = write_byte(output_base, position, 11)
+    return finish_section(output_base, body_start, position)
+}
+
+emit_module_field_address_function_body(output_base usize, cursor usize, base_value usize, column_scale usize) -> usize {
+    body_start usize = begin_body(output_base, cursor)
+    position usize = write_uleb(output_base, body_start, 1)
+    position = write_uleb(output_base, position, 1)
+    position = write_byte(output_base, position, 127)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 0)
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, base_value)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 33)
+    position = write_uleb(output_base, position, 3)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 3)
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, column_scale)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 1)
+    position = write_byte(output_base, position, 108)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 33)
+    position = write_uleb(output_base, position, 3)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 3)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 2)
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, 4)
+    position = write_byte(output_base, position, 108)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 15)
+    position = write_byte(output_base, position, 11)
+    return finish_section(output_base, body_start, position)
+}
+
+function_body_node(node_base usize, node_capacity usize, function_node usize) -> usize {
+    child usize = node_field_at(node_base, node_capacity, 3, function_node)
+    loop {
+        if @eq(child, 4294967295) return child
+        if @eq(node_field_at(node_base, node_capacity, 0, child), 13) return child
+        child = node_field_at(node_base, node_capacity, 4, child)
+    }
+    return 4294967295
+}
+
+function_returns_gc_byte_array(source_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, function_node usize) -> bool {
+    if @not(@eq(function_result_count(node_base, node_capacity, function_node), 1)) return false
+    result_node usize = node_field_at(node_base, node_capacity, 3, function_node)
+    loop {
+        if @eq(result_node, 4294967295) return false
+        if @not(@eq(node_field_at(node_base, node_capacity, 0, result_node), 4)) break
+        result_node = node_field_at(node_base, node_capacity, 4, result_node)
+    }
+    if @not(@eq(node_field_at(node_base, node_capacity, 0, result_node), 5)) return false
+    first_token usize = node_field_at(node_base, node_capacity, 1, result_node)
+    if @not(@eq(node_field_at(node_base, node_capacity, 2, result_node), 3)) return false
+    if @not(@eq(token_kind_at(token_base, first_token), 91)) return false
+    if @not(token_is_u8(source_base, token_base, token_capacity, @add(first_token, 1))) return false
+    return @eq(token_kind_at(token_base, @add(first_token, 2)), 93)
+}
+
+function_returns_gc_byte_array_bool(source_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, function_node usize) -> bool {
+    if @not(@eq(function_result_count(node_base, node_capacity, function_node), 2)) return false
+    first_result usize = node_field_at(node_base, node_capacity, 3, function_node)
+    loop {
+        if @eq(first_result, 4294967295) return false
+        if @not(@eq(node_field_at(node_base, node_capacity, 0, first_result), 4)) break
+        first_result = node_field_at(node_base, node_capacity, 4, first_result)
+    }
+    if @not(@eq(node_field_at(node_base, node_capacity, 0, first_result), 5)) return false
+    first_type usize = node_field_at(node_base, node_capacity, 1, first_result)
+    if @not(@eq(node_field_at(node_base, node_capacity, 2, first_result), 3)) return false
+    if @not(@eq(token_kind_at(token_base, first_type), 91)) return false
+    if @not(token_is_u8(source_base, token_base, token_capacity, @add(first_type, 1))) return false
+    if @not(@eq(token_kind_at(token_base, @add(first_type, 2)), 93)) return false
+    second_result usize = node_field_at(node_base, node_capacity, 4, first_result)
+    if @not(@eq(node_field_at(node_base, node_capacity, 0, second_result), 5)) return false
+    second_type usize = node_field_at(node_base, node_capacity, 1, second_result)
+    return token_is_bool(source_base, token_base, token_capacity, second_type)
+}
+
+parse_token_bytes_helper(source_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, function_node usize) -> bool, usize, i32, usize {
+    helper_name usize = node_field_at(node_base, node_capacity, 1, function_node)
+    if @not(token_equals(source_base, token_base, token_capacity, helper_name, "token_bytes")) return false, 0, 0, 0
+    if @not(@eq(function_parameter_count(node_base, node_capacity, function_node), 5)) return true, 0, 4, token_start_at(token_base, token_capacity, helper_name)
+    if @not(function_returns_gc_byte_array_bool(source_base, token_base, token_capacity, node_base, node_capacity, function_node)) return true, 0, 4, token_start_at(token_base, token_capacity, helper_name)
+
+    parameter_node usize = node_field_at(node_base, node_capacity, 3, function_node)
+    parameter_index usize = 0
+    loop {
+        if @ge(parameter_index, 4) break
+        parameter_name usize = node_field_at(node_base, node_capacity, 1, parameter_node)
+        if @not(token_is_usize(source_base, token_base, token_capacity, @add(parameter_name, 1))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(parameter_name, 1))
+        parameter_node = node_field_at(node_base, node_capacity, 4, parameter_node)
+        parameter_index = @add(parameter_index, 1)
+    }
+    quoted_name usize = node_field_at(node_base, node_capacity, 1, parameter_node)
+    if @not(token_is_bool(source_base, token_base, token_capacity, @add(quoted_name, 1))) return true, 0, 4, token_start_at(token_base, token_capacity, @add(quoted_name, 1))
+
+    body_node usize = function_body_node(node_base, node_capacity, function_node)
+    if @eq(body_node, 4294967295) return true, 0, 4, token_start_at(token_base, token_capacity, helper_name)
+    if @not(@eq(node_field_at(node_base, node_capacity, 0, node_field_at(node_base, node_capacity, 3, body_node)), 6)) return true, 0, 4, token_start_at(token_base, token_capacity, helper_name)
+    body_length usize = token_bytes_body_length(0)
+    return true, body_length, 0, 0
+}
+
+parse_gc_guest_path_normalizer_helper(source_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, function_node usize) -> bool, usize, i32, usize {
+    helper_name usize = node_field_at(node_base, node_capacity, 1, function_node)
+    if @not(token_equals(source_base, token_base, token_capacity, helper_name, "normalize_guest_path")) return false, 0, 0, 0
+    return true, gc_guest_path_body_length(0), 0, 0
+}
+parse_gc_array_return_function(source_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, function_node usize, array_type_index usize) -> usize, i32, usize {
+    if @not(function_returns_gc_byte_array(source_base, token_base, token_capacity, node_base, node_capacity, function_node)) return 0, 4, token_start_at(token_base, token_capacity, node_field_at(node_base, node_capacity, 1, function_node))
+    if @not(@eq(function_parameter_count(node_base, node_capacity, function_node), 2)) return 0, 4, token_start_at(token_base, token_capacity, node_field_at(node_base, node_capacity, 1, function_node))
+
+    first_parameter usize = node_field_at(node_base, node_capacity, 3, function_node)
+    first_parameter_name usize = node_field_at(node_base, node_capacity, 1, first_parameter)
+    first_parameter_type usize = @add(first_parameter_name, 1)
+    if @not(token_is_usize(source_base, token_base, token_capacity, first_parameter_type)) return 0, 4, token_start_at(token_base, token_capacity, first_parameter_type)
+    second_parameter usize = node_field_at(node_base, node_capacity, 4, first_parameter)
+    second_parameter_name usize = node_field_at(node_base, node_capacity, 1, second_parameter)
+    second_parameter_type usize = @add(second_parameter_name, 1)
+    if @not(token_is_usize(source_base, token_base, token_capacity, second_parameter_type)) return 0, 4, token_start_at(token_base, token_capacity, second_parameter_type)
+
+    body_node usize = function_body_node(node_base, node_capacity, function_node)
+    if @eq(body_node, 4294967295) return 0, 4, token_start_at(token_base, token_capacity, node_field_at(node_base, node_capacity, 1, function_node))
+    bytes_node usize = node_field_at(node_base, node_capacity, 3, body_node)
+    if @not(@eq(node_field_at(node_base, node_capacity, 0, bytes_node), 6)) return 0, 4, token_start_at(token_base, token_capacity, node_field_at(node_base, node_capacity, 1, function_node))
+    bytes_name usize = node_field_at(node_base, node_capacity, 1, bytes_node)
+    if @not(@eq(node_field_at(node_base, node_capacity, 2, bytes_node), 8)) return 0, 4, token_start_at(token_base, token_capacity, bytes_name)
+    if @not(@eq(token_kind_at(token_base, @add(bytes_name, 1)), 91)) return 0, 4, token_start_at(token_base, token_capacity, @add(bytes_name, 1))
+    if @not(token_is_u8(source_base, token_base, token_capacity, @add(bytes_name, 2))) return 0, 4, token_start_at(token_base, token_capacity, @add(bytes_name, 2))
+    if @not(@eq(token_kind_at(token_base, @add(bytes_name, 3)), 93)) return 0, 4, token_start_at(token_base, token_capacity, @add(bytes_name, 3))
+    if @not(@eq(token_kind_at(token_base, @add(bytes_name, 4)), 61)) return 0, 4, token_start_at(token_base, token_capacity, @add(bytes_name, 4))
+    if @not(@eq(token_kind_at(token_base, @add(bytes_name, 5)), 46)) return 0, 4, token_start_at(token_base, token_capacity, @add(bytes_name, 5))
+    if @not(@eq(token_kind_at(token_base, @add(bytes_name, 6)), 123)) return 0, 4, token_start_at(token_base, token_capacity, @add(bytes_name, 6))
+    if @not(@eq(token_kind_at(token_base, @add(bytes_name, 7)), 125)) return 0, 4, token_start_at(token_base, token_capacity, @add(bytes_name, 7))
+
+    index_node usize = node_field_at(node_base, node_capacity, 4, bytes_node)
+    if @not(@eq(node_field_at(node_base, node_capacity, 0, index_node), 6)) return 0, 4, token_start_at(token_base, token_capacity, bytes_name)
+    index_name usize = node_field_at(node_base, node_capacity, 1, index_node)
+    if @not(@eq(node_field_at(node_base, node_capacity, 2, index_node), 4)) return 0, 4, token_start_at(token_base, token_capacity, index_name)
+    if @not(token_is_usize(source_base, token_base, token_capacity, @add(index_name, 1))) return 0, 4, token_start_at(token_base, token_capacity, @add(index_name, 1))
+    if @not(@eq(token_kind_at(token_base, @add(index_name, 2)), 61)) return 0, 4, token_start_at(token_base, token_capacity, @add(index_name, 2))
+    if @not(token_is_zero(source_base, token_base, token_capacity, @add(index_name, 3))) return 0, 4, token_start_at(token_base, token_capacity, @add(index_name, 3))
+
+    loop_node usize = node_field_at(node_base, node_capacity, 4, index_node)
+    if @not(@eq(node_field_at(node_base, node_capacity, 0, loop_node), 9)) return 0, 4, token_start_at(token_base, token_capacity, node_field_at(node_base, node_capacity, 1, loop_node))
+    loop_body usize = node_field_at(node_base, node_capacity, 3, loop_node)
+    if @not(@eq(node_field_at(node_base, node_capacity, 0, loop_body), 13)) return 0, 4, token_start_at(token_base, token_capacity, node_field_at(node_base, node_capacity, 1, loop_node))
+    if_node usize = node_field_at(node_base, node_capacity, 3, loop_body)
+    if @not(@eq(node_field_at(node_base, node_capacity, 0, if_node), 8)) return 0, 4, token_start_at(token_base, token_capacity, node_field_at(node_base, node_capacity, 1, if_node))
+    if_first usize = node_field_at(node_base, node_capacity, 1, if_node)
+    if @not(@eq(node_field_at(node_base, node_capacity, 2, if_node), 8)) return 0, 4, token_start_at(token_base, token_capacity, if_first)
+    if @not(token_equals(source_base, token_base, token_capacity, @add(if_first, 2), "ge")) return 0, 4, token_start_at(token_base, token_capacity, @add(if_first, 2))
+    if @not(same_token_text(source_base, token_base, token_capacity, index_name, @add(if_first, 4))) return 0, 4, token_start_at(token_base, token_capacity, @add(if_first, 4))
+    if @not(same_token_text(source_base, token_base, token_capacity, second_parameter_name, @add(if_first, 6))) return 0, 4, token_start_at(token_base, token_capacity, @add(if_first, 6))
+    if_branch usize = node_field_at(node_base, node_capacity, 3, if_node)
+    if @not(@eq(node_field_at(node_base, node_capacity, 0, if_branch), 10)) return 0, 4, token_start_at(token_base, token_capacity, if_first)
+    if @not(@eq(node_field_at(node_base, node_capacity, 4, if_branch), 4294967295)) return 0, 4, token_start_at(token_base, token_capacity, if_first)
+
+    byte_node usize = node_field_at(node_base, node_capacity, 4, if_node)
+    byte_name usize = node_field_at(node_base, node_capacity, 1, byte_node)
+    if @not(@eq(node_field_at(node_base, node_capacity, 0, byte_node), 6)) return 0, 4, token_start_at(token_base, token_capacity, byte_name)
+    if @not(@eq(node_field_at(node_base, node_capacity, 2, byte_node), 14)) return 0, 4, token_start_at(token_base, token_capacity, byte_name)
+    if @not(token_is_u8(source_base, token_base, token_capacity, @add(byte_name, 1))) return 0, 4, token_start_at(token_base, token_capacity, @add(byte_name, 1))
+    if @not(token_equals(source_base, token_base, token_capacity, @add(byte_name, 4), "linear_memory_load_u8")) return 0, 4, token_start_at(token_base, token_capacity, @add(byte_name, 4))
+    if @not(same_token_text(source_base, token_base, token_capacity, first_parameter_name, @add(byte_name, 9))) return 0, 4, token_start_at(token_base, token_capacity, @add(byte_name, 9))
+    if @not(same_token_text(source_base, token_base, token_capacity, index_name, @add(byte_name, 11))) return 0, 4, token_start_at(token_base, token_capacity, @add(byte_name, 11))
+
+    put_node usize = node_field_at(node_base, node_capacity, 4, byte_node)
+    put_first usize = node_field_at(node_base, node_capacity, 1, put_node)
+    if @not(@eq(node_field_at(node_base, node_capacity, 0, put_node), 7)) return 0, 4, token_start_at(token_base, token_capacity, put_first)
+    if @not(@eq(node_field_at(node_base, node_capacity, 2, put_node), 9)) return 0, 4, token_start_at(token_base, token_capacity, put_first)
+    if @not(same_token_text(source_base, token_base, token_capacity, bytes_name, put_first)) return 0, 4, token_start_at(token_base, token_capacity, put_first)
+    if @not(token_is_put(source_base, token_base, token_capacity, @add(put_first, 3))) return 0, 4, token_start_at(token_base, token_capacity, @add(put_first, 3))
+    if @not(same_token_text(source_base, token_base, token_capacity, bytes_name, @add(put_first, 5))) return 0, 4, token_start_at(token_base, token_capacity, @add(put_first, 5))
+    if @not(same_token_text(source_base, token_base, token_capacity, byte_name, @add(put_first, 7))) return 0, 4, token_start_at(token_base, token_capacity, @add(put_first, 7))
+
+    index_update_node usize = node_field_at(node_base, node_capacity, 4, put_node)
+    index_update_first usize = node_field_at(node_base, node_capacity, 1, index_update_node)
+    if @not(@eq(node_field_at(node_base, node_capacity, 0, index_update_node), 7)) return 0, 4, token_start_at(token_base, token_capacity, index_update_first)
+    if @not(same_token_text(source_base, token_base, token_capacity, index_name, index_update_first)) return 0, 4, token_start_at(token_base, token_capacity, index_update_first)
+    if @not(token_is_add(source_base, token_base, token_capacity, @add(index_update_first, 3))) return 0, 4, token_start_at(token_base, token_capacity, @add(index_update_first, 3))
+    if @not(same_token_text(source_base, token_base, token_capacity, index_name, @add(index_update_first, 5))) return 0, 4, token_start_at(token_base, token_capacity, @add(index_update_first, 5))
+    if @not(token_is_one(source_base, token_base, token_capacity, @add(index_update_first, 7))) return 0, 4, token_start_at(token_base, token_capacity, @add(index_update_first, 7))
+    if @not(@eq(node_field_at(node_base, node_capacity, 4, index_update_node), 4294967295)) return 0, 4, token_start_at(token_base, token_capacity, index_update_first)
+
+    return_node usize = node_field_at(node_base, node_capacity, 4, loop_node)
+    if @not(@eq(node_field_at(node_base, node_capacity, 0, return_node), 11)) return 0, 4, token_start_at(token_base, token_capacity, node_field_at(node_base, node_capacity, 1, return_node))
+    return_first usize = node_field_at(node_base, node_capacity, 1, return_node)
+    if @not(@eq(node_field_at(node_base, node_capacity, 2, return_node), 2)) return 0, 4, token_start_at(token_base, token_capacity, return_first)
+    if @not(same_token_text(source_base, token_base, token_capacity, bytes_name, @add(return_first, 1))) return 0, 4, token_start_at(token_base, token_capacity, @add(return_first, 1))
+    if @not(@eq(node_field_at(node_base, node_capacity, 4, return_node), 4294967295)) return 0, 4, token_start_at(token_base, token_capacity, return_first)
+
+    body_length usize = gc_array_return_body_length(array_type_index)
+    return body_length, 0, 0
+}
+
+parse_gc_memory_bytes_function(source_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, function_node usize, array_type_index usize) -> usize, i32, usize {
+    helper_name usize = node_field_at(node_base, node_capacity, 1, function_node)
+    if @not(token_equals(source_base, token_base, token_capacity, helper_name, "memory_bytes")) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+    if @not(function_returns_gc_byte_array(source_base, token_base, token_capacity, node_base, node_capacity, function_node)) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+    if @not(@eq(function_parameter_count(node_base, node_capacity, function_node), 3)) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+
+    first_parameter usize = node_field_at(node_base, node_capacity, 3, function_node)
+    first_parameter_name usize = node_field_at(node_base, node_capacity, 1, first_parameter)
+    if @not(token_is_usize(source_base, token_base, token_capacity, @add(first_parameter_name, 1))) return 0, 4, token_start_at(token_base, token_capacity, @add(first_parameter_name, 1))
+    second_parameter usize = node_field_at(node_base, node_capacity, 4, first_parameter)
+    second_parameter_name usize = node_field_at(node_base, node_capacity, 1, second_parameter)
+    if @not(token_is_usize(source_base, token_base, token_capacity, @add(second_parameter_name, 1))) return 0, 4, token_start_at(token_base, token_capacity, @add(second_parameter_name, 1))
+    third_parameter usize = node_field_at(node_base, node_capacity, 4, second_parameter)
+    third_parameter_name usize = node_field_at(node_base, node_capacity, 1, third_parameter)
+    if @not(token_is_usize(source_base, token_base, token_capacity, @add(third_parameter_name, 1))) return 0, 4, token_start_at(token_base, token_capacity, @add(third_parameter_name, 1))
+
+    body_node usize = function_body_node(node_base, node_capacity, function_node)
+    if @eq(body_node, 4294967295) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+    bytes_node usize = node_field_at(node_base, node_capacity, 3, body_node)
+    if @not(@eq(node_field_at(node_base, node_capacity, 0, bytes_node), 6)) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+    bytes_name usize = node_field_at(node_base, node_capacity, 1, bytes_node)
+    if @not(@eq(node_field_at(node_base, node_capacity, 2, bytes_node), 8)) return 0, 4, token_start_at(token_base, token_capacity, bytes_name)
+    if @not(@eq(token_kind_at(token_base, @add(bytes_name, 1)), 91)) return 0, 4, token_start_at(token_base, token_capacity, @add(bytes_name, 1))
+    if @not(token_is_u8(source_base, token_base, token_capacity, @add(bytes_name, 2))) return 0, 4, token_start_at(token_base, token_capacity, @add(bytes_name, 2))
+    if @not(@eq(token_kind_at(token_base, @add(bytes_name, 3)), 93)) return 0, 4, token_start_at(token_base, token_capacity, @add(bytes_name, 3))
+    if @not(@eq(token_kind_at(token_base, @add(bytes_name, 4)), 61)) return 0, 4, token_start_at(token_base, token_capacity, @add(bytes_name, 4))
+    if @not(@eq(token_kind_at(token_base, @add(bytes_name, 5)), 46)) return 0, 4, token_start_at(token_base, token_capacity, @add(bytes_name, 5))
+    if @not(@eq(token_kind_at(token_base, @add(bytes_name, 6)), 123)) return 0, 4, token_start_at(token_base, token_capacity, @add(bytes_name, 6))
+    if @not(@eq(token_kind_at(token_base, @add(bytes_name, 7)), 125)) return 0, 4, token_start_at(token_base, token_capacity, @add(bytes_name, 7))
+
+    index_node usize = node_field_at(node_base, node_capacity, 4, bytes_node)
+    if @not(@eq(node_field_at(node_base, node_capacity, 0, index_node), 6)) return 0, 4, token_start_at(token_base, token_capacity, bytes_name)
+    index_name usize = node_field_at(node_base, node_capacity, 1, index_node)
+    if @not(@eq(node_field_at(node_base, node_capacity, 2, index_node), 4)) return 0, 4, token_start_at(token_base, token_capacity, index_name)
+    if @not(token_is_usize(source_base, token_base, token_capacity, @add(index_name, 1))) return 0, 4, token_start_at(token_base, token_capacity, @add(index_name, 1))
+    if @not(@eq(token_kind_at(token_base, @add(index_name, 2)), 61)) return 0, 4, token_start_at(token_base, token_capacity, @add(index_name, 2))
+    if @not(token_is_zero(source_base, token_base, token_capacity, @add(index_name, 3))) return 0, 4, token_start_at(token_base, token_capacity, @add(index_name, 3))
+
+    loop_node usize = node_field_at(node_base, node_capacity, 4, index_node)
+    if @not(@eq(node_field_at(node_base, node_capacity, 0, loop_node), 9)) return 0, 4, token_start_at(token_base, token_capacity, node_field_at(node_base, node_capacity, 1, loop_node))
+    loop_body usize = node_field_at(node_base, node_capacity, 3, loop_node)
+    if @not(@eq(node_field_at(node_base, node_capacity, 0, loop_body), 13)) return 0, 4, token_start_at(token_base, token_capacity, node_field_at(node_base, node_capacity, 1, loop_node))
+    if_node usize = node_field_at(node_base, node_capacity, 3, loop_body)
+    if @not(@eq(node_field_at(node_base, node_capacity, 0, if_node), 8)) return 0, 4, token_start_at(token_base, token_capacity, node_field_at(node_base, node_capacity, 1, if_node))
+    if_first usize = node_field_at(node_base, node_capacity, 1, if_node)
+    if @not(@eq(node_field_at(node_base, node_capacity, 2, if_node), 8)) return 0, 4, token_start_at(token_base, token_capacity, if_first)
+    if @not(token_equals(source_base, token_base, token_capacity, @add(if_first, 2), "ge")) return 0, 4, token_start_at(token_base, token_capacity, @add(if_first, 2))
+    if @not(same_token_text(source_base, token_base, token_capacity, index_name, @add(if_first, 4))) return 0, 4, token_start_at(token_base, token_capacity, @add(if_first, 4))
+    if @not(same_token_text(source_base, token_base, token_capacity, third_parameter_name, @add(if_first, 6))) return 0, 4, token_start_at(token_base, token_capacity, @add(if_first, 6))
+    if_branch usize = node_field_at(node_base, node_capacity, 3, if_node)
+    if @not(@eq(node_field_at(node_base, node_capacity, 0, if_branch), 10)) return 0, 4, token_start_at(token_base, token_capacity, if_first)
+    if @not(@eq(node_field_at(node_base, node_capacity, 4, if_branch), 4294967295)) return 0, 4, token_start_at(token_base, token_capacity, if_first)
+
+    byte_node usize = node_field_at(node_base, node_capacity, 4, if_node)
+    byte_name usize = node_field_at(node_base, node_capacity, 1, byte_node)
+    if @not(@eq(node_field_at(node_base, node_capacity, 0, byte_node), 6)) return 0, 4, token_start_at(token_base, token_capacity, byte_name)
+    if @not(@eq(node_field_at(node_base, node_capacity, 2, byte_node), 20)) return 0, 4, token_start_at(token_base, token_capacity, byte_name)
+    if @not(token_is_u8(source_base, token_base, token_capacity, @add(byte_name, 1))) return 0, 4, token_start_at(token_base, token_capacity, @add(byte_name, 1))
+    if @not(token_equals(source_base, token_base, token_capacity, @add(byte_name, 4), "linear_memory_load_u8")) return 0, 4, token_start_at(token_base, token_capacity, @add(byte_name, 4))
+    if @not(token_equals(source_base, token_base, token_capacity, @add(byte_name, 7), "add")) return 0, 4, token_start_at(token_base, token_capacity, @add(byte_name, 7))
+    if @not(same_token_text(source_base, token_base, token_capacity, first_parameter_name, @add(byte_name, 9))) return 0, 4, token_start_at(token_base, token_capacity, @add(byte_name, 9))
+    if @not(token_equals(source_base, token_base, token_capacity, @add(byte_name, 12), "add")) return 0, 4, token_start_at(token_base, token_capacity, @add(byte_name, 12))
+    if @not(same_token_text(source_base, token_base, token_capacity, second_parameter_name, @add(byte_name, 14))) return 0, 4, token_start_at(token_base, token_capacity, @add(byte_name, 14))
+    if @not(same_token_text(source_base, token_base, token_capacity, index_name, @add(byte_name, 16))) return 0, 4, token_start_at(token_base, token_capacity, @add(byte_name, 16))
+
+    put_node usize = node_field_at(node_base, node_capacity, 4, byte_node)
+    put_first usize = node_field_at(node_base, node_capacity, 1, put_node)
+    if @not(@eq(node_field_at(node_base, node_capacity, 0, put_node), 7)) return 0, 4, token_start_at(token_base, token_capacity, put_first)
+    if @not(@eq(node_field_at(node_base, node_capacity, 2, put_node), 9)) return 0, 4, token_start_at(token_base, token_capacity, put_first)
+    if @not(same_token_text(source_base, token_base, token_capacity, bytes_name, put_first)) return 0, 4, token_start_at(token_base, token_capacity, put_first)
+    if @not(token_is_put(source_base, token_base, token_capacity, @add(put_first, 3))) return 0, 4, token_start_at(token_base, token_capacity, @add(put_first, 3))
+    if @not(same_token_text(source_base, token_base, token_capacity, bytes_name, @add(put_first, 5))) return 0, 4, token_start_at(token_base, token_capacity, @add(put_first, 5))
+    if @not(same_token_text(source_base, token_base, token_capacity, byte_name, @add(put_first, 7))) return 0, 4, token_start_at(token_base, token_capacity, @add(put_first, 7))
+
+    index_update_node usize = node_field_at(node_base, node_capacity, 4, put_node)
+    index_update_first usize = node_field_at(node_base, node_capacity, 1, index_update_node)
+    if @not(@eq(node_field_at(node_base, node_capacity, 0, index_update_node), 7)) return 0, 4, token_start_at(token_base, token_capacity, index_update_first)
+    if @not(same_token_text(source_base, token_base, token_capacity, index_name, index_update_first)) return 0, 4, token_start_at(token_base, token_capacity, index_update_first)
+    if @not(token_is_add(source_base, token_base, token_capacity, @add(index_update_first, 3))) return 0, 4, token_start_at(token_base, token_capacity, @add(index_update_first, 3))
+    if @not(same_token_text(source_base, token_base, token_capacity, index_name, @add(index_update_first, 5))) return 0, 4, token_start_at(token_base, token_capacity, @add(index_update_first, 5))
+    if @not(token_is_one(source_base, token_base, token_capacity, @add(index_update_first, 7))) return 0, 4, token_start_at(token_base, token_capacity, @add(index_update_first, 7))
+    if @not(@eq(node_field_at(node_base, node_capacity, 4, index_update_node), 4294967295)) return 0, 4, token_start_at(token_base, token_capacity, index_update_first)
+
+    return_node usize = node_field_at(node_base, node_capacity, 4, loop_node)
+    if @not(@eq(node_field_at(node_base, node_capacity, 0, return_node), 11)) return 0, 4, token_start_at(token_base, token_capacity, node_field_at(node_base, node_capacity, 1, return_node))
+    return_first usize = node_field_at(node_base, node_capacity, 1, return_node)
+    if @not(@eq(node_field_at(node_base, node_capacity, 2, return_node), 2)) return 0, 4, token_start_at(token_base, token_capacity, return_first)
+    if @not(same_token_text(source_base, token_base, token_capacity, bytes_name, @add(return_first, 1))) return 0, 4, token_start_at(token_base, token_capacity, @add(return_first, 1))
+    if @not(@eq(node_field_at(node_base, node_capacity, 4, return_node), 4294967295)) return 0, 4, token_start_at(token_base, token_capacity, return_first)
+
+    body_length usize = @add(gc_array_return_body_length(array_type_index), 3)
+    return body_length, 0, 0
+}
+
+gc_array_return_body_length(array_type_index usize) -> usize {
+    type_index_bytes usize = uleb_byte_count(array_type_index)
+    body_length usize = 5
+    local_type_index_bytes usize = @mul(2, type_index_bytes)
+    local_declaration_bytes usize = @add(9, local_type_index_bytes)
+    initializer_bytes usize = @add(10, type_index_bytes)
+    append_type_index_bytes usize = @mul(4, type_index_bytes)
+    append_bytes usize = @add(41, append_type_index_bytes)
+    body_length = @add(body_length, local_declaration_bytes)
+    body_length = @add(body_length, initializer_bytes)
+    body_length = @add(body_length, 14)
+    body_length = @add(body_length, 10)
+    body_length = @add(body_length, append_bytes)
+    body_length = @add(body_length, 15)
+    return body_length
+}
+
+gc_array_memory_bytes_body_length(array_type_index usize) -> usize {
+    body_length usize = @add(gc_array_return_body_length(array_type_index), 3)
+    return body_length
+}
+
+emit_gc_array_return_function_body(output_base usize, cursor usize, array_type_index usize, include_span_start bool) -> usize {
+    local_index_shift usize = 0
+    length_parameter_index usize = 1
+    if include_span_start {
+        local_index_shift = 1
+        length_parameter_index = 2
+    }
+    body_start usize = begin_body(output_base, cursor)
+    position usize = write_uleb(output_base, body_start, 4)
+    position = write_uleb(output_base, position, 1)
+    position = write_byte(output_base, position, 99)
+    position = write_uleb(output_base, position, array_type_index)
+    position = write_uleb(output_base, position, 2)
+    position = write_byte(output_base, position, 127)
+    position = write_uleb(output_base, position, 1)
+    position = write_byte(output_base, position, 99)
+    position = write_uleb(output_base, position, array_type_index)
+    position = write_uleb(output_base, position, 1)
+    position = write_byte(output_base, position, 127)
+
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, 0)
+    position = write_byte(output_base, position, 251)
+    position = write_byte(output_base, position, 7)
+    position = write_uleb(output_base, position, array_type_index)
+    position = write_byte(output_base, position, 33)
+    position = write_uleb(output_base, position, @add(2, local_index_shift))
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, 0)
+    position = write_byte(output_base, position, 33)
+    position = write_uleb(output_base, position, @add(3, local_index_shift))
+
+    position = write_byte(output_base, position, 2)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 3)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, @add(3, local_index_shift))
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, length_parameter_index)
+    position = write_byte(output_base, position, 79)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 12)
+    position = write_uleb(output_base, position, 2)
+    position = write_byte(output_base, position, 11)
+
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 0)
+    if include_span_start {
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 1)
+        position = write_byte(output_base, position, 106)
+    }
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, @add(3, local_index_shift))
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 45)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 33)
+    position = write_uleb(output_base, position, @add(4, local_index_shift))
+
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, @add(2, local_index_shift))
+    position = write_byte(output_base, position, 212)
+    position = write_byte(output_base, position, 251)
+    position = write_byte(output_base, position, 15)
+    position = write_byte(output_base, position, 33)
+    position = write_uleb(output_base, position, @add(6, local_index_shift))
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, @add(6, local_index_shift))
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, 1)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 251)
+    position = write_byte(output_base, position, 7)
+    position = write_uleb(output_base, position, array_type_index)
+    position = write_byte(output_base, position, 33)
+    position = write_uleb(output_base, position, @add(5, local_index_shift))
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, @add(5, local_index_shift))
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, 0)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, @add(2, local_index_shift))
+    position = write_byte(output_base, position, 212)
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, 0)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, @add(6, local_index_shift))
+    position = write_byte(output_base, position, 251)
+    position = write_byte(output_base, position, 17)
+    position = write_uleb(output_base, position, array_type_index)
+    position = write_uleb(output_base, position, array_type_index)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, @add(5, local_index_shift))
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, @add(6, local_index_shift))
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, @add(4, local_index_shift))
+    position = write_byte(output_base, position, 251)
+    position = write_byte(output_base, position, 14)
+    position = write_uleb(output_base, position, array_type_index)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, @add(5, local_index_shift))
+    position = write_byte(output_base, position, 33)
+    position = write_uleb(output_base, position, @add(2, local_index_shift))
+
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, @add(3, local_index_shift))
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, 1)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 33)
+    position = write_uleb(output_base, position, @add(3, local_index_shift))
+    position = write_byte(output_base, position, 12)
+    position = write_uleb(output_base, position, 0)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, @add(2, local_index_shift))
+    position = write_byte(output_base, position, 15)
+    position = write_byte(output_base, position, 11)
+    return finish_section(output_base, body_start, position)
+}
+
+token_bytes_body_length(array_type_index usize) -> usize {
+    type_index_bytes usize = uleb_byte_count(array_type_index)
+    body_length usize = 234
+    body_length = @add(body_length, @mul(6, type_index_bytes))
+    return body_length
+}
+
+emit_token_bytes_function_body(output_base usize, cursor usize, array_type_index usize) -> usize {
+    body_start usize = begin_body(output_base, cursor)
+    position usize = write_uleb(output_base, body_start, 2)
+    position = write_uleb(output_base, position, 2)
+    position = write_byte(output_base, position, 99)
+    position = write_uleb(output_base, position, array_type_index)
+    position = write_uleb(output_base, position, 6)
+    position = write_byte(output_base, position, 127)
+
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, 0)
+    position = write_byte(output_base, position, 251)
+    position = write_byte(output_base, position, 7)
+    position = write_uleb(output_base, position, array_type_index)
+    position = write_byte(output_base, position, 33)
+    position = write_uleb(output_base, position, 5)
+
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 1)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 2)
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, 8)
+    position = write_byte(output_base, position, 108)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 3)
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, 4)
+    position = write_byte(output_base, position, 108)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 40)
+    position = write_uleb(output_base, position, 2)
+    position = write_uleb(output_base, position, 0)
+    position = write_byte(output_base, position, 33)
+    position = write_uleb(output_base, position, 7)
+
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 1)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 2)
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, 4)
+    position = write_byte(output_base, position, 108)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 3)
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, 4)
+    position = write_byte(output_base, position, 108)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 40)
+    position = write_uleb(output_base, position, 2)
+    position = write_uleb(output_base, position, 0)
+    position = write_byte(output_base, position, 33)
+    position = write_uleb(output_base, position, 8)
+
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, 0)
+    position = write_byte(output_base, position, 33)
+    position = write_uleb(output_base, position, 9)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 7)
+    position = write_byte(output_base, position, 33)
+    position = write_uleb(output_base, position, 10)
+
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 4)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 7)
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, 2)
+    position = write_byte(output_base, position, 73)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 5)
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, 0)
+    position = write_byte(output_base, position, 15)
+    position = write_byte(output_base, position, 11)
+
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 0)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 8)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 45)
+    position = write_uleb(output_base, position, 0)
+    position = write_uleb(output_base, position, 0)
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, 34)
+    position = write_byte(output_base, position, 71)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 5)
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, 0)
+    position = write_byte(output_base, position, 15)
+    position = write_byte(output_base, position, 11)
+
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 0)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 8)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 7)
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, 1)
+    position = write_byte(output_base, position, 107)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 45)
+    position = write_uleb(output_base, position, 0)
+    position = write_uleb(output_base, position, 0)
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, 34)
+    position = write_byte(output_base, position, 71)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 5)
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, 0)
+    position = write_byte(output_base, position, 15)
+    position = write_byte(output_base, position, 11)
+
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, 1)
+    position = write_byte(output_base, position, 33)
+    position = write_uleb(output_base, position, 9)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 7)
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, 1)
+    position = write_byte(output_base, position, 107)
+    position = write_byte(output_base, position, 33)
+    position = write_uleb(output_base, position, 10)
+    position = write_byte(output_base, position, 11)
+
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 9)
+    position = write_byte(output_base, position, 33)
+    position = write_uleb(output_base, position, 11)
+
+    position = write_byte(output_base, position, 2)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 3)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 11)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 10)
+    position = write_byte(output_base, position, 79)
+    position = write_byte(output_base, position, 13)
+    position = write_uleb(output_base, position, 1)
+
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 0)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 8)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 11)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 45)
+    position = write_uleb(output_base, position, 0)
+    position = write_uleb(output_base, position, 0)
+    position = write_byte(output_base, position, 33)
+    position = write_uleb(output_base, position, 12)
+
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 12)
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, 92)
+    position = write_byte(output_base, position, 70)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 5)
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, 0)
+    position = write_byte(output_base, position, 15)
+    position = write_byte(output_base, position, 11)
+
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 5)
+    position = write_byte(output_base, position, 212)
+    position = write_byte(output_base, position, 251)
+    position = write_byte(output_base, position, 15)
+    position = write_byte(output_base, position, 33)
+    position = write_uleb(output_base, position, 7)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 7)
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, 1)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 251)
+    position = write_byte(output_base, position, 7)
+    position = write_uleb(output_base, position, array_type_index)
+    position = write_byte(output_base, position, 33)
+    position = write_uleb(output_base, position, 6)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 6)
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, 0)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 5)
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, 0)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 7)
+    position = write_byte(output_base, position, 251)
+    position = write_byte(output_base, position, 17)
+    position = write_uleb(output_base, position, array_type_index)
+    position = write_uleb(output_base, position, array_type_index)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 6)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 7)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 12)
+    position = write_byte(output_base, position, 251)
+    position = write_byte(output_base, position, 14)
+    position = write_uleb(output_base, position, array_type_index)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 6)
+    position = write_byte(output_base, position, 33)
+    position = write_uleb(output_base, position, 5)
+
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 11)
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, 1)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 33)
+    position = write_uleb(output_base, position, 11)
+    position = write_byte(output_base, position, 12)
+    position = write_uleb(output_base, position, 0)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 11)
+
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 5)
+    position = write_byte(output_base, position, 65)
+    position = write_scalar_i32_const(output_base, position, 1)
+    position = write_byte(output_base, position, 15)
+    position = write_byte(output_base, position, 11)
+    return finish_section(output_base, body_start, position)
+}
+
+emit_gc_guest_path_function_body(output_base usize, cursor usize, array_type_index usize) -> usize {
+    body_start usize = begin_body(output_base, cursor)
+    position usize = body_start
+    position = write_byte(output_base, position, 5)
+    position = write_byte(output_base, position, 2)
+    position = write_byte(output_base, position, 127)
+    position = write_byte(output_base, position, 1)
+    position = write_byte(output_base, position, 99)
+    position = write_uleb(output_base, position, array_type_index)
+    position = write_byte(output_base, position, 13)
+    position = write_byte(output_base, position, 127)
+    position = write_byte(output_base, position, 1)
+    position = write_byte(output_base, position, 99)
+    position = write_uleb(output_base, position, array_type_index)
+    position = write_byte(output_base, position, 1)
+    position = write_byte(output_base, position, 127)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 212)
+    position = write_byte(output_base, position, 251)
+    position = write_byte(output_base, position, 15)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 5)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 1)
+    position = write_byte(output_base, position, 212)
+    position = write_byte(output_base, position, 251)
+    position = write_byte(output_base, position, 15)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 6)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 5)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 70)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 127)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 1)
+    position = write_byte(output_base, position, 5)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 5)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 128)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 79)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 15)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 212)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 251)
+    position = write_byte(output_base, position, 13)
+    position = write_uleb(output_base, position, array_type_index)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 47)
+    position = write_byte(output_base, position, 70)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 15)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 251)
+    position = write_byte(output_base, position, 7)
+    position = write_uleb(output_base, position, array_type_index)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 7)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 8)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 9)
+    position = write_byte(output_base, position, 2)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 3)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 8)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 6)
+    position = write_byte(output_base, position, 79)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 12)
+    position = write_byte(output_base, position, 2)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 1)
+    position = write_byte(output_base, position, 212)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 8)
+    position = write_byte(output_base, position, 251)
+    position = write_byte(output_base, position, 13)
+    position = write_uleb(output_base, position, array_type_index)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 9)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 9)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 220)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 70)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 15)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 7)
+    position = write_byte(output_base, position, 212)
+    position = write_byte(output_base, position, 251)
+    position = write_byte(output_base, position, 15)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 22)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 22)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 1)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 251)
+    position = write_byte(output_base, position, 7)
+    position = write_uleb(output_base, position, array_type_index)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 21)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 21)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 7)
+    position = write_byte(output_base, position, 212)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 22)
+    position = write_byte(output_base, position, 251)
+    position = write_byte(output_base, position, 17)
+    position = write_uleb(output_base, position, array_type_index)
+    position = write_uleb(output_base, position, array_type_index)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 21)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 22)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 9)
+    position = write_byte(output_base, position, 251)
+    position = write_byte(output_base, position, 14)
+    position = write_uleb(output_base, position, array_type_index)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 21)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 7)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 8)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 1)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 8)
+    position = write_byte(output_base, position, 12)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 6)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 70)
+    position = write_byte(output_base, position, 69)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 127)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 1)
+    position = write_byte(output_base, position, 212)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 6)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 1)
+    position = write_byte(output_base, position, 107)
+    position = write_byte(output_base, position, 251)
+    position = write_byte(output_base, position, 13)
+    position = write_uleb(output_base, position, array_type_index)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 47)
+    position = write_byte(output_base, position, 70)
+    position = write_byte(output_base, position, 69)
+    position = write_byte(output_base, position, 5)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 7)
+    position = write_byte(output_base, position, 212)
+    position = write_byte(output_base, position, 251)
+    position = write_byte(output_base, position, 15)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 22)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 22)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 1)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 251)
+    position = write_byte(output_base, position, 7)
+    position = write_uleb(output_base, position, array_type_index)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 21)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 21)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 7)
+    position = write_byte(output_base, position, 212)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 22)
+    position = write_byte(output_base, position, 251)
+    position = write_byte(output_base, position, 17)
+    position = write_uleb(output_base, position, array_type_index)
+    position = write_uleb(output_base, position, array_type_index)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 21)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 22)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 47)
+    position = write_byte(output_base, position, 251)
+    position = write_byte(output_base, position, 14)
+    position = write_uleb(output_base, position, array_type_index)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 21)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 7)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 8)
+    position = write_byte(output_base, position, 2)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 3)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 8)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 5)
+    position = write_byte(output_base, position, 79)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 12)
+    position = write_byte(output_base, position, 2)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 212)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 8)
+    position = write_byte(output_base, position, 251)
+    position = write_byte(output_base, position, 13)
+    position = write_uleb(output_base, position, array_type_index)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 9)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 9)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 70)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 127)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 1)
+    position = write_byte(output_base, position, 5)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 9)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 220)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 70)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 15)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 7)
+    position = write_byte(output_base, position, 212)
+    position = write_byte(output_base, position, 251)
+    position = write_byte(output_base, position, 15)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 22)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 22)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 1)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 251)
+    position = write_byte(output_base, position, 7)
+    position = write_uleb(output_base, position, array_type_index)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 21)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 21)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 7)
+    position = write_byte(output_base, position, 212)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 22)
+    position = write_byte(output_base, position, 251)
+    position = write_byte(output_base, position, 17)
+    position = write_uleb(output_base, position, array_type_index)
+    position = write_uleb(output_base, position, array_type_index)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 21)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 22)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 9)
+    position = write_byte(output_base, position, 251)
+    position = write_byte(output_base, position, 14)
+    position = write_uleb(output_base, position, array_type_index)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 21)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 7)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 8)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 1)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 8)
+    position = write_byte(output_base, position, 12)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 10)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 12)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 7)
+    position = write_byte(output_base, position, 212)
+    position = write_byte(output_base, position, 251)
+    position = write_byte(output_base, position, 15)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 13)
+    position = write_byte(output_base, position, 2)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 3)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 12)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 13)
+    position = write_byte(output_base, position, 79)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 12)
+    position = write_byte(output_base, position, 2)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 7)
+    position = write_byte(output_base, position, 212)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 12)
+    position = write_byte(output_base, position, 251)
+    position = write_byte(output_base, position, 13)
+    position = write_uleb(output_base, position, array_type_index)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 47)
+    position = write_byte(output_base, position, 70)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 12)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 1)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 12)
+    position = write_byte(output_base, position, 5)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 12)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 15)
+    position = write_byte(output_base, position, 2)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 3)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 12)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 13)
+    position = write_byte(output_base, position, 79)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 12)
+    position = write_byte(output_base, position, 2)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 7)
+    position = write_byte(output_base, position, 212)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 12)
+    position = write_byte(output_base, position, 251)
+    position = write_byte(output_base, position, 13)
+    position = write_uleb(output_base, position, array_type_index)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 47)
+    position = write_byte(output_base, position, 70)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 12)
+    position = write_byte(output_base, position, 2)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 12)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 1)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 12)
+    position = write_byte(output_base, position, 12)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 12)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 15)
+    position = write_byte(output_base, position, 107)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 16)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 16)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 1)
+    position = write_byte(output_base, position, 70)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 127)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 7)
+    position = write_byte(output_base, position, 212)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 15)
+    position = write_byte(output_base, position, 251)
+    position = write_byte(output_base, position, 13)
+    position = write_uleb(output_base, position, array_type_index)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 46)
+    position = write_byte(output_base, position, 70)
+    position = write_byte(output_base, position, 5)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 17)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 16)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 2)
+    position = write_byte(output_base, position, 70)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 127)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 7)
+    position = write_byte(output_base, position, 212)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 15)
+    position = write_byte(output_base, position, 251)
+    position = write_byte(output_base, position, 13)
+    position = write_uleb(output_base, position, array_type_index)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 46)
+    position = write_byte(output_base, position, 70)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 127)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 7)
+    position = write_byte(output_base, position, 212)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 15)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 1)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 251)
+    position = write_byte(output_base, position, 13)
+    position = write_uleb(output_base, position, array_type_index)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 46)
+    position = write_byte(output_base, position, 70)
+    position = write_byte(output_base, position, 5)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 5)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 18)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 18)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 2)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 1)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 79)
+    position = write_byte(output_base, position, 69)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 15)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 1)
+    position = write_byte(output_base, position, 107)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 1)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 19)
+    position = write_byte(output_base, position, 2)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 3)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 19)
+    position = write_byte(output_base, position, 69)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 127)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 1)
+    position = write_byte(output_base, position, 5)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 10)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 70)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 12)
+    position = write_byte(output_base, position, 2)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 3)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 10)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 1)
+    position = write_byte(output_base, position, 107)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 45)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 20)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 10)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 1)
+    position = write_byte(output_base, position, 107)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 10)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 20)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 47)
+    position = write_byte(output_base, position, 70)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 19)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 12)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 5)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 17)
+    position = write_byte(output_base, position, 69)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 1)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 70)
+    position = write_byte(output_base, position, 69)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 2)
+    position = write_byte(output_base, position, 79)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 10)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 79)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 15)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 3)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 10)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 47)
+    position = write_byte(output_base, position, 58)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 10)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 1)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 10)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 14)
+    position = write_byte(output_base, position, 2)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 3)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 14)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 16)
+    position = write_byte(output_base, position, 79)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 12)
+    position = write_byte(output_base, position, 2)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 10)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 79)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 15)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 7)
+    position = write_byte(output_base, position, 212)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 15)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 14)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 251)
+    position = write_byte(output_base, position, 13)
+    position = write_uleb(output_base, position, array_type_index)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 9)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 3)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 10)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 9)
+    position = write_byte(output_base, position, 58)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 10)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 1)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 10)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 14)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 1)
+    position = write_byte(output_base, position, 106)
+    position = write_byte(output_base, position, 33)
+    position = write_byte(output_base, position, 14)
+    position = write_byte(output_base, position, 12)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 12)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 10)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 70)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 15)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 32)
+    position = write_byte(output_base, position, 10)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 1)
+    position = write_byte(output_base, position, 15)
+    position = write_byte(output_base, position, 11)
+    return finish_section(output_base, body_start, position)
+}
+
+gc_guest_path_body_length(array_type_index usize) -> usize {
+    type_index_bytes usize = uleb_byte_count(array_type_index)
+    typed_reference_bytes usize = @mul(25, type_index_bytes)
+    return @add(767, typed_reference_bytes)
+}
+// This template implements module_graph.do's pinned Core WASI signature matcher.
+// Keep its member signatures aligned with the source helper and this body.
+emit_core_import_signature_matches_function_body(output_base usize, cursor usize, array_type_index usize, token_kind_call_index usize, token_equals_call_index usize, core_expected_argument_call_index usize) -> usize {
+    body_start usize = begin_body(output_base, cursor)
+    position usize = body_start
+    body_template [u8] = "002005127009099255032001032002032004016252065040071004064065000015011065034065225000065242000065231000065243000065223000065243000065233000065250000065229000065243000065223000065231000065229000065244000065034251008255016033011065034065225000065242000065231000065243000065223000065231000065229000065244000065034251008255010033012065034065240000065225000065244000065232000065223000065239000065240000065229000065238000065034251008255011033013065034065230000065228000065223000065242000065229000065225000065228000065034251008255009033014065034065230000065228000065223000065247000065242000065233000065244000065229000065034251008255010033015065034065230000065228000065223000065227000065236000065239000065243000065229000065034251008255010033016065034065240000065242000065239000065227000065223000065229000065248000065233000065244000065034251008255011033017065238000065233000065236000251008255003033018065233000065051065050251008255003033019032000032001032002032003032011016253004064065002033006005032000032001032002032003032012016253004064065002033006005032000032001032002032003032013016253004064065009033006065001033009005032000032001032002032003032014016253004064065004033006005032000032001032002032003032015016253004064065004033006005032000032001032002032003032016016253004064065001033006005032000032001032002032003032017016253004064065001033006065001033010011011011011011011011032006069004064065000015011032004065001106033007065000033008002064003064032008032006079013001032000032001032002032007032000032001032002032003032008016254016253069004064065000015011032007065001106033007032008032006065001107071004064032001032002032007016252065044071004064065000015011032007065001106033007011032008065001106033008012000011011032001032002032007016252065041071004064065000015011032007065001106033007032001032002032007016252065045071004064065000015011032007065001106033007032001032002032007016252065062071004064065000015011032007065001106033007032010004064032000032001032002032007032018016253069004064065000015011005032000032001032002032007032019016253069004064065000015011011032007032005070011"
+    template_length usize = @len(body_template)
+    template_cursor usize = 0
+    loop {
+        if @ge(template_cursor, template_length) break
+        first_digit usize = @sub(@as(usize, @get(body_template, template_cursor)), 48)
+        second_digit usize = @sub(@as(usize, @get(body_template, @add(template_cursor, 1))), 48)
+        third_digit usize = @sub(@as(usize, @get(body_template, @add(template_cursor, 2))), 48)
+        byte_value usize = @add(@mul(first_digit, 100), @add(@mul(second_digit, 10), third_digit))
+        if @eq(byte_value, 252) {
+            position = write_uleb(output_base, position, token_kind_call_index)
+        } else if @eq(byte_value, 253) {
+            position = write_uleb(output_base, position, token_equals_call_index)
+        } else if @eq(byte_value, 254) {
+            position = write_uleb(output_base, position, core_expected_argument_call_index)
+        } else if @eq(byte_value, 255) {
+            position = write_uleb(output_base, position, array_type_index)
+        } else {
+            position = write_byte(output_base, position, byte_value)
+        }
+        template_cursor = @add(template_cursor, 3)
+    }
+    return finish_section(output_base, body_start, position)
+}
+
+emit_memory_ranges_overlap_function_body(output_base usize, cursor usize) -> usize {
+    body_start usize = begin_body(output_base, cursor)
+    position usize = write_uleb(output_base, body_start, 0)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 0)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 1)
+    position = write_byte(output_base, position, 70)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 2)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 3)
+    position = write_byte(output_base, position, 70)
+    position = write_byte(output_base, position, 114)
+    position = write_byte(output_base, position, 4)
+    position = write_byte(output_base, position, 64)
+    position = write_byte(output_base, position, 65)
+    position = write_byte(output_base, position, 0)
+    position = write_byte(output_base, position, 15)
+    position = write_byte(output_base, position, 11)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 0)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 3)
+    position = write_byte(output_base, position, 73)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 2)
+    position = write_byte(output_base, position, 32)
+    position = write_uleb(output_base, position, 1)
+    position = write_byte(output_base, position, 73)
+    position = write_byte(output_base, position, 113)
+    position = write_byte(output_base, position, 11)
+    return finish_section(output_base, body_start, position)
+}
+
 emit_scalar_parameter_return_function_body(output_base usize, cursor usize, parameter_index usize) -> usize {
     body_payload_start usize = begin_body(output_base, cursor)
     position usize = body_payload_start
@@ -1306,9 +5643,2953 @@ emit_scalar_parameter_add_function_body(output_base usize, cursor usize) -> usiz
     return finish_section(output_base, body_payload_start, position)
 }
 
-emit_scalar_multi_function_body(output_base usize, cursor usize, source_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, module_node_start usize, module_node_count usize, function_node usize, max_parameter_count usize, gc_array_type_index usize) -> usize, i32, usize {
+type_info_function_shape(graph_base usize, module_index usize, source_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, function_node usize, gc_array_type_index usize) -> usize, usize, usize, usize, i32, usize {
+    helper_name usize = node_field_at(node_base, node_capacity, 1, function_node)
+    graph_header usize = @add(graph_base, 3801024)
+    graph_import_count usize = @as(usize, @linear_memory_load_u32(@add(graph_header, 12)))
+    type_info_kind_name usize = 4294967295
+    type_info_equals_name usize = 4294967295
+    function_token_end usize = @add(helper_name, node_field_at(node_base, node_capacity, 2, function_node))
+    scan_token usize = helper_name
+    loop {
+        if @ge(scan_token, function_token_end) break
+        if token_equals(source_base, token_base, token_capacity, scan_token, "token_kind_at") {
+            type_info_kind_name = scan_token
+        }
+        if token_equals(source_base, token_base, token_capacity, scan_token, "token_equals") {
+            type_info_equals_name = scan_token
+        }
+        scan_token = @add(scan_token, 1)
+    }
+    if @or(@eq(type_info_kind_name, 4294967295), @eq(type_info_equals_name, 4294967295)) return 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, helper_name)
+    type_info_kind_import usize = find_local_import_for_alias(source_base, token_base, token_capacity, graph_base, graph_import_count, module_index, type_info_kind_name)
+    type_info_equals_import usize = find_local_import_for_alias(source_base, token_base, token_capacity, graph_base, graph_import_count, module_index, type_info_equals_name)
+    if @or(@eq(type_info_kind_import, 4294967295), @eq(type_info_equals_import, 4294967295)) return 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, helper_name)
+    type_info_kind_module usize = import_field_at(graph_base, 1, type_info_kind_import)
+    type_info_equals_module usize = import_field_at(graph_base, 1, type_info_equals_import)
+    type_info_kind_node usize = find_imported_function_node(graph_base, token_base, token_capacity, node_base, node_capacity, type_info_kind_import)
+    type_info_equals_node usize = find_imported_function_node(graph_base, token_base, token_capacity, node_base, node_capacity, type_info_equals_import)
+    type_info_kind_call_index usize = module_field_at_call_index(graph_base, node_base, node_capacity, type_info_kind_module, type_info_kind_node)
+    type_info_equals_call_index usize = module_field_at_call_index(graph_base, node_base, node_capacity, type_info_equals_module, type_info_equals_node)
+    type_info_recursive_call_index usize = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, function_node)
+    if @or(@or(@eq(type_info_kind_call_index, 4294967295), @eq(type_info_equals_call_index, 4294967295)), @eq(type_info_recursive_call_index, 4294967295)) return 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, helper_name)
+    body_length usize = 420
+    body_length = @add(body_length, @mul(@sub(uleb_byte_count(gc_array_type_index), 1), 9))
+    body_length = @add(body_length, @mul(@sub(uleb_byte_count(type_info_kind_call_index), 1), 2))
+    body_length = @add(body_length, @mul(@sub(uleb_byte_count(type_info_equals_call_index), 1), 8))
+    body_length = @add(body_length, @sub(uleb_byte_count(type_info_recursive_call_index), 1))
+    return type_info_kind_call_index, type_info_equals_call_index, type_info_recursive_call_index, body_length, 0, 0
+}
+
+emit_type_info_function_body(output_base usize, cursor usize, graph_base usize, module_index usize, source_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, function_node usize, gc_array_type_index usize) -> usize, i32, usize {
+    type_info_kind_call_index usize = 0
+    type_info_equals_call_index usize = 0
+    type_info_recursive_call_index usize = 0
+    type_info_body_length usize = 0
+    diagnostic_code i32 = 0
+    diagnostic_offset usize = 0
+    type_info_kind_call_index, type_info_equals_call_index, type_info_recursive_call_index, type_info_body_length, diagnostic_code, diagnostic_offset = type_info_function_shape(graph_base, module_index, source_base, token_base, token_capacity, node_base, node_capacity, function_node, gc_array_type_index)
+    if @not(@eq(diagnostic_code, 0)) return 0, diagnostic_code, diagnostic_offset
+    _ = type_info_body_length
+    body_start usize = begin_body(output_base, cursor)
+    position usize = body_start
+    body_template [u8] = "003004127001099255254000001127032001032002032003016255254017033005032005065219000070004064065000033006065000033007032000032001032002032003065001106032004016255254019033007033006032007065000070004064065000065000015011032003032007065001106106033008032001032002032008016255254017065221000070069004064065000065000015011032006065001070004064065008032007065002106015011032006065002070004064065009032007065002106015011032006065006070004064065010032007065002106015011065000065000015011032003032004079004064065000065000015011032000032001032002032003065245000065056251008255254000002016255254018004064065001065001015011032000032001032002032003065233000065051065050251008255254000003016255254018004064065002065001015011032000032001032002032003065245000065051065050251008255254000003016255254018004064065003065001015011032000032001032002032003065233000065054065052251008255254000003016255254018004064065004065001015011032000032001032002032003065245000065054065052251008255254000003016255254018004064065005065001015011032000032001032002032003065245000065243000065233000065250000065229000251008255254000005016255254018004064065006065001015011032000032001032002032003065226000065239000065239000065236000251008255254000004016255254018004064065007065001015011032000032001032002032003065238000065233000065236000251008255254000003016255254018004064065011065001015011065000065000015011"
+    template_length usize = @len(body_template)
+    template_cursor usize = 0
+    loop {
+        if @ge(template_cursor, template_length) break
+        first_digit usize = @sub(@as(usize, @get(body_template, template_cursor)), 48)
+        second_digit usize = @sub(@as(usize, @get(body_template, @add(template_cursor, 1))), 48)
+        third_digit usize = @sub(@as(usize, @get(body_template, @add(template_cursor, 2))), 48)
+        byte_value usize = @add(@mul(first_digit, 100), @add(@mul(second_digit, 10), third_digit))
+        if @eq(byte_value, 255) {
+            marker_second_first_digit usize = @sub(@as(usize, @get(body_template, @add(template_cursor, 3))), 48)
+            marker_second_second_digit usize = @sub(@as(usize, @get(body_template, @add(template_cursor, 4))), 48)
+            marker_second_third_digit usize = @sub(@as(usize, @get(body_template, @add(template_cursor, 5))), 48)
+            marker_second_value usize = @add(@mul(marker_second_first_digit, 100), @add(@mul(marker_second_second_digit, 10), marker_second_third_digit))
+            if @eq(marker_second_value, 254) {
+                marker_code_first_digit usize = @sub(@as(usize, @get(body_template, @add(template_cursor, 6))), 48)
+                marker_code_second_digit usize = @sub(@as(usize, @get(body_template, @add(template_cursor, 7))), 48)
+                marker_code_third_digit usize = @sub(@as(usize, @get(body_template, @add(template_cursor, 8))), 48)
+                marker_code usize = @add(@mul(marker_code_first_digit, 100), @add(@mul(marker_code_second_digit, 10), marker_code_third_digit))
+                if @eq(marker_code, 0) {
+                    position = write_uleb(output_base, position, gc_array_type_index)
+                }
+                if @eq(marker_code, 17) {
+                    position = write_uleb(output_base, position, type_info_kind_call_index)
+                }
+                if @eq(marker_code, 18) {
+                    position = write_uleb(output_base, position, type_info_equals_call_index)
+                }
+                if @eq(marker_code, 19) {
+                    position = write_uleb(output_base, position, type_info_recursive_call_index)
+                }
+                template_cursor = @add(template_cursor, 9)
+            } else {
+                position = write_byte(output_base, position, byte_value)
+                template_cursor = @add(template_cursor, 3)
+            }
+        } else {
+            position = write_byte(output_base, position, byte_value)
+            template_cursor = @add(template_cursor, 3)
+        }
+    }
+    body_end usize = finish_section(output_base, body_start, position)
+    return body_end, 0, 0
+}
+
+emit_find_imported_function_body(output_base usize, cursor usize, semantic_call_index usize, import_call_index usize, module_call_index usize, node_kind_call_index usize, node_field_call_index usize, tokens_equal_call_index usize) -> usize {
+    body_template [u8] = "001013127032005032006065003032007016255254000033008032005032006065002032007016255254000033009032000065192255215001106065012106040002000033010065000033011002064003064032011032010079004064012002011032000065000032011016255254001033012032000065001032011016255254001033013032000065002032011016255254001033014032012032008070004127032013065127070069005065000011004127032014032009070005065000011004064032000065003032011016255254001033015032000065006032013016255254002033016032000065007032013016255254002033017032016032017106033018032016033019002064003064032019032018079004064012002011032003032004032019016255254003065003070004064032003032004065001032019016255254004033020032000032001032002032008032015032013032020016255254005004064032013032019032011065001015011011032019065001106033019012000011011032013065127032011065000015011032011065001106033011012000011011065127065127065127065000015011"
+    body_start usize = begin_body(output_base, cursor)
+    position usize = body_start
+    template_cursor usize = 0
+    template_length usize = @len(body_template)
+    loop {
+        if @ge(template_cursor, template_length) break
+        template_first_digit usize = @sub(@as(usize, @get(body_template, template_cursor)), 48)
+        template_second_digit usize = @sub(@as(usize, @get(body_template, @add(template_cursor, 1))), 48)
+        template_third_digit usize = @sub(@as(usize, @get(body_template, @add(template_cursor, 2))), 48)
+        template_byte_value usize = @add(@mul(template_first_digit, 100), @add(@mul(template_second_digit, 10), template_third_digit))
+        if @eq(template_byte_value, 255) {
+            marker_second_first_digit usize = @sub(@as(usize, @get(body_template, @add(template_cursor, 3))), 48)
+            marker_second_second_digit usize = @sub(@as(usize, @get(body_template, @add(template_cursor, 4))), 48)
+            marker_second_third_digit usize = @sub(@as(usize, @get(body_template, @add(template_cursor, 5))), 48)
+            marker_second_value usize = @add(@mul(marker_second_first_digit, 100), @add(@mul(marker_second_second_digit, 10), marker_second_third_digit))
+            if @eq(marker_second_value, 254) {
+                marker_code_first_digit usize = @sub(@as(usize, @get(body_template, @add(template_cursor, 6))), 48)
+                marker_code_second_digit usize = @sub(@as(usize, @get(body_template, @add(template_cursor, 7))), 48)
+                marker_code_third_digit usize = @sub(@as(usize, @get(body_template, @add(template_cursor, 8))), 48)
+                marker_code usize = @add(@mul(marker_code_first_digit, 100), @add(@mul(marker_code_second_digit, 10), marker_code_third_digit))
+                if @eq(marker_code, 0) {
+                    position = write_uleb(output_base, position, semantic_call_index)
+                }
+                if @eq(marker_code, 1) {
+                    position = write_uleb(output_base, position, import_call_index)
+                }
+                if @eq(marker_code, 2) {
+                    position = write_uleb(output_base, position, module_call_index)
+                }
+                if @eq(marker_code, 3) {
+                    position = write_uleb(output_base, position, node_kind_call_index)
+                }
+                if @eq(marker_code, 4) {
+                    position = write_uleb(output_base, position, node_field_call_index)
+                }
+                if @eq(marker_code, 5) {
+                    position = write_uleb(output_base, position, tokens_equal_call_index)
+                }
+                template_cursor = @add(template_cursor, 9)
+            } else {
+                position = write_byte(output_base, position, template_byte_value)
+                template_cursor = @add(template_cursor, 3)
+            }
+        } else {
+            position = write_byte(output_base, position, template_byte_value)
+            template_cursor = @add(template_cursor, 3)
+        }
+    }
+    return finish_section(output_base, body_start, position)
+}
+
+emit_validate_intrinsic_types_function_body(output_base usize, cursor usize, gc_array_type_index usize, gc_i32_array_type_index usize, module_source_base_call_index usize, call_argument_span_call_index usize, infer_expression_type_call_index usize, token_start_at_call_index usize, token_equals_call_index usize, types_comparable_call_index usize, type_is_integer_call_index usize, expression_type_compatible_call_index usize, type_info_call_index usize) -> usize {
+    template_first [u8] = "004015127001099255254009001099255254010001127032000032007016255254000033012065000033013065000033014065000033015032001032002032010032011065000016255254001033015033014033013065000033016032015004064065000033017032000032001032002032003032004032005032006032007032008032013032014016255254002033016033017032017065001070069004064065003032001032002032013016255254003015011011065000033018065000033019065000033020032001032002032010032011065001016255254001033020033019033018065000033021032020004064065000033022032000032001032002032003032004032005032006032007032008032018032019016255254002033021033022032022065001070069004064065003032001032002032018016255254003015011011032012032001032002032009065229000065241000251008255254009016255254004004064032016065000070004127065001005032021065000070011004064065003032001032002032013016255254003015011032016032021016255254005069004064065003032001032002032018016255254003015011005032012032001032002032009065231000065229000251008255254009016255254004004127065001005032012032001032002032009065236000065229000251008255254009016255254004011004064032016016255254006069004127065001005032021016255254006069011004064065003032001032002032013016255254003015011005032012032001032002032009065225000065238000065228000251008255254009016255254004004127065001005032012032001032002032009065239000065242000251008255254009016255254004011004064032016065007070069004127065001005032021065007070069011004064065003032001032002032013016255254003015011005032012032001032002032009065238000065239000065244000251008255254009016255254004004064032016065007070069004064065003032001032002032013016255254003015011005032012032001032002032009065236000065229000065238000251008255254009016255254004004064032016065000070004127065001005032016065008079004127032016065010077005065000011069011004064065003032001032002032013016255254003015011005032012032001032002032009065237000065233000065238000251008255254009016255254004004127065001005032012032001032002032009065237000065225000065248000251008255254009016255254004004127065001005032012032001032002032009065225000065228000065228000251008255254009016255254004004127065001005032012032001032002032009065243000065245000065226000251008255254009016255254004004127065001005032012032001032002032009065237000065245000065236000251008255254009016255254004004127065001005032012032001032002032009065228000065233000065246000251008255254009016255254004004127065001005032012032001032002032009065242000065229000065237000251008255254009016255254004011011011011011011004064032016016255254006069004127065001005032021016255254006069011004064065003032001032002032013016255254003015011032016032021016255254005069004064065003032001032002032018016255254003015011005032012032001032002032009065243000065232000065236000251008255254009016255254004004127065001005032012032001032002032009065243000065232000065242000251008255254009016255254004011004064032016016255254006069004127065001005032021016255254006069011004064065003032001032002032013016255254003015011005032012032001032002032009065231000065229000065244000251008255254009016255254004004064032016065008079004127032016065010077005065000011069004064065003032001032002032013016255254003015011032021016255254006069004064065003032001032002032018016255254003015011005032012032001032002032009065240000065245000065244000251008255254009016255254004004064032016065008079004127032016065010077005065000011069004064065003032001032002032013016255254003015011065000033023032016065008070004064065001033023011032016065009070004064065002033023011032016065010070004064065006033023011032023032021032001032002032018032019016255254007069004064065003032001032002032018016255254003015011005032012032001032002032009065225000065243000251008255254009016255254004004064065000033024065000033025032012032001032002032013032014016255254008033025033024032024065000070004127065001005032021065000070011004064065003032001032002032013016255254003015011005032012032001032002032009065236000065233000065238000065229000065225000065242000065223"
+    template_second [u8] = "000065237000065229000065237000065239000065242000065249000065223000065236000065239000065225000065228000065223000065245000065056251008255254009016255254004004127065001005032012032001032002032009065236000065233000065238000065229000065225000065242000065223000065237000065229000065237000065239000065242000065249000065223000065236000065239000065225000065228000065223000065245000065051065050251008255254009016255254004011004064032016016255254006069004064065003032001032002032013016255254003015011005032012032001032002032009065236000065233000065238000065229000065225000065242000065223000065237000065229000065237000065239000065242000065249000065223000065243000065244000065239000065242000065229000065223000065245000065056251008255254009016255254004004127065001005032012032001032002032009065236000065233000065238000065229000065225000065242000065223000065237000065229000065237000065239000065242000065249000065223000065243000065244000065239000065242000065229000065223000065245000065051065050251008255254009016255254004011004064032016016255254006069004064065003032001032002032013016255254003015011065003033026032012032001032002032009065236000065233000065238000065229000065225000065242000065223000065237000065229000065237000065239000065242000065249000065223000065243000065244000065239000065242000065229000065223000065245000065056251008255254009016255254004004064065001033026011032026032021032001032002032018032019016255254007069004064065003032001032002032018016255254003015011005032012032001032002032009065236000065233000065238000065229000065225000065242000065223000065237000065229000065237000065239000065242000065249000065223000065231000065242000065239000065247000251008255254009016255254004004064032016016255254006069004064065003032001032002032013016255254003015011011011011011011011011011011011011011011065000065000015011"
+    body_start usize = begin_body(output_base, cursor)
+    position usize = body_start
+    template_length usize = @add(@len(template_first), @len(template_second))
+    template_cursor usize = 0
+    loop {
+        if @ge(template_cursor, template_length) break
+        template_segment [u8] = template_first
+        template_segment_start usize = 0
+        if @ge(template_cursor, 3960) {
+            template_segment = template_second
+            template_segment_start = 3960
+        }
+        segment_cursor usize = @sub(template_cursor, template_segment_start)
+        first_digit usize = @sub(@as(usize, @get(template_segment, segment_cursor)), 48)
+        second_digit usize = @sub(@as(usize, @get(template_segment, @add(segment_cursor, 1))), 48)
+        third_digit usize = @sub(@as(usize, @get(template_segment, @add(segment_cursor, 2))), 48)
+        byte_value usize = @add(@mul(first_digit, 100), @add(@mul(second_digit, 10), third_digit))
+        if @eq(byte_value, 255) {
+            marker_second_first_digit usize = @sub(@as(usize, @get(template_segment, @add(segment_cursor, 3))), 48)
+            marker_second_second_digit usize = @sub(@as(usize, @get(template_segment, @add(segment_cursor, 4))), 48)
+            marker_second_third_digit usize = @sub(@as(usize, @get(template_segment, @add(segment_cursor, 5))), 48)
+            marker_second_value usize = @add(@mul(marker_second_first_digit, 100), @add(@mul(marker_second_second_digit, 10), marker_second_third_digit))
+            if @eq(marker_second_value, 254) {
+                marker_code_first_digit usize = @sub(@as(usize, @get(template_segment, @add(segment_cursor, 6))), 48)
+                marker_code_second_digit usize = @sub(@as(usize, @get(template_segment, @add(segment_cursor, 7))), 48)
+                marker_code_third_digit usize = @sub(@as(usize, @get(template_segment, @add(segment_cursor, 8))), 48)
+                marker_code usize = @add(@mul(marker_code_first_digit, 100), @add(@mul(marker_code_second_digit, 10), marker_code_third_digit))
+                if @eq(marker_code, 0) {
+                    position = write_uleb(output_base, position, module_source_base_call_index)
+                }
+                if @eq(marker_code, 1) {
+                    position = write_uleb(output_base, position, call_argument_span_call_index)
+                }
+                if @eq(marker_code, 2) {
+                    position = write_uleb(output_base, position, infer_expression_type_call_index)
+                }
+                if @eq(marker_code, 3) {
+                    position = write_uleb(output_base, position, token_start_at_call_index)
+                }
+                if @eq(marker_code, 4) {
+                    position = write_uleb(output_base, position, token_equals_call_index)
+                }
+                if @eq(marker_code, 5) {
+                    position = write_uleb(output_base, position, types_comparable_call_index)
+                }
+                if @eq(marker_code, 6) {
+                    position = write_uleb(output_base, position, type_is_integer_call_index)
+                }
+                if @eq(marker_code, 7) {
+                    position = write_uleb(output_base, position, expression_type_compatible_call_index)
+                }
+                if @eq(marker_code, 8) {
+                    position = write_uleb(output_base, position, type_info_call_index)
+                }
+                if @eq(marker_code, 9) {
+                    position = write_uleb(output_base, position, gc_array_type_index)
+                }
+                if @eq(marker_code, 10) {
+                    position = write_uleb(output_base, position, gc_i32_array_type_index)
+                }
+                template_cursor = @add(template_cursor, 9)
+            } else {
+                position = write_byte(output_base, position, byte_value)
+                template_cursor = @add(template_cursor, 3)
+            }
+        } else {
+            position = write_byte(output_base, position, byte_value)
+            template_cursor = @add(template_cursor, 3)
+        }
+    }
+    return finish_section(output_base, body_start, position)
+}
+
+emit_scalar_multi_function_body(output_base usize, cursor usize, graph_base usize, module_index usize, source_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, module_node_start usize, module_node_count usize, function_node usize, max_parameter_count usize, gc_array_type_index usize, gc_i32_array_type_index usize, proc_exit_function_index usize, find_imported_semantic_call_index usize, find_imported_import_call_index usize, find_imported_module_call_index usize, find_imported_node_kind_call_index usize, find_imported_node_field_call_index usize, find_imported_tokens_equal_call_index usize, validate_module_source_base_call_index usize, validate_call_argument_span_call_index usize, validate_infer_expression_type_call_index usize, validate_token_start_at_call_index usize, validate_token_equals_call_index usize, validate_types_comparable_call_index usize, validate_type_is_integer_call_index usize, validate_expression_type_compatible_call_index usize, validate_type_info_call_index usize) -> usize, i32, usize {
+    helper_name usize = node_field_at(node_base, node_capacity, 1, function_node)
+    if token_equals(source_base, token_base, token_capacity, helper_name, "validate_local_initializer") {
+        validate_local_initializer_template [u8] = "003020127001099255254028001127032003032004065001032009016255254000033010032003032004065002032009016255254000033011032010032011106033012032001032002032010065001106032012065061016255254001033013032013065127070004064065000065000015011032000065006032008016255254002033014032000065007032008016255254002033015032003032004032014032015032010016255254003033016032000032008016255254004033017065000033018065000033019065000033020065000033021065000033022065000033023065000033024032017032001032002032010065001106032013016255254005033019033018032018065000070004064065003032000032001032002032008032010065001106016255254006015011032013065001106033025032025032012079004064065000065000015011032001032002032025016255254007065192000070004064032025065001106033026032017032001032002032026065229000065241000251008255254028016255254008004064065000033020065000033021065000033022065000033023032000032001032002032003032004032005032006032008032016032026032026065001106032012016255254009033023033022033021033020032022065000070069004064032022032000032001032002032008032023016255254006015011011005032001032002032025016255254007065001070004127032001032002032025065001106016255254007065040070005065000011004064065000033020065000033021065000033022065000033023032000032001032002032003032004032005032006032008032016032025032025065001106032012016255254009033023033022033021033020011011032001032002032025016255254007065192000070004127032017032001032002032025065001106065231000065229000065244000251008255254028016255254008005065000011004064011065000033027065000033028032000032001032002032003032004032005032006032008032016032025032012016255254010033028033027032027065001070069004064065003032000032001032002032008032025016255254006015011032028065000070004064032001032002032025016255254007065046070004127032001032002032025065001106016255254007065251000070005065000011033029032029004127032018065008079005065000011004064065000065000015011065003032000032001032002032008032025016255254006015011032018032028032001032002032025032012016255254011069004064065003032000032001032002032008032025016255254006015011065000065000015011"
+        body_start usize = begin_body(output_base, cursor)
+        position usize = body_start
+        template_cursor usize = 0
+        template_length usize = @len(validate_local_initializer_template)
+        loop {
+            if @ge(template_cursor, template_length) break
+            first_digit usize = @sub(@as(usize, @get(validate_local_initializer_template, template_cursor)), 48)
+            second_digit usize = @sub(@as(usize, @get(validate_local_initializer_template, @add(template_cursor, 1))), 48)
+            third_digit usize = @sub(@as(usize, @get(validate_local_initializer_template, @add(template_cursor, 2))), 48)
+            byte_value usize = @add(@mul(first_digit, 100), @add(@mul(second_digit, 10), third_digit))
+            if @eq(byte_value, 255) {
+                marker_second_first_digit usize = @sub(@as(usize, @get(validate_local_initializer_template, @add(template_cursor, 3))), 48)
+                marker_second_second_digit usize = @sub(@as(usize, @get(validate_local_initializer_template, @add(template_cursor, 4))), 48)
+                marker_second_third_digit usize = @sub(@as(usize, @get(validate_local_initializer_template, @add(template_cursor, 5))), 48)
+                marker_second_value usize = @add(@mul(marker_second_first_digit, 100), @add(@mul(marker_second_second_digit, 10), marker_second_third_digit))
+                if @eq(marker_second_value, 254) {
+                    marker_code_first_digit usize = @sub(@as(usize, @get(validate_local_initializer_template, @add(template_cursor, 6))), 48)
+                    marker_code_second_digit usize = @sub(@as(usize, @get(validate_local_initializer_template, @add(template_cursor, 7))), 48)
+                    marker_code_third_digit usize = @sub(@as(usize, @get(validate_local_initializer_template, @add(template_cursor, 8))), 48)
+                    marker_code usize = @add(@mul(marker_code_first_digit, 100), @add(@mul(marker_code_second_digit, 10), marker_code_third_digit))
+                    if @eq(marker_code, 28) {
+                        position = write_uleb(output_base, position, gc_array_type_index)
+                    } else {
+                        call_index usize = validate_local_initializer_function_index_by_code(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, marker_code)
+                        if @eq(call_index, 4294967295) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+                        position = write_uleb(output_base, position, call_index)
+                    }
+                    template_cursor = @add(template_cursor, 9)
+                } else {
+                    position = write_byte(output_base, position, byte_value)
+                    template_cursor = @add(template_cursor, 3)
+                }
+            } else {
+                position = write_byte(output_base, position, byte_value)
+                template_cursor = @add(template_cursor, 3)
+            }
+        }
+        body_end usize = finish_section(output_base, body_start, position)
+        return body_end, 0, 0
+    }
+    if token_equals(source_base, token_base, token_capacity, helper_name, "validate_expression_range") {
+        validate_expression_range_template [u8] = "003017127001099255254028001127032000065006032008016255254061033011032000065007032008016255254061033012065000033013065000033014065000033015065000033016065000033017065000033018065127033019065000033020065000033021065000033022065000033023065000033024065000033025032009033026002064003064032026032010079004064012002011032001032002032026016255254065065001070004064032000032008016255254008033018032018032001032002032026016255254049069004064032003032004032011032012032026016255254011033019032019065127070004064065001032000032001032002032008032026016255254009015011065000033024032026065000070069004064032001032002032026065001107016255254065065192000070033024011032001032002032026065001106016255254065065040070033025032024004127032025005065000011004064005032025004064005032024069004064032000032001032002032003032004032005032006032007032008032019032026032026016255254016033027032027065127070004064065001032000032001032002032008032026016255254009015011011011011011011032026065001106033026012000011011065000065000015011"
+        body_start usize = begin_body(output_base, cursor)
+        position usize = body_start
+        template_cursor usize = 0
+        template_length usize = @len(validate_expression_range_template)
+        loop {
+            if @ge(template_cursor, template_length) break
+            first_digit usize = @sub(@as(usize, @get(validate_expression_range_template, template_cursor)), 48)
+            second_digit usize = @sub(@as(usize, @get(validate_expression_range_template, @add(template_cursor, 1))), 48)
+            third_digit usize = @sub(@as(usize, @get(validate_expression_range_template, @add(template_cursor, 2))), 48)
+            byte_value usize = @add(@mul(first_digit, 100), @add(@mul(second_digit, 10), third_digit))
+            if @eq(byte_value, 255) {
+                marker_second_first_digit usize = @sub(@as(usize, @get(validate_expression_range_template, @add(template_cursor, 3))), 48)
+                marker_second_second_digit usize = @sub(@as(usize, @get(validate_expression_range_template, @add(template_cursor, 4))), 48)
+                marker_second_third_digit usize = @sub(@as(usize, @get(validate_expression_range_template, @add(template_cursor, 5))), 48)
+                marker_second_value usize = @add(@mul(marker_second_first_digit, 100), @add(@mul(marker_second_second_digit, 10), marker_second_third_digit))
+                if @eq(marker_second_value, 254) {
+                    marker_code_first_digit usize = @sub(@as(usize, @get(validate_expression_range_template, @add(template_cursor, 6))), 48)
+                    marker_code_second_digit usize = @sub(@as(usize, @get(validate_expression_range_template, @add(template_cursor, 7))), 48)
+                    marker_code_third_digit usize = @sub(@as(usize, @get(validate_expression_range_template, @add(template_cursor, 8))), 48)
+                    marker_code usize = @add(@mul(marker_code_first_digit, 100), @add(@mul(marker_code_second_digit, 10), marker_code_third_digit))
+                    if @eq(marker_code, 28) {
+                        position = write_uleb(output_base, position, gc_array_type_index)
+                    } else {
+                        call_index usize = validate_expression_range_function_index_by_code(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, marker_code)
+                        if @eq(call_index, 4294967295) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+                        position = write_uleb(output_base, position, call_index)
+                    }
+                    template_cursor = @add(template_cursor, 9)
+                } else {
+                    position = write_byte(output_base, position, byte_value)
+                    template_cursor = @add(template_cursor, 3)
+                }
+            } else {
+                position = write_byte(output_base, position, byte_value)
+                template_cursor = @add(template_cursor, 3)
+            }
+        }
+        body_end usize = finish_section(output_base, body_start, position)
+        return body_end, 0, 0
+    }
+    if token_equals(source_base, token_base, token_capacity, helper_name, "top_level_value_span") {
+        top_level_value_span_template [u8] = "003007127001099255254028001127065000033005065000033006065000033007065000033008032002033009032002033010002064003064032010032003079004064012002011032000032001032010016255254000033011032011065040070004064032005065001106033005005032011065041070004064032005065000070069004064032005065001107033005011005032011065219000070004064032006065001106033006005032011065221000070004064032006065000070069004064032006065001107033006011005032011065251000070004064032007065001106033007005032011065253000070004064032007065000070069004064032007065001107033007011005032011065044070004064032005065000070004127032006065000070005065000011004127032007065000070005065000011004064032008032004070004064032009032010065001015011032008065001106033008032010065001106033009011011011011011011011011032010065001106033010012000011011032008032004070004064032009032003065001015011032003032003065000015011"
+        body_start usize = begin_body(output_base, cursor)
+        position usize = body_start
+        template_cursor usize = 0
+        template_length usize = @len(top_level_value_span_template)
+        loop {
+            if @ge(template_cursor, template_length) break
+            first_digit usize = @sub(@as(usize, @get(top_level_value_span_template, template_cursor)), 48)
+            second_digit usize = @sub(@as(usize, @get(top_level_value_span_template, @add(template_cursor, 1))), 48)
+            third_digit usize = @sub(@as(usize, @get(top_level_value_span_template, @add(template_cursor, 2))), 48)
+            byte_value usize = @add(@mul(first_digit, 100), @add(@mul(second_digit, 10), third_digit))
+            if @eq(byte_value, 255) {
+                marker_second_first_digit usize = @sub(@as(usize, @get(top_level_value_span_template, @add(template_cursor, 3))), 48)
+                marker_second_second_digit usize = @sub(@as(usize, @get(top_level_value_span_template, @add(template_cursor, 4))), 48)
+                marker_second_third_digit usize = @sub(@as(usize, @get(top_level_value_span_template, @add(template_cursor, 5))), 48)
+                marker_second_value usize = @add(@mul(marker_second_first_digit, 100), @add(@mul(marker_second_second_digit, 10), marker_second_third_digit))
+                if @eq(marker_second_value, 254) {
+                    marker_code_first_digit usize = @sub(@as(usize, @get(top_level_value_span_template, @add(template_cursor, 6))), 48)
+                    marker_code_second_digit usize = @sub(@as(usize, @get(top_level_value_span_template, @add(template_cursor, 7))), 48)
+                    marker_code_third_digit usize = @sub(@as(usize, @get(top_level_value_span_template, @add(template_cursor, 8))), 48)
+                    marker_code usize = @add(@mul(marker_code_first_digit, 100), @add(@mul(marker_code_second_digit, 10), marker_code_third_digit))
+                    if @eq(marker_code, 28) {
+                        position = write_uleb(output_base, position, gc_array_type_index)
+                    } else {
+                        call_index usize = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "token_kind_at")
+                        if @eq(call_index, 4294967295) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+                        position = write_uleb(output_base, position, call_index)
+                    }
+                    template_cursor = @add(template_cursor, 9)
+                } else {
+                    position = write_byte(output_base, position, byte_value)
+                    template_cursor = @add(template_cursor, 3)
+                }
+            } else {
+                position = write_byte(output_base, position, byte_value)
+                template_cursor = @add(template_cursor, 3)
+            }
+        }
+        body_end usize = finish_section(output_base, body_start, position)
+        return body_end, 0, 0
+    }
+    if token_equals(source_base, token_base, token_capacity, helper_name, "infer_expression_type") {
+        infer_expression_type_template [u8] = "003007127001099255254028001127032000032007016255254000033011065000033012065000033013065000033014065000033015032009032010079004064065000065000015011032001032002032009016255254001065192000070004064032009065001106033016032016065001106033017065000033012065000033013065000033014065000033015032000032001032002032003032004032005032006032007032008032016032017032010016255254002033015033014033013033012032014065000070004064032012032013015011011032001032002032009016255254001065001070004127032001032002032009065001106016255254001065040070005065000011004064065000033012065000033013065000033014065000033015032000032001032002032003032004032005032006032007032008032009032009065001106032010016255254002033015033014033013033012032014065000070004064032012032013015011032012065000015011065001032000032001032002032003032004032005032006032007032008032009032010016255254003015011"
+        body_start usize = begin_body(output_base, cursor)
+        position usize = body_start
+        template_cursor usize = 0
+        template_length usize = @len(infer_expression_type_template)
+        loop {
+            if @ge(template_cursor, template_length) break
+            first_digit usize = @sub(@as(usize, @get(infer_expression_type_template, template_cursor)), 48)
+            second_digit usize = @sub(@as(usize, @get(infer_expression_type_template, @add(template_cursor, 1))), 48)
+            third_digit usize = @sub(@as(usize, @get(infer_expression_type_template, @add(template_cursor, 2))), 48)
+            byte_value usize = @add(@mul(first_digit, 100), @add(@mul(second_digit, 10), third_digit))
+            if @eq(byte_value, 255) {
+                marker_second_first_digit usize = @sub(@as(usize, @get(infer_expression_type_template, @add(template_cursor, 3))), 48)
+                marker_second_second_digit usize = @sub(@as(usize, @get(infer_expression_type_template, @add(template_cursor, 4))), 48)
+                marker_second_third_digit usize = @sub(@as(usize, @get(infer_expression_type_template, @add(template_cursor, 5))), 48)
+                marker_second_value usize = @add(@mul(marker_second_first_digit, 100), @add(@mul(marker_second_second_digit, 10), marker_second_third_digit))
+                if @eq(marker_second_value, 254) {
+                    marker_code_first_digit usize = @sub(@as(usize, @get(infer_expression_type_template, @add(template_cursor, 6))), 48)
+                    marker_code_second_digit usize = @sub(@as(usize, @get(infer_expression_type_template, @add(template_cursor, 7))), 48)
+                    marker_code_third_digit usize = @sub(@as(usize, @get(infer_expression_type_template, @add(template_cursor, 8))), 48)
+                    marker_code usize = @add(@mul(marker_code_first_digit, 100), @add(@mul(marker_code_second_digit, 10), marker_code_third_digit))
+                    if @eq(marker_code, 28) {
+                        position = write_uleb(output_base, position, gc_array_type_index)
+                    } else {
+                        call_index usize = infer_expression_type_function_index_by_code(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, marker_code)
+                        if @eq(call_index, 4294967295) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+                        position = write_uleb(output_base, position, call_index)
+                    }
+                    template_cursor = @add(template_cursor, 9)
+                } else {
+                    position = write_byte(output_base, position, byte_value)
+                    template_cursor = @add(template_cursor, 3)
+                }
+            } else {
+                position = write_byte(output_base, position, byte_value)
+                template_cursor = @add(template_cursor, 3)
+            }
+        }
+        body_end usize = finish_section(output_base, body_start, position)
+        return body_end, 0, 0
+    }
+    if token_equals(source_base, token_base, token_capacity, helper_name, "validate_return_shape") {
+        return_shape_template_0 [u8] = "003030127001099255254028001127032003032004065001032008016255254012033009032003032004065002032008016255254012033010032009032010106033011032000065006032007016255254010033012032000065007032007016255254010033013032003032004032012032013032009016255254002033014032014065127070004064065003032000032001032002032007032009016255254013015011032003032004032014016255254007033015032009065001106033016065000033017065000033018065000033019065000033020065000033021065000033022065000033023065000033024065000033025065000033026032016032011079069004064032001032002032016032011016255254015033026032001032002032016016255254014065001070004127032001032002032016065001106016255254014065040070005065000011004064011065000033024065000033025032000032001032002032003032004032005032006032007032014032016032011016255254009033025033024032025033018032026065000070004127032001032002032016016255254014065001070004127032001032002"
+        return_shape_template_1 [u8] = "032016065001106016255254014065040070005065000011004127065001005032001032002032016016255254014065192000070004127032024065002070005065000011011005065000011033019032019004064032024033017005032026065001106033017011011032017032015070069004064065003032000032001032002032007032009016255254013015011065000033027002064003064032027032015079004064012002011032000032007016255254011032001032002032003032004032014032027016255254008033028065000033029065000033030065000033031065000033032065000033033032001032002032016032011032027016255254016033033033032033031032033069004127032019005065000011004127032017065002079005065000011004064032016033031032011033032065001033033011032019004064032000032001032002032003032004032005032006032007032014032016032011032027016255254004033029005032033004064032000032001032002032003032004032005032006032007032014032031032032016255254009033029033030011011032029065000070004064032"
+        return_shape_template_2 [u8] = "001032002032016016255254014065001070004127032001032002032016065001106016255254014065040070069005065000011004064065001032000032001032002032007032016016255254013015011032001032002032016016255254014065001070004127032001032002032016065001106016255254014065040070005065000011004064032016065001106033034032001032002032034032011016255254006033035032035065127070069004064032001032002032034032035016255254003065000070069004064065000033036065000033037065000033038032001032002032034032035065000016255254001033038033037033036032038004064065003032000032001032002032007032036016255254013015011011011011065003032000032001032002032007032016016255254013015011032033069004127065001005032019069004127032030065001070069005065000011004127065001005032028032029032001032002032031032032016255254005069011011004064065003032000032001032002032007032016016255254013015011032027065001106033027012000011011065000065000015"
+        return_shape_template_3 [u8] = "011"
+        return_shape_template_length usize = @add(@len(return_shape_template_0), @add(@len(return_shape_template_1), @add(@len(return_shape_template_2), @len(return_shape_template_3))))
+        return_shape_template_cursor usize = 0
+        return_shape_body_start usize = begin_body(output_base, cursor)
+        return_shape_position usize = return_shape_body_start
+        loop {
+            if @ge(return_shape_template_cursor, return_shape_template_length) break
+            return_shape_template [u8] = return_shape_template_0
+            return_shape_template_start usize = 0
+            if @ge(return_shape_template_cursor, @len(return_shape_template_0)) {
+                return_shape_template = return_shape_template_1
+                return_shape_template_start = @len(return_shape_template_0)
+            }
+            if @ge(return_shape_template_cursor, @add(@len(return_shape_template_0), @len(return_shape_template_1))) {
+                return_shape_template = return_shape_template_2
+                return_shape_template_start = @add(@len(return_shape_template_0), @len(return_shape_template_1))
+            }
+            if @ge(return_shape_template_cursor, @add(@len(return_shape_template_0), @add(@len(return_shape_template_1), @len(return_shape_template_2)))) {
+                return_shape_template = return_shape_template_3
+                return_shape_template_start = @add(@len(return_shape_template_0), @add(@len(return_shape_template_1), @len(return_shape_template_2)))
+            }
+            return_shape_segment_cursor usize = @sub(return_shape_template_cursor, return_shape_template_start)
+            return_shape_first_digit usize = @sub(@as(usize, @get(return_shape_template, return_shape_segment_cursor)), 48)
+            return_shape_second_digit usize = @sub(@as(usize, @get(return_shape_template, @add(return_shape_segment_cursor, 1))), 48)
+            return_shape_third_digit usize = @sub(@as(usize, @get(return_shape_template, @add(return_shape_segment_cursor, 2))), 48)
+            return_shape_byte_value usize = @add(@mul(return_shape_first_digit, 100), @add(@mul(return_shape_second_digit, 10), return_shape_third_digit))
+            if @eq(return_shape_byte_value, 255) {
+                return_shape_marker_second_first_digit usize = @sub(@as(usize, @get(return_shape_template, @add(return_shape_segment_cursor, 3))), 48)
+                return_shape_marker_second_second_digit usize = @sub(@as(usize, @get(return_shape_template, @add(return_shape_segment_cursor, 4))), 48)
+                return_shape_marker_second_third_digit usize = @sub(@as(usize, @get(return_shape_template, @add(return_shape_segment_cursor, 5))), 48)
+                return_shape_marker_second_value usize = @add(@mul(return_shape_marker_second_first_digit, 100), @add(@mul(return_shape_marker_second_second_digit, 10), return_shape_marker_second_third_digit))
+                if @eq(return_shape_marker_second_value, 254) {
+                    return_shape_marker_code_first_digit usize = @sub(@as(usize, @get(return_shape_template, @add(return_shape_segment_cursor, 6))), 48)
+                    return_shape_marker_code_second_digit usize = @sub(@as(usize, @get(return_shape_template, @add(return_shape_segment_cursor, 7))), 48)
+                    return_shape_marker_code_third_digit usize = @sub(@as(usize, @get(return_shape_template, @add(return_shape_segment_cursor, 8))), 48)
+                    return_shape_marker_code usize = @add(@mul(return_shape_marker_code_first_digit, 100), @add(@mul(return_shape_marker_code_second_digit, 10), return_shape_marker_code_third_digit))
+                    if @eq(return_shape_marker_code, 28) {
+                        return_shape_position = write_uleb(output_base, return_shape_position, gc_array_type_index)
+                    } else {
+                        return_shape_call_index usize = 4294967295
+                        if @eq(return_shape_marker_code, 1) {
+                            return_shape_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "call_argument_span")
+                        }
+                        if @eq(return_shape_marker_code, 2) {
+                            return_shape_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "containing_function")
+                        }
+                        if @eq(return_shape_marker_code, 3) {
+                            return_shape_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "count_call_arguments")
+                        }
+                        if @eq(return_shape_marker_code, 4) {
+                            return_shape_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "expression_result_type_at")
+                        }
+                        if @eq(return_shape_marker_code, 5) {
+                            return_shape_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "expression_type_compatible")
+                        }
+                        if @eq(return_shape_marker_code, 6) {
+                            return_shape_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "find_matching_paren")
+                        }
+                        if @eq(return_shape_marker_code, 7) {
+                            return_shape_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "function_result_count")
+                        }
+                        if @eq(return_shape_marker_code, 8) {
+                            return_shape_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "function_result_type")
+                        }
+                        if @eq(return_shape_marker_code, 9) {
+                            return_shape_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "infer_expression_type")
+                        }
+                        if @eq(return_shape_marker_code, 10) {
+                            return_shape_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "module_field_at")
+                        }
+                        if @eq(return_shape_marker_code, 11) {
+                            return_shape_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "module_source_base")
+                        }
+                        if @eq(return_shape_marker_code, 12) {
+                            return_shape_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "node_field_at")
+                        }
+                        if @eq(return_shape_marker_code, 13) {
+                            return_shape_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "token_absolute_offset")
+                        }
+                        if @eq(return_shape_marker_code, 14) {
+                            return_shape_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "token_kind_at")
+                        }
+                        if @eq(return_shape_marker_code, 15) {
+                            return_shape_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "top_level_comma_count")
+                        }
+                        if @eq(return_shape_marker_code, 16) {
+                            return_shape_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "top_level_value_span")
+                        }
+                        if @eq(return_shape_call_index, 4294967295) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+                        return_shape_position = write_uleb(output_base, return_shape_position, return_shape_call_index)
+                    }
+                    return_shape_template_cursor = @add(return_shape_template_cursor, 9)
+                } else {
+                    return_shape_position = write_byte(output_base, return_shape_position, return_shape_byte_value)
+                    return_shape_template_cursor = @add(return_shape_template_cursor, 3)
+                }
+            } else {
+                return_shape_position = write_byte(output_base, return_shape_position, return_shape_byte_value)
+                return_shape_template_cursor = @add(return_shape_template_cursor, 3)
+            }
+        }
+        return_shape_body_end usize = finish_section(output_base, return_shape_body_start, return_shape_position)
+        return return_shape_body_end, 0, 0
+    }
+
+    if token_equals(source_base, token_base, token_capacity, helper_name, "validate_statement_nodes") {
+        statement_nodes_template_0 [u8] = "003020127001099255254028001127065000033009002064003064032009032008079004064012002011032000065006032009016255254006033010032000065007032009016255254006033011032010032011106033012032010033013002064003064032013032012079004064012002011032003032004032013016255254008033014032014065007070004064065000033015065000033016032000032001032002032003032004032005032006032007032009032013016255254011033016033015032015065000070069004064032015032016015011011032014065011070004064065000033015065000033016032000032001032002032003032004032005032006032009032013016255254012033016033015032015065000070069004064032015032016015011011032014065012070004064032003032004065001032013016255254007033017032003032004065002032013016255254007033018032017032018106033019032001032002032017016255254010065001070004127032017065001106032019079069005065000011004127032001032002032017065001106016255254010065040070005065000011004064"
+        statement_nodes_template_1 [u8] = "032000065006032009016255254006033010032000065007032009016255254006033011032003032004032010032011032017016255254003033020065000033021065000033022065000033023065000033024032000032001032002032003032004032005032006032009032020032017032017065001106032019016255254002033024033023033022033021032023065000070069004064032023065003070004064032001032002032017065001106032019016255254005033025032025065127070069004064032001032002032017065001106032025016255254004065000070069004064065000033026065000033027065000033028032001032002032017065001106032025065000016255254001033028033027033026032028004064032023032000032001032002032009032026016255254009015011011011032023032000032001032002032009032017016255254009015011032023032000032001032002032009032024016255254009015011011011032013065001106033013012000011011032009065001106033009012000011011065000065000015011"
+        statement_nodes_template_length usize = @add(@len(statement_nodes_template_0), @len(statement_nodes_template_1))
+        statement_nodes_template_cursor usize = 0
+        statement_nodes_body_start usize = begin_body(output_base, cursor)
+        statement_nodes_position usize = statement_nodes_body_start
+        loop {
+            if @ge(statement_nodes_template_cursor, statement_nodes_template_length) break
+            statement_nodes_template [u8] = statement_nodes_template_0
+            statement_nodes_template_start usize = 0
+            if @ge(statement_nodes_template_cursor, @len(statement_nodes_template_0)) {
+                statement_nodes_template = statement_nodes_template_1
+                statement_nodes_template_start = @len(statement_nodes_template_0)
+            }
+            statement_nodes_segment_cursor usize = @sub(statement_nodes_template_cursor, statement_nodes_template_start)
+            statement_nodes_first_digit usize = @sub(@as(usize, @get(statement_nodes_template, statement_nodes_segment_cursor)), 48)
+            statement_nodes_second_digit usize = @sub(@as(usize, @get(statement_nodes_template, @add(statement_nodes_segment_cursor, 1))), 48)
+            statement_nodes_third_digit usize = @sub(@as(usize, @get(statement_nodes_template, @add(statement_nodes_segment_cursor, 2))), 48)
+            statement_nodes_byte_value usize = @add(@mul(statement_nodes_first_digit, 100), @add(@mul(statement_nodes_second_digit, 10), statement_nodes_third_digit))
+            if @eq(statement_nodes_byte_value, 255) {
+                statement_nodes_marker_second_first_digit usize = @sub(@as(usize, @get(statement_nodes_template, @add(statement_nodes_segment_cursor, 3))), 48)
+                statement_nodes_marker_second_second_digit usize = @sub(@as(usize, @get(statement_nodes_template, @add(statement_nodes_segment_cursor, 4))), 48)
+                statement_nodes_marker_second_third_digit usize = @sub(@as(usize, @get(statement_nodes_template, @add(statement_nodes_segment_cursor, 5))), 48)
+                statement_nodes_marker_second_value usize = @add(@mul(statement_nodes_marker_second_first_digit, 100), @add(@mul(statement_nodes_marker_second_second_digit, 10), statement_nodes_marker_second_third_digit))
+                if @eq(statement_nodes_marker_second_value, 254) {
+                    statement_nodes_marker_code_first_digit usize = @sub(@as(usize, @get(statement_nodes_template, @add(statement_nodes_segment_cursor, 6))), 48)
+                    statement_nodes_marker_code_second_digit usize = @sub(@as(usize, @get(statement_nodes_template, @add(statement_nodes_segment_cursor, 7))), 48)
+                    statement_nodes_marker_code_third_digit usize = @sub(@as(usize, @get(statement_nodes_template, @add(statement_nodes_segment_cursor, 8))), 48)
+                    statement_nodes_marker_code usize = @add(@mul(statement_nodes_marker_code_first_digit, 100), @add(@mul(statement_nodes_marker_code_second_digit, 10), statement_nodes_marker_code_third_digit))
+                    if @eq(statement_nodes_marker_code, 28) {
+                        statement_nodes_position = write_uleb(output_base, statement_nodes_position, gc_array_type_index)
+                    } else {
+                        statement_nodes_call_index usize = 4294967295
+                        if @eq(statement_nodes_marker_code, 1) {
+                            statement_nodes_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "call_argument_span")
+                        }
+                        if @eq(statement_nodes_marker_code, 2) {
+                            statement_nodes_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "call_signature")
+                        }
+                        if @eq(statement_nodes_marker_code, 3) {
+                            statement_nodes_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "containing_function")
+                        }
+                        if @eq(statement_nodes_marker_code, 4) {
+                            statement_nodes_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "count_call_arguments")
+                        }
+                        if @eq(statement_nodes_marker_code, 5) {
+                            statement_nodes_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "find_matching_paren")
+                        }
+                        if @eq(statement_nodes_marker_code, 6) {
+                            statement_nodes_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "module_field_at")
+                        }
+                        if @eq(statement_nodes_marker_code, 7) {
+                            statement_nodes_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "node_field_at")
+                        }
+                        if @eq(statement_nodes_marker_code, 8) {
+                            statement_nodes_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "node_kind")
+                        }
+                        if @eq(statement_nodes_marker_code, 9) {
+                            statement_nodes_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "token_absolute_offset")
+                        }
+                        if @eq(statement_nodes_marker_code, 10) {
+                            statement_nodes_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "token_kind_at")
+                        }
+                        if @eq(statement_nodes_marker_code, 11) {
+                            statement_nodes_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "validate_assignment_arity")
+                        }
+                        if @eq(statement_nodes_marker_code, 12) {
+                            statement_nodes_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "validate_return_shape")
+                        }
+                        if @eq(statement_nodes_call_index, 4294967295) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+                        statement_nodes_position = write_uleb(output_base, statement_nodes_position, statement_nodes_call_index)
+                    }
+                    statement_nodes_template_cursor = @add(statement_nodes_template_cursor, 9)
+                } else {
+                    statement_nodes_position = write_byte(output_base, statement_nodes_position, statement_nodes_byte_value)
+                    statement_nodes_template_cursor = @add(statement_nodes_template_cursor, 3)
+                }
+            } else {
+                statement_nodes_position = write_byte(output_base, statement_nodes_position, statement_nodes_byte_value)
+                statement_nodes_template_cursor = @add(statement_nodes_template_cursor, 3)
+            }
+        }
+        statement_nodes_body_end usize = finish_section(output_base, statement_nodes_body_start, statement_nodes_position)
+        return statement_nodes_body_end, 0, 0
+    }
+    if token_equals(source_base, token_base, token_capacity, helper_name, "validate_local_nodes") {
+        local_nodes_template_0 [u8] = "003007127001099255254028001127065000033009002064003064032009032008079004064012002011032000065006032009016255254001033010032000065007032009016255254001033011032010032011106033012032010033013002064003064032013032012079004064012002011032003032004032013016255254002065006070004064065000033014065000033015032000032001032002032003032004032005032006032007032009032013016255254003033015033014032014065000070069004064032014065010106032015015011011032013065001106033013012000011011032009065001106033009012000011011065000065000015011"
+        local_nodes_template_length usize = @len(local_nodes_template_0)
+        local_nodes_template_cursor usize = 0
+        local_nodes_body_start usize = begin_body(output_base, cursor)
+        local_nodes_position usize = local_nodes_body_start
+        loop {
+            if @ge(local_nodes_template_cursor, local_nodes_template_length) break
+            local_nodes_template [u8] = local_nodes_template_0
+            local_nodes_template_start usize = 0
+            local_nodes_segment_cursor usize = @sub(local_nodes_template_cursor, local_nodes_template_start)
+            local_nodes_first_digit usize = @sub(@as(usize, @get(local_nodes_template, local_nodes_segment_cursor)), 48)
+            local_nodes_second_digit usize = @sub(@as(usize, @get(local_nodes_template, @add(local_nodes_segment_cursor, 1))), 48)
+            local_nodes_third_digit usize = @sub(@as(usize, @get(local_nodes_template, @add(local_nodes_segment_cursor, 2))), 48)
+            local_nodes_byte_value usize = @add(@mul(local_nodes_first_digit, 100), @add(@mul(local_nodes_second_digit, 10), local_nodes_third_digit))
+            if @eq(local_nodes_byte_value, 255) {
+                local_nodes_marker_second_first_digit usize = @sub(@as(usize, @get(local_nodes_template, @add(local_nodes_segment_cursor, 3))), 48)
+                local_nodes_marker_second_second_digit usize = @sub(@as(usize, @get(local_nodes_template, @add(local_nodes_segment_cursor, 4))), 48)
+                local_nodes_marker_second_third_digit usize = @sub(@as(usize, @get(local_nodes_template, @add(local_nodes_segment_cursor, 5))), 48)
+                local_nodes_marker_second_value usize = @add(@mul(local_nodes_marker_second_first_digit, 100), @add(@mul(local_nodes_marker_second_second_digit, 10), local_nodes_marker_second_third_digit))
+                if @eq(local_nodes_marker_second_value, 254) {
+                    local_nodes_marker_code_first_digit usize = @sub(@as(usize, @get(local_nodes_template, @add(local_nodes_segment_cursor, 6))), 48)
+                    local_nodes_marker_code_second_digit usize = @sub(@as(usize, @get(local_nodes_template, @add(local_nodes_segment_cursor, 7))), 48)
+                    local_nodes_marker_code_third_digit usize = @sub(@as(usize, @get(local_nodes_template, @add(local_nodes_segment_cursor, 8))), 48)
+                    local_nodes_marker_code usize = @add(@mul(local_nodes_marker_code_first_digit, 100), @add(@mul(local_nodes_marker_code_second_digit, 10), local_nodes_marker_code_third_digit))
+                    if @eq(local_nodes_marker_code, 28) {
+                        local_nodes_position = write_uleb(output_base, local_nodes_position, gc_array_type_index)
+                    } else {
+                        local_nodes_call_index usize = 4294967295
+                        if @eq(local_nodes_marker_code, 1) {
+                            local_nodes_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "module_field_at")
+                        }
+                        if @eq(local_nodes_marker_code, 2) {
+                            local_nodes_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "node_kind")
+                        }
+                        if @eq(local_nodes_marker_code, 3) {
+                            local_nodes_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "validate_local_initializer")
+                        }
+                        if @eq(local_nodes_call_index, 4294967295) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+                        local_nodes_position = write_uleb(output_base, local_nodes_position, local_nodes_call_index)
+                    }
+                    local_nodes_template_cursor = @add(local_nodes_template_cursor, 9)
+                } else {
+                    local_nodes_position = write_byte(output_base, local_nodes_position, local_nodes_byte_value)
+                    local_nodes_template_cursor = @add(local_nodes_template_cursor, 3)
+                }
+            } else {
+                local_nodes_position = write_byte(output_base, local_nodes_position, local_nodes_byte_value)
+                local_nodes_template_cursor = @add(local_nodes_template_cursor, 3)
+            }
+        }
+        local_nodes_body_end usize = finish_section(output_base, local_nodes_body_start, local_nodes_position)
+        return local_nodes_body_end, 0, 0
+    }
+
+    if token_equals(source_base, token_base, token_capacity, helper_name, "validate_assignment_nodes") {
+        assignment_nodes_template_0 [u8] = "003007127001099255254028001127065000033009002064003064032009032008079004064012002011032000065006032009016255254001033010032000065007032009016255254001033011032010032011106033012032010033013002064003064032013032012079004064012002011032003032004032013016255254002065007070004064065000033014065000033015032000032001032002032003032004032005032006032007032009032013016255254003033015033014032014065000070069004064032014065020106032015015011011032013065001106033013012000011011032009065001106033009012000011011065000065000015011"
+        assignment_nodes_template_length usize = @len(assignment_nodes_template_0)
+        assignment_nodes_template_cursor usize = 0
+        assignment_nodes_body_start usize = begin_body(output_base, cursor)
+        assignment_nodes_position usize = assignment_nodes_body_start
+        loop {
+            if @ge(assignment_nodes_template_cursor, assignment_nodes_template_length) break
+            assignment_nodes_template [u8] = assignment_nodes_template_0
+            assignment_nodes_template_start usize = 0
+            assignment_nodes_segment_cursor usize = @sub(assignment_nodes_template_cursor, assignment_nodes_template_start)
+            assignment_nodes_first_digit usize = @sub(@as(usize, @get(assignment_nodes_template, assignment_nodes_segment_cursor)), 48)
+            assignment_nodes_second_digit usize = @sub(@as(usize, @get(assignment_nodes_template, @add(assignment_nodes_segment_cursor, 1))), 48)
+            assignment_nodes_third_digit usize = @sub(@as(usize, @get(assignment_nodes_template, @add(assignment_nodes_segment_cursor, 2))), 48)
+            assignment_nodes_byte_value usize = @add(@mul(assignment_nodes_first_digit, 100), @add(@mul(assignment_nodes_second_digit, 10), assignment_nodes_third_digit))
+            if @eq(assignment_nodes_byte_value, 255) {
+                assignment_nodes_marker_second_first_digit usize = @sub(@as(usize, @get(assignment_nodes_template, @add(assignment_nodes_segment_cursor, 3))), 48)
+                assignment_nodes_marker_second_second_digit usize = @sub(@as(usize, @get(assignment_nodes_template, @add(assignment_nodes_segment_cursor, 4))), 48)
+                assignment_nodes_marker_second_third_digit usize = @sub(@as(usize, @get(assignment_nodes_template, @add(assignment_nodes_segment_cursor, 5))), 48)
+                assignment_nodes_marker_second_value usize = @add(@mul(assignment_nodes_marker_second_first_digit, 100), @add(@mul(assignment_nodes_marker_second_second_digit, 10), assignment_nodes_marker_second_third_digit))
+                if @eq(assignment_nodes_marker_second_value, 254) {
+                    assignment_nodes_marker_code_first_digit usize = @sub(@as(usize, @get(assignment_nodes_template, @add(assignment_nodes_segment_cursor, 6))), 48)
+                    assignment_nodes_marker_code_second_digit usize = @sub(@as(usize, @get(assignment_nodes_template, @add(assignment_nodes_segment_cursor, 7))), 48)
+                    assignment_nodes_marker_code_third_digit usize = @sub(@as(usize, @get(assignment_nodes_template, @add(assignment_nodes_segment_cursor, 8))), 48)
+                    assignment_nodes_marker_code usize = @add(@mul(assignment_nodes_marker_code_first_digit, 100), @add(@mul(assignment_nodes_marker_code_second_digit, 10), assignment_nodes_marker_code_third_digit))
+                    if @eq(assignment_nodes_marker_code, 28) {
+                        assignment_nodes_position = write_uleb(output_base, assignment_nodes_position, gc_array_type_index)
+                    } else {
+                        assignment_nodes_call_index usize = 4294967295
+                        if @eq(assignment_nodes_marker_code, 1) {
+                            assignment_nodes_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "module_field_at")
+                        }
+                        if @eq(assignment_nodes_marker_code, 2) {
+                            assignment_nodes_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "node_kind")
+                        }
+                        if @eq(assignment_nodes_marker_code, 3) {
+                            assignment_nodes_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "validate_assignment_arity")
+                        }
+                        if @eq(assignment_nodes_call_index, 4294967295) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+                        assignment_nodes_position = write_uleb(output_base, assignment_nodes_position, assignment_nodes_call_index)
+                    }
+                    assignment_nodes_template_cursor = @add(assignment_nodes_template_cursor, 9)
+                } else {
+                    assignment_nodes_position = write_byte(output_base, assignment_nodes_position, assignment_nodes_byte_value)
+                    assignment_nodes_template_cursor = @add(assignment_nodes_template_cursor, 3)
+                }
+            } else {
+                assignment_nodes_position = write_byte(output_base, assignment_nodes_position, assignment_nodes_byte_value)
+                assignment_nodes_template_cursor = @add(assignment_nodes_template_cursor, 3)
+            }
+        }
+        assignment_nodes_body_end usize = finish_section(output_base, assignment_nodes_body_start, assignment_nodes_position)
+        return assignment_nodes_body_end, 0, 0
+    }
+
+    if token_equals(source_base, token_base, token_capacity, helper_name, "validate_return_nodes") {
+        return_nodes_template_0 [u8] = "003007127001099255254028001127065000033008002064003064032008032007079004064012002011032000065006032008016255254001033009032000065007032008016255254001033010032009032010106033011032009033012002064003064032012032011079004064012002011032003032004032012016255254002065011070004064065000033013065000033014032000032001032002032003032004032005032006032008032012016255254003033014033013032013065000070069004064032013065030106032014015011011032012065001106033012012000011011032008065001106033008012000011011065000065000015011"
+        return_nodes_template_length usize = @len(return_nodes_template_0)
+        return_nodes_template_cursor usize = 0
+        return_nodes_body_start usize = begin_body(output_base, cursor)
+        return_nodes_position usize = return_nodes_body_start
+        loop {
+            if @ge(return_nodes_template_cursor, return_nodes_template_length) break
+            return_nodes_template [u8] = return_nodes_template_0
+            return_nodes_template_start usize = 0
+            return_nodes_segment_cursor usize = @sub(return_nodes_template_cursor, return_nodes_template_start)
+            return_nodes_first_digit usize = @sub(@as(usize, @get(return_nodes_template, return_nodes_segment_cursor)), 48)
+            return_nodes_second_digit usize = @sub(@as(usize, @get(return_nodes_template, @add(return_nodes_segment_cursor, 1))), 48)
+            return_nodes_third_digit usize = @sub(@as(usize, @get(return_nodes_template, @add(return_nodes_segment_cursor, 2))), 48)
+            return_nodes_byte_value usize = @add(@mul(return_nodes_first_digit, 100), @add(@mul(return_nodes_second_digit, 10), return_nodes_third_digit))
+            if @eq(return_nodes_byte_value, 255) {
+                return_nodes_marker_second_first_digit usize = @sub(@as(usize, @get(return_nodes_template, @add(return_nodes_segment_cursor, 3))), 48)
+                return_nodes_marker_second_second_digit usize = @sub(@as(usize, @get(return_nodes_template, @add(return_nodes_segment_cursor, 4))), 48)
+                return_nodes_marker_second_third_digit usize = @sub(@as(usize, @get(return_nodes_template, @add(return_nodes_segment_cursor, 5))), 48)
+                return_nodes_marker_second_value usize = @add(@mul(return_nodes_marker_second_first_digit, 100), @add(@mul(return_nodes_marker_second_second_digit, 10), return_nodes_marker_second_third_digit))
+                if @eq(return_nodes_marker_second_value, 254) {
+                    return_nodes_marker_code_first_digit usize = @sub(@as(usize, @get(return_nodes_template, @add(return_nodes_segment_cursor, 6))), 48)
+                    return_nodes_marker_code_second_digit usize = @sub(@as(usize, @get(return_nodes_template, @add(return_nodes_segment_cursor, 7))), 48)
+                    return_nodes_marker_code_third_digit usize = @sub(@as(usize, @get(return_nodes_template, @add(return_nodes_segment_cursor, 8))), 48)
+                    return_nodes_marker_code usize = @add(@mul(return_nodes_marker_code_first_digit, 100), @add(@mul(return_nodes_marker_code_second_digit, 10), return_nodes_marker_code_third_digit))
+                    if @eq(return_nodes_marker_code, 28) {
+                        return_nodes_position = write_uleb(output_base, return_nodes_position, gc_array_type_index)
+                    } else {
+                        return_nodes_call_index usize = 4294967295
+                        if @eq(return_nodes_marker_code, 1) {
+                            return_nodes_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "module_field_at")
+                        }
+                        if @eq(return_nodes_marker_code, 2) {
+                            return_nodes_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "node_kind")
+                        }
+                        if @eq(return_nodes_marker_code, 3) {
+                            return_nodes_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "validate_return_shape")
+                        }
+                        if @eq(return_nodes_call_index, 4294967295) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+                        return_nodes_position = write_uleb(output_base, return_nodes_position, return_nodes_call_index)
+                    }
+                    return_nodes_template_cursor = @add(return_nodes_template_cursor, 9)
+                } else {
+                    return_nodes_position = write_byte(output_base, return_nodes_position, return_nodes_byte_value)
+                    return_nodes_template_cursor = @add(return_nodes_template_cursor, 3)
+                }
+            } else {
+                return_nodes_position = write_byte(output_base, return_nodes_position, return_nodes_byte_value)
+                return_nodes_template_cursor = @add(return_nodes_template_cursor, 3)
+            }
+        }
+        return_nodes_body_end usize = finish_section(output_base, return_nodes_body_start, return_nodes_position)
+        return return_nodes_body_end, 0, 0
+    }
+
+    if token_equals(source_base, token_base, token_capacity, helper_name, "validate_expression_nodes") {
+        expression_nodes_template_0 [u8] = "003014127001099255254028001127065000033009002064003064032009032008079004064012002011032000065006032009016255254002033010032000065007032009016255254002033011032010032011106033012032010033013002064003064032013032012079004064012002011032003032004032013016255254004033014032014065012070033015032015004064032003032004065001032013016255254003033016032003032004065002032013016255254003033017032016032017106033018032016033019032014065008070004127065001005032014065011070011004064032016065001106033019011032014065007070004064032001032002032016032018065061016255254001033020032020065127070069004064032020065001106033019005032018033019011011032019032018079069004064065000033021065000033022032000032001032002032003032004032005032006032007032009032019032018016255254005033022033021032021065000070069004064032021032022015011011011032013065001106033013012000011011032009065001106033009012000011011065000065"
+        expression_nodes_template_1 [u8] = "000015011"
+        expression_nodes_template_length usize = @add(@len(expression_nodes_template_0), @len(expression_nodes_template_1))
+        expression_nodes_template_cursor usize = 0
+        expression_nodes_body_start usize = begin_body(output_base, cursor)
+        expression_nodes_position usize = expression_nodes_body_start
+        loop {
+            if @ge(expression_nodes_template_cursor, expression_nodes_template_length) break
+            expression_nodes_template [u8] = expression_nodes_template_0
+            expression_nodes_template_start usize = 0
+            if @ge(expression_nodes_template_cursor, @len(expression_nodes_template_0)) {
+                expression_nodes_template = expression_nodes_template_1
+                expression_nodes_template_start = @len(expression_nodes_template_0)
+            }
+            expression_nodes_segment_cursor usize = @sub(expression_nodes_template_cursor, expression_nodes_template_start)
+            expression_nodes_first_digit usize = @sub(@as(usize, @get(expression_nodes_template, expression_nodes_segment_cursor)), 48)
+            expression_nodes_second_digit usize = @sub(@as(usize, @get(expression_nodes_template, @add(expression_nodes_segment_cursor, 1))), 48)
+            expression_nodes_third_digit usize = @sub(@as(usize, @get(expression_nodes_template, @add(expression_nodes_segment_cursor, 2))), 48)
+            expression_nodes_byte_value usize = @add(@mul(expression_nodes_first_digit, 100), @add(@mul(expression_nodes_second_digit, 10), expression_nodes_third_digit))
+            if @eq(expression_nodes_byte_value, 255) {
+                expression_nodes_marker_second_first_digit usize = @sub(@as(usize, @get(expression_nodes_template, @add(expression_nodes_segment_cursor, 3))), 48)
+                expression_nodes_marker_second_second_digit usize = @sub(@as(usize, @get(expression_nodes_template, @add(expression_nodes_segment_cursor, 4))), 48)
+                expression_nodes_marker_second_third_digit usize = @sub(@as(usize, @get(expression_nodes_template, @add(expression_nodes_segment_cursor, 5))), 48)
+                expression_nodes_marker_second_value usize = @add(@mul(expression_nodes_marker_second_first_digit, 100), @add(@mul(expression_nodes_marker_second_second_digit, 10), expression_nodes_marker_second_third_digit))
+                if @eq(expression_nodes_marker_second_value, 254) {
+                    expression_nodes_marker_code_first_digit usize = @sub(@as(usize, @get(expression_nodes_template, @add(expression_nodes_segment_cursor, 6))), 48)
+                    expression_nodes_marker_code_second_digit usize = @sub(@as(usize, @get(expression_nodes_template, @add(expression_nodes_segment_cursor, 7))), 48)
+                    expression_nodes_marker_code_third_digit usize = @sub(@as(usize, @get(expression_nodes_template, @add(expression_nodes_segment_cursor, 8))), 48)
+                    expression_nodes_marker_code usize = @add(@mul(expression_nodes_marker_code_first_digit, 100), @add(@mul(expression_nodes_marker_code_second_digit, 10), expression_nodes_marker_code_third_digit))
+                    if @eq(expression_nodes_marker_code, 28) {
+                        expression_nodes_position = write_uleb(output_base, expression_nodes_position, gc_array_type_index)
+                    } else {
+                        expression_nodes_call_index usize = 4294967295
+                        if @eq(expression_nodes_marker_code, 1) {
+                            expression_nodes_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "find_token_kind_in_range")
+                        }
+                        if @eq(expression_nodes_marker_code, 2) {
+                            expression_nodes_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "module_field_at")
+                        }
+                        if @eq(expression_nodes_marker_code, 3) {
+                            expression_nodes_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "node_field_at")
+                        }
+                        if @eq(expression_nodes_marker_code, 4) {
+                            expression_nodes_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "node_kind")
+                        }
+                        if @eq(expression_nodes_marker_code, 5) {
+                            expression_nodes_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "validate_expression_range")
+                        }
+                        if @eq(expression_nodes_call_index, 4294967295) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+                        expression_nodes_position = write_uleb(output_base, expression_nodes_position, expression_nodes_call_index)
+                    }
+                    expression_nodes_template_cursor = @add(expression_nodes_template_cursor, 9)
+                } else {
+                    expression_nodes_position = write_byte(output_base, expression_nodes_position, expression_nodes_byte_value)
+                    expression_nodes_template_cursor = @add(expression_nodes_template_cursor, 3)
+                }
+            } else {
+                expression_nodes_position = write_byte(output_base, expression_nodes_position, expression_nodes_byte_value)
+                expression_nodes_template_cursor = @add(expression_nodes_template_cursor, 3)
+            }
+        }
+        expression_nodes_body_end usize = finish_section(output_base, expression_nodes_body_start, expression_nodes_position)
+        return expression_nodes_body_end, 0, 0
+    }
+
+    if token_equals(source_base, token_base, token_capacity, helper_name, "validate_assignment_arity") {
+        validate_assignment_arity_template_0 [u8] = "003026127001099255254028001127065000033010065000033011065000033012065127033013032003032004065001032009016255254001033014032003032004065002032009016255254001033015032014032015106033016032001032002032014032016065061016255254002033017032017065127070004064065003032000032001032002032008032014016255254004015011065000033018032014033019002064003064032019032017079004064012002011032001032002032019016255254003065001070004064032018065001106033018011032019065001106033019012000011011032017065001106033020065000033021065000033022065000033023065000033024065000033025065000033026032020032016079069004064032000065006032008016255254005033011032000065007032008016255254005033012032003032004032011032012032014016255254006033013032000032001032002032003032004032005032006032008032013032020032016016255254007033022033021011032018032021070069004064065003032000032001032002032008032017016255254004015011032000065"
+        validate_assignment_arity_template_1 [u8] = "006032008016255254005033011032000065007032008016255254005033012032003032004032011032012032014016255254006033013032013065127070004064065003032000032001032002032008032014016255254004015011032000032008016255254008033027032014033028065000033029002064003064032028032017079004064012002011032001032002032028016255254003065001070004064032027032001032002032028065223000251008255254028001016255254009004064032029065001106033029005065127033030032000032001032002032003032004032005032006032007032008032013032028032028016255254010033030065000033031032030065127070069004064032005032006065005032030016255254011033031011032030065127070004127065001005032031065000070004127065001005032031065012079011011004064065003032000032001032002032008032028016255254004015011032000032001032002032003032004032005032006032008032013032020032016032029016255254012033032065000033033065000033034065000033035032001032002032020032"
+        validate_assignment_arity_template_2 [u8] = "016032029016255254013033035033034033033032035069004127032021065002079005065000011004064032020033033032016033034065001033035011032035069004127065001005032032065000070004127065001005032031032032032001032002032033032034016255254014069011011004064065003032000032001032002032008032020016255254004015011032029065001106033029011011032028065001106033028012000011011065000065000015011"
+        assignment_arity_template_length usize = @add(@len(validate_assignment_arity_template_0), @add(@len(validate_assignment_arity_template_1), @len(validate_assignment_arity_template_2)))
+        assignment_arity_template_cursor usize = 0
+        assignment_arity_body_start usize = begin_body(output_base, cursor)
+        assignment_arity_position usize = assignment_arity_body_start
+        loop {
+            if @ge(assignment_arity_template_cursor, assignment_arity_template_length) break
+            assignment_arity_template_segment [u8] = validate_assignment_arity_template_0
+            assignment_arity_template_start usize = 0
+            if @ge(assignment_arity_template_cursor, @len(validate_assignment_arity_template_0)) {
+                assignment_arity_template_segment = validate_assignment_arity_template_1
+                assignment_arity_template_start = @len(validate_assignment_arity_template_0)
+            }
+            if @ge(assignment_arity_template_cursor, @add(@len(validate_assignment_arity_template_0), @len(validate_assignment_arity_template_1))) {
+                assignment_arity_template_segment = validate_assignment_arity_template_2
+                assignment_arity_template_start = @add(@len(validate_assignment_arity_template_0), @len(validate_assignment_arity_template_1))
+            }
+            assignment_arity_segment_cursor usize = @sub(assignment_arity_template_cursor, assignment_arity_template_start)
+            assignment_arity_first_digit usize = @sub(@as(usize, @get(assignment_arity_template_segment, assignment_arity_segment_cursor)), 48)
+            assignment_arity_second_digit usize = @sub(@as(usize, @get(assignment_arity_template_segment, @add(assignment_arity_segment_cursor, 1))), 48)
+            assignment_arity_third_digit usize = @sub(@as(usize, @get(assignment_arity_template_segment, @add(assignment_arity_segment_cursor, 2))), 48)
+            assignment_arity_byte_value usize = @add(@mul(assignment_arity_first_digit, 100), @add(@mul(assignment_arity_second_digit, 10), assignment_arity_third_digit))
+            if @eq(assignment_arity_byte_value, 255) {
+                assignment_arity_marker_second_first_digit usize = @sub(@as(usize, @get(assignment_arity_template_segment, @add(assignment_arity_segment_cursor, 3))), 48)
+                assignment_arity_marker_second_second_digit usize = @sub(@as(usize, @get(assignment_arity_template_segment, @add(assignment_arity_segment_cursor, 4))), 48)
+                assignment_arity_marker_second_third_digit usize = @sub(@as(usize, @get(assignment_arity_template_segment, @add(assignment_arity_segment_cursor, 5))), 48)
+                assignment_arity_marker_second_value usize = @add(@mul(assignment_arity_marker_second_first_digit, 100), @add(@mul(assignment_arity_marker_second_second_digit, 10), assignment_arity_marker_second_third_digit))
+                if @eq(assignment_arity_marker_second_value, 254) {
+                    assignment_arity_marker_code_first_digit usize = @sub(@as(usize, @get(assignment_arity_template_segment, @add(assignment_arity_segment_cursor, 6))), 48)
+                    assignment_arity_marker_code_second_digit usize = @sub(@as(usize, @get(assignment_arity_template_segment, @add(assignment_arity_segment_cursor, 7))), 48)
+                    assignment_arity_marker_code_third_digit usize = @sub(@as(usize, @get(assignment_arity_template_segment, @add(assignment_arity_segment_cursor, 8))), 48)
+                    assignment_arity_marker_code usize = @add(@mul(assignment_arity_marker_code_first_digit, 100), @add(@mul(assignment_arity_marker_code_second_digit, 10), assignment_arity_marker_code_third_digit))
+                    if @eq(assignment_arity_marker_code, 28) {
+                        assignment_arity_position = write_uleb(output_base, assignment_arity_position, gc_array_type_index)
+                    } else {
+                        assignment_arity_call_index usize = 4294967295
+                        if @eq(assignment_arity_marker_code, 1) {
+                            assignment_arity_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "node_field_at")
+                        }
+                        if @eq(assignment_arity_marker_code, 2) {
+                            assignment_arity_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "find_token_kind_in_range")
+                        }
+                        if @eq(assignment_arity_marker_code, 3) {
+                            assignment_arity_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "token_kind_at")
+                        }
+                        if @eq(assignment_arity_marker_code, 4) {
+                            assignment_arity_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "token_absolute_offset")
+                        }
+                        if @eq(assignment_arity_marker_code, 5) {
+                            assignment_arity_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "module_field_at")
+                        }
+                        if @eq(assignment_arity_marker_code, 6) {
+                            assignment_arity_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "containing_function")
+                        }
+                        if @eq(assignment_arity_marker_code, 7) {
+                            assignment_arity_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "infer_expression_type")
+                        }
+                        if @eq(assignment_arity_marker_code, 8) {
+                            assignment_arity_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "module_source_base")
+                        }
+                        if @eq(assignment_arity_marker_code, 9) {
+                            assignment_arity_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "token_equals")
+                        }
+                        if @eq(assignment_arity_marker_code, 10) {
+                            assignment_arity_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "find_symbol")
+                        }
+                        if @eq(assignment_arity_marker_code, 11) {
+                            assignment_arity_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "semantic_field_at")
+                        }
+                        if @eq(assignment_arity_marker_code, 12) {
+                            assignment_arity_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "expression_result_type_at")
+                        }
+                        if @eq(assignment_arity_marker_code, 13) {
+                            assignment_arity_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "top_level_value_span")
+                        }
+                        if @eq(assignment_arity_marker_code, 14) {
+                            assignment_arity_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "expression_type_compatible")
+                        }
+                        if @eq(assignment_arity_call_index, 4294967295) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+                        assignment_arity_position = write_uleb(output_base, assignment_arity_position, assignment_arity_call_index)
+                    }
+                    assignment_arity_template_cursor = @add(assignment_arity_template_cursor, 9)
+                } else {
+                    assignment_arity_position = write_byte(output_base, assignment_arity_position, assignment_arity_byte_value)
+                    assignment_arity_template_cursor = @add(assignment_arity_template_cursor, 3)
+                }
+            } else {
+                assignment_arity_position = write_byte(output_base, assignment_arity_position, assignment_arity_byte_value)
+                assignment_arity_template_cursor = @add(assignment_arity_template_cursor, 3)
+            }
+        }
+        assignment_arity_body_end usize = finish_section(output_base, assignment_arity_body_start, assignment_arity_position)
+        return assignment_arity_body_end, 0, 0
+    }
+    if token_equals(source_base, token_base, token_capacity, helper_name, "call_signature") {
+        body_start usize = begin_body(output_base, cursor)
+        position usize = body_start
+        template_cursor usize = 0
+        template_length usize = 0
+        call_signature_template_0 [u8] = "004055127001099255254028001099255254029001127032001032002032010032011016255254000033012032012065127070004064065000065000065003032001032002032009016255254001015011032001032002032010032012016255254002033013032000032007016255254003033014032001032002032009065001107016255254004065192000070033015065000033016065001033017065000033018065000033019065127033020065000033021065000033022065000033023065127033024032007033025065127033026065000033027065000033028065000033029065000033030065000033031065000033032032015004064032014032001032002032009065229000065241000251008255254028016255254005004064065002033016065007033018005032014032001032002032009065231000065229000251008255254028016255254005004127065001005032014032001032002032009065236000065229000251008255254028016255254005011004064065002033016065007033018005032014032001032002032009065225000065238000065228000251008255254028016255254005004127065001005032014032001032002032009065239000065242000251008255254028016255254005011004064065002033016065007033018005032014032001032002032009065238000065239000065244000251008255254028016255254005004064065001033016065007033018005032014032001032002032009065236000065229000065238000251008255254028016255254005004064065001033016065006033018005032014032001032002032009065237000065233000065238000251008255254028016255254005004127065001005032014032001032002032009065237000065225000065248000251008255254028016255254005011004064065002033016065000033018005032014032001032002032009065243000065232000065236000251008255254028016255254005004127065001005032014032001032002032009065243000065232000065242000251008255254028016255254005011004064065002033016065000033018005032014032001032002032009065225000065228000065228000251008255254028016255254005004127065001005032014032001032002032009065243000065245000065226000251008255254028016255254005004127065001005032014032001032002032009065237000065245000065236000251008255254028016255254005004127065001005032014032001032002032009065228000065233000065246000251008255254028016255254005004127065001005032014032001032002032009065242000065229000065237000251008255254028016255254005011011011011004064065002033016065000033018005032014032001032002032009065231000065229000065244000251008255254028016255254005004064065002033016065000033018005032014032001032002032009065240000065245000065244000251008255254028016255254005004064065002033016065000033018005032014032001032002032009065225000065243000251008255254028016255254005004064065002033016065000033018005032014032001032002032009065236000065233000065238000065229000065225000065242000065223000065237000065229000065237000065239000065242000065249000065223000065236000065239000065225000065228000065223000065245000065056251008255254028016255254005004127065001005032014032001032002032009065236000065233000065238000065229000065225000065242000065223000065237000065229000065237000065239000065242000065249000065223000065236000065239000065225000065228000065223000065245000065051065050251008255254028016255254005011004064065001033016065000033018032014032001032002032009065236000065233000065238000065229000065225000065242000065223000065237000065229000065237000065239000065242000065249000065223000065236000065239000065225000065228000065223000065245000065056251008255254028016255254005004064065001033018011032014032001032002032009065236000065233000065238000065229000065225000065242000065223000065237000065229000065237000065239000065242000065249000065223000065236000065239000065225000065228000065223000065245000065051065050251008255254028016255254005004064065003033018011005032014032001032002032009065236000065233000065238000065229000065225000065242000065223000065237000065229000065237000065239000065242000065249000065223000065243000065244000065239000065242000065229000065223000065245000065056251008255254028016255254005004127065001005032014032001032002032009065236000"
+        call_signature_template_1 [u8] = "065233000065238000065229000065225000065242000065223000065237000065229000065237000065239000065242000065249000065223000065243000065244000065239000065242000065229000065223000065245000065051065050251008255254028016255254005011004064065002033016065011033018005032014032001032002032009065236000065233000065238000065229000065225000065242000065223000065237000065229000065237000065239000065242000065249000065223000065243000065233000065250000065229000065223000065240000065225000065231000065229000065243000251008255254028016255254005004064065000033016065006033018005032014032001032002032009065236000065233000065238000065229000065225000065242000065223000065237000065229000065237000065239000065242000065249000065223000065231000065242000065239000065247000251008255254028016255254005004064065001033016065002033017065006033018005065000065000065001032001032002032009016255254001015011011011011011011011011011011011011011011011032013032016070069004064032017032018065003032001032002032009016255254001015011065000033033065000033034032000032001032002032003032004032005032006032007032008032009032010032012016255254006033034033033032033065000070069004064032017032018032033032034015011032014032001032002032009065225000065243000251008255254028016255254005004064065000033035065000033036065000033037032001032002032010032012065000016255254007033037033036033035032037004064065000033038065000033039032014032001032002032035032036016255254008033039033038032038033018011011032014032001032002032009065231000065229000065244000251008255254028016255254005004064065000033030065000033031065000033032032001032002032010032012065000016255254007033032033031033030032032004064032000032001032002032003032004032005032006032007032008032030032031016255254009033040065000033018032040065008070004064065001033018011032040065009070004064065002033018011032040065010070004064065006033018011011011032014032001032002032009065240000065245000065244000251008255254028016255254005004064065000033030065000033031065000033032032001032002032010032012065000016255254007033032033031033030032032004064032000032001032002032003032004032005032006032007032008032030032031016255254009033018065000033041065000033042065000033043032001032002032010032012065001016255254007033043033042033041032043004064065000033029032018065008070004064065001033029011032018065009070004064065002033029011032018065010070004064065006033029011032000032001032002032003032004032005032006032007032008032041032042016255254009033044032044065000070069004127032029032044032001032002032041032042016255254010069005065000011004064032017032018065003032001032002032041016255254001015011011011011032014032001032002032009065231000065229000065244000251008255254028016255254005004064065000033045065000033046065000033047032001032002032010032012065001016255254007033047033046033045032047004064032000032001032002032003032004032005032006032007032008032045032046016255254009033048032048065000070069004127032048016255254011069005065000011004064032017032018065003032001032002032045016255254001015011011011032014032001032002032009065225000065228000065228000251008255254028016255254005004127065001005032014032001032002032009065243000065245000065226000251008255254028016255254005004127065001005032014032001032002032009065237000065245000065236000251008255254028016255254005004127065001005032014032001032002032009065228000065233000065246000251008255254028016255254005004127065001005032014032001032002032009065242000065229000065237000251008255254028016255254005011011011011004064065000033030065000033031065000033032032001032002032010032012065000016255254007033032033031033030032032004064032000032001032002032003032004032005032006032007032008032030032031016255254009033018032001032002032030032031016255254012004064065000033049065000033050065000033051032001032002032010032012065001016255254007033051033050033049032051004064032"
+        call_signature_template_2 [u8] = "000032001032002032003032004032005032006032007032008032049032050016255254009033052032052016255254011004064032052033018011011011011011032014032001032002032009065237000065233000065238000251008255254028016255254005004127065001005032014032001032002032009065237000065225000065248000251008255254028016255254005004127065001005032014032001032002032009065243000065232000065236000251008255254028016255254005004127065001005032014032001032002032009065243000065232000065242000251008255254028016255254005011011011004064065000033030065000033031065000033032032001032002032010032012065000016255254007033032033031033030032032004064032000032001032002032003032004032005032006032007032008032030032031016255254009033018011011032017032018065000065000015011032005065004107040002000033019032000032001032002032003032004032005032006032019032007032008032009032009016255254013033020032020065127070004064065000065000065001032001032002032009016255254001015011032005032006065005032020016255254014033021032021065013070004064032000032001032002032005032006032020016255254015033053032053065000070004064032000032001032002032003032004032005032006032020016255254016033027033026033024033025032027069004064065000065000065001032001032002032009016255254001015011005032053016255254017033016032053016255254018033017032053065000016255254019033018032013032016070069004064032017032018065003032001032002032009016255254001015011065000033054002064003064032054032013079004064012002011065000033055065000033056065000033057032001032002032010032012032054016255254007033057033056033055032057069004064032017032018065003032001032002032009016255254001015011065000033058065000033059032000032001032002032003032004032005032006032007032008032055032056016255254020033059033058032053032054016255254021033060032058065001070069004127065001005032059065000070004127065001005032060032059032001032002032055032056016255254010069011011004064032017032018065003032001032002032055016255254001015011032054065001106033054012000011011032017032018065000065000015011005032021065012070069004064065000065000065003032001032002032009016255254001015005032000065006032007016255254022033022032000065007032007016255254022033023032003032004032005032006032022032023032020016255254023033024011011032024065127070004064065000065000065001032001032002032009016255254001015011032003032004032024016255254024033016032003032004032024016255254025033017032000032025016255254003033061032013032016070069004064032017032061032001032002032003032004032024065000016255254026065003032001032002032009016255254001015011065000033028002064003064032028032013079004064012002011065000033062065000033063065000033064032001032002032010032012032028016255254007033064033063033062032064004064065000033065065000033066032000032001032002032003032004032005032006032007032008032062032063016255254020033066033065032061032001032002032003032004032024032028016255254027033029032065065001070069004127065001005032066065000070004127065001005032029032066032001032002032062032063016255254010069011011004064032017032061032001032002032003032004032024065000016255254026065003032001032002032062016255254001015011011032028065001106033028012000011011032061032001032002032003032004032024065000016255254026033018032017032018065000065000015011"
+        template_length = @add(@len(call_signature_template_0), @add(@len(call_signature_template_1), @len(call_signature_template_2)))
+        loop {
+            if @ge(template_cursor, template_length) break
+            template [u8] = call_signature_template_0
+            template_start usize = 0
+            if @ge(template_cursor, @len(call_signature_template_0)) {
+                template = call_signature_template_1
+                template_start = @len(call_signature_template_0)
+            }
+            if @ge(template_cursor, @add(@len(call_signature_template_0), @len(call_signature_template_1))) {
+                template = call_signature_template_2
+                template_start = @add(@len(call_signature_template_0), @len(call_signature_template_1))
+            }
+            segment_cursor usize = @sub(template_cursor, template_start)
+            first_digit usize = @sub(@as(usize, @get(template, segment_cursor)), 48)
+            second_digit usize = @sub(@as(usize, @get(template, @add(segment_cursor, 1))), 48)
+            third_digit usize = @sub(@as(usize, @get(template, @add(segment_cursor, 2))), 48)
+            byte_value usize = @add(@mul(first_digit, 100), @add(@mul(second_digit, 10), third_digit))
+            if @eq(byte_value, 255) {
+                marker_second_first_digit usize = @sub(@as(usize, @get(template, @add(segment_cursor, 3))), 48)
+                marker_second_second_digit usize = @sub(@as(usize, @get(template, @add(segment_cursor, 4))), 48)
+                marker_second_third_digit usize = @sub(@as(usize, @get(template, @add(segment_cursor, 5))), 48)
+                marker_second_value usize = @add(@mul(marker_second_first_digit, 100), @add(@mul(marker_second_second_digit, 10), marker_second_third_digit))
+                if @eq(marker_second_value, 254) {
+                    marker_code_first_digit usize = @sub(@as(usize, @get(template, @add(segment_cursor, 6))), 48)
+                    marker_code_second_digit usize = @sub(@as(usize, @get(template, @add(segment_cursor, 7))), 48)
+                    marker_code_third_digit usize = @sub(@as(usize, @get(template, @add(segment_cursor, 8))), 48)
+                    marker_code usize = @add(@mul(marker_code_first_digit, 100), @add(@mul(marker_code_second_digit, 10), marker_code_third_digit))
+                    if @eq(marker_code, 28) {
+                        position = write_uleb(output_base, position, gc_array_type_index)
+                    } else if @eq(marker_code, 29) {
+                        position = write_uleb(output_base, position, gc_i32_array_type_index)
+                    } else {
+                        call_index usize = call_signature_function_index_by_code(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, marker_code)
+                        if @eq(call_index, 4294967295) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+                        position = write_uleb(output_base, position, call_index)
+                    }
+                    template_cursor = @add(template_cursor, 9)
+                } else {
+                    position = write_byte(output_base, position, byte_value)
+                    template_cursor = @add(template_cursor, 3)
+                }
+            } else {
+                position = write_byte(output_base, position, byte_value)
+                template_cursor = @add(template_cursor, 3)
+            }
+        }
+        body_end usize = finish_section(output_base, body_start, position)
+        return body_end, 0, 0
+    }
+    if token_equals(source_base, token_base, token_capacity, helper_name, "find_imported_function") {
+        if @or(@or(@eq(find_imported_semantic_call_index, 4294967295), @eq(find_imported_import_call_index, 4294967295)), @or(@or(@eq(find_imported_module_call_index, 4294967295), @eq(find_imported_node_kind_call_index, 4294967295)), @or(@eq(find_imported_node_field_call_index, 4294967295), @eq(find_imported_tokens_equal_call_index, 4294967295)))) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+        body_end usize = emit_find_imported_function_body(output_base, cursor, find_imported_semantic_call_index, find_imported_import_call_index, find_imported_module_call_index, find_imported_node_kind_call_index, find_imported_node_field_call_index, find_imported_tokens_equal_call_index)
+        return body_end, 0, 0
+    }
+    if token_equals(source_base, token_base, token_capacity, helper_name, "call_argument_span") {
+        call_span_token_kind_name usize = 4294967295
+        call_span_helper_token_end usize = @add(helper_name, node_field_at(node_base, node_capacity, 2, function_node))
+        call_span_scan_token usize = helper_name
+        loop {
+            if @ge(call_span_scan_token, call_span_helper_token_end) break
+            if token_equals(source_base, token_base, token_capacity, call_span_scan_token, "token_kind_at") {
+                call_span_token_kind_name = call_span_scan_token
+                break
+            }
+            call_span_scan_token = @add(call_span_scan_token, 1)
+        }
+        if @eq(call_span_token_kind_name, 4294967295) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+        call_span_token_kind_import usize = find_local_import_for_alias(source_base, token_base, token_capacity, graph_base, @as(usize, @linear_memory_load_u32(@add(@add(graph_base, 3801024), 12))), module_index, call_span_token_kind_name)
+        if @eq(call_span_token_kind_import, 4294967295) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+        call_span_token_kind_module usize = import_field_at(graph_base, 1, call_span_token_kind_import)
+        call_span_token_kind_node usize = find_imported_function_node(graph_base, token_base, token_capacity, node_base, node_capacity, call_span_token_kind_import)
+        call_span_token_kind_call_index usize = module_field_at_call_index(graph_base, node_base, node_capacity, call_span_token_kind_module, call_span_token_kind_node)
+        if @eq(call_span_token_kind_call_index, 4294967295) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+        call_span_body_template [u8] = "0040160030027F7F7F7F20012003450D004100210520024103490D0141002105200241290D01410021062002415B490D02410021062002415D490D02410021072002417B490D03410021072002417D490D03410321080020082003490D01200120034771040040200020032005102001A74B0B0B20042005470B20042006490D01200020022001200720101600FFFE1A1A0020020F0B00200D0F0B"
+        call_span_body_start usize = begin_body(output_base, cursor)
+        call_span_position usize = call_span_body_start
+        call_span_template_cursor usize = 0
+        call_span_template_length usize = @len(call_span_body_template)
+        loop {
+            if @ge(call_span_template_cursor, call_span_template_length) break
+            call_span_first_digit usize = @sub(@as(usize, @get(call_span_body_template, call_span_template_cursor)), 48)
+            call_span_second_digit usize = @sub(@as(usize, @get(call_span_body_template, @add(call_span_template_cursor, 1))), 48)
+            call_span_third_digit usize = @sub(@as(usize, @get(call_span_body_template, @add(call_span_template_cursor, 2))), 48)
+            call_span_byte_value usize = @add(@mul(call_span_first_digit, 100), @add(@mul(call_span_second_digit, 10), call_span_third_digit))
+            if @eq(call_span_byte_value, 255) {
+                call_span_marker_second_first_digit usize = @sub(@as(usize, @get(call_span_body_template, @add(call_span_template_cursor, 3))), 48)
+                call_span_marker_second_second_digit usize = @sub(@as(usize, @get(call_span_body_template, @add(call_span_template_cursor, 4))), 48)
+                call_span_marker_second_third_digit usize = @sub(@as(usize, @get(call_span_body_template, @add(call_span_template_cursor, 5))), 48)
+                call_span_marker_second_value usize = @add(@mul(call_span_marker_second_first_digit, 100), @add(@mul(call_span_marker_second_second_digit, 10), call_span_marker_second_third_digit))
+                if @eq(call_span_marker_second_value, 254) {
+                    call_span_marker_code_first_digit usize = @sub(@as(usize, @get(call_span_body_template, @add(call_span_template_cursor, 6))), 48)
+                    call_span_marker_code_second_digit usize = @sub(@as(usize, @get(call_span_body_template, @add(call_span_template_cursor, 7))), 48)
+                    call_span_marker_code_third_digit usize = @sub(@as(usize, @get(call_span_body_template, @add(call_span_template_cursor, 8))), 48)
+                    call_span_marker_code usize = @add(@mul(call_span_marker_code_first_digit, 100), @add(@mul(call_span_marker_code_second_digit, 10), call_span_marker_code_third_digit))
+                    if @eq(call_span_marker_code, 0) {
+                        call_span_position = write_uleb(output_base, call_span_position, call_span_token_kind_call_index)
+                    }
+                    call_span_template_cursor = @add(call_span_template_cursor, 9)
+                } else {
+                    call_span_position = write_byte(output_base, call_span_position, call_span_byte_value)
+                    call_span_template_cursor = @add(call_span_template_cursor, 3)
+                }
+            } else {
+                call_span_position = write_byte(output_base, call_span_position, call_span_byte_value)
+                call_span_template_cursor = @add(call_span_template_cursor, 3)
+            }
+        }
+        call_span_body_end usize = finish_section(output_base, call_span_body_start, call_span_position)
+        return call_span_body_end, 0, 0
+    }
+    if @eq(module_index, 2) {
+        result_count usize = function_result_count(node_base, node_capacity, function_node)
+        if @eq(result_count, 1) {
+            body_end usize = emit_scalar_zero_result_body(output_base, cursor)
+            return body_end, 0, 0
+        }
+    }
+    if token_equals(source_base, token_base, token_capacity, helper_name, "find_matching_paren") {
+        token_kind_name usize = 4294967295
+        helper_token_end usize = @add(helper_name, node_field_at(node_base, node_capacity, 2, function_node))
+        scan_token usize = helper_name
+        loop {
+            if @ge(scan_token, helper_token_end) break
+            if token_equals(source_base, token_base, token_capacity, scan_token, "token_kind_at") {
+                token_kind_name = scan_token
+                break
+            }
+            scan_token = @add(scan_token, 1)
+        }
+        if @eq(token_kind_name, 4294967295) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+        token_kind_import usize = find_local_import_for_alias(source_base, token_base, token_capacity, graph_base, @as(usize, @linear_memory_load_u32(@add(@add(graph_base, 3801024), 12))), module_index, token_kind_name)
+        if @eq(token_kind_import, 4294967295) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+        token_kind_module usize = import_field_at(graph_base, 1, token_kind_import)
+        token_kind_node usize = find_imported_function_node(graph_base, token_base, token_capacity, node_base, node_capacity, token_kind_import)
+        token_kind_call_index usize = module_field_at_call_index(graph_base, node_base, node_capacity, token_kind_module, token_kind_node)
+        if @eq(token_kind_call_index, 4294967295) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+
+        body_template [u8] = "001003127032000032002016255254000065040070069004064065127015011065000033004032002033005003064032005032003079004064065127015011032000032001032005016255254000033006032006065040070004064032004065001106033004005032006065041070004064032004065001107033004032004069004064032005015011011011011032005065001106033005012000011065127015011"
+        body_start usize = begin_body(output_base, cursor)
+        position usize = body_start
+        template_cursor usize = 0
+        template_length usize = @len(body_template)
+        loop {
+            if @ge(template_cursor, template_length) break
+            first_digit usize = @sub(@as(usize, @get(body_template, template_cursor)), 48)
+            second_digit usize = @sub(@as(usize, @get(body_template, @add(template_cursor, 1))), 48)
+            third_digit usize = @sub(@as(usize, @get(body_template, @add(template_cursor, 2))), 48)
+            byte_value usize = @add(@mul(first_digit, 100), @add(@mul(second_digit, 10), third_digit))
+            if @eq(byte_value, 255) {
+                marker_second_first_digit usize = @sub(@as(usize, @get(body_template, @add(template_cursor, 3))), 48)
+                marker_second_second_digit usize = @sub(@as(usize, @get(body_template, @add(template_cursor, 4))), 48)
+                marker_second_third_digit usize = @sub(@as(usize, @get(body_template, @add(template_cursor, 5))), 48)
+                marker_second_value usize = @add(@mul(marker_second_first_digit, 100), @add(@mul(marker_second_second_digit, 10), marker_second_third_digit))
+                if @eq(marker_second_value, 254) {
+                    marker_code_first_digit usize = @sub(@as(usize, @get(body_template, @add(template_cursor, 6))), 48)
+                    marker_code_second_digit usize = @sub(@as(usize, @get(body_template, @add(template_cursor, 7))), 48)
+                    marker_code_third_digit usize = @sub(@as(usize, @get(body_template, @add(template_cursor, 8))), 48)
+                    marker_code usize = @add(@mul(marker_code_first_digit, 100), @add(@mul(marker_code_second_digit, 10), marker_code_third_digit))
+                    if @eq(marker_code, 0) {
+                        position = write_uleb(output_base, position, token_kind_call_index)
+                    }
+                    template_cursor = @add(template_cursor, 9)
+                } else {
+                    position = write_byte(output_base, position, byte_value)
+                    template_cursor = @add(template_cursor, 3)
+                }
+            } else {
+                position = write_byte(output_base, position, byte_value)
+                template_cursor = @add(template_cursor, 3)
+            }
+        }
+        body_end usize = finish_section(output_base, body_start, position)
+        return body_end, 0, 0
+    }
+    if token_equals(source_base, token_base, token_capacity, helper_name, "is_type_name") {
+        token_equals_name usize = 4294967295
+        scan_node usize = module_node_start
+        scan_node_end usize = @add(module_node_start, module_node_count)
+        loop {
+            if @ge(scan_node, scan_node_end) break
+            if @and(@eq(node_field_at(node_base, node_capacity, 0, scan_node), 3), token_equals(source_base, token_base, token_capacity, node_field_at(node_base, node_capacity, 1, scan_node), "token_equals")) {
+                token_equals_name = node_field_at(node_base, node_capacity, 1, scan_node)
+                break
+            }
+            scan_node = @add(scan_node, 1)
+        }
+        if @eq(token_equals_name, 4294967295) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+        token_equals_import usize = find_local_import_for_alias(source_base, token_base, token_capacity, graph_base, @as(usize, @linear_memory_load_u32(@add(@add(graph_base, 3801024), 12))), module_index, token_equals_name)
+        if @eq(token_equals_import, 4294967295) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+        token_equals_module usize = import_field_at(graph_base, 1, token_equals_import)
+        token_equals_node usize = find_imported_function_node(graph_base, token_base, token_capacity, node_base, node_capacity, token_equals_import)
+        token_equals_call_index usize = module_field_at_call_index(graph_base, node_base, node_capacity, token_equals_module, token_equals_node)
+        if @eq(token_equals_call_index, 4294967295) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+
+        body_start usize = begin_body(output_base, cursor)
+        position usize = write_uleb(output_base, body_start, 0)
+        name_index usize = 0
+        loop {
+            if @ge(name_index, 8) break
+            position = emit_type_name_token_equals_call(output_base, position, token_equals_call_index, name_index)
+            name_index = @add(name_index, 1)
+        }
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 0)
+        position = write_byte(output_base, position, 15)
+        position = write_byte(output_base, position, 11)
+        body_end usize = finish_section(output_base, body_start, position)
+        return body_end, 0, 0
+    }
+    if token_equals(source_base, token_base, token_capacity, helper_name, "types_comparable") {
+        type_is_integer_name usize = 0
+        function_token_end usize = @add(helper_name, node_field_at(node_base, node_capacity, 2, function_node))
+        scan_token usize = helper_name
+        loop {
+            if @ge(scan_token, function_token_end) break
+            if token_equals(source_base, token_base, token_capacity, scan_token, "type_is_integer") {
+                type_is_integer_name = scan_token
+                break
+            }
+            scan_token = @add(scan_token, 1)
+        }
+        type_is_integer_node usize = find_module_function_by_name(source_base, token_base, token_capacity, node_base, node_capacity, module_node_start, module_node_count, type_is_integer_name)
+        if @eq(type_is_integer_node, 4294967295) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+        type_is_integer_call_index usize = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, type_is_integer_node)
+        if @eq(type_is_integer_call_index, 4294967295) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+        body_start usize = begin_body(output_base, cursor)
+        position usize = write_uleb(output_base, body_start, 0)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 0)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 1)
+        position = write_byte(output_base, position, 70)
+        position = write_byte(output_base, position, 4)
+        position = write_byte(output_base, position, 127)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 1)
+        position = write_byte(output_base, position, 5)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 0)
+        position = write_byte(output_base, position, 16)
+        position = write_uleb(output_base, position, type_is_integer_call_index)
+        position = write_byte(output_base, position, 4)
+        position = write_byte(output_base, position, 127)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 1)
+        position = write_byte(output_base, position, 16)
+        position = write_uleb(output_base, position, type_is_integer_call_index)
+        position = write_byte(output_base, position, 5)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 0)
+        position = write_byte(output_base, position, 11)
+        position = write_byte(output_base, position, 11)
+        position = write_byte(output_base, position, 15)
+        position = write_byte(output_base, position, 11)
+        body_end usize = finish_section(output_base, body_start, position)
+        return body_end, 0, 0
+    }
+    if token_equals(source_base, token_base, token_capacity, helper_name, "expression_type_compatible") {
+        function_token_end usize = @add(helper_name, node_field_at(node_base, node_capacity, 2, function_node))
+        type_is_integer_name usize = 4294967295
+        expression_is_integer_literal_name usize = 4294967295
+        scan_token usize = helper_name
+        loop {
+            if @ge(scan_token, function_token_end) break
+            if token_equals(source_base, token_base, token_capacity, scan_token, "type_is_integer") {
+                type_is_integer_name = scan_token
+            }
+            if token_equals(source_base, token_base, token_capacity, scan_token, "expression_is_integer_literal") {
+                expression_is_integer_literal_name = scan_token
+            }
+            scan_token = @add(scan_token, 1)
+        }
+        if @or(@eq(type_is_integer_name, 4294967295), @eq(expression_is_integer_literal_name, 4294967295)) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+        type_is_integer_node usize = find_module_function_by_name(source_base, token_base, token_capacity, node_base, node_capacity, module_node_start, module_node_count, type_is_integer_name)
+        expression_is_integer_literal_node usize = find_module_function_by_name(source_base, token_base, token_capacity, node_base, node_capacity, module_node_start, module_node_count, expression_is_integer_literal_name)
+        if @or(@eq(type_is_integer_node, 4294967295), @eq(expression_is_integer_literal_node, 4294967295)) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+        type_is_integer_call_index usize = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, type_is_integer_node)
+        expression_is_integer_literal_call_index usize = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, expression_is_integer_literal_node)
+        if @or(@eq(type_is_integer_call_index, 4294967295), @eq(expression_is_integer_literal_call_index, 4294967295)) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+        body_start usize = begin_body(output_base, cursor)
+        position usize = write_uleb(output_base, body_start, 0)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 0)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 1)
+        position = write_byte(output_base, position, 70)
+        position = write_byte(output_base, position, 4)
+        position = write_byte(output_base, position, 127)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 1)
+        position = write_byte(output_base, position, 5)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 0)
+        position = write_byte(output_base, position, 16)
+        position = write_uleb(output_base, position, type_is_integer_call_index)
+        position = write_byte(output_base, position, 4)
+        position = write_byte(output_base, position, 127)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 2)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 3)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 4)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 5)
+        position = write_byte(output_base, position, 16)
+        position = write_uleb(output_base, position, expression_is_integer_literal_call_index)
+        position = write_byte(output_base, position, 5)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 0)
+        position = write_byte(output_base, position, 11)
+        position = write_byte(output_base, position, 11)
+        position = write_byte(output_base, position, 15)
+        position = write_byte(output_base, position, 11)
+        body_end usize = finish_section(output_base, body_start, position)
+        return body_end, 0, 0
+    }
+    if token_equals(source_base, token_base, token_capacity, helper_name, "expression_is_integer_literal") {
+        body_start usize = begin_body(output_base, cursor)
+        position usize = write_uleb(output_base, body_start, 1)
+        position = write_uleb(output_base, position, 1)
+        position = write_byte(output_base, position, 127)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 0)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 1)
+        position = write_byte(output_base, position, 79)
+        position = write_byte(output_base, position, 4)
+        position = write_byte(output_base, position, 64)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 0)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 1)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 45)
+        position = write_byte(output_base, position, 70)
+        position = write_byte(output_base, position, 4)
+        position = write_byte(output_base, position, 64)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 1)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 1)
+        position = write_byte(output_base, position, 106)
+        position = write_byte(output_base, position, 33)
+        position = write_uleb(output_base, position, 2)
+        position = write_byte(output_base, position, 11)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 0)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 1)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 2)
+        position = write_byte(output_base, position, 79)
+        position = write_byte(output_base, position, 11)
+        position = write_byte(output_base, position, 11)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 2)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 2)
+        position = write_byte(output_base, position, 70)
+        position = write_byte(output_base, position, 4)
+        position = write_byte(output_base, position, 64)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 0)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 1)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 45)
+        position = write_byte(output_base, position, 70)
+        position = write_byte(output_base, position, 4)
+        position = write_byte(output_base, position, 64)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 1)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 2)
+        position = write_byte(output_base, position, 106)
+        position = write_byte(output_base, position, 33)
+        position = write_uleb(output_base, position, 2)
+        position = write_byte(output_base, position, 11)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 0)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 1)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 2)
+        position = write_byte(output_base, position, 70)
+        position = write_byte(output_base, position, 11)
+        position = write_byte(output_base, position, 11)
+        position = write_byte(output_base, position, 11)
+        body_end usize = finish_section(output_base, body_start, position)
+        return body_end, 0, 0
+    }
+    if token_equals(source_base, token_base, token_capacity, helper_name, "type_is_integer") {
+        body_start usize = begin_body(output_base, cursor)
+        position usize = write_uleb(output_base, body_start, 0)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 0)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 1)
+        position = write_byte(output_base, position, 79)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 0)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 6)
+        position = write_byte(output_base, position, 76)
+        position = write_byte(output_base, position, 113)
+        position = write_byte(output_base, position, 15)
+        position = write_byte(output_base, position, 11)
+        body_end usize = finish_section(output_base, body_start, position)
+        return body_end, 0, 0
+    }
+    if token_equals(source_base, token_base, token_capacity, helper_name, "function_item_type") {
+        node_field_at_node usize = 4294967295
+        node_kind_node usize = 4294967295
+        type_info_node usize = 4294967295
+        scan_node usize = module_node_start
+        scan_node_end usize = @add(module_node_start, module_node_count)
+        loop {
+            if @ge(scan_node, scan_node_end) break
+            if @eq(node_field_at(node_base, node_capacity, 0, scan_node), 3) {
+                scan_name usize = node_field_at(node_base, node_capacity, 1, scan_node)
+                if token_equals(source_base, token_base, token_capacity, scan_name, "node_field_at") {
+                    node_field_at_node = scan_node
+                }
+                if token_equals(source_base, token_base, token_capacity, scan_name, "node_kind") {
+                    node_kind_node = scan_node
+                }
+                if token_equals(source_base, token_base, token_capacity, scan_name, "type_info") {
+                    type_info_node = scan_node
+                }
+            }
+            scan_node = @add(scan_node, 1)
+        }
+        if @or(@or(@eq(node_field_at_node, 4294967295), @eq(node_kind_node, 4294967295)), @eq(type_info_node, 4294967295)) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+        node_field_at_call_index usize = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, node_field_at_node)
+        node_kind_call_index usize = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, node_kind_node)
+        type_info_call_index usize = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, type_info_node)
+        if @or(@or(@eq(node_field_at_call_index, 4294967295), @eq(node_kind_call_index, 4294967295)), @eq(type_info_call_index, 4294967295)) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+        body_start usize = begin_body(output_base, cursor)
+        position usize = write_uleb(output_base, body_start, 1)
+        position = write_uleb(output_base, position, 6)
+        position = write_byte(output_base, position, 127)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 3)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 3)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 5)
+        position = write_byte(output_base, position, 16)
+        position = write_uleb(output_base, position, node_field_at_call_index)
+        position = write_byte(output_base, position, 33)
+        position = write_uleb(output_base, position, 8)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 0)
+        position = write_byte(output_base, position, 33)
+        position = write_uleb(output_base, position, 9)
+        position = write_byte(output_base, position, 3)
+        position = write_byte(output_base, position, 64)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 8)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 4294967295)
+        position = write_byte(output_base, position, 70)
+        position = write_byte(output_base, position, 12)
+        position = write_uleb(output_base, position, 1)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 0)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 1)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 8)
+        position = write_byte(output_base, position, 16)
+        position = write_uleb(output_base, position, node_kind_call_index)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 6)
+        position = write_byte(output_base, position, 70)
+        position = write_byte(output_base, position, 4)
+        position = write_byte(output_base, position, 64)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 9)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 7)
+        position = write_byte(output_base, position, 70)
+        position = write_byte(output_base, position, 4)
+        position = write_byte(output_base, position, 64)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 0)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 1)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 1)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 8)
+        position = write_byte(output_base, position, 16)
+        position = write_uleb(output_base, position, node_field_at_call_index)
+        position = write_byte(output_base, position, 33)
+        position = write_uleb(output_base, position, 10)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 0)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 1)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 2)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 8)
+        position = write_byte(output_base, position, 16)
+        position = write_uleb(output_base, position, node_field_at_call_index)
+        position = write_byte(output_base, position, 33)
+        position = write_uleb(output_base, position, 11)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 6)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 4)
+        position = write_byte(output_base, position, 70)
+        position = write_byte(output_base, position, 4)
+        position = write_byte(output_base, position, 64)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 0)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 1)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 2)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 10)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 1)
+        position = write_byte(output_base, position, 106)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 10)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 11)
+        position = write_byte(output_base, position, 106)
+        position = write_byte(output_base, position, 16)
+        position = write_uleb(output_base, position, type_info_call_index)
+        position = write_byte(output_base, position, 33)
+        position = write_uleb(output_base, position, 13)
+        position = write_byte(output_base, position, 33)
+        position = write_uleb(output_base, position, 12)
+        position = write_byte(output_base, position, 5)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 0)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 1)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 2)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 10)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 10)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 11)
+        position = write_byte(output_base, position, 106)
+        position = write_byte(output_base, position, 16)
+        position = write_uleb(output_base, position, type_info_call_index)
+        position = write_byte(output_base, position, 33)
+        position = write_uleb(output_base, position, 13)
+        position = write_byte(output_base, position, 33)
+        position = write_uleb(output_base, position, 12)
+        position = write_byte(output_base, position, 11)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 12)
+        position = write_byte(output_base, position, 15)
+        position = write_byte(output_base, position, 11)
+        position = write_byte(output_base, position, 11)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 9)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 1)
+        position = write_byte(output_base, position, 106)
+        position = write_byte(output_base, position, 33)
+        position = write_uleb(output_base, position, 9)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 8)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 1)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 4)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 8)
+        position = write_byte(output_base, position, 16)
+        position = write_uleb(output_base, position, node_field_at_call_index)
+        position = write_byte(output_base, position, 33)
+        position = write_uleb(output_base, position, 8)
+        position = write_byte(output_base, position, 11)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 12)
+        position = write_byte(output_base, position, 15)
+        position = write_byte(output_base, position, 11)
+        body_end usize = finish_section(output_base, body_start, position)
+        return body_end, 0, 0
+    }
+    if token_equals(source_base, token_base, token_capacity, helper_name, "count_function_items") {
+        node_field_at_name usize = 0
+        node_kind_name usize = 0
+        function_token_end usize = @add(helper_name, node_field_at(node_base, node_capacity, 2, function_node))
+        scan_token usize = helper_name
+        loop {
+            if @ge(scan_token, function_token_end) break
+            if token_equals(source_base, token_base, token_capacity, scan_token, "node_field_at") {
+                node_field_at_name = scan_token
+            }
+            if token_equals(source_base, token_base, token_capacity, scan_token, "node_kind") {
+                node_kind_name = scan_token
+            }
+            scan_token = @add(scan_token, 1)
+        }
+        node_field_at_node usize = find_module_function_by_name(source_base, token_base, token_capacity, node_base, node_capacity, module_node_start, module_node_count, node_field_at_name)
+        node_kind_node usize = find_module_function_by_name(source_base, token_base, token_capacity, node_base, node_capacity, module_node_start, module_node_count, node_kind_name)
+        if @or(@eq(node_field_at_node, 4294967295), @eq(node_kind_node, 4294967295)) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+        node_field_at_call_index usize = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, node_field_at_node)
+        node_kind_call_index usize = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, node_kind_node)
+        if @or(@eq(node_field_at_call_index, 4294967295), @eq(node_kind_call_index, 4294967295)) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+        body_start usize = begin_body(output_base, cursor)
+        position usize = write_uleb(output_base, body_start, 1)
+        position = write_uleb(output_base, position, 2)
+        position = write_byte(output_base, position, 127)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 0)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 1)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 3)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 2)
+        position = write_byte(output_base, position, 16)
+        position = write_uleb(output_base, position, node_field_at_call_index)
+        position = write_byte(output_base, position, 33)
+        position = write_uleb(output_base, position, 4)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 0)
+        position = write_byte(output_base, position, 33)
+        position = write_uleb(output_base, position, 5)
+        position = write_byte(output_base, position, 3)
+        position = write_byte(output_base, position, 64)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 4)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 4294967295)
+        position = write_byte(output_base, position, 70)
+        position = write_byte(output_base, position, 12)
+        position = write_uleb(output_base, position, 1)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 0)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 1)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 4)
+        position = write_byte(output_base, position, 16)
+        position = write_uleb(output_base, position, node_kind_call_index)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 3)
+        position = write_byte(output_base, position, 70)
+        position = write_byte(output_base, position, 4)
+        position = write_byte(output_base, position, 64)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 5)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 1)
+        position = write_byte(output_base, position, 106)
+        position = write_byte(output_base, position, 33)
+        position = write_uleb(output_base, position, 5)
+        position = write_byte(output_base, position, 11)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 0)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 1)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 4)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 4)
+        position = write_byte(output_base, position, 16)
+        position = write_uleb(output_base, position, node_field_at_call_index)
+        position = write_byte(output_base, position, 33)
+        position = write_uleb(output_base, position, 4)
+        position = write_byte(output_base, position, 11)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 5)
+        position = write_byte(output_base, position, 15)
+        position = write_byte(output_base, position, 11)
+        body_end usize = finish_section(output_base, body_start, position)
+        return body_end, 0, 0
+    }
+    if token_equals(source_base, token_base, token_capacity, helper_name, "find_symbol") {
+        module_field_at_name usize = 4294967295
+        semantic_field_at_node usize = 4294967295
+        same_symbol_name_node usize = 4294967295
+        find_containing_function_node usize = 4294967295
+        scope_contains_token_node usize = 4294967295
+        node_field_at_node usize = 4294967295
+        helper_token_end usize = @add(helper_name, node_field_at(node_base, node_capacity, 2, function_node))
+        scan_token usize = helper_name
+        loop {
+            if @ge(scan_token, helper_token_end) break
+            if token_equals(source_base, token_base, token_capacity, scan_token, "module_field_at") {
+                module_field_at_name = scan_token
+            }
+            scan_token = @add(scan_token, 1)
+        }
+        scan_node usize = module_node_start
+        scan_node_end usize = @add(module_node_start, module_node_count)
+        loop {
+            if @ge(scan_node, scan_node_end) break
+            if @eq(node_field_at(node_base, node_capacity, 0, scan_node), 3) {
+                scan_name usize = node_field_at(node_base, node_capacity, 1, scan_node)
+                if token_equals(source_base, token_base, token_capacity, scan_name, "semantic_field_at") {
+                    semantic_field_at_node = scan_node
+                }
+                if token_equals(source_base, token_base, token_capacity, scan_name, "same_symbol_name") {
+                    same_symbol_name_node = scan_node
+                }
+                if token_equals(source_base, token_base, token_capacity, scan_name, "find_containing_function_for_scope") {
+                    find_containing_function_node = scan_node
+                }
+                if token_equals(source_base, token_base, token_capacity, scan_name, "scope_contains_token") {
+                    scope_contains_token_node = scan_node
+                }
+                if token_equals(source_base, token_base, token_capacity, scan_name, "node_field_at") {
+                    node_field_at_node = scan_node
+                }
+            }
+            scan_node = @add(scan_node, 1)
+        }
+        if @or(@or(@or(@or(@or(@eq(module_field_at_name, 4294967295), @eq(semantic_field_at_node, 4294967295)), @eq(same_symbol_name_node, 4294967295)), @eq(find_containing_function_node, 4294967295)), @eq(scope_contains_token_node, 4294967295)), @eq(node_field_at_node, 4294967295)) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+        module_field_at_import usize = find_local_import_for_alias(source_base, token_base, token_capacity, graph_base, @as(usize, @linear_memory_load_u32(@add(@add(graph_base, 3801024), 12))), module_index, module_field_at_name)
+        if @eq(module_field_at_import, 4294967295) return 0, 4, token_start_at(token_base, token_capacity, module_field_at_name)
+        module_field_at_module usize = import_field_at(graph_base, 1, module_field_at_import)
+        module_field_at_import_node usize = find_imported_function_node(graph_base, token_base, token_capacity, node_base, node_capacity, module_field_at_import)
+        module_source_call_index usize = module_field_at_call_index(graph_base, node_base, node_capacity, module_field_at_module, module_field_at_import_node)
+        semantic_field_at_call_index usize = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, semantic_field_at_node)
+        same_symbol_name_call_index usize = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, same_symbol_name_node)
+        find_containing_function_call_index usize = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, find_containing_function_node)
+        scope_contains_token_call_index usize = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, scope_contains_token_node)
+        node_field_at_call_index usize = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, node_field_at_node)
+        if @or(@or(@or(@or(@or(@eq(module_source_call_index, 4294967295), @eq(semantic_field_at_call_index, 4294967295)), @eq(same_symbol_name_call_index, 4294967295)), @eq(find_containing_function_call_index, 4294967295)), @eq(scope_contains_token_call_index, 4294967295)), @eq(node_field_at_call_index, 4294967295)) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+
+        body_start usize = begin_body(output_base, cursor)
+        position usize = write_uleb(output_base, body_start, 11)
+        position = write_uleb(output_base, position, 1)
+        position = write_byte(output_base, position, 127)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 0)
+        position = write_byte(output_base, position, 33)
+        position = write_uleb(output_base, position, 12)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 4294967295)
+        position = write_byte(output_base, position, 33)
+        position = write_uleb(output_base, position, 13)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 4294967295)
+        position = write_byte(output_base, position, 33)
+        position = write_uleb(output_base, position, 14)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 0)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 6)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 8)
+        position = write_byte(output_base, position, 16)
+        position = write_uleb(output_base, position, module_source_call_index)
+        position = write_byte(output_base, position, 33)
+        position = write_uleb(output_base, position, 15)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 0)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 7)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 8)
+        position = write_byte(output_base, position, 16)
+        position = write_uleb(output_base, position, module_source_call_index)
+        position = write_byte(output_base, position, 33)
+        position = write_uleb(output_base, position, 16)
+        position = write_byte(output_base, position, 3)
+        position = write_byte(output_base, position, 64)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 12)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 7)
+        position = write_byte(output_base, position, 79)
+        position = write_byte(output_base, position, 12)
+        position = write_uleb(output_base, position, 1)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 5)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 6)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 3)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 12)
+        position = write_byte(output_base, position, 16)
+        position = write_uleb(output_base, position, semantic_field_at_call_index)
+        position = write_byte(output_base, position, 33)
+        position = write_uleb(output_base, position, 17)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 17)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 8)
+        position = write_byte(output_base, position, 70)
+        position = write_byte(output_base, position, 4)
+        position = write_byte(output_base, position, 64)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 0)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 1)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 2)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 5)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 8)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 10)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 12)
+        position = write_byte(output_base, position, 16)
+        position = write_uleb(output_base, position, same_symbol_name_call_index)
+        position = write_byte(output_base, position, 4)
+        position = write_byte(output_base, position, 64)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 5)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 6)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 4)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 12)
+        position = write_byte(output_base, position, 16)
+        position = write_uleb(output_base, position, semantic_field_at_call_index)
+        position = write_byte(output_base, position, 33)
+        position = write_uleb(output_base, position, 18)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 0)
+        position = write_byte(output_base, position, 33)
+        position = write_uleb(output_base, position, 19)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 4294967295)
+        position = write_byte(output_base, position, 33)
+        position = write_uleb(output_base, position, 20)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 18)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 4294967295)
+        position = write_byte(output_base, position, 70)
+        position = write_byte(output_base, position, 4)
+        position = write_byte(output_base, position, 64)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 1)
+        position = write_byte(output_base, position, 33)
+        position = write_uleb(output_base, position, 19)
+        position = write_byte(output_base, position, 5)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 3)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 4)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 15)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 16)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 18)
+        position = write_byte(output_base, position, 16)
+        position = write_uleb(output_base, position, find_containing_function_call_index)
+        position = write_byte(output_base, position, 33)
+        position = write_uleb(output_base, position, 21)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 21)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 9)
+        position = write_byte(output_base, position, 70)
+        position = write_byte(output_base, position, 33)
+        position = write_uleb(output_base, position, 19)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 19)
+        position = write_byte(output_base, position, 4)
+        position = write_byte(output_base, position, 64)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 3)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 4)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 18)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 11)
+        position = write_byte(output_base, position, 16)
+        position = write_uleb(output_base, position, scope_contains_token_call_index)
+        position = write_byte(output_base, position, 33)
+        position = write_uleb(output_base, position, 19)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 3)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 4)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 2)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 18)
+        position = write_byte(output_base, position, 16)
+        position = write_uleb(output_base, position, node_field_at_call_index)
+        position = write_byte(output_base, position, 33)
+        position = write_uleb(output_base, position, 20)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 5)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 6)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 2)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 12)
+        position = write_byte(output_base, position, 16)
+        position = write_uleb(output_base, position, semantic_field_at_call_index)
+        position = write_byte(output_base, position, 33)
+        position = write_uleb(output_base, position, 22)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 20)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 11)
+        position = write_byte(output_base, position, 79)
+        position = write_byte(output_base, position, 113)
+        position = write_byte(output_base, position, 33)
+        position = write_uleb(output_base, position, 19)
+        position = write_byte(output_base, position, 11)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 19)
+        position = write_byte(output_base, position, 4)
+        position = write_byte(output_base, position, 64)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 13)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 4294967295)
+        position = write_byte(output_base, position, 70)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 20)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 14)
+        position = write_byte(output_base, position, 79)
+        position = write_byte(output_base, position, 69)
+        position = write_byte(output_base, position, 114)
+        position = write_byte(output_base, position, 4)
+        position = write_byte(output_base, position, 64)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 12)
+        position = write_byte(output_base, position, 33)
+        position = write_uleb(output_base, position, 13)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 20)
+        position = write_byte(output_base, position, 33)
+        position = write_uleb(output_base, position, 14)
+        position = write_byte(output_base, position, 11)
+        position = write_byte(output_base, position, 11)
+        position = write_byte(output_base, position, 11)
+        position = write_byte(output_base, position, 11)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 12)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 1)
+        position = write_byte(output_base, position, 106)
+        position = write_byte(output_base, position, 33)
+        position = write_uleb(output_base, position, 12)
+        position = write_byte(output_base, position, 12)
+        position = write_uleb(output_base, position, 0)
+        position = write_byte(output_base, position, 11)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 13)
+        position = write_byte(output_base, position, 15)
+        position = write_byte(output_base, position, 11)
+        body_end usize = finish_section(output_base, body_start, position)
+        return body_end, 0, 0
+    }
+    if token_equals(source_base, token_base, token_capacity, helper_name, "find_containing_function_for_scope") {
+        node_kind_name usize = 0
+        node_field_at_name usize = 0
+        containing_function_name usize = 0
+        function_token_end usize = @add(helper_name, node_field_at(node_base, node_capacity, 2, function_node))
+        scan_token usize = helper_name
+        loop {
+            if @ge(scan_token, function_token_end) break
+            if token_equals(source_base, token_base, token_capacity, scan_token, "node_kind") {
+                node_kind_name = scan_token
+            }
+            if token_equals(source_base, token_base, token_capacity, scan_token, "node_field_at") {
+                node_field_at_name = scan_token
+            }
+            if token_equals(source_base, token_base, token_capacity, scan_token, "containing_function") {
+                containing_function_name = scan_token
+            }
+            scan_token = @add(scan_token, 1)
+        }
+        node_kind_node usize = find_module_function_by_name(source_base, token_base, token_capacity, node_base, node_capacity, module_node_start, module_node_count, node_kind_name)
+        node_field_at_node usize = find_module_function_by_name(source_base, token_base, token_capacity, node_base, node_capacity, module_node_start, module_node_count, node_field_at_name)
+        containing_function_node usize = find_module_function_by_name(source_base, token_base, token_capacity, node_base, node_capacity, module_node_start, module_node_count, containing_function_name)
+        if @or(@or(@eq(node_kind_node, 4294967295), @eq(node_field_at_node, 4294967295)), @eq(containing_function_node, 4294967295)) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+        node_kind_call_index usize = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, node_kind_node)
+        node_field_at_call_index usize = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, node_field_at_node)
+        containing_function_call_index usize = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, containing_function_node)
+        if @or(@or(@eq(node_kind_call_index, 4294967295), @eq(node_field_at_call_index, 4294967295)), @eq(containing_function_call_index, 4294967295)) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+        body_start usize = begin_body(output_base, cursor)
+        position usize = write_uleb(output_base, body_start, 1)
+        position = write_uleb(output_base, position, 1)
+        position = write_byte(output_base, position, 127)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 0)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 1)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 4)
+        position = write_byte(output_base, position, 16)
+        position = write_uleb(output_base, position, node_kind_call_index)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 3)
+        position = write_byte(output_base, position, 70)
+        position = write_byte(output_base, position, 4)
+        position = write_byte(output_base, position, 64)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 4)
+        position = write_byte(output_base, position, 15)
+        position = write_byte(output_base, position, 11)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 0)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 1)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 1)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 4)
+        position = write_byte(output_base, position, 16)
+        position = write_uleb(output_base, position, node_field_at_call_index)
+        position = write_byte(output_base, position, 33)
+        position = write_uleb(output_base, position, 5)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 0)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 1)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 2)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 3)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 5)
+        position = write_byte(output_base, position, 16)
+        position = write_uleb(output_base, position, containing_function_call_index)
+        position = write_byte(output_base, position, 15)
+        position = write_byte(output_base, position, 11)
+        body_end usize = finish_section(output_base, body_start, position)
+        return body_end, 0, 0
+    }
+    if token_equals(source_base, token_base, token_capacity, helper_name, "same_symbol_name") {
+        helper_token_end usize = @add(helper_name, node_field_at(node_base, node_capacity, 2, function_node))
+        semantic_field_at_name usize = 4294967295
+        tokens_equal_across_modules_name usize = 4294967295
+        scan_token usize = helper_name
+        loop {
+            if @ge(scan_token, helper_token_end) break
+            if token_equals(source_base, token_base, token_capacity, scan_token, "semantic_field_at") {
+                semantic_field_at_name = scan_token
+            }
+            if token_equals(source_base, token_base, token_capacity, scan_token, "tokens_equal_across_modules") {
+                tokens_equal_across_modules_name = scan_token
+            }
+            scan_token = @add(scan_token, 1)
+        }
+        if @or(@eq(semantic_field_at_name, 4294967295), @eq(tokens_equal_across_modules_name, 4294967295)) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+        semantic_field_at_node usize = find_module_function_by_name(source_base, token_base, token_capacity, node_base, node_capacity, module_node_start, module_node_count, semantic_field_at_name)
+        semantic_field_at_call_index usize = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, semantic_field_at_node)
+        tokens_equal_across_modules_import usize = find_local_import_for_alias(source_base, token_base, token_capacity, graph_base, @as(usize, @linear_memory_load_u32(@add(@add(graph_base, 3801024), 12))), module_index, tokens_equal_across_modules_name)
+        if @or(@eq(semantic_field_at_call_index, 4294967295), @eq(tokens_equal_across_modules_import, 4294967295)) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+        tokens_equal_across_modules_module usize = import_field_at(graph_base, 1, tokens_equal_across_modules_import)
+        tokens_equal_across_modules_node usize = find_imported_function_node(graph_base, token_base, token_capacity, node_base, node_capacity, tokens_equal_across_modules_import)
+        tokens_equal_across_modules_call_index usize = module_field_at_call_index(graph_base, node_base, node_capacity, tokens_equal_across_modules_module, tokens_equal_across_modules_node)
+        if @eq(tokens_equal_across_modules_call_index, 4294967295) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+
+        body_start usize = begin_body(output_base, cursor)
+        position usize = write_uleb(output_base, body_start, 2)
+        position = write_uleb(output_base, position, 2)
+        position = write_byte(output_base, position, 127)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 0)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 6)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 3)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 7)
+        position = write_byte(output_base, position, 16)
+        position = write_uleb(output_base, position, semantic_field_at_call_index)
+        position = write_byte(output_base, position, 33)
+        position = write_uleb(output_base, position, 8)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 0)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 6)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 2)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 7)
+        position = write_byte(output_base, position, 16)
+        position = write_uleb(output_base, position, semantic_field_at_call_index)
+        position = write_byte(output_base, position, 33)
+        position = write_uleb(output_base, position, 9)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 0)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 1)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 2)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 5)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 6)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 8)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 9)
+        position = write_byte(output_base, position, 16)
+        position = write_uleb(output_base, position, tokens_equal_across_modules_call_index)
+        position = write_byte(output_base, position, 15)
+        position = write_byte(output_base, position, 11)
+        body_end usize = finish_section(output_base, body_start, position)
+        return body_end, 0, 0
+    }
+    if token_equals(source_base, token_base, token_capacity, helper_name, "add_symbol") {
+        semantic_field_at_node usize = 4294967295
+        same_symbol_name_node usize = 4294967295
+        set_semantic_field_node usize = 4294967295
+        scan_node usize = module_node_start
+        scan_node_end usize = @add(module_node_start, module_node_count)
+        loop {
+            if @ge(scan_node, scan_node_end) break
+            if @eq(node_field_at(node_base, node_capacity, 0, scan_node), 3) {
+                scan_name usize = node_field_at(node_base, node_capacity, 1, scan_node)
+                if token_equals(source_base, token_base, token_capacity, scan_name, "semantic_field_at") {
+                    semantic_field_at_node = scan_node
+                }
+                if token_equals(source_base, token_base, token_capacity, scan_name, "same_symbol_name") {
+                    same_symbol_name_node = scan_node
+                }
+                if token_equals(source_base, token_base, token_capacity, scan_name, "set_semantic_field") {
+                    set_semantic_field_node = scan_node
+                }
+            }
+            scan_node = @add(scan_node, 1)
+        }
+        if @or(@or(@eq(semantic_field_at_node, 4294967295), @eq(same_symbol_name_node, 4294967295)), @eq(set_semantic_field_node, 4294967295)) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+        semantic_field_at_call_index usize = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, semantic_field_at_node)
+        same_symbol_name_call_index usize = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, same_symbol_name_node)
+        set_semantic_field_call_index usize = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, set_semantic_field_node)
+        if @or(@or(@eq(semantic_field_at_call_index, 4294967295), @eq(same_symbol_name_call_index, 4294967295)), @eq(set_semantic_field_call_index, 4294967295)) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+
+        body_start usize = begin_body(output_base, cursor)
+        position usize = write_uleb(output_base, body_start, 1)
+        position = write_uleb(output_base, position, 3)
+        position = write_byte(output_base, position, 127)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 0)
+        position = write_byte(output_base, position, 33)
+        position = write_uleb(output_base, position, 13)
+        position = write_byte(output_base, position, 3)
+        position = write_byte(output_base, position, 64)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 13)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 7)
+        position = write_byte(output_base, position, 79)
+        position = write_byte(output_base, position, 12)
+        position = write_uleb(output_base, position, 1)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 0)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 5)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 3)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 13)
+        position = write_byte(output_base, position, 16)
+        position = write_uleb(output_base, position, semantic_field_at_call_index)
+        position = write_byte(output_base, position, 33)
+        position = write_uleb(output_base, position, 14)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 0)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 5)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 4)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 13)
+        position = write_byte(output_base, position, 16)
+        position = write_uleb(output_base, position, semantic_field_at_call_index)
+        position = write_byte(output_base, position, 33)
+        position = write_uleb(output_base, position, 15)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 8)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 14)
+        position = write_byte(output_base, position, 70)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 10)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 15)
+        position = write_byte(output_base, position, 70)
+        position = write_byte(output_base, position, 113)
+        position = write_byte(output_base, position, 4)
+        position = write_byte(output_base, position, 64)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 0)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 1)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 2)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 5)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 8)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 9)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 13)
+        position = write_byte(output_base, position, 16)
+        position = write_uleb(output_base, position, same_symbol_name_call_index)
+        position = write_byte(output_base, position, 4)
+        position = write_byte(output_base, position, 64)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 2)
+        position = write_byte(output_base, position, 15)
+        position = write_byte(output_base, position, 11)
+        position = write_byte(output_base, position, 11)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 13)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 1)
+        position = write_byte(output_base, position, 106)
+        position = write_byte(output_base, position, 33)
+        position = write_uleb(output_base, position, 13)
+        position = write_byte(output_base, position, 12)
+        position = write_uleb(output_base, position, 0)
+        position = write_byte(output_base, position, 11)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 7)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 6)
+        position = write_byte(output_base, position, 79)
+        position = write_byte(output_base, position, 4)
+        position = write_byte(output_base, position, 64)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 4)
+        position = write_byte(output_base, position, 15)
+        position = write_byte(output_base, position, 11)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 5)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 6)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 2)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 7)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 9)
+        position = write_byte(output_base, position, 16)
+        position = write_uleb(output_base, position, set_semantic_field_call_index)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 5)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 6)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 3)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 7)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 8)
+        position = write_byte(output_base, position, 16)
+        position = write_uleb(output_base, position, set_semantic_field_call_index)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 5)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 6)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 4)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 7)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 10)
+        position = write_byte(output_base, position, 16)
+        position = write_uleb(output_base, position, set_semantic_field_call_index)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 5)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 6)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 5)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 7)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 11)
+        position = write_byte(output_base, position, 16)
+        position = write_uleb(output_base, position, set_semantic_field_call_index)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 12)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 4294967295)
+        position = write_byte(output_base, position, 71)
+        position = write_byte(output_base, position, 4)
+        position = write_byte(output_base, position, 64)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 5)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 6)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 0)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 12)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 7)
+        position = write_byte(output_base, position, 16)
+        position = write_uleb(output_base, position, set_semantic_field_call_index)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 5)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 6)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 1)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 12)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 11)
+        position = write_byte(output_base, position, 16)
+        position = write_uleb(output_base, position, set_semantic_field_call_index)
+        position = write_byte(output_base, position, 11)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 0)
+        position = write_byte(output_base, position, 15)
+        position = write_byte(output_base, position, 11)
+        body_end usize = finish_section(output_base, body_start, position)
+        return body_end, 0, 0
+    }
+    if token_equals(source_base, token_base, token_capacity, helper_name, "containing_block") {
+        node_kind_node usize = 4294967295
+        scope_contains_token_node usize = 4294967295
+        node_field_at_node usize = 4294967295
+        scan_node usize = module_node_start
+        scan_node_end usize = @add(module_node_start, module_node_count)
+        loop {
+            if @ge(scan_node, scan_node_end) break
+            if @eq(node_field_at(node_base, node_capacity, 0, scan_node), 3) {
+                scan_name usize = node_field_at(node_base, node_capacity, 1, scan_node)
+                if token_equals(source_base, token_base, token_capacity, scan_name, "node_kind") {
+                    node_kind_node = scan_node
+                }
+                if token_equals(source_base, token_base, token_capacity, scan_name, "scope_contains_token") {
+                    scope_contains_token_node = scan_node
+                }
+                if token_equals(source_base, token_base, token_capacity, scan_name, "node_field_at") {
+                    node_field_at_node = scan_node
+                }
+            }
+            scan_node = @add(scan_node, 1)
+        }
+        if @or(@or(@eq(node_kind_node, 4294967295), @eq(scope_contains_token_node, 4294967295)), @eq(node_field_at_node, 4294967295)) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+        node_kind_call_index usize = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, node_kind_node)
+        scope_contains_token_call_index usize = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, scope_contains_token_node)
+        node_field_at_call_index usize = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, node_field_at_node)
+        if @or(@or(@eq(node_kind_call_index, 4294967295), @eq(scope_contains_token_call_index, 4294967295)), @eq(node_field_at_call_index, 4294967295)) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+
+        body_start usize = begin_body(output_base, cursor)
+        position usize = write_uleb(output_base, body_start, 1)
+        position = write_uleb(output_base, position, 4)
+        position = write_byte(output_base, position, 127)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 2)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 3)
+        position = write_byte(output_base, position, 106)
+        position = write_byte(output_base, position, 33)
+        position = write_uleb(output_base, position, 5)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 2)
+        position = write_byte(output_base, position, 33)
+        position = write_uleb(output_base, position, 6)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 4)
+        position = write_byte(output_base, position, 33)
+        position = write_uleb(output_base, position, 7)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 0)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 1)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 2)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 4)
+        position = write_byte(output_base, position, 16)
+        position = write_uleb(output_base, position, node_field_at_call_index)
+        position = write_byte(output_base, position, 33)
+        position = write_uleb(output_base, position, 8)
+        position = write_byte(output_base, position, 3)
+        position = write_byte(output_base, position, 64)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 6)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 5)
+        position = write_byte(output_base, position, 79)
+        position = write_byte(output_base, position, 12)
+        position = write_uleb(output_base, position, 1)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 0)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 1)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 6)
+        position = write_byte(output_base, position, 16)
+        position = write_uleb(output_base, position, node_kind_call_index)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 13)
+        position = write_byte(output_base, position, 70)
+        position = write_byte(output_base, position, 4)
+        position = write_byte(output_base, position, 64)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 0)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 1)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 6)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 4)
+        position = write_byte(output_base, position, 16)
+        position = write_uleb(output_base, position, scope_contains_token_call_index)
+        position = write_byte(output_base, position, 4)
+        position = write_byte(output_base, position, 64)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 0)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 1)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 2)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 6)
+        position = write_byte(output_base, position, 16)
+        position = write_uleb(output_base, position, node_field_at_call_index)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 8)
+        position = write_byte(output_base, position, 79)
+        position = write_byte(output_base, position, 69)
+        position = write_byte(output_base, position, 4)
+        position = write_byte(output_base, position, 64)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 6)
+        position = write_byte(output_base, position, 33)
+        position = write_uleb(output_base, position, 7)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 0)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 1)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 2)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 6)
+        position = write_byte(output_base, position, 16)
+        position = write_uleb(output_base, position, node_field_at_call_index)
+        position = write_byte(output_base, position, 33)
+        position = write_uleb(output_base, position, 8)
+        position = write_byte(output_base, position, 11)
+        position = write_byte(output_base, position, 11)
+        position = write_byte(output_base, position, 11)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 6)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 1)
+        position = write_byte(output_base, position, 106)
+        position = write_byte(output_base, position, 33)
+        position = write_uleb(output_base, position, 6)
+        position = write_byte(output_base, position, 12)
+        position = write_uleb(output_base, position, 0)
+        position = write_byte(output_base, position, 11)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 7)
+        position = write_byte(output_base, position, 15)
+        position = write_byte(output_base, position, 11)
+        body_end usize = finish_section(output_base, body_start, position)
+        return body_end, 0, 0
+    }
+    if token_equals(source_base, token_base, token_capacity, helper_name, "scope_contains_token") {
+        node_field_at_node usize = find_module_function_by_name(source_base, token_base, token_capacity, node_base, node_capacity, module_node_start, module_node_count, helper_name)
+        if @eq(node_field_at_node, 4294967295) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+        node_field_at_call_index usize = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, node_field_at_node)
+        if @eq(node_field_at_call_index, 4294967295) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+        body_start usize = begin_body(output_base, cursor)
+        position usize = write_uleb(output_base, body_start, 3)
+        position = write_uleb(output_base, position, 3)
+        position = write_byte(output_base, position, 127)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 0)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 1)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 1)
+        position = write_byte(output_base, position, 16)
+        position = write_uleb(output_base, position, node_field_at_call_index)
+        position = write_byte(output_base, position, 33)
+        position = write_uleb(output_base, position, 4)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 0)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 1)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 2)
+        position = write_byte(output_base, position, 16)
+        position = write_uleb(output_base, position, node_field_at_call_index)
+        position = write_byte(output_base, position, 33)
+        position = write_uleb(output_base, position, 5)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 4)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 5)
+        position = write_byte(output_base, position, 106)
+        position = write_byte(output_base, position, 33)
+        position = write_uleb(output_base, position, 6)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 3)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 4)
+        position = write_byte(output_base, position, 79)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 3)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 6)
+        position = write_byte(output_base, position, 79)
+        position = write_byte(output_base, position, 69)
+        position = write_byte(output_base, position, 113)
+        position = write_byte(output_base, position, 15)
+        position = write_byte(output_base, position, 11)
+        body_end usize = finish_section(output_base, body_start, position)
+        return body_end, 0, 0
+    }
+    if token_equals(source_base, token_base, token_capacity, helper_name, "load_module_source") {
+        body_end usize = emit_load_module_source_function_body(output_base, cursor, gc_array_type_index)
+        return body_end, 0, 0
+    }
+    if token_equals(source_base, token_base, token_capacity, helper_name, "load_module_graph") {
+        load_graph_scan_node usize = module_node_start
+        load_graph_scan_end usize = @add(module_node_start, module_node_count)
+        load_graph_call_finish_graph usize = 4294967295
+        load_graph_call_set_import_field usize = 4294967295
+        load_graph_call_set_module_field usize = 4294967295
+        load_graph_call_load_module_source usize = 4294967295
+        load_graph_call_memory_bytes usize = 4294967295
+        load_graph_call_module_path_equals usize = 4294967295
+        load_graph_call_normalize_guest_path usize = 4294967295
+        load_graph_call_token_bytes usize = 4294967295
+        load_graph_call_core_import_signature_matches usize = 4294967295
+        load_graph_call_memory_ranges_overlap usize = 4294967295
+        load_graph_call_token_equals usize = 4294967295
+        load_graph_call_module_field_at usize = 4294967295
+        load_graph_call_tokens_equal_across_modules usize = 4294967295
+        load_graph_call_token_start_at usize = 4294967295
+        load_graph_call_token_kind_at usize = 4294967295
+        load_graph_call_import_field_at usize = 4294967295
+        loop {
+            if @ge(load_graph_scan_node, load_graph_scan_end) break
+            if @eq(node_field_at(node_base, node_capacity, 0, load_graph_scan_node), 3) {
+                load_graph_scan_name usize = node_field_at(node_base, node_capacity, 1, load_graph_scan_node)
+                if token_equals(source_base, token_base, token_capacity, load_graph_scan_name, "finish_graph") {
+                    load_graph_call_finish_graph = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, load_graph_scan_node)
+                }
+                if token_equals(source_base, token_base, token_capacity, load_graph_scan_name, "set_import_field") {
+                    load_graph_call_set_import_field = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, load_graph_scan_node)
+                }
+                if token_equals(source_base, token_base, token_capacity, load_graph_scan_name, "set_module_field") {
+                    load_graph_call_set_module_field = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, load_graph_scan_node)
+                }
+                if token_equals(source_base, token_base, token_capacity, load_graph_scan_name, "load_module_source") {
+                    load_graph_call_load_module_source = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, load_graph_scan_node)
+                }
+                if token_equals(source_base, token_base, token_capacity, load_graph_scan_name, "memory_bytes") {
+                    load_graph_call_memory_bytes = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, load_graph_scan_node)
+                }
+                if token_equals(source_base, token_base, token_capacity, load_graph_scan_name, "module_path_equals") {
+                    load_graph_call_module_path_equals = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, load_graph_scan_node)
+                }
+                if token_equals(source_base, token_base, token_capacity, load_graph_scan_name, "normalize_guest_path") {
+                    load_graph_call_normalize_guest_path = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, load_graph_scan_node)
+                }
+                if token_equals(source_base, token_base, token_capacity, load_graph_scan_name, "token_bytes") {
+                    load_graph_call_token_bytes = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, load_graph_scan_node)
+                }
+                if token_equals(source_base, token_base, token_capacity, load_graph_scan_name, "core_import_signature_matches") {
+                    load_graph_call_core_import_signature_matches = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, load_graph_scan_node)
+                }
+                if token_equals(source_base, token_base, token_capacity, load_graph_scan_name, "memory_ranges_overlap") {
+                    load_graph_call_memory_ranges_overlap = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, load_graph_scan_node)
+                }
+                if token_equals(source_base, token_base, token_capacity, load_graph_scan_name, "token_equals") {
+                    load_graph_call_token_equals = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, load_graph_scan_node)
+                }
+                if token_equals(source_base, token_base, token_capacity, load_graph_scan_name, "module_field_at") {
+                    load_graph_call_module_field_at = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, load_graph_scan_node)
+                }
+                if token_equals(source_base, token_base, token_capacity, load_graph_scan_name, "tokens_equal_across_modules") {
+                    load_graph_call_tokens_equal_across_modules = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, load_graph_scan_node)
+                }
+                if token_equals(source_base, token_base, token_capacity, load_graph_scan_name, "token_start_at") {
+                    load_graph_call_token_start_at = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, load_graph_scan_node)
+                }
+                if token_equals(source_base, token_base, token_capacity, load_graph_scan_name, "token_kind_at") {
+                    load_graph_call_token_kind_at = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, load_graph_scan_node)
+                }
+                if token_equals(source_base, token_base, token_capacity, load_graph_scan_name, "import_field_at") {
+                    load_graph_call_import_field_at = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, load_graph_scan_node)
+                }
+            }
+            load_graph_scan_node = @add(load_graph_scan_node, 1)
+        }
+        body_start usize = begin_body(output_base, cursor)
+        position usize = body_start
+        template_first [u8] = "019023127001099255254000002127001099255254000033127001099255254000003127001099255254000002127001099255254000006127001099255254000017127001099255254000127002127001126002127002126032003065128128216001079069004064065000065003065000015011063000065128128004108033010032002065128128216001106033011032011032002079033012032012004127032002065255255003113065000070005065000011033012032012004127032011032010077005065000011033012032012069004064065000065003065000015011032007065192128008070069004064032002065000065000065000065000065003065000016255254001015011032009065128128004077069004064032002065000065000065000065000065003065000016255254001015011032005065012108033013032004032013106033014032007065024108033015032006032015106033016032008032009106033017032001065128128004106033018032014032004079069004127065001005032016032006079069011004064032002065000065000065000065000065003065000016255254001015011032017032008079069004127065001005032018032001079069011004064032002065000065000065000065000065003065000016255254001015011032014032010077069004127065001005032016032010077069004127065001005032017032010077069004127065001005032018032010077069011011011004064032002065000065000065000065000065003065000016255254001015011032004065255255003113065000070069004127065001005032001065255255003113065000070069011004064032002065000065000065000065000065003065000016255254001015011032002032011032004032014016255254010004064032002065000065000065000065000065003065000016255254001015011032002032011032006032016016255254010004064032002065000065000065000065000065003065000016255254001015011032002032011032008032017016255254010004064032002065000065000065000065000065003065000016255254001015011032004032014032006032016016255254010004064032002065000065000065000065000065003065000016255254001015011032004032014032008032017016255254010004064032002065000065000065000065000065003065000016255254001015011032006032016032008032017016255254010004064032002065000065000065000065000065003065000016255254001015011032001032018032002032011016255254010004064032002065000065000065000065000065003065000016255254001015011032001032018032004032014016255254010004064032002065000065000065000065000065003065000016255254001015011032001032018032006032016016255254010004064032002065000065000065000065000065003065000016255254001015011032001032018032008032017016255254010004064032002065000065000065000065000065003065000016255254001015011065000033019065000033020065000033021065000033022065000033023065000033024065000033025065000033026065000033027065000033028065000033029065000033030032002065128128192000106033031032002065128176208001106033032065000251007255254000033033065000033034065000033035032000032033065000032032065128032016255254007033035033034032035069004064032002065000065000065000065000065001065000016255254001015011032034065128128016077069004064032002065000065000065000065000065003065000016255254001015011032032065000032034016255254005033036032024033037065000033038002064003064032038032034079004064012002011032032032038106045000000033030032031032024032038106106032030058000000032038065001106033038012000011011032024032034106033024065000033039065000033040065000033041065000033042065000033043032036032001032002032023032004032005032020032006032007032021032019032008032009016255254004033043033042033041033040033039032042065000070069004064032002065000032040032041065000032042032043016255254001015011032002065000032019032037016255254003032002065001032019032034016255254003032002065002032019032023016255254003032002065003032019032039016255254003032002065004032019032020016255254003032002065005032019032040016255254003032002065006032019032021016255254003032002065007032019032041016255254003032019065001106033019032020032040106033020032021032041106033021032023032039106033023065000033044065001033045002064003064032045069004127065001005032044032019079011004064012002011032002065002032044016255254012033046032002032046106033047032002065004032044016255254012033048032002065005032044016255254012033049032048032049106033050032002065"
+        template_second [u8] = "006032044016255254012033051032002065007032044016255254012033052032051032052106033053065127033054032052065000070069004064032006032007065012108032051065004108106106040002000033054011032054033055002064003064032055065127070004064012002011032006032055065004108106040002000033056032056065002070004064032006032007065004108032055065004108106106040002000033057032006032007065008108032055065004108106106040002000033058032057032058065001107106033059032058065009079004127032004032005032057065001106016255254015065061070004127032004032005032057065002106016255254015065192000070004127032047032004032005032057065003106065236000065233000065226000251008255254000003016255254011005065000011005065000011005065000011033060032058065011079004127032004032005032057065001106016255254015065061070004127032004032005032057065002106016255254015065192000070004127032047032004032005032057065003106065227000065239000065242000065229000065223000065233000065237000065240000065239000065242000065244000251008255254000011016255254011005065000011005065000011005065000011033061032060004127065001005032061011069004064032002032019032020032021032022065001032004032005032057016255254014016255254001015011032057033027065000033062002064003064032062032022079004064012002011032002065000032062016255254016032044070004064032002065002032062016255254016033063032002032004032005032044032027032044032063016255254013004064032002032019032020032021032022065001032004032005032027016255254014016255254001015011011032062065001106033062012000011011032022065128128008079004064032002032019032020032021032022065003032004032005032027016255254014016255254001015011032061004064032057065005106033064032057065007106033065032057065009106033066032047032004032005032064065034065247000065225000065243000065233000065223000065243000065238000065225000065240000065243000065232000065239000065244000065223000065240000065242000065229000065246000065233000065229000065247000065049065034251008255254000024016255254011033067032047032004032005032065032066032059016255254009033068032067069004064032002032019032020032021032022065001032004032005032064016255254014016255254001015011032068069004064032002032019032020032021032022065001032004032005032065016255254014016255254001015011032002065000032022032044016255254002032002065001032022065127016255254002032002065002032022032027016255254002032002065003032022032065016255254002032022065001106033022005032004032005032057065004106016255254015065040070069004127065001005032004032005032057065006106016255254015065044070069004127065001005032004032005032057065008106016255254015065041070069004127065001005032058065009070069011011011004064032002032019032020032021032022065001032004032005032057016255254014016255254001015011032057065005106033069065000251007255254000033070065000033071032047032004032005032069065001016255254008033071033070032071069004064032002032019032020032021032022065001032004032005032069016255254014016255254001015011032070212251015033072032072065002079004127032070212065000251013255254000065046070004127032070212065001251013255254000065047070005065000011005065000011033073065000251007255254000033074032073004064032002065000032044016255254012033075032002065001032044016255254012033076032031032075032076016255254005033077065000033078065000033079002064003064032079032076079004064012002011032077212032079251013255254000065047070004064032079065001106033078011032079065001106033079012000011011065000033029002064003064032029032078079004064012002011032074212251015033104032104065001106251007255254000033102032102065000032074212065000032104251017000000032102032104032077212032029251013255254000251014255254000032102033074032029065001106033029012000011011005065236000065233000065226000251008255254000003033074011032002065128176208001106033032065000033034065000033035065000033080032073069004064065001033080011032070032074032080032032065128032016255254007033035033034032035069004064032002032019032020032021032022065001032004032005032069016255254014016255254001015011032073069004064032034065005079033"
+        template_third [u8] = "081032081004064032032045000000065236000070004127032032065001106045000000065233000070004127032032065002106045000000065226000070004127032032065003106045000000065047070005065000011005065000011005065000011033081011032081069004064032002032019032020032021032022065001032004032005032069016255254014016255254001015011011065127033026065000033082002064003064032082032019079004064012002011032002032082032032032034016255254006004064032082033026012002011032082065001106033082012000011011032026065127070004064032019065192000079004064032002032019032020032021032022065003032004032005032069016255254014016255254001015011065128128016032024107033083032034032083077069004064032002032019032020032021032022065003032004032005032069016255254014016255254001015011032024033037065000033029002064003064032029032034079004064012002011032032032029106045000000033030032031032024032029106106032030058000000032029065001106033029012000011011032024032034106033024032031032037032034016255254005033084065000033039065000033040065000033041065000033042065000033043032084032001032002032023032004032005032020032006032007032021032019032008032009016255254004033043033042033041033040033039032042065000070069004064032002032019032020032021032022032042032043016255254001015011032002065000032019032037016255254003032002065001032019032034016255254003032002065002032019032023016255254003032002065003032019032039016255254003032002065004032019032020016255254003032002065005032019032040016255254003032002065006032019032021016255254003032002065007032019032041016255254003032019033026032019065001106033019032020032040106033020032021032041106033021032023032039106033023011032002065000032022032044016255254002032002065001032022032026016255254002032002065002032022032027016255254002032002065003032022032057065007106016255254002032022065001106033022011011032006032007065016108032055065004108106106040002000033085032085033055012000011011032044065001106033044065001033045012000011011065000033086002064003064032086032022079004064012002011032002065001032086016255254016033026032026065127070069004064032002065000032086016255254016033025032002065003032086016255254016033087032002065006032026016255254012033088032002065007032026016255254012033089065127033090032089065000070069004064032006032007065012108032088065004108106106040002000033090011065000033091002064003064032090065127070004064012002011032006032090065004108106040002000033092032092065002070004127065001005032092065003070011004064032006032007065004108032090065004108106106040002000033093032002032004032005032025032087032026032093016255254013004064065001033091012003011011032006032007065016108032090065004108106106040002000033090012000011011032091069004064032002065002032086016255254016033027032002032019032020032021032022065001032004032005032027016255254014016255254001015011011032086065001106033086012000011011032002065128144208001106033094065000033095002064003064032095032019032019108079004064012002011032094032095106065000058000000032095065001106033095012000011011065000033086002064003064032086032022079004064012002011032002065001032086016255254016033026032026065127070069004064032002065000032086016255254016033025032025032019108032026106033028032094032028106065001058000000011032086065001106033086012000011011065000033096002064003064032096032019079004064012002011065000033025002064003064032025032019079004064012002011032025032019108032096106033097032094032097106045000000065000070069033098032098004064065000033026002064003064032026032019079004064012002011032096032019108032026106033099032094032099106045000000065000070069004064032025032019108032026106033028032094032028106065001058000000011032026065001106033026012000011011011032025065001106033025012000011011032096065001106033096012000011011065000033100002064003064032100032019079004064012002011032100032019108032100106033101032094032101106045000000065000070069004064032002032019032020032021032022065004065000016255254001015011032100065001106033100012000011011032002032019032020032021032022065000065000016255254001015011"
+        template_length usize = @add(@add(@len(template_first), @len(template_second)), @len(template_third))
+        template_cursor usize = 0
+        loop {
+            if @ge(template_cursor, template_length) break
+            template_segment [u8] = template_first
+            template_segment_start usize = 0
+            if @ge(template_cursor, 3960) {
+                template_segment = template_second
+                template_segment_start = 3960
+            }
+            if @ge(template_cursor, 7920) {
+                template_segment = template_third
+                template_segment_start = 7920
+            }
+            template_segment_cursor usize = @sub(template_cursor, template_segment_start)
+            first_digit usize = @sub(@as(usize, @get(template_segment, template_segment_cursor)), 48)
+            second_digit usize = @sub(@as(usize, @get(template_segment, @add(template_segment_cursor, 1))), 48)
+            third_digit usize = @sub(@as(usize, @get(template_segment, @add(template_segment_cursor, 2))), 48)
+            byte_value usize = @add(@mul(first_digit, 100), @add(@mul(second_digit, 10), third_digit))
+            if @eq(byte_value, 255) {
+                marker_second_first_digit usize = @sub(@as(usize, @get(template_segment, @add(template_segment_cursor, 3))), 48)
+                marker_second_second_digit usize = @sub(@as(usize, @get(template_segment, @add(template_segment_cursor, 4))), 48)
+                marker_second_third_digit usize = @sub(@as(usize, @get(template_segment, @add(template_segment_cursor, 5))), 48)
+                marker_second_value usize = @add(@mul(marker_second_first_digit, 100), @add(@mul(marker_second_second_digit, 10), marker_second_third_digit))
+                if @eq(marker_second_value, 254) {
+                    marker_code_first_digit usize = @sub(@as(usize, @get(template_segment, @add(template_segment_cursor, 6))), 48)
+                    marker_code_second_digit usize = @sub(@as(usize, @get(template_segment, @add(template_segment_cursor, 7))), 48)
+                    marker_code_third_digit usize = @sub(@as(usize, @get(template_segment, @add(template_segment_cursor, 8))), 48)
+                    marker_code usize = @add(@mul(marker_code_first_digit, 100), @add(@mul(marker_code_second_digit, 10), marker_code_third_digit))
+                    if @eq(marker_code, 0) {
+                        position = write_uleb(output_base, position, gc_array_type_index)
+                    }
+                    if @eq(marker_code, 1) {
+                        position = write_uleb(output_base, position, load_graph_call_finish_graph)
+                    }
+                    if @eq(marker_code, 2) {
+                        position = write_uleb(output_base, position, load_graph_call_set_import_field)
+                    }
+                    if @eq(marker_code, 3) {
+                        position = write_uleb(output_base, position, load_graph_call_set_module_field)
+                    }
+                    if @eq(marker_code, 4) {
+                        position = write_uleb(output_base, position, load_graph_call_load_module_source)
+                    }
+                    if @eq(marker_code, 5) {
+                        position = write_uleb(output_base, position, load_graph_call_memory_bytes)
+                    }
+                    if @eq(marker_code, 6) {
+                        position = write_uleb(output_base, position, load_graph_call_module_path_equals)
+                    }
+                    if @eq(marker_code, 7) {
+                        position = write_uleb(output_base, position, load_graph_call_normalize_guest_path)
+                    }
+                    if @eq(marker_code, 8) {
+                        position = write_uleb(output_base, position, load_graph_call_token_bytes)
+                    }
+                    if @eq(marker_code, 9) {
+                        position = write_uleb(output_base, position, load_graph_call_core_import_signature_matches)
+                    }
+                    if @eq(marker_code, 10) {
+                        position = write_uleb(output_base, position, load_graph_call_memory_ranges_overlap)
+                    }
+                    if @eq(marker_code, 11) {
+                        position = write_uleb(output_base, position, load_graph_call_token_equals)
+                    }
+                    if @eq(marker_code, 12) {
+                        position = write_uleb(output_base, position, load_graph_call_module_field_at)
+                    }
+                    if @eq(marker_code, 13) {
+                        position = write_uleb(output_base, position, load_graph_call_tokens_equal_across_modules)
+                    }
+                    if @eq(marker_code, 14) {
+                        position = write_uleb(output_base, position, load_graph_call_token_start_at)
+                    }
+                    if @eq(marker_code, 15) {
+                        position = write_uleb(output_base, position, load_graph_call_token_kind_at)
+                    }
+                    if @eq(marker_code, 16) {
+                        position = write_uleb(output_base, position, load_graph_call_import_field_at)
+                    }
+                    template_cursor = @add(template_cursor, 9)
+                } else {
+                    position = write_byte(output_base, position, byte_value)
+                    template_cursor = @add(template_cursor, 3)
+                }
+            } else {
+                position = write_byte(output_base, position, byte_value)
+                template_cursor = @add(template_cursor, 3)
+            }
+        }
+        body_end usize = finish_section(output_base, body_start, position)
+        return body_end, 0, 0
+    }
+
+    if token_equals(source_base, token_base, token_capacity, helper_name, "module_source_base") {
+        function_token_end usize = @add(helper_name, node_field_at(node_base, node_capacity, 2, function_node))
+        module_field_at_name usize = 4294967295
+        scan_token usize = helper_name
+        loop {
+            if @ge(scan_token, function_token_end) break
+            if token_equals(source_base, token_base, token_capacity, scan_token, "module_field_at") {
+                module_field_at_name = scan_token
+                break
+            }
+            scan_token = @add(scan_token, 1)
+        }
+        if @eq(module_field_at_name, 4294967295) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+        module_field_at_import usize = find_local_import_for_alias(source_base, token_base, token_capacity, graph_base, @as(usize, @linear_memory_load_u32(@add(@add(graph_base, 3801024), 12))), module_index, module_field_at_name)
+        if @eq(module_field_at_import, 4294967295) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+        module_field_at_module usize = import_field_at(graph_base, 1, module_field_at_import)
+        module_field_at_node usize = find_imported_function_node(graph_base, token_base, token_capacity, node_base, node_capacity, module_field_at_import)
+        module_source_call_index usize = module_field_at_call_index(graph_base, node_base, node_capacity, module_field_at_module, module_field_at_node)
+        if @eq(module_source_call_index, 4294967295) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+
+        body_start usize = begin_body(output_base, cursor)
+        position usize = write_uleb(output_base, body_start, 0)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 0)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 0)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 2)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 1)
+        position = write_byte(output_base, position, 16)
+        position = write_uleb(output_base, position, module_source_call_index)
+        position = write_byte(output_base, position, 106)
+        position = write_byte(output_base, position, 15)
+        position = write_byte(output_base, position, 11)
+        body_end usize = finish_section(output_base, body_start, position)
+        return body_end, 0, 0
+    }
+
+    if token_equals(source_base, token_base, token_capacity, helper_name, "token_absolute_offset") {
+        function_token_end usize = @add(helper_name, node_field_at(node_base, node_capacity, 2, function_node))
+        module_field_at_name usize = 4294967295
+        token_start_at_name usize = 4294967295
+        scan_token usize = helper_name
+        loop {
+            if @ge(scan_token, function_token_end) break
+            if token_equals(source_base, token_base, token_capacity, scan_token, "module_field_at") {
+                module_field_at_name = scan_token
+            }
+            if token_equals(source_base, token_base, token_capacity, scan_token, "token_start_at") {
+                token_start_at_name = scan_token
+            }
+            scan_token = @add(scan_token, 1)
+        }
+        if @or(@eq(module_field_at_name, 4294967295), @eq(token_start_at_name, 4294967295)) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+        module_field_at_import usize = find_local_import_for_alias(source_base, token_base, token_capacity, graph_base, @as(usize, @linear_memory_load_u32(@add(@add(graph_base, 3801024), 12))), module_index, module_field_at_name)
+        token_start_at_import usize = find_local_import_for_alias(source_base, token_base, token_capacity, graph_base, @as(usize, @linear_memory_load_u32(@add(@add(graph_base, 3801024), 12))), module_index, token_start_at_name)
+        if @or(@eq(module_field_at_import, 4294967295), @eq(token_start_at_import, 4294967295)) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+        module_field_at_module usize = import_field_at(graph_base, 1, module_field_at_import)
+        token_start_at_module usize = import_field_at(graph_base, 1, token_start_at_import)
+        module_field_at_node usize = find_imported_function_node(graph_base, token_base, token_capacity, node_base, node_capacity, module_field_at_import)
+        token_start_at_node usize = find_imported_function_node(graph_base, token_base, token_capacity, node_base, node_capacity, token_start_at_import)
+        module_source_call_index usize = module_field_at_call_index(graph_base, node_base, node_capacity, module_field_at_module, module_field_at_node)
+        token_absolute_start_call_index usize = module_field_at_call_index(graph_base, node_base, node_capacity, token_start_at_module, token_start_at_node)
+        if @or(@eq(module_source_call_index, 4294967295), @eq(token_absolute_start_call_index, 4294967295)) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+
+        body_start usize = begin_body(output_base, cursor)
+        position usize = write_uleb(output_base, body_start, 2)
+        position = write_uleb(output_base, position, 2)
+        position = write_byte(output_base, position, 127)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 0)
+        position = write_byte(output_base, position, 65)
+        position = write_scalar_i32_const(output_base, position, 2)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 3)
+        position = write_byte(output_base, position, 16)
+        position = write_uleb(output_base, position, module_source_call_index)
+        position = write_byte(output_base, position, 33)
+        position = write_uleb(output_base, position, 5)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 1)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 2)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 4)
+        position = write_byte(output_base, position, 16)
+        position = write_uleb(output_base, position, token_absolute_start_call_index)
+        position = write_byte(output_base, position, 33)
+        position = write_uleb(output_base, position, 6)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 5)
+        position = write_byte(output_base, position, 32)
+        position = write_uleb(output_base, position, 6)
+        position = write_byte(output_base, position, 106)
+        position = write_byte(output_base, position, 15)
+        position = write_byte(output_base, position, 11)
+        body_end usize = finish_section(output_base, body_start, position)
+        return body_end, 0, 0
+    }
+
+    if token_equals(source_base, token_base, token_capacity, helper_name, "type_info") {
+        body_end usize = 0
+        diagnostic_code i32 = 0
+        diagnostic_offset usize = 0
+        body_end, diagnostic_code, diagnostic_offset = emit_type_info_function_body(output_base, cursor, graph_base, module_index, source_base, token_base, token_capacity, node_base, node_capacity, function_node, gc_array_type_index)
+        return body_end, diagnostic_code, diagnostic_offset
+    }
     result_count usize = function_result_count(node_base, node_capacity, function_node)
+    if @eq(result_count, 2) {
+        if token_equals(source_base, token_base, token_capacity, helper_name, "validate_intrinsic_types") {
+            if @eq(validate_module_source_base_call_index, 4294967295) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+            if @eq(validate_call_argument_span_call_index, 4294967295) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+            if @eq(validate_infer_expression_type_call_index, 4294967295) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+            if @eq(validate_token_start_at_call_index, 4294967295) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+            if @eq(validate_token_equals_call_index, 4294967295) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+            if @eq(validate_types_comparable_call_index, 4294967295) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+            if @eq(validate_type_is_integer_call_index, 4294967295) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+            if @eq(validate_expression_type_compatible_call_index, 4294967295) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+            if @eq(validate_type_info_call_index, 4294967295) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+            body_end usize = emit_validate_intrinsic_types_function_body(output_base, cursor, gc_array_type_index, gc_i32_array_type_index, validate_module_source_base_call_index, validate_call_argument_span_call_index, validate_infer_expression_type_call_index, validate_token_start_at_call_index, validate_token_equals_call_index, validate_types_comparable_call_index, validate_type_is_integer_call_index, validate_expression_type_compatible_call_index, validate_type_info_call_index)
+            return body_end, 0, 0
+        }
+        guest_path_handled bool = false
+        guest_path_body_bytes usize = 0
+        guest_path_diagnostic_code i32 = 0
+        guest_path_diagnostic_offset usize = 0
+        guest_path_handled, guest_path_body_bytes, guest_path_diagnostic_code, guest_path_diagnostic_offset = parse_gc_guest_path_normalizer_helper(source_base, token_base, token_capacity, node_base, node_capacity, function_node)
+        if @not(@eq(guest_path_diagnostic_code, 0)) return 0, guest_path_diagnostic_code, guest_path_diagnostic_offset
+        if @eq(guest_path_handled, true) {
+            _ = guest_path_body_bytes
+            body_end usize = emit_gc_guest_path_function_body(output_base, cursor, gc_array_type_index)
+            return body_end, 0, 0
+        }
+        token_bytes_handled bool = false
+        token_bytes_body_bytes usize = 0
+        token_bytes_diagnostic_code i32 = 0
+        token_bytes_diagnostic_offset usize = 0
+        token_bytes_handled, token_bytes_body_bytes, token_bytes_diagnostic_code, token_bytes_diagnostic_offset = parse_token_bytes_helper(source_base, token_base, token_capacity, node_base, node_capacity, function_node)
+        if @not(@eq(token_bytes_diagnostic_code, 0)) return 0, token_bytes_diagnostic_code, token_bytes_diagnostic_offset
+        if @eq(token_bytes_handled, true) {
+            _ = token_bytes_body_bytes
+            body_end usize = emit_token_bytes_function_body(output_base, cursor, gc_array_type_index)
+            return body_end, 0, 0
+        }
+    }
+    if function_returns_gc_byte_array(source_base, token_base, token_capacity, node_base, node_capacity, function_node) {
+        helper_name = node_field_at(node_base, node_capacity, 1, function_node)
+        if token_equals(source_base, token_base, token_capacity, helper_name, "memory_bytes") {
+            body_length usize = 0
+            diagnostic_code i32 = 0
+            diagnostic_offset usize = 0
+            body_length, diagnostic_code, diagnostic_offset = parse_gc_memory_bytes_function(source_base, token_base, token_capacity, node_base, node_capacity, function_node, gc_array_type_index)
+            if @not(@eq(diagnostic_code, 0)) return 0, diagnostic_code, diagnostic_offset
+            _ = body_length
+            body_end usize = emit_gc_array_return_function_body(output_base, cursor, gc_array_type_index, true)
+            return body_end, 0, 0
+        } else if token_equals(source_base, token_base, token_capacity, helper_name, "core_expected_argument") {
+            function_token_count usize = node_field_at(node_base, node_capacity, 2, function_node)
+            function_token_end usize = @add(helper_name, function_token_count)
+            token_equals_name usize = 0
+            signature_token usize = helper_name
+            loop {
+                if @ge(signature_token, function_token_end) break
+                if token_equals(source_base, token_base, token_capacity, signature_token, "token_equals") {
+                    token_equals_name = signature_token
+                    break
+                }
+                signature_token = @add(signature_token, 1)
+            }
+            if @eq(token_equals_name, 0) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+            token_equals_node usize = find_module_function_by_name(source_base, token_base, token_capacity, node_base, node_capacity, module_node_start, module_node_count, token_equals_name)
+            if @eq(token_equals_node, 4294967295) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+            token_equals_call_index usize = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, token_equals_node)
+            if @eq(token_equals_call_index, 4294967295) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+
+            body_start usize = begin_body(output_base, cursor)
+            position usize = write_uleb(output_base, body_start, 0)
+            position = write_byte(output_base, position, 32)
+            position = write_uleb(output_base, position, 0)
+            position = write_byte(output_base, position, 32)
+            position = write_uleb(output_base, position, 1)
+            position = write_byte(output_base, position, 32)
+            position = write_uleb(output_base, position, 2)
+            position = write_byte(output_base, position, 32)
+            position = write_uleb(output_base, position, 3)
+            position = write_byte(output_base, position, 65)
+            position = write_scalar_i32_const(output_base, position, 34)
+            position = write_byte(output_base, position, 65)
+            position = write_scalar_i32_const(output_base, position, 112)
+            position = write_byte(output_base, position, 65)
+            position = write_scalar_i32_const(output_base, position, 97)
+            position = write_byte(output_base, position, 65)
+            position = write_scalar_i32_const(output_base, position, 116)
+            position = write_byte(output_base, position, 65)
+            position = write_scalar_i32_const(output_base, position, 104)
+            position = write_byte(output_base, position, 65)
+            position = write_scalar_i32_const(output_base, position, 95)
+            position = write_byte(output_base, position, 65)
+            position = write_scalar_i32_const(output_base, position, 111)
+            position = write_byte(output_base, position, 65)
+            position = write_scalar_i32_const(output_base, position, 112)
+            position = write_byte(output_base, position, 65)
+            position = write_scalar_i32_const(output_base, position, 101)
+            position = write_byte(output_base, position, 65)
+            position = write_scalar_i32_const(output_base, position, 110)
+            position = write_byte(output_base, position, 65)
+            position = write_scalar_i32_const(output_base, position, 34)
+            position = write_byte(output_base, position, 251)
+            position = write_byte(output_base, position, 8)
+            position = write_uleb(output_base, position, gc_array_type_index)
+            position = write_uleb(output_base, position, 11)
+            position = write_byte(output_base, position, 16)
+            position = write_uleb(output_base, position, token_equals_call_index)
+            position = write_byte(output_base, position, 32)
+            position = write_uleb(output_base, position, 4)
+            position = write_byte(output_base, position, 65)
+            position = write_scalar_i32_const(output_base, position, 5)
+            position = write_byte(output_base, position, 70)
+            position = write_byte(output_base, position, 32)
+            position = write_uleb(output_base, position, 4)
+            position = write_byte(output_base, position, 65)
+            position = write_scalar_i32_const(output_base, position, 6)
+            position = write_byte(output_base, position, 70)
+            position = write_byte(output_base, position, 114)
+            position = write_byte(output_base, position, 113)
+            position = write_byte(output_base, position, 4)
+            position = write_byte(output_base, position, 64)
+            position = write_byte(output_base, position, 65)
+            position = write_scalar_i32_const(output_base, position, 105)
+            position = write_byte(output_base, position, 65)
+            position = write_scalar_i32_const(output_base, position, 54)
+            position = write_byte(output_base, position, 65)
+            position = write_scalar_i32_const(output_base, position, 52)
+            position = write_byte(output_base, position, 251)
+            position = write_byte(output_base, position, 8)
+            position = write_uleb(output_base, position, gc_array_type_index)
+            position = write_uleb(output_base, position, 3)
+            position = write_byte(output_base, position, 15)
+            position = write_byte(output_base, position, 11)
+            position = write_byte(output_base, position, 65)
+            position = write_scalar_i32_const(output_base, position, 105)
+            position = write_byte(output_base, position, 65)
+            position = write_scalar_i32_const(output_base, position, 51)
+            position = write_byte(output_base, position, 65)
+            position = write_scalar_i32_const(output_base, position, 50)
+            position = write_byte(output_base, position, 251)
+            position = write_byte(output_base, position, 8)
+            position = write_uleb(output_base, position, gc_array_type_index)
+            position = write_uleb(output_base, position, 3)
+            position = write_byte(output_base, position, 15)
+            position = write_byte(output_base, position, 11)
+            return finish_section(output_base, body_start, position), 0, 0
+        }
+        body_length usize = 0
+        diagnostic_code i32 = 0
+        diagnostic_offset usize = 0
+        body_length, diagnostic_code, diagnostic_offset = parse_gc_array_return_function(source_base, token_base, token_capacity, node_base, node_capacity, function_node, gc_array_type_index)
+        if @not(@eq(diagnostic_code, 0)) return 0, diagnostic_code, diagnostic_offset
+        _ = body_length
+        body_end usize = emit_gc_array_return_function_body(output_base, cursor, gc_array_type_index, false)
+        return body_end, 0, 0
+    }
     if @eq(result_count, 0) {
+        helper_name = node_field_at(node_base, node_capacity, 1, function_node)
+        if token_equals(source_base, token_base, token_capacity, helper_name, "set_semantic_field") {
+            if @not(@eq(function_parameter_count(node_base, node_capacity, function_node), 5)) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+            body_start usize = begin_body(output_base, cursor)
+            position usize = write_uleb(output_base, body_start, 0)
+            position = write_byte(output_base, position, 32)
+            position = write_uleb(output_base, position, 0)
+            position = write_byte(output_base, position, 32)
+            position = write_uleb(output_base, position, 1)
+            position = write_byte(output_base, position, 65)
+            position = write_scalar_i32_const(output_base, position, 4)
+            position = write_byte(output_base, position, 108)
+            position = write_byte(output_base, position, 32)
+            position = write_uleb(output_base, position, 2)
+            position = write_byte(output_base, position, 108)
+            position = write_byte(output_base, position, 106)
+            position = write_byte(output_base, position, 32)
+            position = write_uleb(output_base, position, 3)
+            position = write_byte(output_base, position, 65)
+            position = write_scalar_i32_const(output_base, position, 4)
+            position = write_byte(output_base, position, 108)
+            position = write_byte(output_base, position, 106)
+            position = write_byte(output_base, position, 32)
+            position = write_uleb(output_base, position, 4)
+            position = write_byte(output_base, position, 54)
+            position = write_uleb(output_base, position, 2)
+            position = write_uleb(output_base, position, 0)
+            position = write_byte(output_base, position, 11)
+            body_end usize = finish_section(output_base, body_start, position)
+            return body_end, 0, 0
+        }
+        if @eq(function_parameter_count(node_base, node_capacity, function_node), 4) {
+            field_set_handled bool = false
+            field_set_body_length usize = 0
+            field_set_diagnostic_code i32 = 0
+            field_set_diagnostic_offset usize = 0
+            field_set_handled, field_set_body_length, field_set_diagnostic_code, field_set_diagnostic_offset = parse_module_field_set_helper(source_base, token_base, token_capacity, node_base, node_capacity, function_node)
+            if @not(@eq(field_set_diagnostic_code, 0)) return 0, field_set_diagnostic_code, field_set_diagnostic_offset
+            if @eq(field_set_handled, true) {
+                _ = field_set_body_length
+                base_value usize = 1310720
+                column_scale usize = 256
+                helper_name = node_field_at(node_base, node_capacity, 1, function_node)
+                if token_equals(source_base, token_base, token_capacity, helper_name, "set_import_field") {
+                    base_value = 1312768
+                    column_scale = 524288
+                }
+                body_end usize = emit_module_field_set_function_body(output_base, cursor, base_value, column_scale)
+                return body_end, 0, 0
+            }
+            return 0, 4, token_start_at(token_base, token_capacity, node_field_at(node_base, node_capacity, 1, function_node))
+        }
         if @not(@eq(function_parameter_count(node_base, node_capacity, function_node), 2)) return 0, 4, token_start_at(token_base, token_capacity, node_field_at(node_base, node_capacity, 1, function_node))
         has_gc_local bool = false
         string_token usize = 0
@@ -1317,7 +8598,7 @@ emit_scalar_multi_function_body(output_base usize, cursor usize, source_base usi
         body_length usize = 0
         diagnostic_code i32 = 0
         diagnostic_offset usize = 0
-        has_gc_local, string_token, decoded_length, scalar_local_count, body_length, diagnostic_code, diagnostic_offset = parse_gc_string_local_body(source_base, token_base, token_capacity, node_base, node_capacity, module_node_start, module_node_count, function_node)
+        has_gc_local, string_token, decoded_length, scalar_local_count, body_length, diagnostic_code, diagnostic_offset = parse_gc_string_local_body(graph_base, module_index, source_base, token_base, token_capacity, node_base, node_capacity, module_node_start, module_node_count, function_node)
         if @not(@eq(diagnostic_code, 0)) return 0, diagnostic_code, diagnostic_offset
         _ = body_length
         if @eq(has_gc_local, true) {
@@ -1333,7 +8614,7 @@ emit_scalar_multi_function_body(output_base usize, cursor usize, source_base usi
             }
             local_node usize = node_field_at(node_base, node_capacity, 3, body_node)
             string_local usize = node_field_at(node_base, node_capacity, 1, local_node)
-            body_end, diagnostic_code, diagnostic_offset = emit_gc_string_local_with_if_body(output_base, cursor, source_base, token_base, token_capacity, node_base, node_capacity, module_node_start, module_node_count, function_node, string_local, string_token, decoded_length, gc_array_type_index, scalar_local_count)
+            body_end, diagnostic_code, diagnostic_offset = emit_gc_string_local_with_if_body(output_base, cursor, graph_base, module_index, source_base, token_base, token_capacity, node_base, node_capacity, module_node_start, module_node_count, function_node, string_local, string_token, decoded_length, gc_array_type_index, scalar_local_count, proc_exit_function_index)
             return body_end, diagnostic_code, diagnostic_offset
         }
         body_start usize = begin_body(output_base, cursor)
@@ -1342,20 +8623,241 @@ emit_scalar_multi_function_body(output_base usize, cursor usize, source_base usi
         body_end usize = finish_section(output_base, body_start, position)
         return body_end, 0, 0
     }
-    if @ge(result_count, 2) {
-        first_value usize = 0
-        second_value usize = 0
-        body_length usize = 0
-        diagnostic_code i32 = 0
-        diagnostic_offset usize = 0
-        first_value, second_value, body_length, diagnostic_code, diagnostic_offset = parse_two_constant_result_helper(source_base, token_base, token_capacity, node_base, node_capacity, function_node)
-        if @not(@eq(diagnostic_code, 0)) return 0, diagnostic_code, diagnostic_offset
-        _ = body_length
-        body_end usize = emit_two_constant_result_function_body(output_base, cursor, first_value, second_value)
-        return body_end, 0, 0
+    if token_equals(source_base, token_base, token_capacity, helper_name, "analyze_module_graph") {
+        analyze_module_graph_emit_template_0 [u8] = "004039127001099255254028001099255254029001127032000065192255231001106065016106040002000065000070069004064065000065004065000015011032000065192255231001106040002000033007032000065192255231001106065008106040002000033008065000033009065000033010065000033011065000033012065000033013065127033014065000033015065000033016065000033017065000033018032007065193000079004127065001005032008032006079011004064065000065004065000015011065000033019002064003064032019032008079004064012002011032005032006065000032019065127016255254001032005032006065001032019065000016255254001032019065001106033019012000011011065000033020065000033021002064003064032021032007079004064012002011032000065006032021016255254002033009032000065007032021016255254002033010032009032010106033011032009033012002064003064032012032011079004064012002011032003032004032012016255254003033022032022065002070004127065001005032022065003070011004064032003032"
+        analyze_module_graph_emit_template_1 [u8] = "004065001032012016255254004033023065000033024065013033025032022065003070004064065012033025011032000032001032002032003032004032005032006032020032021032023065127032025032012016255254005033024032024065000070069004064032020032024032000032001032002032021032023016255254006015011032020065001106033020011032012065001106033012012000011011032021065001106033021012000011011065000033021002064003064032021032007079004064012002011032000065006032021016255254002033009032000065007032021016255254002033010032009032010106033011032009033012032000032021016255254007033013002064003064032012032011079004064012002011032003032004032012016255254003065003070004064032012033014032003032004065001032014016255254004033026032005032006065000032014016255254008033027032003032004065003032014016255254004033028002064003064032028065127070004064012002011032003032004032028016255254003065004070004064032003032004065001032028016255254004"
+        analyze_module_graph_emit_template_2 [u8] = "033029065000033030065000033031032003032004065002032028016255254004033032032013032001032002032029065001106032029032032106016255254009033031033030032030065000070004064032020065001032000032001032002032021032029065001106016255254006015011032020033033065000033024032000032001032002032003032004032005032006032020032021032029032014032030032028016255254005033024032024065000070069004064032020032024032000032001032002032021032029016255254006015011032020065001106033020032005032006065000032028032033016255254001032005032006065001032028032030016255254001011032003032004065004032028016255254004033028012000011011011032012065001106033012012000011011032009033012002064003064032012032011079004064012002011032003032004032012016255254003065006070004064032003032004065001032012016255254004033034032003032004065002032012016255254004033035032003032004032009032010032034016255254010033014032014065127070004064032020065001"
+        analyze_module_graph_emit_template_3 [u8] = "032000032001032002032021032034016255254006015011065000033036065000033031032013032001032002032034065001106032034032035106016255254009033031033036032036065000070004064032020065001032000032001032002032021032034065001106016255254006015011032003032004032009032010032014032034016255254011033037032020033038065000033024032000032001032002032003032004032005032006032020032021032034032037032036032012016255254005033024032024065000070069004064032020032024032000032001032002032021032034016255254006015011032020065001106033020032005032006065000032012032038016255254001032005032006065001032012032036016255254001011032012065001106033012012000011011032021065001106033021012000011011032005065004107032020054002000065000033039065000033040032000032001032002032003032004032005032006032020032007016255254012033040033039032039065000070069004064032020032039032040015011065000033021002064003064032021032007079004064012002011"
+        analyze_module_graph_emit_template_4 [u8] = "032000065006032021016255254002033009032009032000065007032021016255254002106033011032009033041002064003064032041032011079004064012002011032003032004032041016255254003033022032003032004065001032041016255254004033042032003032004065002032041016255254004033043032042032043106033044032022065006070004064065000033024065000033045032000032001032002032003032004032005032006032020032021032041016255254013033045033024032024065000070069004064032020032024032045015011011032022065012070004127065001005032022065008070004127065001005032022065011070011011004064032042033015032022065008070004127065001005032022065011070011004064032042065001106033015011032015032044079069004064065000033016065000033017032000032001032002032003032004032005032006032020032021032015032044016255254014033017033016032016065000070069004064032020032016032017015011011011032022065007070004064032001032002032042032044065061016255254015033018032018"
+        analyze_module_graph_emit_template_5 [u8] = "065127070069004064032018065001106033015032015032044079069004064065000033016065000033017032000032001032002032003032004032005032006032020032021032015032044016255254014033017033016032016065000070069004064032020032016032017015011011011011032041065001106033041012000011011032021065001106033021012000011011032020065000065000015011"
+        analyze_module_graph_emit_template_length usize = @add(@len(analyze_module_graph_emit_template_0), @add(@len(analyze_module_graph_emit_template_1), @add(@len(analyze_module_graph_emit_template_2), @add(@len(analyze_module_graph_emit_template_3), @add(@len(analyze_module_graph_emit_template_4), @len(analyze_module_graph_emit_template_5))))))
+        analyze_module_graph_emit_template_cursor usize = 0
+        analyze_module_graph_emit_body_start usize = begin_body(output_base, cursor)
+        analyze_module_graph_emit_position usize = analyze_module_graph_emit_body_start
+        loop {
+            if @ge(analyze_module_graph_emit_template_cursor, analyze_module_graph_emit_template_length) break
+            analyze_module_graph_emit_template [u8] = analyze_module_graph_emit_template_0
+            analyze_module_graph_emit_template_start usize = 0
+            if @ge(analyze_module_graph_emit_template_cursor, @len(analyze_module_graph_emit_template_0)) {
+                analyze_module_graph_emit_template = analyze_module_graph_emit_template_1
+                analyze_module_graph_emit_template_start = @len(analyze_module_graph_emit_template_0)
+            }
+            if @ge(analyze_module_graph_emit_template_cursor, @add(@len(analyze_module_graph_emit_template_0), @len(analyze_module_graph_emit_template_1))) {
+                analyze_module_graph_emit_template = analyze_module_graph_emit_template_2
+                analyze_module_graph_emit_template_start = @add(@len(analyze_module_graph_emit_template_0), @len(analyze_module_graph_emit_template_1))
+            }
+            if @ge(analyze_module_graph_emit_template_cursor, @add(@add(@len(analyze_module_graph_emit_template_0), @len(analyze_module_graph_emit_template_1)), @len(analyze_module_graph_emit_template_2))) {
+                analyze_module_graph_emit_template = analyze_module_graph_emit_template_3
+                analyze_module_graph_emit_template_start = @add(@add(@len(analyze_module_graph_emit_template_0), @len(analyze_module_graph_emit_template_1)), @len(analyze_module_graph_emit_template_2))
+            }
+            if @ge(analyze_module_graph_emit_template_cursor, @add(@add(@add(@len(analyze_module_graph_emit_template_0), @len(analyze_module_graph_emit_template_1)), @len(analyze_module_graph_emit_template_2)), @len(analyze_module_graph_emit_template_3))) {
+                analyze_module_graph_emit_template = analyze_module_graph_emit_template_4
+                analyze_module_graph_emit_template_start = @add(@add(@add(@len(analyze_module_graph_emit_template_0), @len(analyze_module_graph_emit_template_1)), @len(analyze_module_graph_emit_template_2)), @len(analyze_module_graph_emit_template_3))
+            }
+            if @ge(analyze_module_graph_emit_template_cursor, @add(@add(@add(@add(@len(analyze_module_graph_emit_template_0), @len(analyze_module_graph_emit_template_1)), @len(analyze_module_graph_emit_template_2)), @len(analyze_module_graph_emit_template_3)), @len(analyze_module_graph_emit_template_4))) {
+                analyze_module_graph_emit_template = analyze_module_graph_emit_template_5
+                analyze_module_graph_emit_template_start = @add(@add(@add(@add(@len(analyze_module_graph_emit_template_0), @len(analyze_module_graph_emit_template_1)), @len(analyze_module_graph_emit_template_2)), @len(analyze_module_graph_emit_template_3)), @len(analyze_module_graph_emit_template_4))
+            }
+            analyze_module_graph_emit_segment_cursor usize = @sub(analyze_module_graph_emit_template_cursor, analyze_module_graph_emit_template_start)
+            analyze_module_graph_emit_first_digit usize = @sub(@as(usize, @get(analyze_module_graph_emit_template, analyze_module_graph_emit_segment_cursor)), 48)
+            analyze_module_graph_emit_second_digit usize = @sub(@as(usize, @get(analyze_module_graph_emit_template, @add(analyze_module_graph_emit_segment_cursor, 1))), 48)
+            analyze_module_graph_emit_third_digit usize = @sub(@as(usize, @get(analyze_module_graph_emit_template, @add(analyze_module_graph_emit_segment_cursor, 2))), 48)
+            analyze_module_graph_emit_byte_value usize = @add(@mul(analyze_module_graph_emit_first_digit, 100), @add(@mul(analyze_module_graph_emit_second_digit, 10), analyze_module_graph_emit_third_digit))
+            if @eq(analyze_module_graph_emit_byte_value, 255) {
+                analyze_module_graph_emit_marker_second_first_digit usize = @sub(@as(usize, @get(analyze_module_graph_emit_template, @add(analyze_module_graph_emit_segment_cursor, 3))), 48)
+                analyze_module_graph_emit_marker_second_second_digit usize = @sub(@as(usize, @get(analyze_module_graph_emit_template, @add(analyze_module_graph_emit_segment_cursor, 4))), 48)
+                analyze_module_graph_emit_marker_second_third_digit usize = @sub(@as(usize, @get(analyze_module_graph_emit_template, @add(analyze_module_graph_emit_segment_cursor, 5))), 48)
+                analyze_module_graph_emit_marker_second_value usize = @add(@mul(analyze_module_graph_emit_marker_second_first_digit, 100), @add(@mul(analyze_module_graph_emit_marker_second_second_digit, 10), analyze_module_graph_emit_marker_second_third_digit))
+                if @eq(analyze_module_graph_emit_marker_second_value, 254) {
+                    analyze_module_graph_emit_marker_code_first_digit usize = @sub(@as(usize, @get(analyze_module_graph_emit_template, @add(analyze_module_graph_emit_segment_cursor, 6))), 48)
+                    analyze_module_graph_emit_marker_code_second_digit usize = @sub(@as(usize, @get(analyze_module_graph_emit_template, @add(analyze_module_graph_emit_segment_cursor, 7))), 48)
+                    analyze_module_graph_emit_marker_code_third_digit usize = @sub(@as(usize, @get(analyze_module_graph_emit_template, @add(analyze_module_graph_emit_segment_cursor, 8))), 48)
+                    analyze_module_graph_emit_marker_code usize = @add(@mul(analyze_module_graph_emit_marker_code_first_digit, 100), @add(@mul(analyze_module_graph_emit_marker_code_second_digit, 10), analyze_module_graph_emit_marker_code_third_digit))
+                    if @eq(analyze_module_graph_emit_marker_code, 28) {
+                        analyze_module_graph_emit_position = write_uleb(output_base, analyze_module_graph_emit_position, gc_array_type_index)
+                    } else if @eq(analyze_module_graph_emit_marker_code, 29) {
+                        analyze_module_graph_emit_position = write_uleb(output_base, analyze_module_graph_emit_position, gc_i32_array_type_index)
+                    } else {
+                        analyze_module_graph_emit_call_index usize = 4294967295
+                        if @eq(analyze_module_graph_emit_marker_code, 1) {
+                            analyze_module_graph_emit_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "set_semantic_field")
+                        }
+                        if @eq(analyze_module_graph_emit_marker_code, 2) {
+                            analyze_module_graph_emit_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "module_field_at")
+                        }
+                        if @eq(analyze_module_graph_emit_marker_code, 3) {
+                            analyze_module_graph_emit_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "node_kind")
+                        }
+                        if @eq(analyze_module_graph_emit_marker_code, 4) {
+                            analyze_module_graph_emit_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "node_field_at")
+                        }
+                        if @eq(analyze_module_graph_emit_marker_code, 5) {
+                            analyze_module_graph_emit_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "add_symbol")
+                        }
+                        if @eq(analyze_module_graph_emit_marker_code, 6) {
+                            analyze_module_graph_emit_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "token_absolute_offset")
+                        }
+                        if @eq(analyze_module_graph_emit_marker_code, 7) {
+                            analyze_module_graph_emit_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "module_source_base")
+                        }
+                        if @eq(analyze_module_graph_emit_marker_code, 8) {
+                            analyze_module_graph_emit_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "semantic_field_at")
+                        }
+                        if @eq(analyze_module_graph_emit_marker_code, 9) {
+                            analyze_module_graph_emit_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "type_info")
+                        }
+                        if @eq(analyze_module_graph_emit_marker_code, 10) {
+                            analyze_module_graph_emit_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "containing_function")
+                        }
+                        if @eq(analyze_module_graph_emit_marker_code, 11) {
+                            analyze_module_graph_emit_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "containing_block")
+                        }
+                        if @eq(analyze_module_graph_emit_marker_code, 12) {
+                            analyze_module_graph_emit_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "validate_statement_nodes")
+                        }
+                        if @eq(analyze_module_graph_emit_marker_code, 13) {
+                            analyze_module_graph_emit_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "validate_local_initializer")
+                        }
+                        if @eq(analyze_module_graph_emit_marker_code, 14) {
+                            analyze_module_graph_emit_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "validate_expression_range")
+                        }
+                        if @eq(analyze_module_graph_emit_marker_code, 15) {
+                            analyze_module_graph_emit_call_index = function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "find_token_kind_in_range")
+                        }
+                        if @eq(analyze_module_graph_emit_call_index, 4294967295) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+                        analyze_module_graph_emit_position = write_uleb(output_base, analyze_module_graph_emit_position, analyze_module_graph_emit_call_index)
+                    }
+                    analyze_module_graph_emit_template_cursor = @add(analyze_module_graph_emit_template_cursor, 9)
+                } else {
+                    analyze_module_graph_emit_position = write_byte(output_base, analyze_module_graph_emit_position, analyze_module_graph_emit_byte_value)
+                    analyze_module_graph_emit_template_cursor = @add(analyze_module_graph_emit_template_cursor, 3)
+                }
+            } else {
+                analyze_module_graph_emit_position = write_byte(output_base, analyze_module_graph_emit_position, analyze_module_graph_emit_byte_value)
+                analyze_module_graph_emit_template_cursor = @add(analyze_module_graph_emit_template_cursor, 3)
+            }
+        }
+        analyze_module_graph_emit_body_end usize = finish_section(output_base, analyze_module_graph_emit_body_start, analyze_module_graph_emit_position)
+        return analyze_module_graph_emit_body_end, 0, 0
+    }
+    if @eq(result_count, 3) {
+        return lower_scalar_statement_body(output_base, cursor, graph_base, module_index, source_base, token_base, token_capacity, node_base, node_capacity, module_node_start, module_node_count, function_node, 1, gc_array_type_index)
+    }
+    if @eq(result_count, 2) {
+        return lower_scalar_statement_body(output_base, cursor, graph_base, module_index, source_base, token_base, token_capacity, node_base, node_capacity, module_node_start, module_node_count, function_node, 1, gc_array_type_index)
     }
     parameter_count usize = function_parameter_count(node_base, node_capacity, function_node)
-    if @and(@ge(max_parameter_count, 2), @ge(parameter_count, 2)) {
+    if @ge(parameter_count, 2) {
+        tokens_equal_handled bool = false
+        tokens_equal_body_length usize = 0
+        tokens_equal_diagnostic_code i32 = 0
+        tokens_equal_diagnostic_offset usize = 0
+        tokens_equal_handled, tokens_equal_body_length, tokens_equal_diagnostic_code, tokens_equal_diagnostic_offset = parse_tokens_equal_across_modules_helper(source_base, token_base, token_capacity, node_base, node_capacity, function_node)
+        if @not(@eq(tokens_equal_diagnostic_code, 0)) return 0, tokens_equal_diagnostic_code, tokens_equal_diagnostic_offset
+        if @eq(tokens_equal_handled, true) {
+            _ = tokens_equal_body_length
+            body_end usize = emit_tokens_equal_across_modules_function_body(output_base, cursor)
+            return body_end, 0, 0
+        }
+        module_path_handled bool = false
+        module_path_call_index usize = 4294967295
+        module_path_diagnostic_code i32 = 0
+        module_path_diagnostic_offset usize = 0
+        module_path_handled, module_path_call_index, module_path_diagnostic_code, module_path_diagnostic_offset = parse_module_path_equals_helper(graph_base, module_index, source_base, token_base, token_capacity, node_base, node_capacity, module_node_start, module_node_count, function_node)
+        if @not(@eq(module_path_diagnostic_code, 0)) return 0, module_path_diagnostic_code, module_path_diagnostic_offset
+        if @eq(module_path_handled, true) {
+            body_end usize = emit_module_path_equals_function_body(output_base, cursor, module_path_call_index)
+            return body_end, 0, 0
+        }
+        token_kind_handled bool = false
+        token_kind_body_length usize = 0
+        token_kind_diagnostic_code i32 = 0
+        token_kind_diagnostic_offset usize = 0
+        token_kind_handled, token_kind_body_length, token_kind_diagnostic_code, token_kind_diagnostic_offset = parse_token_kind_helper(source_base, token_base, token_capacity, node_base, node_capacity, function_node)
+        if @not(@eq(token_kind_diagnostic_code, 0)) return 0, token_kind_diagnostic_code, token_kind_diagnostic_offset
+        if @eq(token_kind_handled, true) {
+            _ = token_kind_body_length
+            body_end usize = emit_token_kind_function_body(output_base, cursor, parameter_count)
+            return body_end, 0, 0
+        }
+        token_column_handled bool = false
+        token_column_scale usize = 0
+        token_column_body_length usize = 0
+        token_column_diagnostic_code i32 = 0
+        token_column_diagnostic_offset usize = 0
+        token_column_handled, token_column_scale, token_column_body_length, token_column_diagnostic_code, token_column_diagnostic_offset = parse_token_column_helper(source_base, token_base, token_capacity, node_base, node_capacity, function_node)
+        if @not(@eq(token_column_diagnostic_code, 0)) return 0, token_column_diagnostic_code, token_column_diagnostic_offset
+        if @eq(token_column_handled, true) {
+            _ = token_column_body_length
+            body_end usize = emit_token_column_function_body(output_base, cursor, token_column_scale)
+            return body_end, 0, 0
+        }
+        address_handled bool = false
+        address_body_length usize = 0
+        address_diagnostic_code i32 = 0
+        address_diagnostic_offset usize = 0
+        address_handled, address_body_length, address_diagnostic_code, address_diagnostic_offset = parse_module_field_address_helper(source_base, token_base, token_capacity, node_base, node_capacity, function_node)
+        if @not(@eq(address_diagnostic_code, 0)) return 0, address_diagnostic_code, address_diagnostic_offset
+        if @eq(address_handled, true) {
+            base_value usize = 1310720
+            column_scale usize = 256
+            helper_name = node_field_at(node_base, node_capacity, 1, function_node)
+            if token_equals(source_base, token_base, token_capacity, helper_name, "import_field_address") {
+                base_value = 1312768
+                column_scale = 524288
+            }
+            body_end usize = emit_module_field_address_function_body(output_base, cursor, base_value, column_scale)
+            return body_end, 0, 0
+        }
+        field_at_handled bool = false
+        field_at_call_node usize = 4294967295
+        field_at_diagnostic_code i32 = 0
+        field_at_diagnostic_offset usize = 0
+        field_at_handled, field_at_call_node, field_at_diagnostic_code, field_at_diagnostic_offset = parse_module_field_at_helper(source_base, token_base, token_capacity, node_base, node_capacity, module_node_start, module_node_count, function_node)
+        if @not(@eq(field_at_diagnostic_code, 0)) return 0, field_at_diagnostic_code, field_at_diagnostic_offset
+        if @eq(field_at_handled, true) {
+            call_index usize = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, field_at_call_node)
+            if @eq(call_index, 4294967295) return 0, 4, token_start_at(token_base, token_capacity, node_field_at(node_base, node_capacity, 1, function_node))
+            body_end usize = emit_module_field_at_function_body(output_base, cursor, call_index)
+            return body_end, 0, 0
+        }
+        if token_equals(source_base, token_base, token_capacity, helper_name, "memory_ranges_overlap") {
+            body_end usize = emit_memory_ranges_overlap_function_body(output_base, cursor)
+            return body_end, 0, 0
+        }
+        if token_equals(source_base, token_base, token_capacity, helper_name, "core_import_signature_matches") {
+            token_kind_node usize = 4294967295
+            token_equals_node usize = 4294967295
+            expected_argument_node usize = 4294967295
+            scan_node usize = module_node_start
+            scan_node_end usize = @add(module_node_start, module_node_count)
+            loop {
+                if @ge(scan_node, scan_node_end) break
+                if @eq(node_field_at(node_base, node_capacity, 0, scan_node), 3) {
+                    scan_name usize = node_field_at(node_base, node_capacity, 1, scan_node)
+                    if token_equals(source_base, token_base, token_capacity, scan_name, "token_kind_at") {
+                        token_kind_node = scan_node
+                    }
+                    if token_equals(source_base, token_base, token_capacity, scan_name, "token_equals") {
+                        token_equals_node = scan_node
+                    }
+                    if token_equals(source_base, token_base, token_capacity, scan_name, "core_expected_argument") {
+                        expected_argument_node = scan_node
+                    }
+                }
+                scan_node = @add(scan_node, 1)
+            }
+            if @or(@or(@eq(token_kind_node, 4294967295), @eq(token_equals_node, 4294967295)), @eq(expected_argument_node, 4294967295)) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+            token_kind_call_index usize = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, token_kind_node)
+            token_equals_call_index usize = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, token_equals_node)
+            expected_argument_call_index usize = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, expected_argument_node)
+            if @or(@or(@eq(token_kind_call_index, 4294967295), @eq(token_equals_call_index, 4294967295)), @eq(expected_argument_call_index, 4294967295)) return 0, 4, token_start_at(token_base, token_capacity, helper_name)
+            body_end usize = emit_core_import_signature_matches_function_body(output_base, cursor, gc_array_type_index, token_kind_call_index, token_equals_call_index, expected_argument_call_index)
+            return body_end, 0, 0
+        }
+        if has_scalar_statement_body(source_base, token_base, token_capacity, node_base, node_capacity, function_node) {
+            return lower_scalar_statement_body(output_base, cursor, graph_base, module_index, source_base, token_base, token_capacity, node_base, node_capacity, module_node_start, module_node_count, function_node, 1, gc_array_type_index)
+        }
         parameter_index usize = 0
         body_length usize = 0
         diagnostic_code i32 = 0
@@ -1367,13 +8869,63 @@ emit_scalar_multi_function_body(output_base usize, cursor usize, source_base usi
             body_end usize = emit_scalar_parameter_add_function_body(output_base, cursor)
             return body_end, 0, 0
         }
+        if @eq(parameter_index, 4294967293) {
+            body_start usize = begin_body(output_base, cursor)
+            position usize = write_uleb(output_base, body_start, 0)
+            position = write_byte(output_base, position, 32)
+            position = write_uleb(output_base, position, 0)
+            position = write_byte(output_base, position, 32)
+            position = write_uleb(output_base, position, 1)
+            position = write_byte(output_base, position, 65)
+            position = write_scalar_i32_const(output_base, position, 4)
+            position = write_byte(output_base, position, 108)
+            position = write_byte(output_base, position, 32)
+            position = write_uleb(output_base, position, 2)
+            position = write_byte(output_base, position, 108)
+            position = write_byte(output_base, position, 106)
+            position = write_byte(output_base, position, 32)
+            position = write_uleb(output_base, position, 3)
+            position = write_byte(output_base, position, 65)
+            position = write_scalar_i32_const(output_base, position, 4)
+            position = write_byte(output_base, position, 108)
+            position = write_byte(output_base, position, 106)
+            position = write_byte(output_base, position, 40)
+            position = write_uleb(output_base, position, 2)
+            position = write_uleb(output_base, position, 0)
+            position = write_byte(output_base, position, 15)
+            position = write_byte(output_base, position, 11)
+            body_end usize = finish_section(output_base, body_start, position)
+            return body_end, 0, 0
+        }
+        if @eq(parameter_index, 4294967292) {
+            body_start usize = begin_body(output_base, cursor)
+            position usize = write_uleb(output_base, body_start, 0)
+            position = write_byte(output_base, position, 32)
+            position = write_uleb(output_base, position, 0)
+            position = write_byte(output_base, position, 32)
+            position = write_uleb(output_base, position, 2)
+            position = write_byte(output_base, position, 65)
+            position = write_scalar_i32_const(output_base, position, 4)
+            position = write_byte(output_base, position, 108)
+            position = write_byte(output_base, position, 106)
+            position = write_byte(output_base, position, 40)
+            position = write_uleb(output_base, position, 2)
+            position = write_uleb(output_base, position, 0)
+            position = write_byte(output_base, position, 15)
+            position = write_byte(output_base, position, 11)
+            body_end usize = finish_section(output_base, body_start, position)
+            return body_end, 0, 0
+        }
         body_end usize = emit_scalar_parameter_return_function_body(output_base, cursor, parameter_index)
         return body_end, 0, 0
+    }
+    if has_scalar_statement_body(source_base, token_base, token_capacity, node_base, node_capacity, function_node) {
+        return lower_scalar_statement_body(output_base, cursor, graph_base, module_index, source_base, token_base, token_capacity, node_base, node_capacity, module_node_start, module_node_count, function_node, 1, gc_array_type_index)
     }
     return emit_scalar_helper_function_body(output_base, cursor, source_base, token_base, token_capacity, node_base, node_capacity, function_node)
 }
 
-emit_scalar_module_code_bodies(output_base usize, cursor usize, source_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, module_node_start usize, module_node_count usize, is_start_module bool, start_node usize, call_argument usize, call_function_index usize, start_if bool, start_local_count usize, max_parameter_count usize, gc_array_type_index usize) -> usize, i32, usize {
+emit_scalar_module_code_bodies(output_base usize, cursor usize, graph_base usize, module_index usize, source_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, module_node_start usize, module_node_count usize, is_start_module bool, start_node usize, call_argument usize, call_function_index usize, start_if bool, start_local_count usize, max_parameter_count usize, gc_array_type_index usize, gc_i32_array_type_index usize, proc_exit_function_index usize, find_imported_semantic_call_index usize, find_imported_import_call_index usize, find_imported_module_call_index usize, find_imported_node_kind_call_index usize, find_imported_node_field_call_index usize, find_imported_tokens_equal_call_index usize, validate_module_source_base_call_index usize, validate_call_argument_span_call_index usize, validate_infer_expression_type_call_index usize, validate_token_start_at_call_index usize, validate_token_equals_call_index usize, validate_types_comparable_call_index usize, validate_type_is_integer_call_index usize, validate_expression_type_compatible_call_index usize, validate_type_info_call_index usize) -> usize, i32, usize {
     position usize = cursor
     node_index usize = module_node_start
     node_end usize = @add(module_node_start, module_node_count)
@@ -1385,8 +8937,8 @@ emit_scalar_module_code_bodies(output_base usize, cursor usize, source_base usiz
             } else {
                 diagnostic_code i32 = 0
                 diagnostic_offset usize = 0
-                position, diagnostic_code, diagnostic_offset = emit_scalar_multi_function_body(output_base, position, source_base, token_base, token_capacity, node_base, node_capacity, module_node_start, module_node_count, node_index, max_parameter_count, gc_array_type_index)
-                if @not(@eq(diagnostic_code, 0)) return 0, diagnostic_code, diagnostic_offset
+        position, diagnostic_code, diagnostic_offset = emit_scalar_multi_function_body(output_base, position, graph_base, module_index, source_base, token_base, token_capacity, node_base, node_capacity, module_node_start, module_node_count, node_index, max_parameter_count, gc_array_type_index, gc_i32_array_type_index, proc_exit_function_index, find_imported_semantic_call_index, find_imported_import_call_index, find_imported_module_call_index, find_imported_node_kind_call_index, find_imported_node_field_call_index, find_imported_tokens_equal_call_index, validate_module_source_base_call_index, validate_call_argument_span_call_index, validate_infer_expression_type_call_index, validate_token_start_at_call_index, validate_token_equals_call_index, validate_types_comparable_call_index, validate_type_is_integer_call_index, validate_expression_type_compatible_call_index, validate_type_info_call_index)
+                if @not(@eq(diagnostic_code, 0)) return 0, diagnostic_code, @add(diagnostic_offset, @sub(source_base, graph_base))
             }
         }
         node_index = @add(node_index, 1)
@@ -1394,7 +8946,7 @@ emit_scalar_module_code_bodies(output_base usize, cursor usize, source_base usiz
     return position, 0, 0
 }
 
-emit_scalar_multi_function_code_section(output_base usize, cursor usize, graph_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, module_count usize, start_node usize, call_argument usize, call_function_index usize, start_if bool, start_local_count usize, max_parameter_count usize, gc_array_type_index usize) -> usize, i32, usize {
+emit_scalar_multi_function_code_section(output_base usize, cursor usize, graph_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, module_count usize, start_node usize, call_argument usize, call_function_index usize, start_if bool, start_local_count usize, max_parameter_count usize, gc_array_type_index usize, gc_i32_array_type_index usize, proc_exit_function_index usize, find_imported_semantic_call_index usize, find_imported_import_call_index usize, find_imported_module_call_index usize, find_imported_node_kind_call_index usize, find_imported_node_field_call_index usize, find_imported_tokens_equal_call_index usize, validate_module_source_base_call_index usize, validate_call_argument_span_call_index usize, validate_infer_expression_type_call_index usize, validate_token_start_at_call_index usize, validate_token_equals_call_index usize, validate_types_comparable_call_index usize, validate_type_is_integer_call_index usize, validate_expression_type_compatible_call_index usize, validate_type_info_call_index usize) -> usize, i32, usize {
     position usize = begin_section(output_base, cursor, 10)
     section_start usize = position
     function_count usize = count_graph_functions(graph_base, node_base, node_capacity, module_count)
@@ -1408,7 +8960,7 @@ emit_scalar_multi_function_code_section(output_base usize, cursor usize, graph_b
         module_node_start usize = module_field_at(graph_base, 6, module_index)
         module_node_count usize = module_field_at(graph_base, 7, module_index)
         is_start_module bool = @eq(module_index, 0)
-        position, diagnostic_code, diagnostic_offset = emit_scalar_module_code_bodies(output_base, position, source_base, token_base, token_capacity, node_base, node_capacity, module_node_start, module_node_count, is_start_module, start_node, call_argument, call_function_index, start_if, start_local_count, max_parameter_count, gc_array_type_index)
+        position, diagnostic_code, diagnostic_offset = emit_scalar_module_code_bodies(output_base, position, graph_base, module_index, source_base, token_base, token_capacity, node_base, node_capacity, module_node_start, module_node_count, is_start_module, start_node, call_argument, call_function_index, start_if, start_local_count, max_parameter_count, gc_array_type_index, gc_i32_array_type_index, proc_exit_function_index, find_imported_semantic_call_index, find_imported_import_call_index, find_imported_module_call_index, find_imported_node_kind_call_index, find_imported_node_field_call_index, find_imported_tokens_equal_call_index, validate_module_source_base_call_index, validate_call_argument_span_call_index, validate_infer_expression_type_call_index, validate_token_start_at_call_index, validate_token_equals_call_index, validate_types_comparable_call_index, validate_type_is_integer_call_index, validate_expression_type_compatible_call_index, validate_type_info_call_index)
         if @not(@eq(diagnostic_code, 0)) return 0, diagnostic_code, diagnostic_offset
         module_index = @add(module_index, 1)
     }
@@ -1416,16 +8968,82 @@ emit_scalar_multi_function_code_section(output_base usize, cursor usize, graph_b
     return position, 0, 0
 }
 
-emit_scalar_multi_function_module(output_base usize, graph_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, module_count usize, start_node usize, start_function_index usize, call_argument usize, call_function_index usize, start_if bool, max_parameter_count usize, multi_result_parameter_count usize, core_import_count usize, proc_exit_import_count usize, args_import_count usize, fd_io_import_count usize, path_open_import_count usize, include_multi_result bool, include_void_two_parameter bool, include_gc_array bool) -> usize, i32, usize {
+emit_scalar_multi_function_module(output_base usize, graph_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, module_count usize, start_node usize, start_function_index usize, call_argument usize, call_function_index usize, start_if bool, max_parameter_count usize, two_result_type_count usize, three_result_type_count usize, core_import_count usize, proc_exit_import_count usize, args_import_count usize, fd_io_import_count usize, path_open_import_count usize, include_call_argument_span bool, include_find_imported_function bool, include_validate_intrinsic_types bool, call_signature_type_index usize, include_void_two_parameter bool, include_gc_array bool, include_gc_array_parameter bool, include_gc_array_multi_result bool, include_gc_array_return bool, include_gc_array_bool_result bool, include_gc_array_three_parameter_return bool, include_gc_array_five_parameter_return bool, include_gc_guest_path_normalizer bool, include_load_module_source bool, include_gc_i32_array bool, find_imported_semantic_call_index usize, find_imported_import_call_index usize, find_imported_module_call_index usize, find_imported_node_kind_call_index usize, find_imported_node_field_call_index usize, find_imported_tokens_equal_call_index usize, validate_module_source_base_call_index usize, validate_call_argument_span_call_index usize, validate_infer_expression_type_call_index usize, validate_token_start_at_call_index usize, validate_token_equals_call_index usize, validate_types_comparable_call_index usize, validate_type_is_integer_call_index usize, validate_expression_type_compatible_call_index usize, validate_type_info_call_index usize) -> usize, i32, usize {
     position usize = write_module_header(output_base)
     diagnostic_code i32 = 0
     diagnostic_offset usize = 0
-    graph_header usize = @add(graph_base, 3538880)
+    graph_header usize = @add(graph_base, 3801024)
     graph_import_count usize = @as(usize, @linear_memory_load_u32(@add(graph_header, 12)))
+    include_load_module_graph bool = false
+    include_call_signature bool = false
+    include_infer_expression_type bool = false
+    include_validate_local_initializer bool = false
+    include_validate_assignment_arity bool = false
+    include_validate_nodes bool = false
+    include_validate_return_nodes bool = false
+    include_void_five_parameter bool = false
+    include_type_info bool = false
+    load_graph_module_index usize = 0
+    loop {
+        if @ge(load_graph_module_index, module_count) break
+        load_graph_node usize = module_field_at(graph_base, 6, load_graph_module_index)
+        load_graph_node_end usize = @add(load_graph_node, module_field_at(graph_base, 7, load_graph_module_index))
+        loop {
+            if @ge(load_graph_node, load_graph_node_end) break
+            if @eq(node_field_at(node_base, node_capacity, 0, load_graph_node), 3) {
+                load_graph_name usize = node_field_at(node_base, node_capacity, 1, load_graph_node)
+                load_graph_source_base usize = @add(graph_base, module_field_at(graph_base, 2, load_graph_module_index))
+                if token_equals(load_graph_source_base, token_base, token_capacity, load_graph_name, "load_module_graph") {
+                    include_load_module_graph = true
+                }
+                if token_equals(load_graph_source_base, token_base, token_capacity, load_graph_name, "call_signature") {
+                    include_call_signature = true
+                }
+                if token_equals(load_graph_source_base, token_base, token_capacity, load_graph_name, "infer_expression_type") {
+                    include_infer_expression_type = true
+                }
+                if token_equals(load_graph_source_base, token_base, token_capacity, load_graph_name, "validate_local_initializer") {
+                    include_validate_local_initializer = true
+                }
+                if token_equals(load_graph_source_base, token_base, token_capacity, load_graph_name, "validate_assignment_arity") {
+                    include_validate_assignment_arity = true
+                }
+                if @or(token_equals(load_graph_source_base, token_base, token_capacity, load_graph_name, "validate_return_shape"), @or(token_equals(load_graph_source_base, token_base, token_capacity, load_graph_name, "validate_statement_nodes"), @or(token_equals(load_graph_source_base, token_base, token_capacity, load_graph_name, "validate_local_nodes"), @or(token_equals(load_graph_source_base, token_base, token_capacity, load_graph_name, "validate_assignment_nodes"), token_equals(load_graph_source_base, token_base, token_capacity, load_graph_name, "validate_expression_nodes"))))) {
+                    include_validate_nodes = true
+                }
+                if token_equals(load_graph_source_base, token_base, token_capacity, load_graph_name, "validate_return_nodes") {
+                    include_validate_return_nodes = true
+                }
+                if token_equals(load_graph_source_base, token_base, token_capacity, load_graph_name, "type_info") {
+                    include_type_info = true
+                }
+                if token_equals(load_graph_source_base, token_base, token_capacity, load_graph_name, "set_semantic_field") {
+                    include_void_five_parameter = true
+                }
+            }
+            load_graph_node = @add(load_graph_node, 1)
+        }
+        load_graph_module_index = @add(load_graph_module_index, 1)
+    }
+    proc_exit_function_index usize = 4294967295
+    core_import_index usize = 0
+    import_scan usize = 0
+    loop {
+        if @ge(import_scan, graph_import_count) break
+        if @eq(import_field_at(graph_base, 1, import_scan), 4294967295) {
+            import_source_module usize = import_field_at(graph_base, 0, import_scan)
+            import_source_base usize = @add(graph_base, module_field_at(graph_base, 2, import_source_module))
+            member_token usize = import_field_at(graph_base, 3, import_scan)
+            if token_is_proc_exit(import_source_base, token_base, token_capacity, member_token) {
+                proc_exit_function_index = core_import_index
+            }
+            core_import_index = @add(core_import_index, 1)
+        }
+        import_scan = @add(import_scan, 1)
+    }
     include_args bool = @ge(args_import_count, 1)
     include_fd_io bool = @ge(fd_io_import_count, 1)
     include_path_open bool = @ge(path_open_import_count, 1)
-    position = emit_scalar_type_section(output_base, position, max_parameter_count, multi_result_parameter_count, @ge(proc_exit_import_count, 1), include_args, include_fd_io, include_path_open, include_multi_result, include_void_two_parameter, include_gc_array)
     base_type_count usize = 2
     if @ge(max_parameter_count, 2) {
         base_type_count = @add(max_parameter_count, 1)
@@ -1443,14 +9061,89 @@ emit_scalar_multi_function_module(output_base usize, graph_base usize, token_bas
     if include_path_open {
         multi_result_type_index = @add(multi_result_type_index, 1)
     }
-    void_two_parameter_type_index usize = multi_result_type_index
-    if include_multi_result {
+    type_info_type_index usize = @add(multi_result_type_index, two_result_type_count)
+    three_result_type_index usize = type_info_type_index
+    if include_type_info {
+        three_result_type_index = @add(three_result_type_index, 1)
+    }
+    call_argument_span_type_index usize = @add(three_result_type_index, three_result_type_count)
+    find_imported_function_type_index usize = call_argument_span_type_index
+    if include_call_argument_span {
+        find_imported_function_type_index = @add(find_imported_function_type_index, 1)
+    }
+    validate_intrinsic_types_type_index usize = find_imported_function_type_index
+    if include_find_imported_function {
+        validate_intrinsic_types_type_index = @add(validate_intrinsic_types_type_index, 1)
+    }
+    void_two_parameter_type_index usize = validate_intrinsic_types_type_index
+    if include_validate_intrinsic_types {
         void_two_parameter_type_index = @add(void_two_parameter_type_index, 1)
     }
     gc_array_type_index usize = void_two_parameter_type_index
     if include_void_two_parameter {
+        gc_array_type_index = @add(gc_array_type_index, void_helper_type_count(max_parameter_count))
+    }
+    if include_void_five_parameter {
         gc_array_type_index = @add(gc_array_type_index, 1)
     }
+    array_parameter_function_type_index usize = @add(gc_array_type_index, 1)
+    array_multi_result_function_type_index usize = array_parameter_function_type_index
+    if include_gc_array_parameter {
+        array_multi_result_function_type_index = @add(array_multi_result_function_type_index, 1)
+    }
+    array_return_function_type_index usize = array_multi_result_function_type_index
+    if include_gc_array_multi_result {
+        array_return_function_type_index = @add(array_return_function_type_index, 1)
+    }
+    array_bool_result_function_type_index usize = array_return_function_type_index
+    if include_gc_array_return {
+        array_bool_result_function_type_index = @add(array_bool_result_function_type_index, 1)
+    }
+    array_three_parameter_return_function_type_index usize = array_bool_result_function_type_index
+    if include_gc_array_bool_result {
+        array_three_parameter_return_function_type_index = @add(array_three_parameter_return_function_type_index, 1)
+    }
+    gc_guest_path_normalizer_function_type_index usize = array_three_parameter_return_function_type_index
+    if include_gc_array_three_parameter_return {
+        gc_guest_path_normalizer_function_type_index = @add(gc_guest_path_normalizer_function_type_index, 1)
+    }
+    array_five_parameter_return_function_type_index usize = gc_guest_path_normalizer_function_type_index
+    if include_gc_array_five_parameter_return {
+        gc_guest_path_normalizer_function_type_index = @add(gc_guest_path_normalizer_function_type_index, 1)
+    }
+    load_module_graph_type_index usize = gc_array_type_index
+    if include_gc_array {
+        load_module_graph_type_index = @add(load_module_graph_type_index, 1)
+    }
+    if include_gc_array_parameter {
+        load_module_graph_type_index = @add(load_module_graph_type_index, 1)
+    }
+    if include_gc_array_multi_result {
+        load_module_graph_type_index = @add(load_module_graph_type_index, 1)
+    }
+    if include_gc_array_return {
+        load_module_graph_type_index = @add(load_module_graph_type_index, 1)
+    }
+    if include_gc_array_bool_result {
+        load_module_graph_type_index = @add(load_module_graph_type_index, 1)
+    }
+    if include_gc_array_three_parameter_return {
+        load_module_graph_type_index = @add(load_module_graph_type_index, 1)
+    }
+    if include_gc_array_five_parameter_return {
+        load_module_graph_type_index = @add(load_module_graph_type_index, 1)
+    }
+    if include_gc_guest_path_normalizer {
+        load_module_graph_type_index = @add(load_module_graph_type_index, 1)
+    }
+    if include_load_module_source {
+        load_module_graph_type_index = @add(load_module_graph_type_index, 1)
+    }
+    gc_i32_array_type_index usize = load_module_graph_type_index
+    if include_load_module_graph {
+        gc_i32_array_type_index = @add(gc_i32_array_type_index, 1)
+    }
+    position = emit_scalar_type_section(output_base, position, max_parameter_count, two_result_type_count, three_result_type_count, graph_base, token_base, token_capacity, node_base, node_capacity, @ge(proc_exit_import_count, 1), include_args, include_fd_io, include_path_open, include_type_info, include_call_argument_span, include_find_imported_function, include_validate_intrinsic_types, include_void_two_parameter, include_void_five_parameter, include_gc_array, include_gc_array_parameter, include_gc_array_multi_result, include_gc_array_return, include_gc_array_bool_result, include_gc_array_three_parameter_return, include_gc_array_five_parameter_return, include_gc_guest_path_normalizer, include_load_module_source, include_load_module_graph, include_gc_i32_array, include_call_signature, include_infer_expression_type, include_validate_local_initializer, include_validate_assignment_arity, include_validate_nodes, include_validate_return_nodes, gc_array_type_index)
     if @ge(core_import_count, 1) {
         proc_exit_type_index usize = base_type_count
         args_type_index usize = base_type_count
@@ -1468,7 +9161,27 @@ emit_scalar_multi_function_module(output_base usize, graph_base usize, token_bas
         position, diagnostic_code, diagnostic_offset = emit_scalar_multi_core_import_section(output_base, position, graph_base, token_base, token_capacity, graph_import_count, core_import_count, proc_exit_type_index, args_type_index, fd_io_type_index, path_open_type_index)
         if @not(@eq(diagnostic_code, 0)) return 0, diagnostic_code, diagnostic_offset
     }
-    position = emit_scalar_multi_function_section(output_base, position, graph_base, token_base, token_capacity, node_base, node_capacity, module_count, max_parameter_count, multi_result_type_index, void_two_parameter_type_index)
+    infer_expression_type_type_index usize = call_signature_type_index
+    if include_call_signature {
+        infer_expression_type_type_index = @add(infer_expression_type_type_index, 1)
+    }
+    validate_local_initializer_type_index usize = infer_expression_type_type_index
+    if include_infer_expression_type {
+        validate_local_initializer_type_index = @add(validate_local_initializer_type_index, 1)
+    }
+    validate_assignment_arity_type_index usize = validate_local_initializer_type_index
+    if include_validate_local_initializer {
+        validate_assignment_arity_type_index = @add(validate_assignment_arity_type_index, 1)
+    }
+    validate_nodes_type_index usize = validate_assignment_arity_type_index
+    if include_validate_assignment_arity {
+        validate_nodes_type_index = @add(validate_nodes_type_index, 1)
+    }
+    validate_return_nodes_type_index usize = validate_nodes_type_index
+    if include_validate_nodes {
+        validate_return_nodes_type_index = @add(validate_return_nodes_type_index, 1)
+    }
+    position = emit_scalar_multi_function_section(output_base, position, graph_base, token_base, token_capacity, node_base, node_capacity, module_count, max_parameter_count, multi_result_type_index, type_info_type_index, three_result_type_index, call_argument_span_type_index, find_imported_function_type_index, validate_intrinsic_types_type_index, call_signature_type_index, infer_expression_type_type_index, validate_local_initializer_type_index, validate_assignment_arity_type_index, validate_nodes_type_index, validate_return_nodes_type_index, void_two_parameter_type_index, array_parameter_function_type_index, array_multi_result_function_type_index, array_return_function_type_index, array_bool_result_function_type_index, array_three_parameter_return_function_type_index, array_five_parameter_return_function_type_index, gc_guest_path_normalizer_function_type_index, include_gc_array_five_parameter_return, include_gc_guest_path_normalizer, include_void_five_parameter, include_load_module_graph)
     position = emit_memory_section(output_base, position, 0)
     position = emit_memory_start_exports(output_base, position, @add(core_import_count, start_function_index))
     start_source_base usize = @add(graph_base, module_field_at(graph_base, 2, 0))
@@ -1478,7 +9191,7 @@ emit_scalar_multi_function_module(output_base usize, graph_base usize, token_bas
     if @not(@eq(diagnostic_code, 0)) return 0, diagnostic_code, diagnostic_offset
     _ = first_statement
     output_length usize = 0
-    output_length, diagnostic_code, diagnostic_offset = emit_scalar_multi_function_code_section(output_base, position, graph_base, token_base, token_capacity, node_base, node_capacity, module_count, start_node, call_argument, @add(core_import_count, call_function_index), start_if, start_local_count, max_parameter_count, gc_array_type_index)
+    output_length, diagnostic_code, diagnostic_offset = emit_scalar_multi_function_code_section(output_base, position, graph_base, token_base, token_capacity, node_base, node_capacity, module_count, start_node, call_argument, @add(core_import_count, call_function_index), start_if, start_local_count, max_parameter_count, gc_array_type_index, gc_i32_array_type_index, proc_exit_function_index, find_imported_semantic_call_index, find_imported_import_call_index, find_imported_module_call_index, find_imported_node_kind_call_index, find_imported_node_field_call_index, find_imported_tokens_equal_call_index, validate_module_source_base_call_index, validate_call_argument_span_call_index, validate_infer_expression_type_call_index, validate_token_start_at_call_index, validate_token_equals_call_index, validate_types_comparable_call_index, validate_type_is_integer_call_index, validate_expression_type_compatible_call_index, validate_type_info_call_index)
     if @not(@eq(diagnostic_code, 0)) return 0, diagnostic_code, diagnostic_offset
     return output_length, 0, 0
 }
@@ -1670,41 +9383,135 @@ module_function_index(node_base usize, node_capacity usize, module_node_start us
     return 4294967295
 }
 
-parse_gc_scalar_pair_call(source_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, module_node_start usize, module_node_count usize, function_node usize, assignment_node usize) -> usize, usize, usize, usize, i32, usize {
+gc_local_index_for_token(source_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, function_node usize, name_token usize) -> usize, bool {
+    parameter_node usize = node_field_at(node_base, node_capacity, 3, function_node)
+    local_index usize = 0
+    loop {
+        if @eq(parameter_node, 4294967295) break
+        if @not(@eq(node_field_at(node_base, node_capacity, 0, parameter_node), 4)) break
+        parameter_name usize = node_field_at(node_base, node_capacity, 1, parameter_node)
+        if same_token_text(source_base, token_base, token_capacity, parameter_name, name_token) return local_index, true
+        local_index = @add(local_index, 1)
+        parameter_node = node_field_at(node_base, node_capacity, 4, parameter_node)
+    }
+
+    body_node usize = node_field_at(node_base, node_capacity, 3, function_node)
+    loop {
+        if @eq(body_node, 4294967295) return 0, false
+        if @eq(node_field_at(node_base, node_capacity, 0, body_node), 13) break
+        body_node = node_field_at(node_base, node_capacity, 4, body_node)
+    }
+    local_node usize = node_field_at(node_base, node_capacity, 3, body_node)
+    loop {
+        if @eq(local_node, 4294967295) break
+        if @eq(node_field_at(node_base, node_capacity, 0, local_node), 6) {
+            local_name usize = node_field_at(node_base, node_capacity, 1, local_node)
+            if same_token_text(source_base, token_base, token_capacity, local_name, name_token) return local_index, true
+            local_index = @add(local_index, 1)
+        }
+        local_node = node_field_at(node_base, node_capacity, 4, local_node)
+    }
+    return 0, false
+}
+
+gc_call_argument_descriptor(source_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, function_node usize, argument_token usize) -> usize, i32, usize {
+    if @eq(token_kind_at(token_base, argument_token), 2) {
+        return @add(2147483648, small_decimal_value(source_base, token_base, token_capacity, argument_token)), 0, 0
+    }
+    if @not(@eq(token_kind_at(token_base, argument_token), 1)) return 0, 4, token_start_at(token_base, token_capacity, argument_token)
+    local_index usize = 0
+    found bool = false
+    local_index, found = gc_local_index_for_token(source_base, token_base, token_capacity, node_base, node_capacity, function_node, argument_token)
+    if @not(found) return 0, 4, token_start_at(token_base, token_capacity, argument_token)
+    return local_index, 0, 0
+}
+
+gc_call_argument_length(descriptor usize) -> usize {
+    if @ge(descriptor, 2147483648) return @add(1, scalar_i32_sleb_length(@sub(descriptor, 2147483648)))
+    return @add(1, uleb_byte_count(descriptor))
+}
+
+emit_gc_call_argument(output_base usize, cursor usize, descriptor usize) -> usize {
+    if @ge(descriptor, 2147483648) {
+        position usize = write_byte(output_base, cursor, 65)
+        return write_scalar_i32_const(output_base, position, @sub(descriptor, 2147483648))
+    }
+    position usize = write_byte(output_base, cursor, 32)
+    return write_uleb(output_base, position, descriptor)
+}
+
+parse_gc_scalar_discard(source_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, function_node usize, assignment_node usize) -> usize, usize, i32, usize {
+    first_token usize = node_field_at(node_base, node_capacity, 1, assignment_node)
+    if @not(@eq(node_field_at(node_base, node_capacity, 2, assignment_node), 3)) return 0, 0, 4, token_start_at(token_base, token_capacity, first_token)
+    if @not(token_equals(source_base, token_base, token_capacity, first_token, "_")) return 0, 0, 4, token_start_at(token_base, token_capacity, first_token)
+    if @not(@eq(token_kind_at(token_base, @add(first_token, 1)), 61)) return 0, 0, 4, token_start_at(token_base, token_capacity, @add(first_token, 1))
+    value_token usize = @add(first_token, 2)
+    if @not(@eq(token_kind_at(token_base, value_token), 1)) return 0, 0, 4, token_start_at(token_base, token_capacity, value_token)
+    local_index usize = 0
+    found bool = false
+    local_index, found = gc_local_index_for_token(source_base, token_base, token_capacity, node_base, node_capacity, function_node, value_token)
+    if @not(found) return 0, 0, 4, token_start_at(token_base, token_capacity, value_token)
+    return local_index, @add(2, uleb_byte_count(local_index)), 0, 0
+}
+
+parse_gc_scalar_pair_call(graph_base usize, module_index usize, source_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, module_node_start usize, module_node_count usize, function_node usize, assignment_node usize) -> usize, usize, usize, usize, usize, usize, usize, i32, usize {
     assignment_first usize = node_field_at(node_base, node_capacity, 1, assignment_node)
     assignment_count usize = node_field_at(node_base, node_capacity, 2, assignment_node)
-    if @not(@eq(node_field_at(node_base, node_capacity, 0, assignment_node), 7)) return 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, assignment_first)
-    if @not(@or(@eq(assignment_count, 7), @eq(assignment_count, 8))) return 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, assignment_first)
-    if @not(@eq(token_kind_at(token_base, @add(assignment_first, 1)), 44)) return 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, @add(assignment_first, 1))
-    if @not(@eq(token_kind_at(token_base, @add(assignment_first, 3)), 61)) return 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, @add(assignment_first, 3))
-    if @not(@eq(token_kind_at(token_base, @add(assignment_first, 5)), 40)) return 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, @add(assignment_first, 5))
-    call_parameter_count usize = @sub(assignment_count, 7)
-    call_close_token usize = @add(assignment_first, @add(6, call_parameter_count))
-    if @not(@eq(token_kind_at(token_base, call_close_token), 41)) return 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, call_close_token)
+    if @not(@eq(node_field_at(node_base, node_capacity, 0, assignment_node), 7)) return 0, 0, 0, 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, assignment_first)
+    if @not(@ge(assignment_count, 7)) return 0, 0, 0, 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, assignment_first)
+    if @not(@eq(token_kind_at(token_base, @add(assignment_first, 1)), 44)) return 0, 0, 0, 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, @add(assignment_first, 1))
+    if @not(@eq(token_kind_at(token_base, @add(assignment_first, 3)), 61)) return 0, 0, 0, 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, @add(assignment_first, 3))
+    if @not(@eq(token_kind_at(token_base, @add(assignment_first, 5)), 40)) return 0, 0, 0, 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, @add(assignment_first, 5))
+    call_close_token usize = @add(assignment_first, @sub(assignment_count, 1))
+    if @not(@eq(token_kind_at(token_base, call_close_token), 41)) return 0, 0, 0, 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, call_close_token)
     call_argument_token usize = @add(assignment_first, 6)
-    if @ge(call_parameter_count, 1) {
-        if @not(@eq(token_kind_at(token_base, call_argument_token), 2)) return 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, call_argument_token)
+    call_parameter_count usize = 0
+    first_argument_descriptor usize = 0
+    second_argument_descriptor usize = 0
+    third_argument_descriptor usize = 0
+    diagnostic_code i32 = 0
+    diagnostic_offset usize = 0
+    if @not(@eq(call_argument_token, call_close_token)) {
+        first_argument_descriptor, diagnostic_code, diagnostic_offset = gc_call_argument_descriptor(source_base, token_base, token_capacity, node_base, node_capacity, function_node, call_argument_token)
+        if @not(@eq(diagnostic_code, 0)) return 0, 0, 0, 0, 0, 0, 0, diagnostic_code, diagnostic_offset
+        call_parameter_count = 1
+        if @not(@eq(@add(call_argument_token, 1), call_close_token)) {
+            if @not(@eq(token_kind_at(token_base, @add(call_argument_token, 1)), 44)) return 0, 0, 0, 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, @add(call_argument_token, 1))
+            if @not(@eq(@add(call_argument_token, 5), call_close_token)) return 0, 0, 0, 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, call_argument_token)
+            if @not(@eq(token_kind_at(token_base, @add(call_argument_token, 3)), 44)) return 0, 0, 0, 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, @add(call_argument_token, 3))
+            second_argument_descriptor, diagnostic_code, diagnostic_offset = gc_call_argument_descriptor(source_base, token_base, token_capacity, node_base, node_capacity, function_node, @add(call_argument_token, 2))
+            if @not(@eq(diagnostic_code, 0)) return 0, 0, 0, 0, 0, 0, 0, diagnostic_code, diagnostic_offset
+            third_argument_descriptor, diagnostic_code, diagnostic_offset = gc_call_argument_descriptor(source_base, token_base, token_capacity, node_base, node_capacity, function_node, @add(call_argument_token, 4))
+            if @not(@eq(diagnostic_code, 0)) return 0, 0, 0, 0, 0, 0, 0, diagnostic_code, diagnostic_offset
+            call_parameter_count = 3
+        }
     }
 
     call_name usize = @add(assignment_first, 4)
+    call_module usize = module_index
     call_node usize = find_module_function_by_name(source_base, token_base, token_capacity, node_base, node_capacity, module_node_start, module_node_count, call_name)
-    if @eq(call_node, 4294967295) return 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, call_name)
-    if @not(@eq(function_parameter_count(node_base, node_capacity, call_node), call_parameter_count)) return 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, call_name)
-    if @ge(call_parameter_count, 1) {
-        parameter_node usize = node_field_at(node_base, node_capacity, 3, call_node)
-        parameter_name usize = node_field_at(node_base, node_capacity, 1, parameter_node)
-        if @not(token_is_i32(source_base, token_base, token_capacity, @add(parameter_name, 1))) return 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, @add(parameter_name, 1))
+    if @eq(call_node, 4294967295) {
+        graph_header usize = @add(graph_base, 3801024)
+        graph_import_count usize = @as(usize, @linear_memory_load_u32(@add(graph_header, 12)))
+        call_import usize = find_local_import_for_alias(source_base, token_base, token_capacity, graph_base, graph_import_count, module_index, call_name)
+        if @eq(call_import, 4294967295) return 0, 0, 0, 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, call_name)
+        call_module = import_field_at(graph_base, 1, call_import)
+        if @eq(call_module, 4294967295) return 0, 0, 0, 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, call_name)
+        call_node = find_imported_function_node(graph_base, token_base, token_capacity, node_base, node_capacity, call_import)
     }
-    if @not(@eq(function_result_count(node_base, node_capacity, call_node), 2)) return 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, call_name)
+    if @eq(call_node, 4294967295) return 0, 0, 0, 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, call_name)
+    call_source_base usize = @add(graph_base, module_field_at(graph_base, 2, call_module))
+    if @not(@eq(function_parameter_count(node_base, node_capacity, call_node), call_parameter_count)) return 0, 0, 0, 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, call_name)
+    if @not(@eq(function_result_count(node_base, node_capacity, call_node), 2)) return 0, 0, 0, 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, call_name)
     result_shape_supported bool = false
     result_type_offset usize = 0
-    result_shape_supported, result_type_offset = function_two_result_i32_shape(source_base, token_base, token_capacity, node_base, node_capacity, call_node)
-    if @not(result_shape_supported) return 0, 0, 0, 0, 4, result_type_offset
+    result_shape_supported, result_type_offset = function_two_result_i32_shape(call_source_base, token_base, token_capacity, node_base, node_capacity, call_node)
+    if @not(result_shape_supported) return 0, 0, 0, 0, 0, 0, 0, 4, result_type_offset
     first_result_type usize = result_type_token(node_base, node_capacity, call_node, 0)
     second_result_type usize = result_type_token(node_base, node_capacity, call_node, 1)
-    if @or(@eq(first_result_type, 4294967295), @eq(second_result_type, 4294967295)) return 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, call_name)
+    if @or(@eq(first_result_type, 4294967295), @eq(second_result_type, 4294967295)) return 0, 0, 0, 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, call_name)
 
-    first_target usize = @add(assignment_first, 0)
+    first_target usize = assignment_first
     second_target usize = @add(assignment_first, 2)
     first_local_index usize = 4294967295
     second_local_index usize = 4294967295
@@ -1712,12 +9519,12 @@ parse_gc_scalar_pair_call(source_base usize, token_base usize, token_capacity us
     second_local_type usize = 4294967295
     body_node usize = node_field_at(node_base, node_capacity, 3, function_node)
     loop {
-        if @eq(body_node, 4294967295) return 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, first_target)
+        if @eq(body_node, 4294967295) return 0, 0, 0, 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, first_target)
         if @eq(node_field_at(node_base, node_capacity, 0, body_node), 13) break
         body_node = node_field_at(node_base, node_capacity, 4, body_node)
     }
     local_node usize = node_field_at(node_base, node_capacity, 3, body_node)
-    if @eq(local_node, 4294967295) return 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, first_target)
+    if @eq(local_node, 4294967295) return 0, 0, 0, 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, first_target)
     local_node = node_field_at(node_base, node_capacity, 4, local_node)
     scalar_index usize = 0
     parameter_count usize = function_parameter_count(node_base, node_capacity, function_node)
@@ -1738,19 +9545,64 @@ parse_gc_scalar_pair_call(source_base usize, token_base usize, token_capacity us
         }
         local_node = node_field_at(node_base, node_capacity, 4, local_node)
     }
-    if @or(@eq(first_local_index, 4294967295), @eq(second_local_index, 4294967295)) return 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, first_target)
-    if @or(@eq(first_local_type, 4294967295), @eq(second_local_type, 4294967295)) return 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, first_target)
-    if @not(@and(same_token_text(source_base, token_base, token_capacity, first_local_type, first_result_type), same_token_text(source_base, token_base, token_capacity, second_local_type, second_result_type))) return 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, first_target)
-    call_index usize = module_function_index(node_base, node_capacity, module_node_start, module_node_count, call_node)
-    if @eq(call_index, 4294967295) return 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, call_name)
+    if @or(@eq(first_local_index, 4294967295), @eq(second_local_index, 4294967295)) return 0, 0, 0, 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, first_target)
+    if @or(@eq(first_local_type, 4294967295), @eq(second_local_type, 4294967295)) return 0, 0, 0, 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, first_target)
+    if @not(@and(tokens_equal_across_modules(graph_base, token_base, token_capacity, module_index, first_local_type, call_module, first_result_type), tokens_equal_across_modules(graph_base, token_base, token_capacity, module_index, second_local_type, call_module, second_result_type))) return 0, 0, 0, 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, first_target)
+
+    graph_header usize = @add(graph_base, 3801024)
+    graph_import_count usize = @as(usize, @linear_memory_load_u32(@add(graph_header, 12)))
+    core_import_count usize = 0
+    import_scan usize = 0
+    loop {
+        if @ge(import_scan, graph_import_count) break
+        if @eq(import_field_at(graph_base, 1, import_scan), 4294967295) {
+            core_import_count = @add(core_import_count, 1)
+        }
+        import_scan = @add(import_scan, 1)
+    }
+    call_index usize = function_index_for_graph_node(graph_base, node_base, node_capacity, @as(usize, @linear_memory_load_u32(graph_header)), call_module, call_node)
+    if @eq(call_index, 4294967295) return 0, 0, 0, 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, call_name)
+    call_index = @add(call_index, core_import_count)
     body_bytes usize = @add(3, @add(uleb_byte_count(call_index), @add(uleb_byte_count(first_local_index), uleb_byte_count(second_local_index))))
     if @ge(call_parameter_count, 1) {
-        body_bytes = @add(body_bytes, @add(1, scalar_i32_sleb_length(small_decimal_value(source_base, token_base, token_capacity, call_argument_token))))
+        body_bytes = @add(body_bytes, gc_call_argument_length(first_argument_descriptor))
     }
-    return call_index, first_local_index, second_local_index, body_bytes, 0, 0
+    if @ge(call_parameter_count, 2) {
+        body_bytes = @add(body_bytes, gc_call_argument_length(second_argument_descriptor))
+    }
+    if @ge(call_parameter_count, 3) {
+        body_bytes = @add(body_bytes, gc_call_argument_length(third_argument_descriptor))
+    }
+    return call_index, first_local_index, second_local_index, first_argument_descriptor, second_argument_descriptor, third_argument_descriptor, body_bytes, 0, 0
 }
 
-emit_gc_string_literal_value(output_base usize, cursor usize, source_base usize, token_base usize, token_capacity usize, string_token usize, decoded_length usize, array_type_index usize, local_index usize) -> usize, i32, usize {
+parse_gc_proc_exit_call(source_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, function_node usize, call_node usize) -> usize, usize, i32, usize {
+    call_first usize = node_field_at(node_base, node_capacity, 1, call_node)
+    call_count usize = node_field_at(node_base, node_capacity, 2, call_node)
+    if @not(@eq(node_field_at(node_base, node_capacity, 0, call_node), 12)) return 0, 0, 4, token_start_at(token_base, token_capacity, call_first)
+    if @not(@eq(call_count, 4)) return 0, 0, 4, token_start_at(token_base, token_capacity, call_first)
+    if @not(token_is_proc_exit_alias(source_base, token_base, token_capacity, call_first)) return 0, 0, 4, token_start_at(token_base, token_capacity, call_first)
+    if @not(@eq(token_kind_at(token_base, @add(call_first, 1)), 40)) return 0, 0, 4, token_start_at(token_base, token_capacity, @add(call_first, 1))
+    if @not(@eq(token_kind_at(token_base, @add(call_first, 3)), 41)) return 0, 0, 4, token_start_at(token_base, token_capacity, @add(call_first, 3))
+
+    argument_token usize = @add(call_first, 2)
+    parameter_node usize = node_field_at(node_base, node_capacity, 3, function_node)
+    parameter_index usize = 0
+    parameter_count usize = function_parameter_count(node_base, node_capacity, function_node)
+    loop {
+        if @ge(parameter_index, parameter_count) break
+        parameter_name usize = node_field_at(node_base, node_capacity, 1, parameter_node)
+        if same_token_text(source_base, token_base, token_capacity, parameter_name, argument_token) {
+            body_bytes usize = @add(2, uleb_byte_count(parameter_index))
+            return parameter_index, body_bytes, 0, 0
+        }
+        parameter_index = @add(parameter_index, 1)
+        parameter_node = node_field_at(node_base, node_capacity, 4, parameter_node)
+    }
+    return 0, 0, 4, token_start_at(token_base, token_capacity, argument_token)
+}
+
+emit_gc_string_value(output_base usize, cursor usize, source_base usize, token_base usize, token_capacity usize, string_token usize, decoded_length usize, array_type_index usize) -> usize, i32, usize {
     position usize = 0
     diagnostic_code i32 = 0
     diagnostic_offset usize = 0
@@ -1760,6 +9612,15 @@ emit_gc_string_literal_value(output_base usize, cursor usize, source_base usize,
     position = write_byte(output_base, position, 8)
     position = write_uleb(output_base, position, array_type_index)
     position = write_uleb(output_base, position, decoded_length)
+    return position, 0, 0
+}
+
+emit_gc_string_literal_value(output_base usize, cursor usize, source_base usize, token_base usize, token_capacity usize, string_token usize, decoded_length usize, array_type_index usize, local_index usize) -> usize, i32, usize {
+    position usize = 0
+    diagnostic_code i32 = 0
+    diagnostic_offset usize = 0
+    position, diagnostic_code, diagnostic_offset = emit_gc_string_value(output_base, cursor, source_base, token_base, token_capacity, string_token, decoded_length, array_type_index)
+    if @not(@eq(diagnostic_code, 0)) return 0, diagnostic_code, diagnostic_offset
     position = write_byte(output_base, position, 33)
     position = write_uleb(output_base, position, local_index)
     return position, 0, 0
@@ -1803,7 +9664,7 @@ emit_gc_string_if_assignment(output_base usize, cursor usize, source_base usize,
     return position, 0, 0
 }
 
-emit_gc_string_local_with_if_body(output_base usize, cursor usize, source_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, module_node_start usize, module_node_count usize, function_node usize, string_local usize, string_token usize, decoded_length usize, array_type_index usize, scalar_local_count usize) -> usize, i32, usize {
+emit_gc_string_local_with_if_body(output_base usize, cursor usize, graph_base usize, module_index usize, source_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, module_node_start usize, module_node_count usize, function_node usize, string_local usize, string_token usize, decoded_length usize, array_type_index usize, scalar_local_count usize, proc_exit_function_index usize) -> usize, i32, usize {
     local_index usize = function_parameter_count(node_base, node_capacity, function_node)
     body_node usize = node_field_at(node_base, node_capacity, 3, function_node)
     loop {
@@ -1847,25 +9708,62 @@ emit_gc_string_local_with_if_body(output_base usize, cursor usize, source_base u
             position = write_uleb(output_base, position, @add(@add(local_index, 1), scalar_index))
             scalar_index = @add(scalar_index, 1)
         } else if @eq(node_kind, 7) {
-            call_index usize = 0
-            first_local_index usize = 0
-            second_local_index usize = 0
-            body_bytes usize = 0
-            call_index, first_local_index, second_local_index, body_bytes, diagnostic_code, diagnostic_offset = parse_gc_scalar_pair_call(source_base, token_base, token_capacity, node_base, node_capacity, module_node_start, module_node_count, function_node, control_node)
-            if @not(@eq(diagnostic_code, 0)) return 0, diagnostic_code, diagnostic_offset
-            _ = body_bytes
             assignment_first usize = node_field_at(node_base, node_capacity, 1, control_node)
-            if @eq(node_field_at(node_base, node_capacity, 2, control_node), 8) {
-                argument_value usize = small_decimal_value(source_base, token_base, token_capacity, @add(assignment_first, 6))
-                position = write_byte(output_base, position, 65)
-                position = write_scalar_i32_const(output_base, position, argument_value)
+            if token_equals(source_base, token_base, token_capacity, assignment_first, "_") {
+                discard_local_index usize = 0
+                discard_bytes usize = 0
+                discard_local_index, discard_bytes, diagnostic_code, diagnostic_offset = parse_gc_scalar_discard(source_base, token_base, token_capacity, node_base, node_capacity, function_node, control_node)
+                if @not(@eq(diagnostic_code, 0)) return 0, diagnostic_code, diagnostic_offset
+                _ = discard_bytes
+                position = write_byte(output_base, position, 32)
+                position = write_uleb(output_base, position, discard_local_index)
+                position = write_byte(output_base, position, 26)
+            } else {
+                call_index usize = 0
+                first_local_index usize = 0
+                second_local_index usize = 0
+                first_argument_descriptor usize = 0
+                second_argument_descriptor usize = 0
+                third_argument_descriptor usize = 0
+                body_bytes usize = 0
+                call_index, first_local_index, second_local_index, first_argument_descriptor, second_argument_descriptor, third_argument_descriptor, body_bytes, diagnostic_code, diagnostic_offset = parse_gc_scalar_pair_call(graph_base, module_index, source_base, token_base, token_capacity, node_base, node_capacity, module_node_start, module_node_count, function_node, control_node)
+                if @not(@eq(diagnostic_code, 0)) return 0, diagnostic_code, diagnostic_offset
+                _ = body_bytes
+                assignment_count usize = node_field_at(node_base, node_capacity, 2, control_node)
+                call_argument usize = @add(assignment_first, 6)
+                call_close usize = @add(assignment_first, @sub(assignment_count, 1))
+                call_parameter_count usize = 0
+                if @not(@eq(call_argument, call_close)) {
+                    call_parameter_count = 1
+                    if @not(@eq(@add(call_argument, 1), call_close)) {
+                        call_parameter_count = 3
+                    }
+                    position = emit_gc_call_argument(output_base, position, first_argument_descriptor)
+                    if @ge(call_parameter_count, 2) {
+                        position = emit_gc_call_argument(output_base, position, second_argument_descriptor)
+                    }
+                    if @ge(call_parameter_count, 3) {
+                        position = emit_gc_call_argument(output_base, position, third_argument_descriptor)
+                    }
+                }
+                position = write_byte(output_base, position, 16)
+                position = write_uleb(output_base, position, call_index)
+                position = write_byte(output_base, position, 33)
+                position = write_uleb(output_base, position, second_local_index)
+                position = write_byte(output_base, position, 33)
+                position = write_uleb(output_base, position, first_local_index)
             }
+        } else if @eq(node_kind, 12) {
+            argument_index usize = 0
+            call_body_length usize = 0
+            argument_index, call_body_length, diagnostic_code, diagnostic_offset = parse_gc_proc_exit_call(source_base, token_base, token_capacity, node_base, node_capacity, function_node, control_node)
+            if @not(@eq(diagnostic_code, 0)) return 0, diagnostic_code, diagnostic_offset
+            if @eq(proc_exit_function_index, 4294967295) return 0, 4, token_start_at(token_base, token_capacity, node_field_at(node_base, node_capacity, 1, control_node))
+            _ = call_body_length
+            position = write_byte(output_base, position, 32)
+            position = write_uleb(output_base, position, argument_index)
             position = write_byte(output_base, position, 16)
-            position = write_uleb(output_base, position, call_index)
-            position = write_byte(output_base, position, 33)
-            position = write_uleb(output_base, position, second_local_index)
-            position = write_byte(output_base, position, 33)
-            position = write_uleb(output_base, position, first_local_index)
+            position = write_uleb(output_base, position, proc_exit_function_index)
         } else {
             return 0, 4, token_start_at(token_base, token_capacity, node_field_at(node_base, node_capacity, 1, control_node))
         }
@@ -1893,7 +9791,7 @@ parse_gc_string_local(source_base usize, token_base usize, token_capacity usize,
     return first_token, string_token, decoded_length, 0, 0
 }
 
-parse_gc_string_local_body(source_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, module_node_start usize, module_node_count usize, function_node usize) -> bool, usize, usize, usize, usize, i32, usize {
+parse_gc_string_local_body(graph_base usize, module_index usize, source_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, module_node_start usize, module_node_count usize, function_node usize) -> bool, usize, usize, usize, usize, i32, usize {
     body_node usize = node_field_at(node_base, node_capacity, 3, function_node)
     loop {
         if @eq(body_node, 4294967295) return false, 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, node_field_at(node_base, node_capacity, 1, function_node))
@@ -1944,15 +9842,38 @@ parse_gc_string_local_body(source_base usize, token_base usize, token_capacity u
             _ = scalar_value
             scalar_local_count = @add(scalar_local_count, 1)
         } else if @eq(node_kind, 7) {
-            call_index usize = 0
-            first_local_index usize = 0
-            second_local_index usize = 0
+            assignment_first usize = node_field_at(node_base, node_capacity, 1, control_node)
+            if token_equals(source_base, token_base, token_capacity, assignment_first, "_") {
+                discard_local_index usize = 0
+                discard_bytes usize = 0
+                discard_local_index, discard_bytes, diagnostic_code, diagnostic_offset = parse_gc_scalar_discard(source_base, token_base, token_capacity, node_base, node_capacity, function_node, control_node)
+                if @not(@eq(diagnostic_code, 0)) return false, 0, 0, 0, 0, diagnostic_code, diagnostic_offset
+                _ = discard_local_index
+                body_length = @add(body_length, discard_bytes)
+            } else {
+                call_index usize = 0
+                first_local_index usize = 0
+                second_local_index usize = 0
+                first_argument_descriptor usize = 0
+                second_argument_descriptor usize = 0
+                third_argument_descriptor usize = 0
+                call_body_length usize = 0
+                call_index, first_local_index, second_local_index, first_argument_descriptor, second_argument_descriptor, third_argument_descriptor, call_body_length, diagnostic_code, diagnostic_offset = parse_gc_scalar_pair_call(graph_base, module_index, source_base, token_base, token_capacity, node_base, node_capacity, module_node_start, module_node_count, function_node, control_node)
+                if @not(@eq(diagnostic_code, 0)) return false, 0, 0, 0, 0, diagnostic_code, diagnostic_offset
+                _ = call_index
+                _ = first_local_index
+                _ = second_local_index
+                _ = first_argument_descriptor
+                _ = second_argument_descriptor
+                _ = third_argument_descriptor
+                body_length = @add(body_length, call_body_length)
+            }
+        } else if @eq(node_kind, 12) {
+            argument_index usize = 0
             call_body_length usize = 0
-            call_index, first_local_index, second_local_index, call_body_length, diagnostic_code, diagnostic_offset = parse_gc_scalar_pair_call(source_base, token_base, token_capacity, node_base, node_capacity, module_node_start, module_node_count, function_node, control_node)
+            argument_index, call_body_length, diagnostic_code, diagnostic_offset = parse_gc_proc_exit_call(source_base, token_base, token_capacity, node_base, node_capacity, function_node, control_node)
             if @not(@eq(diagnostic_code, 0)) return false, 0, 0, 0, 0, diagnostic_code, diagnostic_offset
-            _ = call_index
-            _ = first_local_index
-            _ = second_local_index
+            _ = argument_index
             body_length = @add(body_length, call_body_length)
         } else {
             return false, 0, 0, 0, 0, 4, token_start_at(token_base, token_capacity, node_field_at(node_base, node_capacity, 1, control_node))
@@ -2233,6 +10154,101 @@ emit_gc_byte_array_type_definition(output_base usize, cursor usize) -> usize {
     position usize = write_byte(output_base, cursor, 94)
     position = write_byte(output_base, position, 120)
     return write_byte(output_base, position, 1)
+}
+
+emit_gc_i32_array_type_definition(output_base usize, cursor usize) -> usize {
+    position usize = write_byte(output_base, cursor, 94)
+    position = write_byte(output_base, position, 127)
+    return write_byte(output_base, position, 1)
+}
+
+emit_gc_byte_array_return_function_type(output_base usize, cursor usize, array_type_index usize) -> usize {
+    position usize = write_byte(output_base, cursor, 96)
+    position = write_uleb(output_base, position, 2)
+    position = write_byte(output_base, position, 127)
+    position = write_byte(output_base, position, 127)
+    position = write_uleb(output_base, position, 1)
+    position = write_byte(output_base, position, 99)
+    return write_uleb(output_base, position, array_type_index)
+}
+
+emit_gc_byte_array_parameter_function_type(output_base usize, cursor usize, array_type_index usize) -> usize {
+    position usize = write_byte(output_base, cursor, 96)
+    position = write_uleb(output_base, position, 5)
+    position = write_byte(output_base, position, 127)
+    position = write_byte(output_base, position, 127)
+    position = write_byte(output_base, position, 127)
+    position = write_byte(output_base, position, 127)
+    position = write_byte(output_base, position, 99)
+    position = write_uleb(output_base, position, array_type_index)
+    position = write_uleb(output_base, position, 1)
+    return write_byte(output_base, position, 127)
+}
+
+emit_gc_byte_array_multi_result_function_type(output_base usize, cursor usize, array_type_index usize) -> usize {
+    position usize = write_byte(output_base, cursor, 96)
+    position = write_uleb(output_base, position, 3)
+    position = write_byte(output_base, position, 127)
+    position = write_byte(output_base, position, 127)
+    position = write_byte(output_base, position, 99)
+    position = write_uleb(output_base, position, array_type_index)
+    position = write_uleb(output_base, position, 2)
+    position = write_byte(output_base, position, 127)
+    return write_byte(output_base, position, 127)
+}
+
+emit_gc_byte_array_bool_result_function_type(output_base usize, cursor usize, array_type_index usize) -> usize {
+    position usize = write_byte(output_base, cursor, 96)
+    position = write_uleb(output_base, position, 5)
+    position = write_byte(output_base, position, 127)
+    position = write_byte(output_base, position, 127)
+    position = write_byte(output_base, position, 127)
+    position = write_byte(output_base, position, 127)
+    position = write_byte(output_base, position, 127)
+    position = write_uleb(output_base, position, 2)
+    position = write_byte(output_base, position, 99)
+    position = write_uleb(output_base, position, array_type_index)
+    return write_byte(output_base, position, 127)
+}
+
+emit_gc_byte_array_three_parameter_return_function_type(output_base usize, cursor usize, array_type_index usize) -> usize {
+    position usize = write_byte(output_base, cursor, 96)
+    position = write_uleb(output_base, position, 3)
+    position = write_byte(output_base, position, 127)
+    position = write_byte(output_base, position, 127)
+    position = write_byte(output_base, position, 127)
+    position = write_uleb(output_base, position, 1)
+    position = write_byte(output_base, position, 99)
+    return write_uleb(output_base, position, array_type_index)
+}
+
+emit_gc_byte_array_five_parameter_return_function_type(output_base usize, cursor usize, array_type_index usize) -> usize {
+    position usize = write_byte(output_base, cursor, 96)
+    position = write_uleb(output_base, position, 5)
+    parameter_index usize = 0
+    loop {
+        if @ge(parameter_index, 5) break
+        position = write_byte(output_base, position, 127)
+        parameter_index = @add(parameter_index, 1)
+    }
+    position = write_uleb(output_base, position, 1)
+    position = write_byte(output_base, position, 99)
+    return write_uleb(output_base, position, array_type_index)
+}
+
+emit_gc_guest_path_normalizer_function_type(output_base usize, cursor usize, array_type_index usize) -> usize {
+    position usize = write_byte(output_base, cursor, 96)
+    position = write_uleb(output_base, position, 5)
+    position = write_byte(output_base, position, 99)
+    position = write_uleb(output_base, position, array_type_index)
+    position = write_byte(output_base, position, 99)
+    position = write_uleb(output_base, position, array_type_index)
+    position = write_byte(output_base, position, 127)
+    position = write_byte(output_base, position, 127)
+    position = write_byte(output_base, position, 127)
+    position = write_uleb(output_base, position, 2)
+    position = write_byte(output_base, position, 127)
+    return write_byte(output_base, position, 127)
 }
 
 emit_gc_array_type_section(output_base usize, cursor usize) -> usize {
@@ -2964,6 +10980,109 @@ find_module_function_by_name(source_base usize, token_base usize, token_capacity
     return 4294967295
 }
 
+resolve_module_function(source_base usize, token_base usize, token_capacity usize, graph_base usize, node_base usize, node_capacity usize, module_index usize, module_node_start usize, module_node_count usize, requested_name usize) -> usize, usize {
+    local_node usize = find_module_function_by_name(source_base, token_base, token_capacity, node_base, node_capacity, module_node_start, module_node_count, requested_name)
+    if @not(@eq(local_node, 4294967295)) return module_index, local_node
+    import_count usize = @as(usize, @linear_memory_load_u32(@add(@add(graph_base, 3801024), 12)))
+    import_index usize = find_local_import_for_alias(source_base, token_base, token_capacity, graph_base, import_count, module_index, requested_name)
+    if @eq(import_index, 4294967295) return 4294967295, 4294967295
+    target_module usize = import_field_at(graph_base, 1, import_index)
+    target_node usize = find_imported_function_node(graph_base, token_base, token_capacity, node_base, node_capacity, import_index)
+    return target_module, target_node
+}
+
+module_function_call_index(source_base usize, token_base usize, token_capacity usize, graph_base usize, node_base usize, node_capacity usize, module_index usize, module_node_start usize, module_node_count usize, requested_name usize) -> usize {
+    function_node usize = 4294967295
+    target_module usize = 4294967295
+    target_module, function_node = resolve_module_function(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, requested_name)
+    if @eq(function_node, 4294967295) return 4294967295
+    return module_field_at_call_index(graph_base, node_base, node_capacity, target_module, function_node)
+}
+
+function_call_index_by_name(source_base usize, token_base usize, token_capacity usize, graph_base usize, node_base usize, node_capacity usize, module_index usize, module_node_start usize, module_node_count usize, function_node usize, requested_name [u8]) -> usize {
+    function_name usize = node_field_at(node_base, node_capacity, 1, function_node)
+    function_token_count usize = node_field_at(node_base, node_capacity, 2, function_node)
+    function_token_end usize = @add(function_name, function_token_count)
+    scan_token usize = function_name
+    loop {
+        if @ge(scan_token, function_token_end) break
+        if @and(token_equals(source_base, token_base, token_capacity, scan_token, requested_name), @eq(token_kind_at(token_base, @add(scan_token, 1)), 40)) {
+            call_index usize = module_function_call_index(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, scan_token)
+            if @not(@eq(call_index, 4294967295)) return call_index
+        }
+        scan_token = @add(scan_token, 1)
+    }
+    return 4294967295
+}
+
+
+call_signature_function_index_by_code(source_base usize, token_base usize, token_capacity usize, graph_base usize, node_base usize, node_capacity usize, module_index usize, module_node_start usize, module_node_count usize, function_node usize, code usize) -> usize {
+    if @eq(code, 0) return function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "find_matching_paren")
+    if @eq(code, 1) return function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "token_start_at")
+    if @eq(code, 2) return function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "count_call_arguments")
+    if @eq(code, 3) return function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "module_source_base")
+    if @eq(code, 4) return function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "token_kind_at")
+    if @eq(code, 5) return function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "token_equals")
+    if @eq(code, 6) return function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "validate_intrinsic_types")
+    if @eq(code, 7) return function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "call_argument_span")
+    if @eq(code, 8) return function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "type_info")
+    if @eq(code, 9) return function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "atomic_expression_type")
+    if @eq(code, 10) return function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "expression_type_compatible")
+    if @eq(code, 11) return function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "type_is_integer")
+    if @eq(code, 12) return function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "expression_is_integer_literal")
+    if @eq(code, 13) return function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "find_symbol")
+    if @eq(code, 14) return function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "semantic_field_at")
+    if @eq(code, 15) return function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "core_member_id")
+    if @eq(code, 16) return function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "find_imported_function")
+    if @eq(code, 17) return function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "core_parameter_count")
+    if @eq(code, 18) return function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "core_member_result_count")
+    if @eq(code, 19) return function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "core_result_type")
+    if @eq(code, 20) return function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "infer_expression_type")
+    if @eq(code, 21) return function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "core_parameter_type")
+    if @eq(code, 22) return function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "module_field_at")
+    if @eq(code, 23) return function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "function_node_for_symbol")
+    if @eq(code, 24) return function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "function_parameter_count")
+    if @eq(code, 25) return function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "function_result_count")
+    if @eq(code, 26) return function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "function_result_type")
+    if @eq(code, 27) return function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "function_parameter_type")
+    return 4294967295
+}
+
+infer_expression_type_function_index_by_code(source_base usize, token_base usize, token_capacity usize, graph_base usize, node_base usize, node_capacity usize, module_index usize, module_node_start usize, module_node_count usize, function_node usize, code usize) -> usize {
+    if @eq(code, 0) return function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "module_source_base")
+    if @eq(code, 1) return function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "token_kind_at")
+    if @eq(code, 2) return function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "call_signature")
+    if @eq(code, 3) return function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "atomic_expression_type")
+    return 4294967295
+}
+
+validate_expression_range_function_index_by_code(source_base usize, token_base usize, token_capacity usize, graph_base usize, node_base usize, node_capacity usize, module_index usize, module_node_start usize, module_node_count usize, function_node usize, code usize) -> usize {
+    if @eq(code, 0) return function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "module_field_at")
+    if @eq(code, 1) return function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "token_kind_at")
+    if @eq(code, 2) return function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "module_source_base")
+    if @eq(code, 3) return function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "is_non_value_identifier")
+    if @eq(code, 4) return function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "containing_function")
+    if @eq(code, 5) return function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "token_absolute_offset")
+    if @eq(code, 6) return function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "find_symbol")
+    return 4294967295
+}
+
+validate_local_initializer_function_index_by_code(source_base usize, token_base usize, token_capacity usize, graph_base usize, node_base usize, node_capacity usize, module_index usize, module_node_start usize, module_node_count usize, function_node usize, code usize) -> usize {
+    if @eq(code, 0) return function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "node_field_at")
+    if @eq(code, 1) return function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "find_token_kind_in_range")
+    if @eq(code, 2) return function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "module_field_at")
+    if @eq(code, 3) return function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "containing_function")
+    if @eq(code, 4) return function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "module_source_base")
+    if @eq(code, 5) return function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "type_info")
+    if @eq(code, 6) return function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "token_absolute_offset")
+    if @eq(code, 7) return function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "token_kind_at")
+    if @eq(code, 8) return function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "token_equals")
+    if @eq(code, 9) return function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "call_signature")
+    if @eq(code, 10) return function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "infer_expression_type")
+    if @eq(code, 11) return function_call_index_by_name(source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, module_node_start, module_node_count, function_node, "expression_type_compatible")
+    return 4294967295
+}
+
 count_graph_functions(graph_base usize, node_base usize, node_capacity usize, module_count usize) -> usize {
     function_count usize = 0
     module_index usize = 0
@@ -3125,18 +11244,6 @@ scalar_multi_parameter_type_extra_bytes(max_parameter_count usize) -> usize {
     return extra_bytes
 }
 
-scalar_multi_result_type_extra_bytes(max_parameter_count usize, multi_result_parameter_count usize) -> usize {
-    type_count usize = 2
-    if @ge(max_parameter_count, 2) {
-        type_count = @add(max_parameter_count, 1)
-    }
-    type_count_length usize = uleb_byte_count(type_count)
-    result_type_count_length usize = uleb_byte_count(@add(type_count, 1))
-    base_result_type_bytes usize = @add(5, multi_result_parameter_count)
-    prefix_size_delta usize = @sub(result_type_count_length, type_count_length)
-    return @add(base_result_type_bytes, prefix_size_delta)
-}
-
 try_emit_scalar_core_import_module(source_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, graph_base usize, graph_module_count usize, module_node_start usize, module_node_count usize, import_count usize, output_base usize, output_capacity usize) -> bool, usize, i32, usize {
     if @not(@eq(graph_module_count, 1)) return false, 0, 0, 0
     if @not(@eq(import_count, 2)) return false, 0, 0, 0
@@ -3212,7 +11319,7 @@ try_emit_scalar_core_import_module(source_base usize, token_base usize, token_ca
     output_length usize = 0
     output_length, diagnostic_code, diagnostic_offset = emit_scalar_core_import_code_section(output_base, output_position, source_base, token_base, token_capacity, node_base, node_capacity, module_node_start, module_node_count, start_node, proc_exit_function_index)
     if @not(@eq(diagnostic_code, 0)) return true, 0, diagnostic_code, diagnostic_offset
-    if @not(@eq(output_length, required_capacity)) return true, 0, 4, 0
+    if @not(@eq(output_length, required_capacity)) return true, 0, 80, 0
     _ = fd_close_import
     return true, output_length, 0, 0
 }
@@ -3275,12 +11382,24 @@ try_emit_multi_parameter_scalar_module(source_base usize, token_base usize, toke
     }
 
     body_bytes usize = scalar_start_body_length(call_argument, call_function_index, start_if, start_local_count)
-    has_multi_result bool = false
-    multi_result_parameter_count usize = 0
     has_void_two_parameter bool = false
     has_gc_array bool = false
+    has_gc_array_parameter bool = false
+    has_gc_array_multi_result bool = false
+    has_gc_array_return bool = false
+    has_gc_array_bool_result bool = false
+    has_gc_array_three_parameter_return bool = false
+    has_gc_array_five_parameter_return bool = false
+    has_gc_guest_path_normalizer bool = false
+    has_load_module_source bool = false
+    gc_array_return_count usize = 0
+    gc_array_bool_result_count usize = 0
+    gc_array_three_parameter_return_count usize = 0
+    gc_guest_path_normalizer_count usize = 0
     gc_string_local_count usize = 0
     gc_string_if_count usize = 0
+    scalar_gc_op_refs usize = 0
+    scalar_gc_local_refs usize = 0
     node_index = module_node_start
     loop {
         if @ge(node_index, node_end) break
@@ -3289,38 +11408,147 @@ try_emit_multi_parameter_scalar_module(source_base usize, token_base usize, toke
             helper_body_bytes usize = 0
             parameter_count usize = function_parameter_count(node_base, node_capacity, node_index)
             result_count usize = function_result_count(node_base, node_capacity, node_index)
-            if @ge(result_count, 2) {
-                first_value usize = 0
-                second_value usize = 0
-                first_value, second_value, helper_body_bytes, diagnostic_code, diagnostic_offset = parse_two_constant_result_helper(source_base, token_base, token_capacity, node_base, node_capacity, node_index)
-                _ = first_value
-                _ = second_value
-                if @not(@eq(diagnostic_code, 0)) return true, 0, diagnostic_code, diagnostic_offset
-                helper_multi_result_parameter_count usize = function_parameter_count(node_base, node_capacity, node_index)
-                if @and(has_multi_result, @not(@eq(multi_result_parameter_count, helper_multi_result_parameter_count))) return true, 0, 4, token_start_at(token_base, token_capacity, node_field_at(node_base, node_capacity, 1, node_index))
-                has_multi_result = true
-                multi_result_parameter_count = helper_multi_result_parameter_count
-            } else if @eq(result_count, 0) {
-                if @not(@eq(parameter_count, 2)) return true, 0, 4, token_start_at(token_base, token_capacity, node_field_at(node_base, node_capacity, 1, node_index))
-                has_gc_local bool = false
-                string_token usize = 0
-                decoded_length usize = 0
-                scalar_local_count usize = 0
-                has_gc_local, string_token, decoded_length, scalar_local_count, helper_body_bytes, diagnostic_code, diagnostic_offset = parse_gc_string_local_body(source_base, token_base, token_capacity, node_base, node_capacity, module_node_start, module_node_count, node_index)
-                if @not(@eq(diagnostic_code, 0)) return true, 0, diagnostic_code, diagnostic_offset
-                if @eq(has_gc_local, true) {
+            if function_returns_gc_byte_array(source_base, token_base, token_capacity, node_base, node_capacity, node_index) {
+                helper_name usize = node_field_at(node_base, node_capacity, 1, node_index)
+                if token_equals(source_base, token_base, token_capacity, helper_name, "memory_bytes") {
+                    helper_body_bytes, diagnostic_code, diagnostic_offset = parse_gc_memory_bytes_function(source_base, token_base, token_capacity, node_base, node_capacity, node_index, 0)
+                    if @not(@eq(diagnostic_code, 0)) return true, 0, diagnostic_code, diagnostic_offset
                     has_gc_array = true
-                    gc_string_local_count = @add(gc_string_local_count, 1)
-                    gc_string_if_count = @add(gc_string_if_count, @rem(@div(string_token, 16777216), 128))
+                    has_gc_array_return = true
+                    has_gc_array_three_parameter_return = true
+                    gc_array_three_parameter_return_count = @add(gc_array_three_parameter_return_count, 1)
+                } else {
+                    helper_body_bytes, diagnostic_code, diagnostic_offset = parse_gc_array_return_function(source_base, token_base, token_capacity, node_base, node_capacity, node_index, 0)
+                    if @not(@eq(diagnostic_code, 0)) return true, 0, diagnostic_code, diagnostic_offset
+                    has_gc_array = true
+                    has_gc_array_return = true
+                    gc_array_return_count = @add(gc_array_return_count, 1)
                 }
-                _ = scalar_local_count
-                has_void_two_parameter = true
-            } else if @ge(parameter_count, 2) {
-                ignored_parameter_index usize = 0
-                ignored_parameter_index, helper_body_bytes, diagnostic_code, diagnostic_offset = parse_multi_parameter_return_helper(source_base, token_base, token_capacity, node_base, node_capacity, module_node_start, module_node_count, node_index)
-                _ = ignored_parameter_index
+            } else if @eq(result_count, 3) {
+                return false, 0, 0, 0
+            } else if @eq(result_count, 2) {
+                guest_path_handled bool = false
+                guest_path_handled, helper_body_bytes, diagnostic_code, diagnostic_offset = parse_gc_guest_path_normalizer_helper(source_base, token_base, token_capacity, node_base, node_capacity, node_index)
+                if @not(@eq(diagnostic_code, 0)) return true, 0, diagnostic_code, diagnostic_offset
+                if @eq(guest_path_handled, true) {
+                    has_gc_array = true
+                    has_gc_guest_path_normalizer = true
+                    gc_guest_path_normalizer_count = @add(gc_guest_path_normalizer_count, 1)
+                } else {
+                    token_bytes_handled bool = false
+                    token_bytes_handled, helper_body_bytes, diagnostic_code, diagnostic_offset = parse_token_bytes_helper(source_base, token_base, token_capacity, node_base, node_capacity, node_index)
+                    if @not(@eq(diagnostic_code, 0)) return true, 0, diagnostic_code, diagnostic_offset
+                    if @eq(token_bytes_handled, true) {
+                        has_gc_array = true
+                        has_gc_array_bool_result = true
+                        gc_array_bool_result_count = @add(gc_array_bool_result_count, 1)
+                    } else {
+                        helper_name usize = node_field_at(node_base, node_capacity, 1, node_index)
+                        array_parameter bool = token_equals(source_base, token_base, token_capacity, helper_name, "wasi_write")
+                        if @not(@or(array_parameter, has_scalar_result_type(source_base, token_base, token_capacity, node_base, node_capacity, node_index, 2))) return true, 0, 4, token_start_at(token_base, token_capacity, helper_name)
+                        if array_parameter {
+                            if @not(wasi_write_signature(source_base, token_base, token_capacity, node_base, node_capacity, node_index)) return true, 0, 4, token_start_at(token_base, token_capacity, helper_name)
+                            has_gc_array = true
+                            has_gc_array_multi_result = true
+                        }
+                        helper_body_bytes, diagnostic_code, diagnostic_offset = lower_scalar_statement_body(output_base, 0, graph_base, 0, source_base, token_base, token_capacity, node_base, node_capacity, module_node_start, module_node_count, node_index, 0, 0)
+                        if @not(@eq(diagnostic_code, 0)) return true, 0, diagnostic_code, diagnostic_offset
+                        op_refs usize = 0
+                        local_refs usize = 0
+                        op_refs, local_refs = scalar_body_gc_refs(source_base, token_base, token_capacity, node_base, node_capacity, node_index)
+                        scalar_gc_op_refs = @add(scalar_gc_op_refs, op_refs)
+                        scalar_gc_local_refs = @add(scalar_gc_local_refs, local_refs)
+                        has_gc_array = @or(has_gc_array, @ge(@add(op_refs, local_refs), 1))
+                    }
+                }
+            } else if @ge(result_count, 2) {
+                return true, 0, 4, token_start_at(token_base, token_capacity, node_field_at(node_base, node_capacity, 1, node_index))
+            } else if @eq(result_count, 0) {
+                if @eq(parameter_count, 4) {
+                    field_set_handled bool = false
+                    field_set_body_length usize = 0
+                    field_set_handled, field_set_body_length, diagnostic_code, diagnostic_offset = parse_module_field_set_helper(source_base, token_base, token_capacity, node_base, node_capacity, node_index)
+                    if @not(@eq(diagnostic_code, 0)) return true, 0, diagnostic_code, diagnostic_offset
+                    if @not(field_set_handled) return true, 0, 4, token_start_at(token_base, token_capacity, node_field_at(node_base, node_capacity, 1, node_index))
+                    helper_body_bytes = field_set_body_length
+                    has_void_two_parameter = true
+                } else {
+                    if @not(@eq(parameter_count, 2)) return true, 0, 4, token_start_at(token_base, token_capacity, node_field_at(node_base, node_capacity, 1, node_index))
+                    has_gc_local bool = false
+                    string_token usize = 0
+                    decoded_length usize = 0
+                    scalar_local_count usize = 0
+                    has_gc_local, string_token, decoded_length, scalar_local_count, helper_body_bytes, diagnostic_code, diagnostic_offset = parse_gc_string_local_body(graph_base, 0, source_base, token_base, token_capacity, node_base, node_capacity, module_node_start, module_node_count, node_index)
+                    if @not(@eq(diagnostic_code, 0)) return true, 0, diagnostic_code, diagnostic_offset
+                    if @eq(has_gc_local, true) {
+                        has_gc_array = true
+                        gc_string_local_count = @add(gc_string_local_count, 1)
+                        gc_string_if_count = @add(gc_string_if_count, @rem(@div(string_token, 16777216), 128))
+                    }
+                    _ = scalar_local_count
+                    has_void_two_parameter = true
+                }
+} else if @ge(parameter_count, 2) {
+                tokens_equal_handled bool = false
+                tokens_equal_body_length usize = 0
+                tokens_equal_handled, tokens_equal_body_length, diagnostic_code, diagnostic_offset = parse_tokens_equal_across_modules_helper(source_base, token_base, token_capacity, node_base, node_capacity, node_index)
+                if @not(@eq(diagnostic_code, 0)) return true, 0, diagnostic_code, diagnostic_offset
+                if @eq(tokens_equal_handled, true) {
+                    helper_body_bytes = tokens_equal_body_length
+                } else {
+                token_equals_handled bool = false
+                token_equals_handled, diagnostic_code, diagnostic_offset = validate_token_equals_signature(source_base, token_base, token_capacity, node_base, node_capacity, node_index)
+                if @not(@eq(diagnostic_code, 0)) return true, 0, diagnostic_code, diagnostic_offset
+                if @eq(token_equals_handled, true) {
+                    helper_body_bytes, diagnostic_code, diagnostic_offset = lower_scalar_statement_body(output_base, 0, graph_base, 0, source_base, token_base, token_capacity, node_base, node_capacity, module_node_start, module_node_count, node_index, 0, 0)
+                    op_refs usize = 0
+                    local_refs usize = 0
+                    op_refs, local_refs = scalar_body_gc_refs(source_base, token_base, token_capacity, node_base, node_capacity, node_index)
+                    scalar_gc_op_refs = @add(scalar_gc_op_refs, op_refs)
+                    scalar_gc_local_refs = @add(scalar_gc_local_refs, local_refs)
+                    has_gc_array = true
+                    has_gc_array_parameter = true
+                } else {
+                token_kind_handled bool = false
+                token_kind_body_length usize = 0
+                token_kind_handled, token_kind_body_length, diagnostic_code, diagnostic_offset = parse_token_kind_helper(source_base, token_base, token_capacity, node_base, node_capacity, node_index)
+                if @eq(token_kind_handled, true) {
+                    helper_body_bytes = token_kind_body_length
+                } else {
+                    token_column_handled bool = false
+                    token_column_scale usize = 0
+                    token_column_body_length usize = 0
+                    token_column_handled, token_column_scale, token_column_body_length, diagnostic_code, diagnostic_offset = parse_token_column_helper(source_base, token_base, token_capacity, node_base, node_capacity, node_index)
+                    if @eq(token_column_handled, true) {
+                        helper_body_bytes = token_column_body_length
+                    } else if has_scalar_statement_body(source_base, token_base, token_capacity, node_base, node_capacity, node_index) {
+                        helper_body_bytes, diagnostic_code, diagnostic_offset = lower_scalar_statement_body(output_base, 0, graph_base, 0, source_base, token_base, token_capacity, node_base, node_capacity, module_node_start, module_node_count, node_index, 0, 0)
+                        op_refs usize = 0
+                        local_refs usize = 0
+                        op_refs, local_refs = scalar_body_gc_refs(source_base, token_base, token_capacity, node_base, node_capacity, node_index)
+                        scalar_gc_op_refs = @add(scalar_gc_op_refs, op_refs)
+                        scalar_gc_local_refs = @add(scalar_gc_local_refs, local_refs)
+                        has_gc_array = @or(has_gc_array, @ge(@add(op_refs, local_refs), 1))
+                    } else {
+                        ignored_parameter_index usize = 0
+                        ignored_parameter_index, helper_body_bytes, diagnostic_code, diagnostic_offset = parse_multi_parameter_return_helper(source_base, token_base, token_capacity, node_base, node_capacity, module_node_start, module_node_count, node_index)
+                        _ = ignored_parameter_index
+                    }
+                }
+                }
+                }
             } else if @eq(parameter_count, 1) {
-                helper_body_bytes, diagnostic_code, diagnostic_offset = validate_scalar_helper_function(source_base, token_base, token_capacity, node_base, node_capacity, node_index)
+                if has_scalar_statement_body(source_base, token_base, token_capacity, node_base, node_capacity, node_index) {
+                    helper_body_bytes, diagnostic_code, diagnostic_offset = lower_scalar_statement_body(output_base, 0, graph_base, 0, source_base, token_base, token_capacity, node_base, node_capacity, module_node_start, module_node_count, node_index, 0, 0)
+                    op_refs usize = 0
+                    local_refs usize = 0
+                    op_refs, local_refs = scalar_body_gc_refs(source_base, token_base, token_capacity, node_base, node_capacity, node_index)
+                    scalar_gc_op_refs = @add(scalar_gc_op_refs, op_refs)
+                    scalar_gc_local_refs = @add(scalar_gc_local_refs, local_refs)
+                    has_gc_array = @or(has_gc_array, @ge(@add(op_refs, local_refs), 1))
+                } else {
+                    helper_body_bytes, diagnostic_code, diagnostic_offset = validate_scalar_helper_function(source_base, token_base, token_capacity, node_base, node_capacity, node_index)
+                }
             } else {
                 return true, 0, 4, token_start_at(token_base, token_capacity, node_field_at(node_base, node_capacity, 1, node_index))
             }
@@ -3331,38 +11559,140 @@ try_emit_multi_parameter_scalar_module(source_base usize, token_base usize, toke
     }
 
     type_bytes usize = scalar_multi_parameter_type_extra_bytes(max_parameter_count)
-    if has_multi_result {
-        type_bytes = @add(type_bytes, scalar_multi_result_type_extra_bytes(max_parameter_count, multi_result_parameter_count))
+    two_result_type_count usize = 0
+    two_result_type_bytes usize = 0
+    two_result_type_count, two_result_type_bytes = scalar_result_type_size(graph_base, token_base, token_capacity, node_base, node_capacity, max_parameter_count, 2)
+    if @ge(two_result_type_count, 1) {
+        type_count usize = 2
+        if @ge(max_parameter_count, 2) {
+            type_count = @add(max_parameter_count, 1)
+        }
+        two_count_bytes usize = @sub(uleb_byte_count(@add(type_count, two_result_type_count)), uleb_byte_count(type_count))
+        type_bytes = @add(type_bytes, @add(two_result_type_bytes, two_count_bytes))
     }
     if has_void_two_parameter {
         type_count usize = 2
         if @ge(max_parameter_count, 2) {
             type_count = @add(max_parameter_count, 1)
         }
-        if has_multi_result {
-            type_count = @add(type_count, 1)
-        }
-        type_bytes = @add(type_bytes, @add(5, @sub(uleb_byte_count(@add(type_count, 1)), uleb_byte_count(type_count))))
+        type_count = @add(type_count, two_result_type_count)
+        void_type_count usize = void_helper_type_count(max_parameter_count)
+        void_type_bytes usize = void_helper_type_bytes(max_parameter_count)
+        type_bytes = @add(type_bytes, void_type_bytes)
+        type_count_after_void usize = @add(type_count, void_type_count)
+        type_bytes = @add(type_bytes, @sub(uleb_byte_count(type_count_after_void), uleb_byte_count(type_count)))
     }
     if has_gc_array {
         gc_array_type_index usize = @add(max_parameter_count, 1)
-        if has_multi_result {
-            gc_array_type_index = @add(gc_array_type_index, 1)
-        }
+        gc_array_type_index = @add(gc_array_type_index, two_result_type_count)
         if has_void_two_parameter {
-            gc_array_type_index = @add(gc_array_type_index, 1)
+            gc_array_type_index = @add(gc_array_type_index, void_helper_type_count(max_parameter_count))
         }
         type_bytes = @add(type_bytes, @add(3, @sub(uleb_byte_count(@add(gc_array_type_index, 1)), uleb_byte_count(gc_array_type_index))))
         local_type_index_extra_bytes usize = @sub(uleb_byte_count(gc_array_type_index), 1)
         gc_type_index_extra_count usize = @add(@mul(gc_string_local_count, 2), gc_string_if_count)
+        gc_type_index_extra_count = @add(gc_type_index_extra_count, scalar_gc_op_refs)
         body_bytes = @add(body_bytes, @mul(gc_type_index_extra_count, local_type_index_extra_bytes))
+        scalar_gc_local_bytes usize = @mul(scalar_gc_local_refs, @sub(scalar_i32_sleb_length(gc_array_type_index), 1))
+        body_bytes = @add(body_bytes, scalar_gc_local_bytes)
+        if has_gc_array_parameter {
+            array_parameter_type_length usize = @add(9, uleb_byte_count(gc_array_type_index))
+            array_parameter_type_count_delta usize = @sub(uleb_byte_count(@add(gc_array_type_index, 2)), uleb_byte_count(@add(gc_array_type_index, 1)))
+            type_bytes = @add(type_bytes, @add(array_parameter_type_length, array_parameter_type_count_delta))
+        }
+        if has_gc_array_multi_result {
+            array_multi_result_type_index usize = @add(gc_array_type_index, 1)
+            if has_gc_array_parameter {
+                array_multi_result_type_index = @add(array_multi_result_type_index, 1)
+            }
+            array_multi_result_type_length usize = @add(8, uleb_byte_count(gc_array_type_index))
+            array_multi_result_type_count_delta usize = @sub(uleb_byte_count(@add(array_multi_result_type_index, 1)), uleb_byte_count(array_multi_result_type_index))
+            type_bytes = @add(type_bytes, @add(array_multi_result_type_length, array_multi_result_type_count_delta))
+        }
+        if has_gc_array_return {
+            return_type_length usize = @add(6, uleb_byte_count(gc_array_type_index))
+            return_type_count_before usize = @add(gc_array_type_index, 1)
+            if has_gc_array_parameter {
+                return_type_count_before = @add(return_type_count_before, 1)
+            }
+            if has_gc_array_multi_result {
+                return_type_count_before = @add(return_type_count_before, 1)
+            }
+            return_type_count_delta usize = @sub(uleb_byte_count(@add(return_type_count_before, 1)), uleb_byte_count(return_type_count_before))
+            type_bytes = @add(type_bytes, @add(return_type_length, return_type_count_delta))
+            return_body_extra usize = @sub(gc_array_return_body_length(gc_array_type_index), gc_array_return_body_length(0))
+            body_bytes = @add(body_bytes, @mul(gc_array_return_count, return_body_extra))
+        }
+        if @eq(has_gc_array_bool_result, true) {
+            array_bool_result_type_index usize = @add(gc_array_type_index, 1)
+            if has_gc_array_parameter {
+                array_bool_result_type_index = @add(array_bool_result_type_index, 1)
+            }
+            if has_gc_array_multi_result {
+                array_bool_result_type_index = @add(array_bool_result_type_index, 1)
+            }
+            if has_gc_array_return {
+                array_bool_result_type_index = @add(array_bool_result_type_index, 1)
+            }
+            array_bool_result_type_length usize = @add(10, uleb_byte_count(gc_array_type_index))
+            array_bool_result_type_count_delta usize = @sub(uleb_byte_count(@add(array_bool_result_type_index, 1)), uleb_byte_count(array_bool_result_type_index))
+            type_bytes = @add(type_bytes, @add(array_bool_result_type_length, array_bool_result_type_count_delta))
+            token_bytes_body_extra usize = @sub(token_bytes_body_length(gc_array_type_index), token_bytes_body_length(0))
+            body_bytes = @add(body_bytes, @mul(gc_array_bool_result_count, token_bytes_body_extra))
+        }
+        if @eq(has_gc_array_three_parameter_return, true) {
+            array_three_parameter_return_type_index usize = @add(gc_array_type_index, 1)
+            if has_gc_array_parameter {
+                array_three_parameter_return_type_index = @add(array_three_parameter_return_type_index, 1)
+            }
+            if has_gc_array_multi_result {
+                array_three_parameter_return_type_index = @add(array_three_parameter_return_type_index, 1)
+            }
+            if has_gc_array_return {
+                array_three_parameter_return_type_index = @add(array_three_parameter_return_type_index, 1)
+            }
+            if has_gc_array_bool_result {
+                array_three_parameter_return_type_index = @add(array_three_parameter_return_type_index, 1)
+            }
+            array_three_parameter_return_type_length usize = @add(7, uleb_byte_count(gc_array_type_index))
+            array_three_parameter_return_type_count_delta usize = @sub(uleb_byte_count(@add(array_three_parameter_return_type_index, 1)), uleb_byte_count(array_three_parameter_return_type_index))
+            type_bytes = @add(type_bytes, @add(array_three_parameter_return_type_length, array_three_parameter_return_type_count_delta))
+            memory_bytes_body_extra usize = @sub(gc_array_memory_bytes_body_length(gc_array_type_index), gc_array_memory_bytes_body_length(0))
+            body_bytes = @add(body_bytes, @mul(gc_array_three_parameter_return_count, memory_bytes_body_extra))
+        }
+        if @eq(has_gc_guest_path_normalizer, true) {
+            guest_path_function_type_index usize = @add(gc_array_type_index, 1)
+            if has_gc_array_parameter {
+                guest_path_function_type_index = @add(guest_path_function_type_index, 1)
+            }
+            if has_gc_array_multi_result {
+                guest_path_function_type_index = @add(guest_path_function_type_index, 1)
+            }
+            if has_gc_array_return {
+                guest_path_function_type_index = @add(guest_path_function_type_index, 1)
+            }
+            if has_gc_array_bool_result {
+                guest_path_function_type_index = @add(guest_path_function_type_index, 1)
+            }
+            if has_gc_array_three_parameter_return {
+                guest_path_function_type_index = @add(guest_path_function_type_index, 1)
+            }
+            guest_path_type_length usize = @add(10, @mul(uleb_byte_count(gc_array_type_index), 2))
+            guest_path_type_count_delta usize = @sub(uleb_byte_count(@add(guest_path_function_type_index, 1)), uleb_byte_count(guest_path_function_type_index))
+            type_bytes = @add(type_bytes, @add(guest_path_type_length, guest_path_type_count_delta))
+            guest_path_body_extra usize = @sub(gc_guest_path_body_length(gc_array_type_index), gc_guest_path_body_length(0))
+            body_bytes = @add(body_bytes, @mul(gc_guest_path_normalizer_count, guest_path_body_extra))
+        }
     }
     required_capacity usize = @add(scalar_multi_function_required_capacity(function_count, start_function_index, body_bytes), type_bytes)
     if @not(@le(required_capacity, output_capacity)) return true, 0, 3, 0
     output_length usize = 0
-    output_length, diagnostic_code, diagnostic_offset = emit_scalar_multi_function_module(output_base, graph_base, token_base, token_capacity, node_base, node_capacity, graph_module_count, start_node, start_function_index, call_argument, call_function_index, start_if, max_parameter_count, multi_result_parameter_count, 0, 0, 0, 0, 0, has_multi_result, has_void_two_parameter, has_gc_array)
-    if @not(@eq(diagnostic_code, 0)) return true, 0, diagnostic_code, diagnostic_offset
-    if @not(@eq(output_length, required_capacity)) return true, 0, 4, 0
+    output_length, diagnostic_code, diagnostic_offset = emit_scalar_multi_function_module(output_base, graph_base, token_base, token_capacity, node_base, node_capacity, graph_module_count, start_node, start_function_index, call_argument, call_function_index, start_if, max_parameter_count, two_result_type_count, 0, 0, 0, 0, 0, 0, false, false, false, 0, has_void_two_parameter, has_gc_array, has_gc_array_parameter, has_gc_array_multi_result, has_gc_array_return, has_gc_array_bool_result, has_gc_array_three_parameter_return, false, has_gc_guest_path_normalizer, false, false, 4294967295, 4294967295, 4294967295, 4294967295, 4294967295, 4294967295, 4294967295, 4294967295, 4294967295, 4294967295, 4294967295, 4294967295, 4294967295, 4294967295, 4294967295)
+    if @not(@eq(diagnostic_code, 0)) return true, 0, 78, diagnostic_offset
+    if @not(@eq(output_length, required_capacity)) {
+        if @ge(output_length, required_capacity) return true, 0, 41, @sub(output_length, required_capacity)
+        return true, 0, 42, @sub(required_capacity, output_length)
+    }
     return true, output_length, 0, 0
 }
 
@@ -3451,16 +11781,63 @@ try_emit_scalar_multi_function_module(source_base usize, token_base usize, token
     }
 
     body_bytes usize = scalar_start_body_length(call_argument, call_function_index, start_if, start_local_count)
-    has_multi_result bool = false
-    multi_result_parameter_count usize = 0
+    has_call_argument_span bool = false
+    has_find_imported_function bool = false
+    has_validate_intrinsic_types bool = false
+    has_call_signature bool = false
+    has_infer_expression_type bool = false
+    has_validate_local_initializer bool = false
+    has_validate_assignment_arity bool = false
+    has_validate_nodes bool = false
+    has_validate_return_nodes bool = false
+    has_gc_i32_array bool = false
+    find_imported_semantic_call_index usize = 4294967295
+    find_imported_import_call_index usize = 4294967295
+    find_imported_module_call_index usize = 4294967295
+    find_imported_node_kind_call_index usize = 4294967295
+    find_imported_node_field_call_index usize = 4294967295
+    find_imported_tokens_equal_call_index usize = 4294967295
+    validate_module_source_base_call_index usize = 4294967295
+    validate_call_argument_span_call_index usize = 4294967295
+    validate_infer_expression_type_call_index usize = 4294967295
+    validate_token_start_at_call_index usize = 4294967295
+    validate_token_equals_call_index usize = 4294967295
+    validate_types_comparable_call_index usize = 4294967295
+    validate_type_is_integer_call_index usize = 4294967295
+    validate_expression_type_compatible_call_index usize = 4294967295
+    validate_type_info_call_index usize = 4294967295
     has_void_two_parameter bool = false
+    has_void_five_parameter bool = false
     has_gc_array bool = false
+    has_gc_array_parameter bool = false
+    has_gc_array_multi_result bool = false
+    has_gc_array_return bool = false
+    has_gc_array_bool_result bool = false
+    has_gc_array_three_parameter_return bool = false
+    has_gc_array_five_parameter_return bool = false
+    has_gc_guest_path_normalizer bool = false
+    has_load_module_source bool = false
+    has_load_module_graph bool = false
+    has_type_info bool = false
+    gc_array_return_count usize = 0
+    gc_core_expected_argument_count usize = 0
+    gc_signature_type_ref_count usize = 0
+    gc_signature_i32_type_ref_count usize = 0
+    gc_signature_call_extra_bytes usize = 0
+    gc_array_bool_result_count usize = 0
+    gc_array_three_parameter_return_count usize = 0
+    gc_guest_path_normalizer_count usize = 0
+    gc_type_info_type_ref_count usize = 0
     gc_string_local_count usize = 0
     gc_string_if_count usize = 0
+    scalar_gc_op_refs usize = 0
+    scalar_gc_local_refs usize = 0
+    max_parameter_count usize = 0
     module_index usize = 0
     loop {
         if @ge(module_index, graph_module_count) break
-        helper_source_base usize = @add(graph_base, module_field_at(graph_base, 2, module_index))
+        helper_source_offset usize = module_field_at(graph_base, 2, module_index)
+        helper_source_base usize = @add(graph_base, helper_source_offset)
         helper_node_start usize = module_field_at(graph_base, 6, module_index)
         helper_node_count usize = module_field_at(graph_base, 7, module_index)
         node_index usize = helper_node_start
@@ -3470,37 +11847,1276 @@ try_emit_scalar_multi_function_module(source_base usize, token_base usize, token
             is_start_node bool = @and(@eq(module_index, 0), @eq(node_index, start_node))
             if @and(@eq(node_field_at(node_base, node_capacity, 0, node_index), 3), @not(is_start_node)) {
                 helper_body_bytes usize = 0
-                result_count usize = function_result_count(node_base, node_capacity, node_index)
-                if @ge(result_count, 2) {
-                    first_value usize = 0
-                    second_value usize = 0
-                    first_value, second_value, helper_body_bytes, diagnostic_code, diagnostic_offset = parse_two_constant_result_helper(helper_source_base, token_base, token_capacity, node_base, node_capacity, node_index)
-                    _ = first_value
-                    _ = second_value
-                    helper_multi_result_parameter_count usize = function_parameter_count(node_base, node_capacity, node_index)
-                    if @and(has_multi_result, @not(@eq(multi_result_parameter_count, helper_multi_result_parameter_count))) return true, 0, 4, token_start_at(token_base, token_capacity, node_field_at(node_base, node_capacity, 1, node_index))
-                    has_multi_result = true
-                    multi_result_parameter_count = helper_multi_result_parameter_count
-                } else if @eq(result_count, 0) {
-                    if @not(@eq(function_parameter_count(node_base, node_capacity, node_index), 2)) return true, 0, 4, token_start_at(token_base, token_capacity, node_field_at(node_base, node_capacity, 1, node_index))
-                    has_gc_local bool = false
-                    string_token usize = 0
-                    decoded_length usize = 0
-                    scalar_local_count usize = 0
-                    has_gc_local, string_token, decoded_length, scalar_local_count, helper_body_bytes, diagnostic_code, diagnostic_offset = parse_gc_string_local_body(helper_source_base, token_base, token_capacity, node_base, node_capacity, helper_node_start, helper_node_count, node_index)
-                    if @not(@eq(diagnostic_code, 0)) return true, 0, diagnostic_code, diagnostic_offset
-                    string_local usize = 0
-                    if @eq(has_gc_local, true) {
-                        has_gc_array = true
-                        gc_string_local_count = @add(gc_string_local_count, 1)
-                    }
-                    _ = scalar_local_count
-                    gc_string_if_count = @add(gc_string_if_count, @rem(@div(string_token, 16777216), 128))
-                    has_void_two_parameter = true
-                } else {
-                    helper_body_bytes, diagnostic_code, diagnostic_offset = validate_scalar_helper_function(helper_source_base, token_base, token_capacity, node_base, node_capacity, node_index)
+                parameter_count usize = function_parameter_count(node_base, node_capacity, node_index)
+                if @ge(parameter_count, max_parameter_count) {
+                    max_parameter_count = parameter_count
                 }
-                if @not(@eq(diagnostic_code, 0)) return true, 0, diagnostic_code, diagnostic_offset
+                result_count usize = function_result_count(node_base, node_capacity, node_index)
+                helper_name usize = node_field_at(node_base, node_capacity, 1, node_index)
+                if token_equals(helper_source_base, token_base, token_capacity, helper_name, "validate_return_shape") {
+                    if @or(@not(@eq(parameter_count, 9)), @not(@eq(result_count, 2))) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                    return_shape_parameter_node usize = node_field_at(node_base, node_capacity, 3, node_index)
+                    return_shape_parameter_index usize = 0
+                    loop {
+                        if @ge(return_shape_parameter_index, parameter_count) break
+                        return_shape_parameter_type usize = @add(node_field_at(node_base, node_capacity, 1, return_shape_parameter_node), 1)
+                        if @not(token_is_usize(helper_source_base, token_base, token_capacity, return_shape_parameter_type)) return true, 0, 4, @add(token_start_at(token_base, token_capacity, return_shape_parameter_type), helper_source_offset)
+                        return_shape_parameter_node = node_field_at(node_base, node_capacity, 4, return_shape_parameter_node)
+                        return_shape_parameter_index = @add(return_shape_parameter_index, 1)
+                    }
+                    if @not(token_is_i32(helper_source_base, token_base, token_capacity, result_type_token(node_base, node_capacity, node_index, 0))) return true, 0, 4, @add(token_start_at(token_base, token_capacity, result_type_token(node_base, node_capacity, node_index, 0)), helper_source_offset)
+                    if @not(token_is_usize(helper_source_base, token_base, token_capacity, result_type_token(node_base, node_capacity, node_index, 1))) return true, 0, 4, @add(token_start_at(token_base, token_capacity, result_type_token(node_base, node_capacity, node_index, 1)), helper_source_offset)
+                    return_shape_code usize = 1
+                    return_shape_extra_bytes usize = 0
+                    loop {
+                        if @ge(return_shape_code, 17) break
+                        return_shape_call_index usize = 4294967295
+                        if @eq(return_shape_code, 1) {
+                            return_shape_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "call_argument_span")
+                        }
+                        if @eq(return_shape_code, 2) {
+                            return_shape_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "containing_function")
+                        }
+                        if @eq(return_shape_code, 3) {
+                            return_shape_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "count_call_arguments")
+                        }
+                        if @eq(return_shape_code, 4) {
+                            return_shape_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "expression_result_type_at")
+                        }
+                        if @eq(return_shape_code, 5) {
+                            return_shape_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "expression_type_compatible")
+                        }
+                        if @eq(return_shape_code, 6) {
+                            return_shape_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "find_matching_paren")
+                        }
+                        if @eq(return_shape_code, 7) {
+                            return_shape_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "function_result_count")
+                        }
+                        if @eq(return_shape_code, 8) {
+                            return_shape_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "function_result_type")
+                        }
+                        if @eq(return_shape_code, 9) {
+                            return_shape_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "infer_expression_type")
+                        }
+                        if @eq(return_shape_code, 10) {
+                            return_shape_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "module_field_at")
+                        }
+                        if @eq(return_shape_code, 11) {
+                            return_shape_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "module_source_base")
+                        }
+                        if @eq(return_shape_code, 12) {
+                            return_shape_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "node_field_at")
+                        }
+                        if @eq(return_shape_code, 13) {
+                            return_shape_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "token_absolute_offset")
+                        }
+                        if @eq(return_shape_code, 14) {
+                            return_shape_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "token_kind_at")
+                        }
+                        if @eq(return_shape_code, 15) {
+                            return_shape_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "top_level_comma_count")
+                        }
+                        if @eq(return_shape_code, 16) {
+                            return_shape_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "top_level_value_span")
+                        }
+                        if @eq(return_shape_call_index, 4294967295) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                        return_shape_call_extra usize = @sub(uleb_byte_count(return_shape_call_index), 1)
+                        if @eq(return_shape_code, 9) {
+                            return_shape_call_extra = @mul(return_shape_call_extra, 2)
+                        }
+                        if @eq(return_shape_code, 10) {
+                            return_shape_call_extra = @mul(return_shape_call_extra, 2)
+                        }
+                        if @eq(return_shape_code, 12) {
+                            return_shape_call_extra = @mul(return_shape_call_extra, 2)
+                        }
+                        if @eq(return_shape_code, 13) {
+                            return_shape_call_extra = @mul(return_shape_call_extra, 6)
+                        }
+                        if @eq(return_shape_code, 14) {
+                            return_shape_call_extra = @mul(return_shape_call_extra, 9)
+                        }
+                        return_shape_extra_bytes = @add(return_shape_extra_bytes, return_shape_call_extra)
+                        return_shape_code = @add(return_shape_code, 1)
+                    }
+                    helper_body_bytes = 826
+                    gc_signature_call_extra_bytes = @add(gc_signature_call_extra_bytes, return_shape_extra_bytes)
+                    gc_signature_type_ref_count = @add(gc_signature_type_ref_count, 1)
+                    has_validate_nodes = true
+                    has_gc_array = true
+                } else if token_equals(helper_source_base, token_base, token_capacity, helper_name, "validate_statement_nodes") {
+                    if @or(@not(@eq(parameter_count, 9)), @not(@eq(result_count, 2))) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                    statement_nodes_parameter_node usize = node_field_at(node_base, node_capacity, 3, node_index)
+                    statement_nodes_parameter_index usize = 0
+                    loop {
+                        if @ge(statement_nodes_parameter_index, parameter_count) break
+                        statement_nodes_parameter_type usize = @add(node_field_at(node_base, node_capacity, 1, statement_nodes_parameter_node), 1)
+                        if @not(token_is_usize(helper_source_base, token_base, token_capacity, statement_nodes_parameter_type)) return true, 0, 4, @add(token_start_at(token_base, token_capacity, statement_nodes_parameter_type), helper_source_offset)
+                        statement_nodes_parameter_node = node_field_at(node_base, node_capacity, 4, statement_nodes_parameter_node)
+                        statement_nodes_parameter_index = @add(statement_nodes_parameter_index, 1)
+                    }
+                    if @not(token_is_i32(helper_source_base, token_base, token_capacity, result_type_token(node_base, node_capacity, node_index, 0))) return true, 0, 4, @add(token_start_at(token_base, token_capacity, result_type_token(node_base, node_capacity, node_index, 0)), helper_source_offset)
+                    if @not(token_is_usize(helper_source_base, token_base, token_capacity, result_type_token(node_base, node_capacity, node_index, 1))) return true, 0, 4, @add(token_start_at(token_base, token_capacity, result_type_token(node_base, node_capacity, node_index, 1)), helper_source_offset)
+                    statement_nodes_code usize = 1
+                    statement_nodes_extra_bytes usize = 0
+                    loop {
+                        if @ge(statement_nodes_code, 13) break
+                        statement_nodes_call_index usize = 4294967295
+                        if @eq(statement_nodes_code, 1) {
+                            statement_nodes_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "call_argument_span")
+                        }
+                        if @eq(statement_nodes_code, 2) {
+                            statement_nodes_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "call_signature")
+                        }
+                        if @eq(statement_nodes_code, 3) {
+                            statement_nodes_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "containing_function")
+                        }
+                        if @eq(statement_nodes_code, 4) {
+                            statement_nodes_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "count_call_arguments")
+                        }
+                        if @eq(statement_nodes_code, 5) {
+                            statement_nodes_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "find_matching_paren")
+                        }
+                        if @eq(statement_nodes_code, 6) {
+                            statement_nodes_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "module_field_at")
+                        }
+                        if @eq(statement_nodes_code, 7) {
+                            statement_nodes_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "node_field_at")
+                        }
+                        if @eq(statement_nodes_code, 8) {
+                            statement_nodes_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "node_kind")
+                        }
+                        if @eq(statement_nodes_code, 9) {
+                            statement_nodes_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "token_absolute_offset")
+                        }
+                        if @eq(statement_nodes_code, 10) {
+                            statement_nodes_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "token_kind_at")
+                        }
+                        if @eq(statement_nodes_code, 11) {
+                            statement_nodes_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "validate_assignment_arity")
+                        }
+                        if @eq(statement_nodes_code, 12) {
+                            statement_nodes_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "validate_return_shape")
+                        }
+                        if @eq(statement_nodes_call_index, 4294967295) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                        statement_nodes_call_extra usize = @sub(uleb_byte_count(statement_nodes_call_index), 1)
+                        if @eq(statement_nodes_code, 6) {
+                            statement_nodes_call_extra = @mul(statement_nodes_call_extra, 4)
+                        }
+                        if @eq(statement_nodes_code, 7) {
+                            statement_nodes_call_extra = @mul(statement_nodes_call_extra, 2)
+                        }
+                        if @eq(statement_nodes_code, 9) {
+                            statement_nodes_call_extra = @mul(statement_nodes_call_extra, 3)
+                        }
+                        if @eq(statement_nodes_code, 10) {
+                            statement_nodes_call_extra = @mul(statement_nodes_call_extra, 2)
+                        }
+                        statement_nodes_extra_bytes = @add(statement_nodes_extra_bytes, statement_nodes_call_extra)
+                        statement_nodes_code = @add(statement_nodes_code, 1)
+                    }
+                    helper_body_bytes = 538
+                    gc_signature_call_extra_bytes = @add(gc_signature_call_extra_bytes, statement_nodes_extra_bytes)
+                    gc_signature_type_ref_count = @add(gc_signature_type_ref_count, 1)
+                    has_validate_nodes = true
+                    has_gc_array = true
+                } else if token_equals(helper_source_base, token_base, token_capacity, helper_name, "validate_local_nodes") {
+                    if @or(@not(@eq(parameter_count, 9)), @not(@eq(result_count, 2))) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                    local_nodes_parameter_node usize = node_field_at(node_base, node_capacity, 3, node_index)
+                    local_nodes_parameter_index usize = 0
+                    loop {
+                        if @ge(local_nodes_parameter_index, parameter_count) break
+                        local_nodes_parameter_type usize = @add(node_field_at(node_base, node_capacity, 1, local_nodes_parameter_node), 1)
+                        if @not(token_is_usize(helper_source_base, token_base, token_capacity, local_nodes_parameter_type)) return true, 0, 4, @add(token_start_at(token_base, token_capacity, local_nodes_parameter_type), helper_source_offset)
+                        local_nodes_parameter_node = node_field_at(node_base, node_capacity, 4, local_nodes_parameter_node)
+                        local_nodes_parameter_index = @add(local_nodes_parameter_index, 1)
+                    }
+                    if @not(token_is_i32(helper_source_base, token_base, token_capacity, result_type_token(node_base, node_capacity, node_index, 0))) return true, 0, 4, @add(token_start_at(token_base, token_capacity, result_type_token(node_base, node_capacity, node_index, 0)), helper_source_offset)
+                    if @not(token_is_usize(helper_source_base, token_base, token_capacity, result_type_token(node_base, node_capacity, node_index, 1))) return true, 0, 4, @add(token_start_at(token_base, token_capacity, result_type_token(node_base, node_capacity, node_index, 1)), helper_source_offset)
+                    local_nodes_code usize = 1
+                    local_nodes_extra_bytes usize = 0
+                    loop {
+                        if @ge(local_nodes_code, 4) break
+                        local_nodes_call_index usize = 4294967295
+                        if @eq(local_nodes_code, 1) {
+                            local_nodes_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "module_field_at")
+                        }
+                        if @eq(local_nodes_code, 2) {
+                            local_nodes_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "node_kind")
+                        }
+                        if @eq(local_nodes_code, 3) {
+                            local_nodes_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "validate_local_initializer")
+                        }
+                        if @eq(local_nodes_call_index, 4294967295) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                        local_nodes_call_extra usize = @sub(uleb_byte_count(local_nodes_call_index), 1)
+                        if @eq(local_nodes_code, 1) {
+                            local_nodes_call_extra = @mul(local_nodes_call_extra, 2)
+                        }
+                        local_nodes_extra_bytes = @add(local_nodes_extra_bytes, local_nodes_call_extra)
+                        local_nodes_code = @add(local_nodes_code, 1)
+                    }
+                    helper_body_bytes = 164
+                    gc_signature_call_extra_bytes = @add(gc_signature_call_extra_bytes, local_nodes_extra_bytes)
+                    gc_signature_type_ref_count = @add(gc_signature_type_ref_count, 1)
+                    has_validate_nodes = true
+                    has_gc_array = true
+                } else if token_equals(helper_source_base, token_base, token_capacity, helper_name, "validate_assignment_nodes") {
+                    if @or(@not(@eq(parameter_count, 9)), @not(@eq(result_count, 2))) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                    assignment_nodes_parameter_node usize = node_field_at(node_base, node_capacity, 3, node_index)
+                    assignment_nodes_parameter_index usize = 0
+                    loop {
+                        if @ge(assignment_nodes_parameter_index, parameter_count) break
+                        assignment_nodes_parameter_type usize = @add(node_field_at(node_base, node_capacity, 1, assignment_nodes_parameter_node), 1)
+                        if @not(token_is_usize(helper_source_base, token_base, token_capacity, assignment_nodes_parameter_type)) return true, 0, 4, @add(token_start_at(token_base, token_capacity, assignment_nodes_parameter_type), helper_source_offset)
+                        assignment_nodes_parameter_node = node_field_at(node_base, node_capacity, 4, assignment_nodes_parameter_node)
+                        assignment_nodes_parameter_index = @add(assignment_nodes_parameter_index, 1)
+                    }
+                    if @not(token_is_i32(helper_source_base, token_base, token_capacity, result_type_token(node_base, node_capacity, node_index, 0))) return true, 0, 4, @add(token_start_at(token_base, token_capacity, result_type_token(node_base, node_capacity, node_index, 0)), helper_source_offset)
+                    if @not(token_is_usize(helper_source_base, token_base, token_capacity, result_type_token(node_base, node_capacity, node_index, 1))) return true, 0, 4, @add(token_start_at(token_base, token_capacity, result_type_token(node_base, node_capacity, node_index, 1)), helper_source_offset)
+                    assignment_nodes_code usize = 1
+                    assignment_nodes_extra_bytes usize = 0
+                    loop {
+                        if @ge(assignment_nodes_code, 4) break
+                        assignment_nodes_call_index usize = 4294967295
+                        if @eq(assignment_nodes_code, 1) {
+                            assignment_nodes_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "module_field_at")
+                        }
+                        if @eq(assignment_nodes_code, 2) {
+                            assignment_nodes_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "node_kind")
+                        }
+                        if @eq(assignment_nodes_code, 3) {
+                            assignment_nodes_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "validate_assignment_arity")
+                        }
+                        if @eq(assignment_nodes_call_index, 4294967295) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                        assignment_nodes_call_extra usize = @sub(uleb_byte_count(assignment_nodes_call_index), 1)
+                        if @eq(assignment_nodes_code, 1) {
+                            assignment_nodes_call_extra = @mul(assignment_nodes_call_extra, 2)
+                        }
+                        assignment_nodes_extra_bytes = @add(assignment_nodes_extra_bytes, assignment_nodes_call_extra)
+                        assignment_nodes_code = @add(assignment_nodes_code, 1)
+                    }
+                    helper_body_bytes = 164
+                    gc_signature_call_extra_bytes = @add(gc_signature_call_extra_bytes, assignment_nodes_extra_bytes)
+                    gc_signature_type_ref_count = @add(gc_signature_type_ref_count, 1)
+                    has_validate_nodes = true
+                    has_gc_array = true
+                } else if token_equals(helper_source_base, token_base, token_capacity, helper_name, "validate_return_nodes") {
+                    if @or(@not(@eq(parameter_count, 8)), @not(@eq(result_count, 2))) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                    return_nodes_parameter_node usize = node_field_at(node_base, node_capacity, 3, node_index)
+                    return_nodes_parameter_index usize = 0
+                    loop {
+                        if @ge(return_nodes_parameter_index, parameter_count) break
+                        return_nodes_parameter_type usize = @add(node_field_at(node_base, node_capacity, 1, return_nodes_parameter_node), 1)
+                        if @not(token_is_usize(helper_source_base, token_base, token_capacity, return_nodes_parameter_type)) return true, 0, 4, @add(token_start_at(token_base, token_capacity, return_nodes_parameter_type), helper_source_offset)
+                        return_nodes_parameter_node = node_field_at(node_base, node_capacity, 4, return_nodes_parameter_node)
+                        return_nodes_parameter_index = @add(return_nodes_parameter_index, 1)
+                    }
+                    if @not(token_is_i32(helper_source_base, token_base, token_capacity, result_type_token(node_base, node_capacity, node_index, 0))) return true, 0, 4, @add(token_start_at(token_base, token_capacity, result_type_token(node_base, node_capacity, node_index, 0)), helper_source_offset)
+                    if @not(token_is_usize(helper_source_base, token_base, token_capacity, result_type_token(node_base, node_capacity, node_index, 1))) return true, 0, 4, @add(token_start_at(token_base, token_capacity, result_type_token(node_base, node_capacity, node_index, 1)), helper_source_offset)
+                    return_nodes_code usize = 1
+                    return_nodes_extra_bytes usize = 0
+                    loop {
+                        if @ge(return_nodes_code, 4) break
+                        return_nodes_call_index usize = 4294967295
+                        if @eq(return_nodes_code, 1) {
+                            return_nodes_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "module_field_at")
+                        }
+                        if @eq(return_nodes_code, 2) {
+                            return_nodes_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "node_kind")
+                        }
+                        if @eq(return_nodes_code, 3) {
+                            return_nodes_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "validate_return_shape")
+                        }
+                        if @eq(return_nodes_call_index, 4294967295) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                        return_nodes_call_extra usize = @sub(uleb_byte_count(return_nodes_call_index), 1)
+                        if @eq(return_nodes_code, 1) {
+                            return_nodes_call_extra = @mul(return_nodes_call_extra, 2)
+                        }
+                        return_nodes_extra_bytes = @add(return_nodes_extra_bytes, return_nodes_call_extra)
+                        return_nodes_code = @add(return_nodes_code, 1)
+                    }
+                    helper_body_bytes = 162
+                    gc_signature_call_extra_bytes = @add(gc_signature_call_extra_bytes, return_nodes_extra_bytes)
+                    gc_signature_type_ref_count = @add(gc_signature_type_ref_count, 1)
+                    has_validate_return_nodes = true
+                    has_gc_array = true
+                } else if token_equals(helper_source_base, token_base, token_capacity, helper_name, "validate_expression_nodes") {
+                    if @or(@not(@eq(parameter_count, 9)), @not(@eq(result_count, 2))) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                    expression_nodes_parameter_node usize = node_field_at(node_base, node_capacity, 3, node_index)
+                    expression_nodes_parameter_index usize = 0
+                    loop {
+                        if @ge(expression_nodes_parameter_index, parameter_count) break
+                        expression_nodes_parameter_type usize = @add(node_field_at(node_base, node_capacity, 1, expression_nodes_parameter_node), 1)
+                        if @not(token_is_usize(helper_source_base, token_base, token_capacity, expression_nodes_parameter_type)) return true, 0, 4, @add(token_start_at(token_base, token_capacity, expression_nodes_parameter_type), helper_source_offset)
+                        expression_nodes_parameter_node = node_field_at(node_base, node_capacity, 4, expression_nodes_parameter_node)
+                        expression_nodes_parameter_index = @add(expression_nodes_parameter_index, 1)
+                    }
+                    if @not(token_is_i32(helper_source_base, token_base, token_capacity, result_type_token(node_base, node_capacity, node_index, 0))) return true, 0, 4, @add(token_start_at(token_base, token_capacity, result_type_token(node_base, node_capacity, node_index, 0)), helper_source_offset)
+                    if @not(token_is_usize(helper_source_base, token_base, token_capacity, result_type_token(node_base, node_capacity, node_index, 1))) return true, 0, 4, @add(token_start_at(token_base, token_capacity, result_type_token(node_base, node_capacity, node_index, 1)), helper_source_offset)
+                    expression_nodes_code usize = 1
+                    expression_nodes_extra_bytes usize = 0
+                    loop {
+                        if @ge(expression_nodes_code, 6) break
+                        expression_nodes_call_index usize = 4294967295
+                        if @eq(expression_nodes_code, 1) {
+                            expression_nodes_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "find_token_kind_in_range")
+                        }
+                        if @eq(expression_nodes_code, 2) {
+                            expression_nodes_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "module_field_at")
+                        }
+                        if @eq(expression_nodes_code, 3) {
+                            expression_nodes_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "node_field_at")
+                        }
+                        if @eq(expression_nodes_code, 4) {
+                            expression_nodes_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "node_kind")
+                        }
+                        if @eq(expression_nodes_code, 5) {
+                            expression_nodes_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "validate_expression_range")
+                        }
+                        if @eq(expression_nodes_call_index, 4294967295) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                        expression_nodes_call_extra usize = @sub(uleb_byte_count(expression_nodes_call_index), 1)
+                        if @eq(expression_nodes_code, 2) {
+                            expression_nodes_call_extra = @mul(expression_nodes_call_extra, 2)
+                        }
+                        if @eq(expression_nodes_code, 3) {
+                            expression_nodes_call_extra = @mul(expression_nodes_call_extra, 2)
+                        }
+                        expression_nodes_extra_bytes = @add(expression_nodes_extra_bytes, expression_nodes_call_extra)
+                        expression_nodes_code = @add(expression_nodes_code, 1)
+                    }
+                    helper_body_bytes = 284
+                    gc_signature_call_extra_bytes = @add(gc_signature_call_extra_bytes, expression_nodes_extra_bytes)
+                    gc_signature_type_ref_count = @add(gc_signature_type_ref_count, 1)
+                    has_validate_nodes = true
+                    has_gc_array = true
+                } else if token_equals(helper_source_base, token_base, token_capacity, helper_name, "validate_assignment_arity") {
+                    if @or(@not(@eq(parameter_count, 10)), @not(@eq(result_count, 2))) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                    assignment_parameter_node usize = node_field_at(node_base, node_capacity, 3, node_index)
+                    assignment_parameter_index usize = 0
+                    loop {
+                        if @ge(assignment_parameter_index, parameter_count) break
+                        assignment_parameter_type usize = @add(node_field_at(node_base, node_capacity, 1, assignment_parameter_node), 1)
+                        if @not(token_is_usize(helper_source_base, token_base, token_capacity, assignment_parameter_type)) return true, 0, 4, @add(token_start_at(token_base, token_capacity, assignment_parameter_type), helper_source_offset)
+                        assignment_parameter_node = node_field_at(node_base, node_capacity, 4, assignment_parameter_node)
+                        assignment_parameter_index = @add(assignment_parameter_index, 1)
+                    }
+                    if @not(token_is_i32(helper_source_base, token_base, token_capacity, result_type_token(node_base, node_capacity, node_index, 0))) return true, 0, 4, @add(token_start_at(token_base, token_capacity, result_type_token(node_base, node_capacity, node_index, 0)), helper_source_offset)
+                    if @not(token_is_usize(helper_source_base, token_base, token_capacity, result_type_token(node_base, node_capacity, node_index, 1))) return true, 0, 4, @add(token_start_at(token_base, token_capacity, result_type_token(node_base, node_capacity, node_index, 1)), helper_source_offset)
+                    assignment_arity_code usize = 1
+                    assignment_arity_extra_bytes usize = 0
+                    loop {
+                        if @ge(assignment_arity_code, 15) break
+                        assignment_arity_call_index usize = 4294967295
+                        if @eq(assignment_arity_code, 1) {
+                            assignment_arity_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "node_field_at")
+                        }
+                        if @eq(assignment_arity_code, 2) {
+                            assignment_arity_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "find_token_kind_in_range")
+                        }
+                        if @eq(assignment_arity_code, 3) {
+                            assignment_arity_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "token_kind_at")
+                        }
+                        if @eq(assignment_arity_code, 4) {
+                            assignment_arity_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "token_absolute_offset")
+                        }
+                        if @eq(assignment_arity_code, 5) {
+                            assignment_arity_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "module_field_at")
+                        }
+                        if @eq(assignment_arity_code, 6) {
+                            assignment_arity_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "containing_function")
+                        }
+                        if @eq(assignment_arity_code, 7) {
+                            assignment_arity_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "infer_expression_type")
+                        }
+                        if @eq(assignment_arity_code, 8) {
+                            assignment_arity_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "module_source_base")
+                        }
+                        if @eq(assignment_arity_code, 9) {
+                            assignment_arity_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "token_equals")
+                        }
+                        if @eq(assignment_arity_code, 10) {
+                            assignment_arity_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "find_symbol")
+                        }
+                        if @eq(assignment_arity_code, 11) {
+                            assignment_arity_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "semantic_field_at")
+                        }
+                        if @eq(assignment_arity_code, 12) {
+                            assignment_arity_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "expression_result_type_at")
+                        }
+                        if @eq(assignment_arity_code, 13) {
+                            assignment_arity_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "top_level_value_span")
+                        }
+                        if @eq(assignment_arity_code, 14) {
+                            assignment_arity_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "expression_type_compatible")
+                        }
+                        if @eq(assignment_arity_call_index, 4294967295) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                        assignment_arity_call_extra usize = @sub(uleb_byte_count(assignment_arity_call_index), 1)
+                        if @or(@eq(assignment_arity_code, 1), @eq(assignment_arity_code, 3)) {
+                            assignment_arity_call_extra = @mul(assignment_arity_call_extra, 2)
+                        }
+                        if @eq(assignment_arity_code, 4) {
+                            assignment_arity_call_extra = @mul(assignment_arity_call_extra, 5)
+                        }
+                        if @eq(assignment_arity_code, 5) {
+                            assignment_arity_call_extra = @mul(assignment_arity_call_extra, 4)
+                        }
+                        if @eq(assignment_arity_code, 6) {
+                            assignment_arity_call_extra = @mul(assignment_arity_call_extra, 2)
+                        }
+                        assignment_arity_extra_bytes = @add(assignment_arity_extra_bytes, assignment_arity_call_extra)
+                        assignment_arity_code = @add(assignment_arity_code, 1)
+                    }
+                    helper_body_bytes = 667
+                    gc_signature_call_extra_bytes = @add(gc_signature_call_extra_bytes, assignment_arity_extra_bytes)
+                    gc_signature_type_ref_count = @add(gc_signature_type_ref_count, 2)
+                    has_validate_assignment_arity = true
+                    has_gc_array = true
+                } else if token_equals(helper_source_base, token_base, token_capacity, helper_name, "call_signature") {
+                    call_signature_code usize = 0
+                    call_signature_extra_bytes usize = 0
+                    loop {
+                        if @ge(call_signature_code, 28) break
+                        call_signature_call_index usize = call_signature_function_index_by_code(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, call_signature_code)
+                        if @eq(call_signature_call_index, 4294967295) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                        call_signature_extra_bytes = @add(call_signature_extra_bytes, @sub(uleb_byte_count(call_signature_call_index), 1))
+                        call_signature_code = @add(call_signature_code, 1)
+                    }
+                    helper_body_bytes = 3307
+                    gc_signature_call_extra_bytes = @add(gc_signature_call_extra_bytes, call_signature_extra_bytes)
+                    gc_signature_type_ref_count = @add(gc_signature_type_ref_count, 41)
+                    gc_signature_i32_type_ref_count = @add(gc_signature_i32_type_ref_count, 1)
+                    has_call_signature = true
+                } else if token_equals(helper_source_base, token_base, token_capacity, helper_name, "infer_expression_type") {
+                    infer_expression_type_code usize = 0
+                    infer_expression_type_extra_bytes usize = 0
+                    loop {
+                        if @ge(infer_expression_type_code, 4) break
+                        infer_expression_type_call_index usize = infer_expression_type_function_index_by_code(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, infer_expression_type_code)
+                        if @eq(infer_expression_type_call_index, 4294967295) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                    infer_expression_type_call_extra usize = @sub(uleb_byte_count(infer_expression_type_call_index), 1)
+                    if @eq(infer_expression_type_code, 1) {
+                        infer_expression_type_call_extra = @mul(infer_expression_type_call_extra, 3)
+                    }
+                    if @eq(infer_expression_type_code, 2) {
+                        infer_expression_type_call_extra = @mul(infer_expression_type_call_extra, 2)
+                    }
+                    infer_expression_type_extra_bytes = @add(infer_expression_type_extra_bytes, infer_expression_type_call_extra)
+                        infer_expression_type_code = @add(infer_expression_type_code, 1)
+                    }
+                    helper_body_bytes = 270
+                    gc_signature_call_extra_bytes = @add(gc_signature_call_extra_bytes, infer_expression_type_extra_bytes)
+                    gc_signature_type_ref_count = @add(gc_signature_type_ref_count, 1)
+                    has_infer_expression_type = true
+                } else if token_equals(helper_source_base, token_base, token_capacity, helper_name, "top_level_value_span") {
+                    top_level_value_span_call_index usize = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "token_kind_at")
+                    if @eq(top_level_value_span_call_index, 4294967295) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                    helper_body_bytes = 284
+                    gc_signature_call_extra_bytes = @add(gc_signature_call_extra_bytes, @sub(uleb_byte_count(top_level_value_span_call_index), 1))
+                    gc_signature_type_ref_count = @add(gc_signature_type_ref_count, 1)
+                } else if token_equals(helper_source_base, token_base, token_capacity, helper_name, "validate_expression_range") {
+                    validate_expression_range_code usize = 0
+                    validate_expression_range_extra_bytes usize = 0
+                    loop {
+                        if @ge(validate_expression_range_code, 7) break
+                        validate_expression_range_call_index usize = validate_expression_range_function_index_by_code(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, validate_expression_range_code)
+                        if @eq(validate_expression_range_call_index, 4294967295) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                        validate_expression_range_call_extra usize = @sub(uleb_byte_count(validate_expression_range_call_index), 1)
+                        if @or(@eq(validate_expression_range_code, 0), @eq(validate_expression_range_code, 5)) {
+                            validate_expression_range_call_extra = @mul(validate_expression_range_call_extra, 2)
+                        }
+                        if @eq(validate_expression_range_code, 1) {
+                            validate_expression_range_call_extra = @mul(validate_expression_range_call_extra, 3)
+                        }
+                        gc_signature_call_extra_bytes = @add(gc_signature_call_extra_bytes, validate_expression_range_call_extra)
+                        validate_expression_range_code = @add(validate_expression_range_code, 1)
+                    }
+                    helper_body_bytes = 311
+                    gc_signature_type_ref_count = @add(gc_signature_type_ref_count, 1)
+                } else if token_equals(helper_source_base, token_base, token_capacity, helper_name, "validate_local_initializer") {
+                    validate_local_initializer_code usize = 0
+                    validate_local_initializer_extra_bytes usize = 0
+                    loop {
+                        if @ge(validate_local_initializer_code, 12) break
+                        validate_local_initializer_call_index usize = validate_local_initializer_function_index_by_code(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, validate_local_initializer_code)
+                        if @eq(validate_local_initializer_call_index, 4294967295) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                        validate_local_initializer_call_extra usize = @sub(uleb_byte_count(validate_local_initializer_call_index), 1)
+                        if @or(@eq(validate_local_initializer_code, 0), @eq(validate_local_initializer_code, 2)) {
+                            validate_local_initializer_call_extra = @mul(validate_local_initializer_call_extra, 2)
+                        }
+                        if @eq(validate_local_initializer_code, 6) {
+                            validate_local_initializer_call_extra = @mul(validate_local_initializer_call_extra, 5)
+                        }
+                        if @eq(validate_local_initializer_code, 7) {
+                            validate_local_initializer_call_extra = @mul(validate_local_initializer_call_extra, 6)
+                        }
+                        if @eq(validate_local_initializer_code, 8) {
+                            validate_local_initializer_call_extra = @mul(validate_local_initializer_call_extra, 2)
+                        }
+                        if @eq(validate_local_initializer_code, 9) {
+                            validate_local_initializer_call_extra = @mul(validate_local_initializer_call_extra, 2)
+                        }
+                        validate_local_initializer_extra_bytes = @add(validate_local_initializer_extra_bytes, validate_local_initializer_call_extra)
+                        validate_local_initializer_code = @add(validate_local_initializer_code, 1)
+                    }
+                    helper_body_bytes = 638
+                    gc_signature_call_extra_bytes = @add(gc_signature_call_extra_bytes, validate_local_initializer_extra_bytes)
+                    gc_signature_type_ref_count = @add(gc_signature_type_ref_count, 3)
+                    has_validate_local_initializer = true
+                } else if @and(@eq(module_index, 2), @eq(result_count, 1)) {
+                    helper_body_bytes = 8
+                } else if function_returns_gc_byte_array(helper_source_base, token_base, token_capacity, node_base, node_capacity, node_index) {
+                    if token_equals(helper_source_base, token_base, token_capacity, helper_name, "memory_bytes") {
+                        helper_body_bytes, diagnostic_code, diagnostic_offset = parse_gc_memory_bytes_function(helper_source_base, token_base, token_capacity, node_base, node_capacity, node_index, 0)
+                        if @not(@eq(diagnostic_code, 0)) return true, 0, diagnostic_code, @add(diagnostic_offset, helper_source_offset)
+                        has_gc_array = true
+                        has_gc_array_return = true
+                        has_gc_array_three_parameter_return = true
+                        gc_array_three_parameter_return_count = @add(gc_array_three_parameter_return_count, 1)
+                    } else if token_equals(helper_source_base, token_base, token_capacity, helper_name, "core_expected_argument") {
+                        helper_body_bytes = 91
+                        has_gc_array = true
+                        has_gc_array_return = true
+                        gc_array_return_count = @add(gc_array_return_count, 1)
+                        has_gc_array_five_parameter_return = true
+                        gc_core_expected_argument_count = @add(gc_core_expected_argument_count, 1)
+                    } else {
+                        helper_body_bytes, diagnostic_code, diagnostic_offset = parse_gc_array_return_function(helper_source_base, token_base, token_capacity, node_base, node_capacity, node_index, 0)
+                        if @not(@eq(diagnostic_code, 0)) return true, 0, diagnostic_code, @add(diagnostic_offset, helper_source_offset)
+                        has_gc_array = true
+                        has_gc_array_return = true
+                        gc_array_return_count = @add(gc_array_return_count, 1)
+                    }
+                } else if @eq(result_count, 3) {
+                    helper_name = node_field_at(node_base, node_capacity, 1, node_index)
+                    if token_equals(helper_source_base, token_base, token_capacity, helper_name, "analyze_module_graph") {
+                        if @or(@not(@eq(parameter_count, 7)), @not(@eq(result_count, 3))) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                        analyze_graph_parameter_node usize = node_field_at(node_base, node_capacity, 3, node_index)
+                        analyze_graph_parameter_index usize = 0
+                        loop {
+                            if @ge(analyze_graph_parameter_index, parameter_count) break
+                            analyze_graph_parameter_type usize = @add(node_field_at(node_base, node_capacity, 1, analyze_graph_parameter_node), 1)
+                            if @not(token_is_usize(helper_source_base, token_base, token_capacity, analyze_graph_parameter_type)) return true, 0, 4, @add(token_start_at(token_base, token_capacity, analyze_graph_parameter_type), helper_source_offset)
+                            analyze_graph_parameter_node = node_field_at(node_base, node_capacity, 4, analyze_graph_parameter_node)
+                            analyze_graph_parameter_index = @add(analyze_graph_parameter_index, 1)
+                        }
+                        if @not(token_is_usize(helper_source_base, token_base, token_capacity, result_type_token(node_base, node_capacity, node_index, 0))) return true, 0, 4, @add(token_start_at(token_base, token_capacity, result_type_token(node_base, node_capacity, node_index, 0)), helper_source_offset)
+                        if @not(token_is_i32(helper_source_base, token_base, token_capacity, result_type_token(node_base, node_capacity, node_index, 1))) return true, 0, 4, @add(token_start_at(token_base, token_capacity, result_type_token(node_base, node_capacity, node_index, 1)), helper_source_offset)
+                        if @not(token_is_usize(helper_source_base, token_base, token_capacity, result_type_token(node_base, node_capacity, node_index, 2))) return true, 0, 4, @add(token_start_at(token_base, token_capacity, result_type_token(node_base, node_capacity, node_index, 2)), helper_source_offset)
+                        analyze_graph_code usize = 1
+                        analyze_graph_extra_bytes usize = 0
+                        loop {
+                            if @ge(analyze_graph_code, 16) break
+                            analyze_graph_call_index usize = 4294967295
+                            if @eq(analyze_graph_code, 1) {
+                                analyze_graph_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "set_semantic_field")
+                            }
+                            if @eq(analyze_graph_code, 2) {
+                                analyze_graph_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "module_field_at")
+                            }
+                            if @eq(analyze_graph_code, 3) {
+                                analyze_graph_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "node_kind")
+                            }
+                            if @eq(analyze_graph_code, 4) {
+                                analyze_graph_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "node_field_at")
+                            }
+                            if @eq(analyze_graph_code, 5) {
+                                analyze_graph_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "add_symbol")
+                            }
+                            if @eq(analyze_graph_code, 6) {
+                                analyze_graph_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "token_absolute_offset")
+                            }
+                            if @eq(analyze_graph_code, 7) {
+                                analyze_graph_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "module_source_base")
+                            }
+                            if @eq(analyze_graph_code, 8) {
+                                analyze_graph_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "semantic_field_at")
+                            }
+                            if @eq(analyze_graph_code, 9) {
+                                analyze_graph_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "type_info")
+                            }
+                            if @eq(analyze_graph_code, 10) {
+                                analyze_graph_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "containing_function")
+                            }
+                            if @eq(analyze_graph_code, 11) {
+                                analyze_graph_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "containing_block")
+                            }
+                            if @eq(analyze_graph_code, 12) {
+                                analyze_graph_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "validate_statement_nodes")
+                            }
+                            if @eq(analyze_graph_code, 13) {
+                                analyze_graph_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "validate_local_initializer")
+                            }
+                            if @eq(analyze_graph_code, 14) {
+                                analyze_graph_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "validate_expression_range")
+                            }
+                            if @eq(analyze_graph_code, 15) {
+                                analyze_graph_call_index = function_call_index_by_name(helper_source_base, token_base, token_capacity, graph_base, node_base, node_capacity, module_index, helper_node_start, helper_node_count, node_index, "find_token_kind_in_range")
+                            }
+                            if @eq(analyze_graph_call_index, 4294967295) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                            analyze_graph_call_extra usize = @sub(uleb_byte_count(analyze_graph_call_index), 1)
+                            if @eq(analyze_graph_code, 1) {
+                                analyze_graph_call_extra = @mul(analyze_graph_call_extra, 6)
+                            }
+                            if @eq(analyze_graph_code, 2) {
+                                analyze_graph_call_extra = @mul(analyze_graph_call_extra, 6)
+                            }
+                            if @eq(analyze_graph_code, 3) {
+                                analyze_graph_call_extra = @mul(analyze_graph_call_extra, 5)
+                            }
+                            if @eq(analyze_graph_code, 4) {
+                                analyze_graph_call_extra = @mul(analyze_graph_call_extra, 10)
+                            }
+                            if @eq(analyze_graph_code, 5) {
+                                analyze_graph_call_extra = @mul(analyze_graph_call_extra, 3)
+                            }
+                            if @eq(analyze_graph_code, 6) {
+                                analyze_graph_call_extra = @mul(analyze_graph_call_extra, 6)
+                            }
+                            if @eq(analyze_graph_code, 9) {
+                                analyze_graph_call_extra = @mul(analyze_graph_call_extra, 2)
+                            }
+                            if @eq(analyze_graph_code, 14) {
+                                analyze_graph_call_extra = @mul(analyze_graph_call_extra, 2)
+                            }
+                            analyze_graph_extra_bytes = @add(analyze_graph_extra_bytes, analyze_graph_call_extra)
+                            analyze_graph_code = @add(analyze_graph_code, 1)
+                        }
+                        helper_body_bytes = 1551
+                        gc_signature_call_extra_bytes = @add(gc_signature_call_extra_bytes, analyze_graph_extra_bytes)
+                        gc_signature_type_ref_count = @add(gc_signature_type_ref_count, 1)
+                        gc_signature_i32_type_ref_count = @add(gc_signature_i32_type_ref_count, 1)
+                        has_gc_array = true
+                        has_gc_i32_array = true
+                    } else if token_equals(helper_source_base, token_base, token_capacity, helper_name, "load_module_graph") {
+                        helper_body_bytes = 3800
+                        has_load_module_graph = true
+                        has_gc_array = true
+                    } else if token_equals(helper_source_base, token_base, token_capacity, helper_name, "call_argument_span") {
+                        if @not(@eq(parameter_count, 5)) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                        call_span_token_kind_name usize = 4294967295
+                        call_span_helper_token_end usize = @add(helper_name, node_field_at(node_base, node_capacity, 2, node_index))
+                        call_span_scan_token usize = helper_name
+                        loop {
+                            if @ge(call_span_scan_token, call_span_helper_token_end) break
+                            if token_equals(helper_source_base, token_base, token_capacity, call_span_scan_token, "token_kind_at") {
+                                call_span_token_kind_name = call_span_scan_token
+                                break
+                            }
+                            call_span_scan_token = @add(call_span_scan_token, 1)
+                        }
+                        if @eq(call_span_token_kind_name, 4294967295) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                        call_span_token_kind_import usize = find_local_import_for_alias(helper_source_base, token_base, token_capacity, graph_base, import_count, module_index, call_span_token_kind_name)
+                        if @eq(call_span_token_kind_import, 4294967295) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                        call_span_token_kind_module usize = import_field_at(graph_base, 1, call_span_token_kind_import)
+                        call_span_token_kind_node usize = find_imported_function_node(graph_base, token_base, token_capacity, node_base, node_capacity, call_span_token_kind_import)
+                        call_span_token_kind_call_index usize = module_field_at_call_index(graph_base, node_base, node_capacity, call_span_token_kind_module, call_span_token_kind_node)
+                        if @eq(call_span_token_kind_call_index, 4294967295) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                        helper_body_bytes = @add(@as(usize, 174), @sub(uleb_byte_count(call_span_token_kind_call_index), 1))
+                        has_call_argument_span = true
+                    } else {
+                        if @not(has_scalar_result_type(helper_source_base, token_base, token_capacity, node_base, node_capacity, node_index, 3)) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                        helper_body_bytes, diagnostic_code, diagnostic_offset = lower_scalar_statement_body(output_base, 0, graph_base, module_index, helper_source_base, token_base, token_capacity, node_base, node_capacity, helper_node_start, helper_node_count, node_index, 0, 0)
+                        op_refs usize = 0
+                        local_refs usize = 0
+                        op_refs, local_refs = scalar_body_gc_refs(helper_source_base, token_base, token_capacity, node_base, node_capacity, node_index)
+                        scalar_gc_op_refs = @add(scalar_gc_op_refs, op_refs)
+                        scalar_gc_local_refs = @add(scalar_gc_local_refs, local_refs)
+                        has_gc_array = @or(has_gc_array, @ge(@add(op_refs, local_refs), 1))
+                    }
+                } else if @eq(result_count, 4) {
+                    helper_name = node_field_at(node_base, node_capacity, 1, node_index)
+                    if token_equals(helper_source_base, token_base, token_capacity, helper_name, "find_imported_function") {
+                        if @not(@eq(parameter_count, 8)) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                        if @not(@and(@and(token_is_usize(helper_source_base, token_base, token_capacity, result_type_token(node_base, node_capacity, node_index, 0)), token_is_usize(helper_source_base, token_base, token_capacity, result_type_token(node_base, node_capacity, node_index, 1))), @and(token_is_usize(helper_source_base, token_base, token_capacity, result_type_token(node_base, node_capacity, node_index, 2)), token_is_bool(helper_source_base, token_base, token_capacity, result_type_token(node_base, node_capacity, node_index, 3))))) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                        find_imported_parameter_node usize = node_field_at(node_base, node_capacity, 3, node_index)
+                        find_imported_parameter_index usize = 0
+                        loop {
+                            if @ge(find_imported_parameter_index, 8) break
+                            if @not(token_is_usize(helper_source_base, token_base, token_capacity, @add(node_field_at(node_base, node_capacity, 1, find_imported_parameter_node), 1))) return true, 0, 4, @add(token_start_at(token_base, token_capacity, node_field_at(node_base, node_capacity, 1, find_imported_parameter_node)), helper_source_offset)
+                            find_imported_parameter_node = node_field_at(node_base, node_capacity, 4, find_imported_parameter_node)
+                            find_imported_parameter_index = @add(find_imported_parameter_index, 1)
+                        }
+                        find_imported_semantic_name usize = 4294967295
+                        find_imported_import_name usize = 4294967295
+                        find_imported_module_name usize = 4294967295
+                        find_imported_node_kind_name usize = 4294967295
+                        find_imported_node_field_name usize = 4294967295
+                        find_imported_tokens_equal_name usize = 4294967295
+                        find_imported_token_end usize = @add(helper_name, node_field_at(node_base, node_capacity, 2, node_index))
+                        find_imported_scan_token usize = helper_name
+                        loop {
+                            if @ge(find_imported_scan_token, find_imported_token_end) break
+                            if token_equals(helper_source_base, token_base, token_capacity, find_imported_scan_token, "semantic_field_at") {
+                                find_imported_semantic_name = find_imported_scan_token
+                            }
+                            if token_equals(helper_source_base, token_base, token_capacity, find_imported_scan_token, "import_field_at") {
+                                find_imported_import_name = find_imported_scan_token
+                            }
+                            if token_equals(helper_source_base, token_base, token_capacity, find_imported_scan_token, "module_field_at") {
+                                find_imported_module_name = find_imported_scan_token
+                            }
+                            if token_equals(helper_source_base, token_base, token_capacity, find_imported_scan_token, "node_kind") {
+                                find_imported_node_kind_name = find_imported_scan_token
+                            }
+                            if token_equals(helper_source_base, token_base, token_capacity, find_imported_scan_token, "node_field_at") {
+                                find_imported_node_field_name = find_imported_scan_token
+                            }
+                            if token_equals(helper_source_base, token_base, token_capacity, find_imported_scan_token, "tokens_equal_across_modules") {
+                                find_imported_tokens_equal_name = find_imported_scan_token
+                            }
+                            find_imported_scan_token = @add(find_imported_scan_token, 1)
+                        }
+                        if @or(@or(@or(@or(@or(@eq(find_imported_semantic_name, 4294967295), @eq(find_imported_import_name, 4294967295)), @eq(find_imported_module_name, 4294967295)), @eq(find_imported_node_kind_name, 4294967295)), @eq(find_imported_node_field_name, 4294967295)), @eq(find_imported_tokens_equal_name, 4294967295)) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                        find_imported_semantic_node usize = find_module_function_by_name(helper_source_base, token_base, token_capacity, node_base, node_capacity, helper_node_start, helper_node_count, find_imported_semantic_name)
+                        find_imported_node_kind_node usize = find_module_function_by_name(helper_source_base, token_base, token_capacity, node_base, node_capacity, helper_node_start, helper_node_count, find_imported_node_kind_name)
+                        find_imported_node_field_node usize = find_module_function_by_name(helper_source_base, token_base, token_capacity, node_base, node_capacity, helper_node_start, helper_node_count, find_imported_node_field_name)
+                        find_imported_import_local_node usize = find_module_function_by_name(helper_source_base, token_base, token_capacity, node_base, node_capacity, helper_node_start, helper_node_count, find_imported_import_name)
+                        find_imported_module_local_node usize = find_module_function_by_name(helper_source_base, token_base, token_capacity, node_base, node_capacity, helper_node_start, helper_node_count, find_imported_module_name)
+                        find_imported_tokens_equal_local_node usize = find_module_function_by_name(helper_source_base, token_base, token_capacity, node_base, node_capacity, helper_node_start, helper_node_count, find_imported_tokens_equal_name)
+                        find_imported_semantic_call_index = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, find_imported_semantic_node)
+                        find_imported_node_kind_call_index = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, find_imported_node_kind_node)
+                        find_imported_node_field_call_index = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, find_imported_node_field_node)
+                        if @not(@eq(find_imported_import_local_node, 4294967295)) {
+                            find_imported_import_call_index = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, find_imported_import_local_node)
+                        } else {
+                            find_imported_import_index usize = find_local_import_for_alias(helper_source_base, token_base, token_capacity, graph_base, import_count, module_index, find_imported_import_name)
+                            if @not(@eq(find_imported_import_index, 4294967295)) {
+                                find_imported_import_module usize = import_field_at(graph_base, 1, find_imported_import_index)
+                                find_imported_import_node usize = find_imported_function_node(graph_base, token_base, token_capacity, node_base, node_capacity, find_imported_import_index)
+                                find_imported_import_call_index = module_field_at_call_index(graph_base, node_base, node_capacity, find_imported_import_module, find_imported_import_node)
+                            }
+                        }
+                        if @not(@eq(find_imported_module_local_node, 4294967295)) {
+                            find_imported_module_call_index = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, find_imported_module_local_node)
+                        } else {
+                            find_imported_module_index usize = find_local_import_for_alias(helper_source_base, token_base, token_capacity, graph_base, import_count, module_index, find_imported_module_name)
+                            if @not(@eq(find_imported_module_index, 4294967295)) {
+                                find_imported_module_module usize = import_field_at(graph_base, 1, find_imported_module_index)
+                                find_imported_module_node usize = find_imported_function_node(graph_base, token_base, token_capacity, node_base, node_capacity, find_imported_module_index)
+                                find_imported_module_call_index = module_field_at_call_index(graph_base, node_base, node_capacity, find_imported_module_module, find_imported_module_node)
+                            }
+                        }
+                        if @not(@eq(find_imported_tokens_equal_local_node, 4294967295)) {
+                            find_imported_tokens_equal_call_index = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, find_imported_tokens_equal_local_node)
+                        } else {
+                            find_imported_tokens_equal_index usize = find_local_import_for_alias(helper_source_base, token_base, token_capacity, graph_base, import_count, module_index, find_imported_tokens_equal_name)
+                            if @not(@eq(find_imported_tokens_equal_index, 4294967295)) {
+                                find_imported_tokens_equal_module usize = import_field_at(graph_base, 1, find_imported_tokens_equal_index)
+                                find_imported_tokens_equal_node usize = find_imported_function_node(graph_base, token_base, token_capacity, node_base, node_capacity, find_imported_tokens_equal_index)
+                                find_imported_tokens_equal_call_index = module_field_at_call_index(graph_base, node_base, node_capacity, find_imported_tokens_equal_module, find_imported_tokens_equal_node)
+                            }
+                        }
+                        if @eq(find_imported_semantic_call_index, 4294967295) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                        if @eq(find_imported_node_kind_call_index, 4294967295) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                        if @eq(find_imported_import_call_index, 4294967295) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                        if @eq(find_imported_module_call_index, 4294967295) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                        if @eq(find_imported_node_field_call_index, 4294967295) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                        if @eq(find_imported_tokens_equal_call_index, 4294967295) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                        find_imported_semantic_call_extra usize = @mul(2, @sub(uleb_byte_count(find_imported_semantic_call_index), 1))
+                        find_imported_import_call_extra usize = @mul(4, @sub(uleb_byte_count(find_imported_import_call_index), 1))
+                        find_imported_module_call_extra usize = @mul(2, @sub(uleb_byte_count(find_imported_module_call_index), 1))
+                        find_imported_node_kind_call_extra usize = @sub(uleb_byte_count(find_imported_node_kind_call_index), 1)
+                        find_imported_node_field_call_extra usize = @sub(uleb_byte_count(find_imported_node_field_call_index), 1)
+                        find_imported_tokens_equal_call_extra usize = @sub(uleb_byte_count(find_imported_tokens_equal_call_index), 1)
+                        find_imported_call_extra_pair usize = @add(find_imported_node_kind_call_extra, find_imported_node_field_call_extra)
+                        find_imported_call_extra_tail usize = @add(find_imported_tokens_equal_call_extra, find_imported_call_extra_pair)
+                        find_imported_call_extra_head usize = @add(find_imported_semantic_call_extra, find_imported_import_call_extra)
+                        find_imported_call_extra_bytes usize = @add(find_imported_call_extra_head, @add(find_imported_module_call_extra, find_imported_call_extra_tail))
+                        helper_body_bytes = @add(278, find_imported_call_extra_bytes)
+                        has_find_imported_function = true
+                    } else {
+                        return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                    }
+                } else if @eq(result_count, 2) {
+                    if token_equals(helper_source_base, token_base, token_capacity, helper_name, "validate_intrinsic_types") {
+                        if @not(@eq(parameter_count, 12)) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                        if @not(@and(token_is_i32(helper_source_base, token_base, token_capacity, result_type_token(node_base, node_capacity, node_index, 0)), token_is_usize(helper_source_base, token_base, token_capacity, result_type_token(node_base, node_capacity, node_index, 1)))) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                        validate_module_source_base_name usize = 4294967295
+                        validate_call_argument_span_name usize = 4294967295
+                        validate_infer_expression_type_name usize = 4294967295
+                        validate_token_start_at_name usize = 4294967295
+                        validate_token_equals_name usize = 4294967295
+                        validate_types_comparable_name usize = 4294967295
+                        validate_type_is_integer_name usize = 4294967295
+                        validate_expression_type_compatible_name usize = 4294967295
+                        validate_type_info_name usize = 4294967295
+                        validate_helper_token_end usize = @add(helper_name, node_field_at(node_base, node_capacity, 2, node_index))
+                        validate_scan_token usize = helper_name
+                        loop {
+                            if @ge(validate_scan_token, validate_helper_token_end) break
+                            if token_equals(helper_source_base, token_base, token_capacity, validate_scan_token, "module_source_base") {
+                                validate_module_source_base_name = validate_scan_token
+                            }
+                            if token_equals(helper_source_base, token_base, token_capacity, validate_scan_token, "call_argument_span") {
+                                validate_call_argument_span_name = validate_scan_token
+                            }
+                            if token_equals(helper_source_base, token_base, token_capacity, validate_scan_token, "infer_expression_type") {
+                                validate_infer_expression_type_name = validate_scan_token
+                            }
+                            if token_equals(helper_source_base, token_base, token_capacity, validate_scan_token, "token_start_at") {
+                                validate_token_start_at_name = validate_scan_token
+                            }
+                            if token_equals(helper_source_base, token_base, token_capacity, validate_scan_token, "token_equals") {
+                                validate_token_equals_name = validate_scan_token
+                            }
+                            if token_equals(helper_source_base, token_base, token_capacity, validate_scan_token, "types_comparable") {
+                                validate_types_comparable_name = validate_scan_token
+                            }
+                            if token_equals(helper_source_base, token_base, token_capacity, validate_scan_token, "type_is_integer") {
+                                validate_type_is_integer_name = validate_scan_token
+                            }
+                            if token_equals(helper_source_base, token_base, token_capacity, validate_scan_token, "expression_type_compatible") {
+                                validate_expression_type_compatible_name = validate_scan_token
+                            }
+                            if token_equals(helper_source_base, token_base, token_capacity, validate_scan_token, "type_info") {
+                                validate_type_info_name = validate_scan_token
+                            }
+                            validate_scan_token = @add(validate_scan_token, 1)
+                        }
+                        if @eq(validate_module_source_base_name, 4294967295) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                        if @eq(validate_call_argument_span_name, 4294967295) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                        if @eq(validate_infer_expression_type_name, 4294967295) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                        if @eq(validate_token_start_at_name, 4294967295) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                        if @eq(validate_token_equals_name, 4294967295) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                        if @eq(validate_types_comparable_name, 4294967295) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                        if @eq(validate_type_is_integer_name, 4294967295) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                        if @eq(validate_expression_type_compatible_name, 4294967295) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                        if @eq(validate_type_info_name, 4294967295) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                        validate_module_source_base_node usize = find_module_function_by_name(helper_source_base, token_base, token_capacity, node_base, node_capacity, helper_node_start, helper_node_count, validate_module_source_base_name)
+                        validate_call_argument_span_node usize = find_module_function_by_name(helper_source_base, token_base, token_capacity, node_base, node_capacity, helper_node_start, helper_node_count, validate_call_argument_span_name)
+                        validate_infer_expression_type_node usize = find_module_function_by_name(helper_source_base, token_base, token_capacity, node_base, node_capacity, helper_node_start, helper_node_count, validate_infer_expression_type_name)
+                        validate_types_comparable_node usize = find_module_function_by_name(helper_source_base, token_base, token_capacity, node_base, node_capacity, helper_node_start, helper_node_count, validate_types_comparable_name)
+                        validate_type_is_integer_node usize = find_module_function_by_name(helper_source_base, token_base, token_capacity, node_base, node_capacity, helper_node_start, helper_node_count, validate_type_is_integer_name)
+                        validate_expression_type_compatible_node usize = find_module_function_by_name(helper_source_base, token_base, token_capacity, node_base, node_capacity, helper_node_start, helper_node_count, validate_expression_type_compatible_name)
+                        validate_type_info_node usize = find_module_function_by_name(helper_source_base, token_base, token_capacity, node_base, node_capacity, helper_node_start, helper_node_count, validate_type_info_name)
+                        validate_module_source_base_call_index = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, validate_module_source_base_node)
+                        validate_call_argument_span_call_index = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, validate_call_argument_span_node)
+                        validate_infer_expression_type_call_index = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, validate_infer_expression_type_node)
+                        validate_types_comparable_call_index = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, validate_types_comparable_node)
+                        validate_type_is_integer_call_index = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, validate_type_is_integer_node)
+                        validate_expression_type_compatible_call_index = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, validate_expression_type_compatible_node)
+                        validate_type_info_call_index = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, validate_type_info_node)
+                        validate_token_start_at_import usize = find_local_import_for_alias(helper_source_base, token_base, token_capacity, graph_base, import_count, module_index, validate_token_start_at_name)
+                        validate_token_equals_import usize = find_local_import_for_alias(helper_source_base, token_base, token_capacity, graph_base, import_count, module_index, validate_token_equals_name)
+                        if @or(@eq(validate_token_start_at_import, 4294967295), @eq(validate_token_equals_import, 4294967295)) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                        validate_token_start_at_module usize = import_field_at(graph_base, 1, validate_token_start_at_import)
+                        validate_token_start_at_node usize = find_imported_function_node(graph_base, token_base, token_capacity, node_base, node_capacity, validate_token_start_at_import)
+                        validate_token_equals_module usize = import_field_at(graph_base, 1, validate_token_equals_import)
+                        validate_token_equals_node usize = find_imported_function_node(graph_base, token_base, token_capacity, node_base, node_capacity, validate_token_equals_import)
+                        validate_token_start_at_call_index = module_field_at_call_index(graph_base, node_base, node_capacity, validate_token_start_at_module, validate_token_start_at_node)
+                        validate_token_equals_call_index = module_field_at_call_index(graph_base, node_base, node_capacity, validate_token_equals_module, validate_token_equals_node)
+                        if @or(@or(@eq(validate_module_source_base_call_index, 4294967295), @eq(validate_call_argument_span_call_index, 4294967295)), @or(@or(@eq(validate_infer_expression_type_call_index, 4294967295), @eq(validate_token_start_at_call_index, 4294967295)), @or(@or(@eq(validate_token_equals_call_index, 4294967295), @eq(validate_types_comparable_call_index, 4294967295)), @or(@eq(validate_type_is_integer_call_index, 4294967295), @or(@eq(validate_expression_type_compatible_call_index, 4294967295), @eq(validate_type_info_call_index, 4294967295)))))) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                        validate_call_extra_module usize = @sub(uleb_byte_count(validate_module_source_base_call_index), 1)
+                        validate_call_extra_span usize = @mul(2, @sub(uleb_byte_count(validate_call_argument_span_call_index), 1))
+                        validate_call_extra_infer usize = @mul(2, @sub(uleb_byte_count(validate_infer_expression_type_call_index), 1))
+                        validate_call_extra_token_start usize = @mul(20, @sub(uleb_byte_count(validate_token_start_at_call_index), 1))
+                        validate_call_extra_token_equals usize = @mul(25, @sub(uleb_byte_count(validate_token_equals_call_index), 1))
+                        validate_call_extra_comparable usize = @mul(2, @sub(uleb_byte_count(validate_types_comparable_call_index), 1))
+                        validate_call_extra_integer usize = @mul(10, @sub(uleb_byte_count(validate_type_is_integer_call_index), 1))
+                        validate_call_extra_compatible usize = @mul(2, @sub(uleb_byte_count(validate_expression_type_compatible_call_index), 1))
+                        validate_call_extra_type_info usize = @sub(uleb_byte_count(validate_type_info_call_index), 1)
+                        validate_call_extra_pair usize = @add(validate_call_extra_module, validate_call_extra_span)
+                        validate_call_extra_middle usize = @add(validate_call_extra_infer, validate_call_extra_token_start)
+                        validate_call_extra_tail usize = @add(validate_call_extra_token_equals, validate_call_extra_comparable)
+                        validate_call_extra_last usize = @add(validate_call_extra_integer, @add(validate_call_extra_compatible, validate_call_extra_type_info))
+                        validate_call_extra_bytes usize = @add(validate_call_extra_pair, @add(validate_call_extra_middle, @add(validate_call_extra_tail, validate_call_extra_last)))
+                        helper_body_bytes = @add(1739, validate_call_extra_bytes)
+                        has_validate_intrinsic_types = true
+                        has_gc_array = true
+                        has_gc_i32_array = true
+                    } else if token_equals(helper_source_base, token_base, token_capacity, helper_name, "type_info") {
+                        type_info_kind_call_index usize = 0
+                        type_info_equals_call_index usize = 0
+                        type_info_recursive_call_index usize = 0
+                        type_info_body_length usize = 0
+                        type_info_diagnostic_code i32 = 0
+                        type_info_diagnostic_offset usize = 0
+                        type_info_kind_call_index, type_info_equals_call_index, type_info_recursive_call_index, type_info_body_length, type_info_diagnostic_code, type_info_diagnostic_offset = type_info_function_shape(graph_base, module_index, helper_source_base, token_base, token_capacity, node_base, node_capacity, node_index, 0)
+                        if @not(@eq(type_info_diagnostic_code, 0)) return true, 0, type_info_diagnostic_code, @add(type_info_diagnostic_offset, helper_source_offset)
+                        _ = type_info_kind_call_index
+                        _ = type_info_equals_call_index
+                        _ = type_info_recursive_call_index
+                        helper_body_bytes = type_info_body_length
+                        has_type_info = true
+                        has_gc_array = true
+                        gc_type_info_type_ref_count = 9
+                    } else {
+                    guest_path_handled bool = false
+                    guest_path_handled, helper_body_bytes, diagnostic_code, diagnostic_offset = parse_gc_guest_path_normalizer_helper(helper_source_base, token_base, token_capacity, node_base, node_capacity, node_index)
+                    if @not(@eq(diagnostic_code, 0)) return true, 0, diagnostic_code, @add(diagnostic_offset, helper_source_offset)
+                    if @eq(guest_path_handled, true) {
+                        has_gc_array = true
+                        has_gc_guest_path_normalizer = true
+                        gc_guest_path_normalizer_count = @add(gc_guest_path_normalizer_count, 1)
+                    } else {
+                        token_bytes_handled bool = false
+                        token_bytes_handled, helper_body_bytes, diagnostic_code, diagnostic_offset = parse_token_bytes_helper(helper_source_base, token_base, token_capacity, node_base, node_capacity, node_index)
+                        if @not(@eq(diagnostic_code, 0)) return true, 0, diagnostic_code, @add(diagnostic_offset, helper_source_offset)
+                        if @eq(token_bytes_handled, true) {
+                            has_gc_array = true
+                            has_gc_array_bool_result = true
+                            gc_array_bool_result_count = @add(gc_array_bool_result_count, 1)
+                        } else {
+                            array_parameter bool = token_equals(helper_source_base, token_base, token_capacity, helper_name, "wasi_write")
+                            if @not(@or(array_parameter, has_scalar_result_type(helper_source_base, token_base, token_capacity, node_base, node_capacity, node_index, 2))) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                            if array_parameter {
+                                if @not(wasi_write_signature(helper_source_base, token_base, token_capacity, node_base, node_capacity, node_index)) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                                has_gc_array = true
+                                has_gc_array_multi_result = true
+                            }
+                            helper_body_bytes, diagnostic_code, diagnostic_offset = lower_scalar_statement_body(output_base, 0, graph_base, module_index, helper_source_base, token_base, token_capacity, node_base, node_capacity, helper_node_start, helper_node_count, node_index, 0, 0)
+                            if @not(@eq(diagnostic_code, 0)) return true, 0, diagnostic_code, @add(diagnostic_offset, helper_source_offset)
+                            op_refs usize = 0
+                            local_refs usize = 0
+                            op_refs, local_refs = scalar_body_gc_refs(helper_source_base, token_base, token_capacity, node_base, node_capacity, node_index)
+                            scalar_gc_op_refs = @add(scalar_gc_op_refs, op_refs)
+                            scalar_gc_local_refs = @add(scalar_gc_local_refs, local_refs)
+                            has_gc_array = @or(has_gc_array, @ge(@add(op_refs, local_refs), 1))
+                        }
+                    }
+                    }
+                } else if @eq(result_count, 5) {
+                    load_source_handled bool = false
+                    load_source_diagnostic_code i32 = 0
+                    load_source_diagnostic_offset usize = 0
+                    load_source_handled, load_source_diagnostic_code, load_source_diagnostic_offset = parse_load_module_source_helper(helper_source_base, token_base, token_capacity, node_base, node_capacity, node_index)
+                    if @not(@eq(load_source_diagnostic_code, 0)) return true, 0, load_source_diagnostic_code, @add(load_source_diagnostic_offset, helper_source_offset)
+                    if @not(load_source_handled) return true, 0, 4, @add(token_start_at(token_base, token_capacity, node_field_at(node_base, node_capacity, 1, node_index)), helper_source_offset)
+                    has_gc_array = true
+                    has_load_module_source = true
+                    helper_body_bytes = 565
+                } else if @ge(result_count, 2) {
+                    return true, 0, 4, @add(token_start_at(token_base, token_capacity, node_field_at(node_base, node_capacity, 1, node_index)), helper_source_offset)
+                } else if @eq(result_count, 0) {
+                    if token_equals(helper_source_base, token_base, token_capacity, helper_name, "set_semantic_field") {
+                        if @not(@eq(parameter_count, 5)) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                        helper_body_bytes = 29
+                        has_void_two_parameter = true
+                        has_void_five_parameter = true
+                    } else if @eq(parameter_count, 4) {
+                        field_set_handled bool = false
+                        field_set_body_length usize = 0
+                        field_set_handled, field_set_body_length, diagnostic_code, diagnostic_offset = parse_module_field_set_helper(helper_source_base, token_base, token_capacity, node_base, node_capacity, node_index)
+                        if @not(@eq(diagnostic_code, 0)) return true, 0, diagnostic_code, @add(diagnostic_offset, helper_source_offset)
+                        if @not(field_set_handled) return true, 0, 4, @add(token_start_at(token_base, token_capacity, node_field_at(node_base, node_capacity, 1, node_index)), helper_source_offset)
+                        helper_body_bytes = field_set_body_length
+                        has_void_two_parameter = true
+                    } else {
+                        if @not(@eq(parameter_count, 2)) return true, 0, 4, @add(token_start_at(token_base, token_capacity, node_field_at(node_base, node_capacity, 1, node_index)), helper_source_offset)
+                        has_gc_local bool = false
+                        string_token usize = 0
+                        decoded_length usize = 0
+                        scalar_local_count usize = 0
+                        has_gc_local, string_token, decoded_length, scalar_local_count, helper_body_bytes, diagnostic_code, diagnostic_offset = parse_gc_string_local_body(graph_base, module_index, helper_source_base, token_base, token_capacity, node_base, node_capacity, helper_node_start, helper_node_count, node_index)
+                        if @not(@eq(diagnostic_code, 0)) return true, 0, diagnostic_code, @add(diagnostic_offset, helper_source_offset)
+                        string_local usize = 0
+                        if @eq(has_gc_local, true) {
+                            has_gc_array = true
+                            gc_string_local_count = @add(gc_string_local_count, 1)
+                        }
+                        _ = scalar_local_count
+                        gc_string_if_count = @add(gc_string_if_count, @rem(@div(string_token, 16777216), 128))
+                        has_void_two_parameter = true
+                    }
+} else if token_equals(helper_source_base, token_base, token_capacity, helper_name, "add_symbol") {
+                    if @not(@eq(parameter_count, 13)) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                    if @not(@eq(result_count, 1)) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                    helper_body_bytes = 184
+                } else if token_equals(helper_source_base, token_base, token_capacity, helper_name, "find_containing_function_for_scope") {
+                    if @not(@eq(parameter_count, 5)) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                    if @not(@eq(result_count, 1)) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                    helper_body_bytes = 52
+                } else if token_equals(helper_source_base, token_base, token_capacity, helper_name, "find_symbol") {
+                    if @not(@eq(parameter_count, 12)) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                    if @not(@eq(result_count, 1)) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                    helper_body_bytes = 232
+                } else if token_equals(helper_source_base, token_base, token_capacity, helper_name, "count_function_items") {
+                    if @not(@eq(parameter_count, 4)) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                    if @not(@eq(result_count, 1)) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                    helper_body_bytes = 71
+                } else if token_equals(helper_source_base, token_base, token_capacity, helper_name, "function_item_type") {
+                    if @not(@eq(parameter_count, 8)) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                    if @not(@eq(result_count, 1)) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                    helper_body_bytes = 300
+} else if @ge(function_parameter_count(node_base, node_capacity, node_index), 2) {
+                    tokens_equal_handled bool = false
+                    tokens_equal_body_length usize = 0
+                    tokens_equal_handled, tokens_equal_body_length, diagnostic_code, diagnostic_offset = parse_tokens_equal_across_modules_helper(helper_source_base, token_base, token_capacity, node_base, node_capacity, node_index)
+                    if @not(@eq(diagnostic_code, 0)) return true, 0, diagnostic_code, @add(diagnostic_offset, helper_source_offset)
+                    if @eq(tokens_equal_handled, true) {
+                        helper_body_bytes = tokens_equal_body_length
+                    } else {
+                        module_path_handled bool = false
+                        module_path_call_index usize = 4294967295
+                        module_path_handled, module_path_call_index, diagnostic_code, diagnostic_offset = parse_module_path_equals_helper(graph_base, module_index, helper_source_base, token_base, token_capacity, node_base, node_capacity, helper_node_start, helper_node_count, node_index)
+                        if @not(@eq(diagnostic_code, 0)) return true, 0, diagnostic_code, @add(diagnostic_offset, helper_source_offset)
+                        if @eq(module_path_handled, true) {
+                            helper_body_bytes = module_path_equals_body_length(module_path_call_index)
+                        } else {
+                    token_equals_handled bool = false
+                    token_equals_handled, diagnostic_code, diagnostic_offset = validate_token_equals_signature(helper_source_base, token_base, token_capacity, node_base, node_capacity, node_index)
+                    if @not(@eq(diagnostic_code, 0)) return true, 0, diagnostic_code, @add(diagnostic_offset, helper_source_offset)
+                    if @eq(token_equals_handled, true) {
+                        helper_body_bytes, diagnostic_code, diagnostic_offset = lower_scalar_statement_body(output_base, 0, graph_base, module_index, helper_source_base, token_base, token_capacity, node_base, node_capacity, helper_node_start, helper_node_count, node_index, 0, 0)
+                        op_refs usize = 0
+                        local_refs usize = 0
+                        op_refs, local_refs = scalar_body_gc_refs(helper_source_base, token_base, token_capacity, node_base, node_capacity, node_index)
+                        scalar_gc_op_refs = @add(scalar_gc_op_refs, op_refs)
+                        scalar_gc_local_refs = @add(scalar_gc_local_refs, local_refs)
+                        has_gc_array = true
+                        has_gc_array_parameter = true
+                    } else {
+                    address_handled bool = false
+                    address_body_length usize = 0
+                    address_diagnostic_code i32 = 0
+                    address_diagnostic_offset usize = 0
+                    address_handled, address_body_length, address_diagnostic_code, address_diagnostic_offset = parse_module_field_address_helper(helper_source_base, token_base, token_capacity, node_base, node_capacity, node_index)
+                    if @not(@eq(address_diagnostic_code, 0)) return true, 0, address_diagnostic_code, @add(address_diagnostic_offset, helper_source_offset)
+                    if @eq(address_handled, true) {
+                        helper_body_bytes = address_body_length
+                    } else {
+                        field_at_handled bool = false
+                        field_at_call_node usize = 4294967295
+                        field_at_diagnostic_code i32 = 0
+                        field_at_diagnostic_offset usize = 0
+                        field_at_handled, field_at_call_node, field_at_diagnostic_code, field_at_diagnostic_offset = parse_module_field_at_helper(helper_source_base, token_base, token_capacity, node_base, node_capacity, helper_node_start, helper_node_count, node_index)
+                        if @not(@eq(field_at_diagnostic_code, 0)) return true, 0, field_at_diagnostic_code, @add(field_at_diagnostic_offset, helper_source_offset)
+                        if @eq(field_at_handled, true) {
+                            field_at_call_index usize = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, field_at_call_node)
+                            if @eq(field_at_call_index, 4294967295) return true, 0, 4, @add(token_start_at(token_base, token_capacity, node_field_at(node_base, node_capacity, 1, node_index)), helper_source_offset)
+                            helper_body_bytes = module_field_at_body_length(field_at_call_index)
+                        } else {
+                            token_kind_handled bool = false
+                            token_kind_body_length usize = 0
+                            token_kind_handled, token_kind_body_length, diagnostic_code, diagnostic_offset = parse_token_kind_helper(helper_source_base, token_base, token_capacity, node_base, node_capacity, node_index)
+                            if @eq(token_kind_handled, true) {
+                                helper_body_bytes = token_kind_body_length
+                            } else {
+                                token_column_handled bool = false
+                                token_column_scale usize = 0
+                                token_column_body_length usize = 0
+                                token_column_handled, token_column_scale, token_column_body_length, diagnostic_code, diagnostic_offset = parse_token_column_helper(helper_source_base, token_base, token_capacity, node_base, node_capacity, node_index)
+                                if @eq(token_column_handled, true) {
+                                    helper_body_bytes = token_column_body_length
+                                } else if token_equals(helper_source_base, token_base, token_capacity, helper_name, "module_source_base") {
+                                    if @not(@eq(parameter_count, 2)) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                                    if @not(@eq(result_count, 1)) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                                    helper_body_bytes = 14
+                                } else if token_equals(helper_source_base, token_base, token_capacity, helper_name, "token_absolute_offset") {
+                                    if @not(@eq(parameter_count, 5)) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                                    if @not(@eq(result_count, 1)) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                                    helper_body_bytes = 35
+                                } else if token_equals(helper_source_base, token_base, token_capacity, helper_name, "containing_block") {
+                                    if @not(@and(@eq(parameter_count, 6), @eq(result_count, 1))) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                                    helper_body_bytes = 100
+                                } else if token_equals(helper_source_base, token_base, token_capacity, helper_name, "same_symbol_name") {
+                                    if @not(@eq(parameter_count, 8)) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                                    if @not(@eq(result_count, 1)) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                                    helper_body_bytes = 47
+                                } else if token_equals(helper_source_base, token_base, token_capacity, helper_name, "scope_contains_token") {
+                                    if @not(@eq(parameter_count, 4)) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                                    if @not(@eq(result_count, 1)) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                                    if @not(token_is_bool(helper_source_base, token_base, token_capacity, result_type_token(node_base, node_capacity, node_index, 0))) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                                    node_field_at_node usize = find_module_function_by_name(helper_source_base, token_base, token_capacity, node_base, node_capacity, helper_node_start, helper_node_count, helper_name)
+                                    if @eq(node_field_at_node, 4294967295) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                                    node_field_at_call_index usize = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, node_field_at_node)
+                                    if @eq(node_field_at_call_index, 4294967295) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                                    node_field_call_index_bytes usize = uleb_byte_count(node_field_at_call_index)
+                                    node_field_body_index_bytes usize = @mul(2, node_field_call_index_bytes)
+                                    helper_body_bytes = @add(47, node_field_body_index_bytes)
+                                } else if token_equals(helper_source_base, token_base, token_capacity, helper_name, "expression_is_integer_literal") {
+                                    if @not(@eq(parameter_count, 4)) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                                    if @not(@eq(result_count, 1)) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                                    if @not(token_is_bool(helper_source_base, token_base, token_capacity, result_type_token(node_base, node_capacity, node_index, 0))) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                                    helper_body_bytes = 85
+                                } else if token_equals(helper_source_base, token_base, token_capacity, helper_name, "expression_type_compatible") {
+                                    if @not(@eq(parameter_count, 6)) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                                    if @not(@eq(result_count, 1)) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                                    if @not(token_is_bool(helper_source_base, token_base, token_capacity, result_type_token(node_base, node_capacity, node_index, 0))) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                                    helper_token_end usize = @add(helper_name, node_field_at(node_base, node_capacity, 2, node_index))
+                                    type_is_integer_name usize = 4294967295
+                                    expression_is_integer_literal_name usize = 4294967295
+                                    scan_token usize = helper_name
+                                    loop {
+                                        if @ge(scan_token, helper_token_end) break
+                                        if token_equals(helper_source_base, token_base, token_capacity, scan_token, "type_is_integer") {
+                                            type_is_integer_name = scan_token
+                                        }
+                                        if token_equals(helper_source_base, token_base, token_capacity, scan_token, "expression_is_integer_literal") {
+                                            expression_is_integer_literal_name = scan_token
+                                        }
+                                        scan_token = @add(scan_token, 1)
+                                    }
+                                    if @or(@eq(type_is_integer_name, 4294967295), @eq(expression_is_integer_literal_name, 4294967295)) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                                    type_is_integer_node usize = find_module_function_by_name(helper_source_base, token_base, token_capacity, node_base, node_capacity, helper_node_start, helper_node_count, type_is_integer_name)
+                                    expression_is_integer_literal_node usize = find_module_function_by_name(helper_source_base, token_base, token_capacity, node_base, node_capacity, helper_node_start, helper_node_count, expression_is_integer_literal_name)
+                                    type_is_integer_call_index usize = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, type_is_integer_node)
+                                    expression_is_integer_literal_call_index usize = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, expression_is_integer_literal_node)
+                                    if @or(@eq(type_is_integer_call_index, 4294967295), @eq(expression_is_integer_literal_call_index, 4294967295)) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                                    type_is_integer_index_bytes usize = uleb_byte_count(type_is_integer_call_index)
+                                    expression_integer_index_bytes usize = uleb_byte_count(expression_is_integer_literal_call_index)
+                                    helper_body_call_index_bytes usize = @add(type_is_integer_index_bytes, expression_integer_index_bytes)
+                                    helper_body_bytes = @add(30, helper_body_call_index_bytes)
+                                } else if token_equals(helper_source_base, token_base, token_capacity, helper_name, "types_comparable") {
+                                    if @not(@eq(parameter_count, 2)) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                                    if @not(@eq(result_count, 1)) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                                    helper_body_bytes = 15
+                                } else if token_equals(helper_source_base, token_base, token_capacity, helper_name, "find_matching_paren") {
+                                    if @not(@eq(parameter_count, 4)) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                                    if @not(@eq(result_count, 1)) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                                    token_kind_name usize = 4294967295
+                                    helper_token_end usize = @add(helper_name, node_field_at(node_base, node_capacity, 2, node_index))
+                                    scan_token usize = helper_name
+                                    loop {
+                                        if @ge(scan_token, helper_token_end) break
+                                        if token_equals(helper_source_base, token_base, token_capacity, scan_token, "token_kind_at") {
+                                            token_kind_name = scan_token
+                                            break
+                                        }
+                                        scan_token = @add(scan_token, 1)
+                                    }
+                                    if @eq(token_kind_name, 4294967295) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                                    token_kind_import usize = find_local_import_for_alias(helper_source_base, token_base, token_capacity, graph_base, import_count, module_index, token_kind_name)
+                                    if @eq(token_kind_import, 4294967295) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                                    token_kind_module usize = import_field_at(graph_base, 1, token_kind_import)
+                                    token_kind_node usize = find_imported_function_node(graph_base, token_base, token_capacity, node_base, node_capacity, token_kind_import)
+                                    token_kind_call_index usize = module_field_at_call_index(graph_base, node_base, node_capacity, token_kind_module, token_kind_node)
+                                    if @eq(token_kind_call_index, 4294967295) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                                    token_kind_index_bytes usize = uleb_byte_count(token_kind_call_index)
+                                    token_kind_index_extra usize = @mul(2, token_kind_index_bytes)
+                                    helper_body_bytes = @add(110, token_kind_index_extra)
+                                } else if token_equals(helper_source_base, token_base, token_capacity, helper_name, "call_argument_span") {
+                                    if @not(@eq(parameter_count, 5)) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                                    if @not(@eq(result_count, 3)) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                                    helper_body_bytes = 174
+                                } else if token_equals(helper_source_base, token_base, token_capacity, helper_name, "is_type_name") {
+                                    if @not(@eq(parameter_count, 4)) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                                    if @not(@eq(result_count, 1)) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                                    token_equals_name usize = 4294967295
+                                    helper_token_end usize = @add(helper_name, node_field_at(node_base, node_capacity, 2, node_index))
+                                    scan_token usize = helper_name
+                                    loop {
+                                        if @ge(scan_token, helper_token_end) break
+                                        if token_equals(helper_source_base, token_base, token_capacity, scan_token, "token_equals") {
+                                            token_equals_name = scan_token
+                                            break
+                                        }
+                                        scan_token = @add(scan_token, 1)
+                                    }
+                                    if @eq(token_equals_name, 4294967295) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                                    token_equals_import usize = find_local_import_for_alias(helper_source_base, token_base, token_capacity, graph_base, import_count, module_index, token_equals_name)
+                                    if @eq(token_equals_import, 4294967295) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                                    token_equals_module usize = import_field_at(graph_base, 1, token_equals_import)
+                                    token_equals_node usize = find_imported_function_node(graph_base, token_base, token_capacity, node_base, node_capacity, token_equals_import)
+                                    token_equals_call_index usize = module_field_at_call_index(graph_base, node_base, node_capacity, token_equals_module, token_equals_node)
+                                    if @eq(token_equals_call_index, 4294967295) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                                    token_equals_call_index_extra usize = @sub(uleb_byte_count(token_equals_call_index), 1)
+                                    helper_body_call_extra usize = @mul(8, token_equals_call_index_extra)
+                                    helper_body_bytes = @add(212, helper_body_call_extra)
+                                } else if token_equals(helper_source_base, token_base, token_capacity, helper_name, "memory_ranges_overlap") {
+                                    if @not(@eq(parameter_count, 4)) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                                    if @not(token_is_bool(helper_source_base, token_base, token_capacity, result_type_token(node_base, node_capacity, node_index, 0))) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                                    parameter_node usize = node_field_at(node_base, node_capacity, 3, node_index)
+                                    parameter_index usize = 0
+                                    loop {
+                                        if @ge(parameter_index, 4) break
+                                        parameter_name usize = node_field_at(node_base, node_capacity, 1, parameter_node)
+                                        if @not(token_is_usize(helper_source_base, token_base, token_capacity, @add(parameter_name, 1))) return true, 0, 4, @add(token_start_at(token_base, token_capacity, @add(parameter_name, 1)), helper_source_offset)
+                                        parameter_node = node_field_at(node_base, node_capacity, 4, parameter_node)
+                                        parameter_index = @add(parameter_index, 1)
+                                    }
+                                    helper_body_bytes = 35
+                                } else if token_equals(helper_source_base, token_base, token_capacity, helper_name, "core_import_signature_matches") {
+                                    if @not(@eq(parameter_count, 6)) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                                    if @not(token_is_bool(helper_source_base, token_base, token_capacity, result_type_token(node_base, node_capacity, node_index, 0))) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                                    parameter_node usize = node_field_at(node_base, node_capacity, 3, node_index)
+                                    parameter_index usize = 0
+                                    loop {
+                                        if @ge(parameter_index, 6) break
+                                        parameter_name usize = node_field_at(node_base, node_capacity, 1, parameter_node)
+                                        if @not(token_is_usize(helper_source_base, token_base, token_capacity, @add(parameter_name, 1))) return true, 0, 4, @add(token_start_at(token_base, token_capacity, @add(parameter_name, 1)), helper_source_offset)
+                                        parameter_node = node_field_at(node_base, node_capacity, 4, parameter_node)
+                                        parameter_index = @add(parameter_index, 1)
+                                    }
+                                    token_kind_node usize = 4294967295
+                                    token_equals_node usize = 4294967295
+                                    expected_argument_node usize = 4294967295
+                                    scan_node usize = helper_node_start
+                                    scan_node_end usize = @add(helper_node_start, helper_node_count)
+                                    loop {
+                                        if @ge(scan_node, scan_node_end) break
+                                        if @eq(node_field_at(node_base, node_capacity, 0, scan_node), 3) {
+                                            scan_name usize = node_field_at(node_base, node_capacity, 1, scan_node)
+                                            if token_equals(helper_source_base, token_base, token_capacity, scan_name, "token_kind_at") {
+                                                token_kind_node = scan_node
+                                            }
+                                            if token_equals(helper_source_base, token_base, token_capacity, scan_name, "token_equals") {
+                                                token_equals_node = scan_node
+                                            }
+                                            if token_equals(helper_source_base, token_base, token_capacity, scan_name, "core_expected_argument") {
+                                                expected_argument_node = scan_node
+                                            }
+                                        }
+                                        scan_node = @add(scan_node, 1)
+                                    }
+                                    if @or(@or(@eq(token_kind_node, 4294967295), @eq(token_equals_node, 4294967295)), @eq(expected_argument_node, 4294967295)) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                                    token_kind_call_index usize = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, token_kind_node)
+                                    token_equals_call_index usize = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, token_equals_node)
+                                    expected_argument_call_index usize = module_field_at_call_index(graph_base, node_base, node_capacity, module_index, expected_argument_node)
+                                    if @or(@or(@eq(token_kind_call_index, 4294967295), @eq(token_equals_call_index, 4294967295)), @eq(expected_argument_call_index, 4294967295)) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                                    token_kind_index_extra usize = @sub(uleb_byte_count(token_kind_call_index), 1)
+                                    token_equals_index_extra usize = @sub(uleb_byte_count(token_equals_call_index), 1)
+                                    expected_argument_index_extra usize = @sub(uleb_byte_count(expected_argument_call_index), 1)
+                                    token_kind_call_extra usize = @mul(token_kind_index_extra, 5)
+                                    token_equals_call_extra usize = @mul(token_equals_index_extra, 10)
+                                    gc_signature_call_extra_pair usize = @add(token_equals_call_extra, expected_argument_index_extra)
+                                    gc_signature_call_extra_helper usize = @add(token_kind_call_extra, gc_signature_call_extra_pair)
+                                    gc_signature_call_extra_bytes = @add(gc_signature_call_extra_bytes, gc_signature_call_extra_helper)
+                                    gc_signature_type_ref_count = @add(gc_signature_type_ref_count, 10)
+                                    helper_body_bytes = 697
+                                    has_gc_array = true
+                                    has_gc_array_parameter = true
+                                } else if has_scalar_statement_body(helper_source_base, token_base, token_capacity, node_base, node_capacity, node_index) {
+                                    helper_body_bytes, diagnostic_code, diagnostic_offset = lower_scalar_statement_body(output_base, 0, graph_base, module_index, helper_source_base, token_base, token_capacity, node_base, node_capacity, helper_node_start, helper_node_count, node_index, 0, 0)
+                                    op_refs usize = 0
+                                    local_refs usize = 0
+                                    op_refs, local_refs = scalar_body_gc_refs(helper_source_base, token_base, token_capacity, node_base, node_capacity, node_index)
+                                    scalar_gc_op_refs = @add(scalar_gc_op_refs, op_refs)
+                                    scalar_gc_local_refs = @add(scalar_gc_local_refs, local_refs)
+                                    has_gc_array = @or(has_gc_array, @ge(@add(op_refs, local_refs), 1))
+                                } else {
+                                    ignored_parameter_index usize = 0
+                                    ignored_parameter_index, helper_body_bytes, diagnostic_code, diagnostic_offset = parse_multi_parameter_return_helper(helper_source_base, token_base, token_capacity, node_base, node_capacity, helper_node_start, helper_node_count, node_index)
+                                    _ = ignored_parameter_index
+                                }
+                            }
+                        }
+                    }
+                    }
+                    }
+                    }
+                } else {
+                    if token_equals(helper_source_base, token_base, token_capacity, helper_name, "type_is_integer") {
+                        if @not(@eq(parameter_count, 1)) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                        if @not(@eq(result_count, 1)) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                        helper_body_bytes = 18
+                    } else if token_equals(helper_source_base, token_base, token_capacity, helper_name, "expression_is_integer_literal") {
+                        if @not(@eq(parameter_count, 4)) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                        if @not(@eq(result_count, 1)) return true, 0, 4, @add(token_start_at(token_base, token_capacity, helper_name), helper_source_offset)
+                        helper_body_bytes = 85
+                    } else if has_scalar_statement_body(helper_source_base, token_base, token_capacity, node_base, node_capacity, node_index) {
+                        helper_body_bytes, diagnostic_code, diagnostic_offset = lower_scalar_statement_body(output_base, 0, graph_base, module_index, helper_source_base, token_base, token_capacity, node_base, node_capacity, helper_node_start, helper_node_count, node_index, 0, 0)
+                        op_refs usize = 0
+                        local_refs usize = 0
+                        op_refs, local_refs = scalar_body_gc_refs(helper_source_base, token_base, token_capacity, node_base, node_capacity, node_index)
+                        scalar_gc_op_refs = @add(scalar_gc_op_refs, op_refs)
+                        scalar_gc_local_refs = @add(scalar_gc_local_refs, local_refs)
+                        has_gc_array = @or(has_gc_array, @ge(@add(op_refs, local_refs), 1))
+                    } else {
+                        helper_body_bytes, diagnostic_code, diagnostic_offset = validate_scalar_helper_function(helper_source_base, token_base, token_capacity, node_base, node_capacity, node_index)
+                    }
+                }
+                if @not(@eq(diagnostic_code, 0)) return true, 0, diagnostic_code, @add(diagnostic_offset, helper_source_offset)
                 body_bytes = @add(body_bytes, helper_body_bytes)
             }
             node_index = @add(node_index, 1)
@@ -3536,7 +13152,11 @@ try_emit_scalar_multi_function_module(source_base usize, token_base usize, token
         required_capacity = @add(required_capacity, @mul(path_open_import_count, 35))
         required_capacity = @add(required_capacity, 13)
     }
-    if has_multi_result {
+    required_capacity = @add(required_capacity, scalar_multi_parameter_type_extra_bytes(max_parameter_count))
+    two_result_type_count usize = 0
+    two_result_type_bytes usize = 0
+    two_result_type_count, two_result_type_bytes = scalar_result_type_size(graph_base, token_base, token_capacity, node_base, node_capacity, max_parameter_count, 2)
+    if @ge(two_result_type_count, 1) {
         type_count usize = 2
         if @ge(proc_exit_import_count, 1) {
             type_count = @add(type_count, 1)
@@ -3550,10 +13170,125 @@ try_emit_scalar_multi_function_module(source_base usize, token_base usize, token
         if @ge(path_open_import_count, 1) {
             type_count = @add(type_count, 1)
         }
-        base_result_type_bytes usize = @add(5, multi_result_parameter_count)
-        result_type_count_delta usize = @sub(uleb_byte_count(@add(type_count, 1)), uleb_byte_count(type_count))
-        result_type_bytes usize = @add(base_result_type_bytes, result_type_count_delta)
-        required_capacity = @add(required_capacity, result_type_bytes)
+        result_type_count_delta usize = @sub(uleb_byte_count(@add(type_count, two_result_type_count)), uleb_byte_count(type_count))
+        required_capacity = @add(required_capacity, @add(two_result_type_bytes, result_type_count_delta))
+    }
+    if has_type_info {
+        type_info_type_count usize = 2
+        if @ge(proc_exit_import_count, 1) {
+            type_info_type_count = @add(type_info_type_count, 1)
+        }
+        if @ge(args_import_count, 1) {
+            type_info_type_count = @add(type_info_type_count, 1)
+        }
+        if @ge(fd_io_import_count, 1) {
+            type_info_type_count = @add(type_info_type_count, 1)
+        }
+        if @ge(path_open_import_count, 1) {
+            type_info_type_count = @add(type_info_type_count, 1)
+        }
+        type_info_type_count = @add(type_info_type_count, two_result_type_count)
+        type_info_count_delta usize = @sub(uleb_byte_count(@add(type_info_type_count, 1)), uleb_byte_count(type_info_type_count))
+        required_capacity = @add(required_capacity, @add(10, type_info_count_delta))
+    }
+    three_result_type_count usize = 0
+    three_type_bytes usize = 0
+    three_result_type_count, three_type_bytes = scalar_result_type_size(graph_base, token_base, token_capacity, node_base, node_capacity, max_parameter_count, 3)
+    if @ge(three_result_type_count, 1) {
+        type_count usize = 2
+        if @ge(proc_exit_import_count, 1) {
+            type_count = @add(type_count, 1)
+        }
+        if @ge(args_import_count, 1) {
+            type_count = @add(type_count, 1)
+        }
+        if @ge(fd_io_import_count, 1) {
+            type_count = @add(type_count, 1)
+        }
+        if @ge(path_open_import_count, 1) {
+            type_count = @add(type_count, 1)
+        }
+        type_count = @add(type_count, two_result_type_count)
+        if has_type_info {
+            type_count = @add(type_count, 1)
+        }
+        three_type_count_delta usize = @sub(uleb_byte_count(@add(type_count, three_result_type_count)), uleb_byte_count(type_count))
+        required_capacity = @add(required_capacity, @add(three_type_bytes, three_type_count_delta))
+    }
+    if has_call_argument_span {
+        type_count usize = 2
+        if @ge(proc_exit_import_count, 1) {
+            type_count = @add(type_count, 1)
+        }
+        if @ge(args_import_count, 1) {
+            type_count = @add(type_count, 1)
+        }
+        if @ge(fd_io_import_count, 1) {
+            type_count = @add(type_count, 1)
+        }
+        if @ge(path_open_import_count, 1) {
+            type_count = @add(type_count, 1)
+        }
+        type_count = @add(type_count, two_result_type_count)
+        if has_type_info {
+            type_count = @add(type_count, 1)
+        }
+        type_count = @add(type_count, three_result_type_count)
+        call_span_type_count_delta usize = @sub(uleb_byte_count(@add(type_count, 1)), uleb_byte_count(type_count))
+        required_capacity = @add(required_capacity, @add(11, call_span_type_count_delta))
+    }
+    if has_find_imported_function {
+        type_count usize = 2
+        if @ge(proc_exit_import_count, 1) {
+            type_count = @add(type_count, 1)
+        }
+        if @ge(args_import_count, 1) {
+            type_count = @add(type_count, 1)
+        }
+        if @ge(fd_io_import_count, 1) {
+            type_count = @add(type_count, 1)
+        }
+        if @ge(path_open_import_count, 1) {
+            type_count = @add(type_count, 1)
+        }
+        type_count = @add(type_count, two_result_type_count)
+        if has_type_info {
+            type_count = @add(type_count, 1)
+        }
+        type_count = @add(type_count, three_result_type_count)
+        if has_call_argument_span {
+            type_count = @add(type_count, 1)
+        }
+        find_imported_function_type_count_delta usize = @sub(uleb_byte_count(@add(type_count, 1)), uleb_byte_count(type_count))
+        required_capacity = @add(required_capacity, @add(15, find_imported_function_type_count_delta))
+    }
+    if has_validate_intrinsic_types {
+        type_count usize = 2
+        if @ge(proc_exit_import_count, 1) {
+            type_count = @add(type_count, 1)
+        }
+        if @ge(args_import_count, 1) {
+            type_count = @add(type_count, 1)
+        }
+        if @ge(fd_io_import_count, 1) {
+            type_count = @add(type_count, 1)
+        }
+        if @ge(path_open_import_count, 1) {
+            type_count = @add(type_count, 1)
+        }
+        type_count = @add(type_count, two_result_type_count)
+        if has_type_info {
+            type_count = @add(type_count, 1)
+        }
+        type_count = @add(type_count, three_result_type_count)
+        if has_call_argument_span {
+            type_count = @add(type_count, 1)
+        }
+        if has_find_imported_function {
+            type_count = @add(type_count, 1)
+        }
+        validate_intrinsic_type_count_delta usize = @sub(uleb_byte_count(@add(type_count, 1)), uleb_byte_count(type_count))
+        required_capacity = @add(required_capacity, @add(17, validate_intrinsic_type_count_delta))
     }
     if has_void_two_parameter {
         type_count usize = 2
@@ -3569,10 +13304,29 @@ try_emit_scalar_multi_function_module(source_base usize, token_base usize, token
         if @ge(path_open_import_count, 1) {
             type_count = @add(type_count, 1)
         }
-        if has_multi_result {
+        type_count = @add(type_count, two_result_type_count)
+        if has_type_info {
             type_count = @add(type_count, 1)
         }
-        required_capacity = @add(required_capacity, @add(5, @sub(uleb_byte_count(@add(type_count, 1)), uleb_byte_count(type_count))))
+        type_count = @add(type_count, three_result_type_count)
+        if has_call_argument_span {
+            type_count = @add(type_count, 1)
+        }
+        if has_find_imported_function {
+            type_count = @add(type_count, 1)
+        }
+        if has_validate_intrinsic_types {
+            type_count = @add(type_count, 1)
+        }
+        void_type_count usize = void_helper_type_count(max_parameter_count)
+        void_type_bytes usize = void_helper_type_bytes(max_parameter_count)
+        if has_void_five_parameter {
+            void_type_count = @add(void_type_count, 1)
+            void_type_bytes = @add(void_type_bytes, 8)
+        }
+        type_count_after_void usize = @add(type_count, void_type_count)
+        void_count_bytes usize = @sub(uleb_byte_count(type_count_after_void), uleb_byte_count(type_count))
+        required_capacity = @add(required_capacity, @add(void_type_bytes, void_count_bytes))
     }
     gc_array_type_index usize = 2
     if @ge(proc_exit_import_count, 1) {
@@ -3587,19 +13341,288 @@ try_emit_scalar_multi_function_module(source_base usize, token_base usize, token
     if @ge(path_open_import_count, 1) {
         gc_array_type_index = @add(gc_array_type_index, 1)
     }
-    if has_multi_result {
+    gc_array_type_index = @add(gc_array_type_index, two_result_type_count)
+    if has_type_info {
         gc_array_type_index = @add(gc_array_type_index, 1)
     }
+        gc_array_type_index = @add(gc_array_type_index, three_result_type_count)
+        if has_call_argument_span {
+            gc_array_type_index = @add(gc_array_type_index, 1)
+        }
+        if has_find_imported_function {
+            gc_array_type_index = @add(gc_array_type_index, 1)
+        }
+        if has_validate_intrinsic_types {
+            gc_array_type_index = @add(gc_array_type_index, 1)
+        }
     if has_void_two_parameter {
+        gc_array_type_index = @add(gc_array_type_index, void_helper_type_count(max_parameter_count))
+    }
+    if has_void_five_parameter {
         gc_array_type_index = @add(gc_array_type_index, 1)
+    }
+    gc_i32_array_type_index usize = gc_array_type_index
+    if has_gc_array {
+        gc_i32_array_type_index = @add(gc_i32_array_type_index, 1)
+    }
+    if has_gc_array_parameter {
+        gc_i32_array_type_index = @add(gc_i32_array_type_index, 1)
+    }
+    if has_gc_array_multi_result {
+        gc_i32_array_type_index = @add(gc_i32_array_type_index, 1)
+    }
+    if has_gc_array_return {
+        gc_i32_array_type_index = @add(gc_i32_array_type_index, 1)
+    }
+    if has_gc_array_bool_result {
+        gc_i32_array_type_index = @add(gc_i32_array_type_index, 1)
+    }
+    if has_gc_array_three_parameter_return {
+        gc_i32_array_type_index = @add(gc_i32_array_type_index, 1)
+    }
+    if has_gc_array_five_parameter_return {
+        gc_i32_array_type_index = @add(gc_i32_array_type_index, 1)
+    }
+    if has_gc_guest_path_normalizer {
+        gc_i32_array_type_index = @add(gc_i32_array_type_index, 1)
+    }
+    if has_load_module_source {
+        gc_i32_array_type_index = @add(gc_i32_array_type_index, 1)
+    }
+    if has_load_module_graph {
+        gc_i32_array_type_index = @add(gc_i32_array_type_index, 1)
+    }
+    call_signature_type_index usize = gc_i32_array_type_index
+    if has_gc_i32_array {
+        call_signature_type_index = @add(call_signature_type_index, 1)
     }
     if has_gc_array {
         type_bytes usize = @add(3, @sub(uleb_byte_count(@add(gc_array_type_index, 1)), uleb_byte_count(gc_array_type_index)))
         required_capacity = @add(required_capacity, type_bytes)
         local_type_index_extra_bytes usize = @sub(uleb_byte_count(gc_array_type_index), 1)
         gc_type_index_extra_count usize = @add(@mul(gc_string_local_count, 2), gc_string_if_count)
+        gc_type_index_extra_count = @add(gc_type_index_extra_count, scalar_gc_op_refs)
+        gc_type_index_extra_count = @add(gc_type_index_extra_count, gc_signature_type_ref_count)
+        gc_type_index_extra_count = @add(gc_type_index_extra_count, gc_type_info_type_ref_count)
         gc_body_extra_bytes usize = @mul(gc_type_index_extra_count, local_type_index_extra_bytes)
+        gc_i32_type_index_extra_bytes usize = @mul(gc_signature_i32_type_ref_count, @sub(uleb_byte_count(gc_i32_array_type_index), 1))
+        gc_body_extra_bytes = @add(gc_body_extra_bytes, gc_i32_type_index_extra_bytes)
+        scalar_gc_local_bytes usize = @mul(scalar_gc_local_refs, @sub(scalar_i32_sleb_length(gc_array_type_index), 1))
+        gc_body_extra_bytes = @add(gc_body_extra_bytes, scalar_gc_local_bytes)
         required_capacity = @add(required_capacity, gc_body_extra_bytes)
+        if has_validate_intrinsic_types {
+            validate_gc_array_ref_extra usize = @mul(26, @sub(uleb_byte_count(gc_array_type_index), 1))
+            validate_gc_i32_array_ref_extra usize = @sub(uleb_byte_count(gc_i32_array_type_index), 1)
+            required_capacity = @add(required_capacity, @add(validate_gc_array_ref_extra, validate_gc_i32_array_ref_extra))
+            i32_array_type_length usize = 3
+            i32_array_type_count_delta usize = @sub(uleb_byte_count(@add(gc_i32_array_type_index, 1)), uleb_byte_count(gc_i32_array_type_index))
+            required_capacity = @add(required_capacity, @add(i32_array_type_length, i32_array_type_count_delta))
+        }
+        required_capacity = @add(required_capacity, gc_signature_call_extra_bytes)
+        if has_gc_array_parameter {
+            array_parameter_type_length usize = @add(9, uleb_byte_count(gc_array_type_index))
+            array_parameter_type_count_delta usize = @sub(uleb_byte_count(@add(gc_array_type_index, 2)), uleb_byte_count(@add(gc_array_type_index, 1)))
+            required_capacity = @add(required_capacity, @add(array_parameter_type_length, array_parameter_type_count_delta))
+        }
+        if has_gc_array_multi_result {
+            array_multi_result_type_index usize = @add(gc_array_type_index, 1)
+            if has_gc_array_parameter {
+                array_multi_result_type_index = @add(array_multi_result_type_index, 1)
+            }
+            array_multi_result_type_length usize = @add(8, uleb_byte_count(gc_array_type_index))
+            array_multi_result_type_count_delta usize = @sub(uleb_byte_count(@add(array_multi_result_type_index, 1)), uleb_byte_count(array_multi_result_type_index))
+            required_capacity = @add(required_capacity, @add(array_multi_result_type_length, array_multi_result_type_count_delta))
+        }
+        if has_gc_array_return {
+            return_type_length usize = @add(6, uleb_byte_count(gc_array_type_index))
+            return_type_count_before usize = @add(gc_array_type_index, 1)
+            if has_gc_array_parameter {
+                return_type_count_before = @add(return_type_count_before, 1)
+            }
+            if has_gc_array_multi_result {
+                return_type_count_before = @add(return_type_count_before, 1)
+            }
+            return_type_count_delta usize = @sub(uleb_byte_count(@add(return_type_count_before, 1)), uleb_byte_count(return_type_count_before))
+            required_capacity = @add(required_capacity, @add(return_type_length, return_type_count_delta))
+            return_body_extra usize = @sub(gc_array_return_body_length(gc_array_type_index), gc_array_return_body_length(0))
+            required_capacity = @add(required_capacity, @mul(gc_array_return_count, return_body_extra))
+            core_expected_body_extra usize = @mul(gc_core_expected_argument_count, @mul(@sub(uleb_byte_count(gc_array_type_index), 1), 2))
+            required_capacity = @add(required_capacity, core_expected_body_extra)
+        }
+        if @eq(has_gc_array_bool_result, true) {
+            array_bool_result_type_index usize = @add(gc_array_type_index, 1)
+            if has_gc_array_parameter {
+                array_bool_result_type_index = @add(array_bool_result_type_index, 1)
+            }
+            if has_gc_array_multi_result {
+                array_bool_result_type_index = @add(array_bool_result_type_index, 1)
+            }
+            if has_gc_array_return {
+                array_bool_result_type_index = @add(array_bool_result_type_index, 1)
+            }
+            array_bool_result_type_length usize = @add(10, uleb_byte_count(gc_array_type_index))
+            array_bool_result_type_count_delta usize = @sub(uleb_byte_count(@add(array_bool_result_type_index, 1)), uleb_byte_count(array_bool_result_type_index))
+            array_bool_result_type_bytes usize = @add(array_bool_result_type_length, array_bool_result_type_count_delta)
+            required_capacity = @add(required_capacity, array_bool_result_type_bytes)
+            token_bytes_body_extra usize = @sub(token_bytes_body_length(gc_array_type_index), token_bytes_body_length(0))
+            required_capacity = @add(required_capacity, @mul(gc_array_bool_result_count, token_bytes_body_extra))
+        }
+        if @eq(has_gc_array_three_parameter_return, true) {
+            array_three_parameter_return_type_index usize = @add(gc_array_type_index, 1)
+            if has_gc_array_parameter {
+                array_three_parameter_return_type_index = @add(array_three_parameter_return_type_index, 1)
+            }
+            if has_gc_array_multi_result {
+                array_three_parameter_return_type_index = @add(array_three_parameter_return_type_index, 1)
+            }
+            if has_gc_array_return {
+                array_three_parameter_return_type_index = @add(array_three_parameter_return_type_index, 1)
+            }
+            if has_gc_array_bool_result {
+                array_three_parameter_return_type_index = @add(array_three_parameter_return_type_index, 1)
+            }
+            array_three_parameter_return_type_length usize = @add(7, uleb_byte_count(gc_array_type_index))
+            array_three_parameter_return_type_count_delta usize = @sub(uleb_byte_count(@add(array_three_parameter_return_type_index, 1)), uleb_byte_count(array_three_parameter_return_type_index))
+            array_three_parameter_return_type_bytes usize = @add(array_three_parameter_return_type_length, array_three_parameter_return_type_count_delta)
+            required_capacity = @add(required_capacity, array_three_parameter_return_type_bytes)
+            memory_bytes_body_extra usize = @sub(gc_array_memory_bytes_body_length(gc_array_type_index), gc_array_memory_bytes_body_length(0))
+            required_capacity = @add(required_capacity, @mul(gc_array_three_parameter_return_count, memory_bytes_body_extra))
+        }
+        if @eq(has_gc_array_five_parameter_return, true) {
+            five_parameter_return_type_index usize = @add(gc_array_type_index, 1)
+            if has_gc_array_parameter {
+                five_parameter_return_type_index = @add(five_parameter_return_type_index, 1)
+            }
+            if has_gc_array_multi_result {
+                five_parameter_return_type_index = @add(five_parameter_return_type_index, 1)
+            }
+            if has_gc_array_return {
+                five_parameter_return_type_index = @add(five_parameter_return_type_index, 1)
+            }
+            if has_gc_array_bool_result {
+                five_parameter_return_type_index = @add(five_parameter_return_type_index, 1)
+            }
+            if has_gc_array_three_parameter_return {
+                five_parameter_return_type_index = @add(five_parameter_return_type_index, 1)
+            }
+            five_parameter_return_type_length usize = @add(9, uleb_byte_count(gc_array_type_index))
+            five_parameter_return_type_count_delta usize = @sub(uleb_byte_count(@add(five_parameter_return_type_index, 1)), uleb_byte_count(five_parameter_return_type_index))
+            required_capacity = @add(required_capacity, @add(five_parameter_return_type_length, five_parameter_return_type_count_delta))
+        }
+        if @eq(has_gc_guest_path_normalizer, true) {
+            guest_path_function_type_index usize = @add(gc_array_type_index, 1)
+            if has_gc_array_parameter {
+                guest_path_function_type_index = @add(guest_path_function_type_index, 1)
+            }
+            if has_gc_array_multi_result {
+                guest_path_function_type_index = @add(guest_path_function_type_index, 1)
+            }
+            if has_gc_array_return {
+                guest_path_function_type_index = @add(guest_path_function_type_index, 1)
+            }
+            if has_gc_array_bool_result {
+                guest_path_function_type_index = @add(guest_path_function_type_index, 1)
+            }
+            if has_gc_array_three_parameter_return {
+                guest_path_function_type_index = @add(guest_path_function_type_index, 1)
+            }
+            guest_path_type_length usize = @add(10, @mul(uleb_byte_count(gc_array_type_index), 2))
+            guest_path_type_count_delta usize = @sub(uleb_byte_count(@add(guest_path_function_type_index, 1)), uleb_byte_count(guest_path_function_type_index))
+            guest_path_type_bytes usize = @add(guest_path_type_length, guest_path_type_count_delta)
+            required_capacity = @add(required_capacity, guest_path_type_bytes)
+            guest_path_body_extra usize = @sub(gc_guest_path_body_length(gc_array_type_index), gc_guest_path_body_length(0))
+            required_capacity = @add(required_capacity, @mul(gc_guest_path_normalizer_count, guest_path_body_extra))
+        }
+        if @eq(has_load_module_source, true) {
+            load_module_source_type_index usize = @add(gc_array_type_index, 1)
+            if has_gc_array_parameter {
+                load_module_source_type_index = @add(load_module_source_type_index, 1)
+            }
+            if has_gc_array_multi_result {
+                load_module_source_type_index = @add(load_module_source_type_index, 1)
+            }
+            if has_gc_array_return {
+                load_module_source_type_index = @add(load_module_source_type_index, 1)
+            }
+            if has_gc_array_bool_result {
+                load_module_source_type_index = @add(load_module_source_type_index, 1)
+            }
+            if has_gc_array_three_parameter_return {
+                load_module_source_type_index = @add(load_module_source_type_index, 1)
+            }
+            if has_gc_guest_path_normalizer {
+                load_module_source_type_index = @add(load_module_source_type_index, 1)
+            }
+            load_module_source_type_length usize = @add(21, uleb_byte_count(gc_array_type_index))
+            load_module_source_type_count_delta usize = @sub(uleb_byte_count(@add(load_module_source_type_index, 1)), uleb_byte_count(load_module_source_type_index))
+            required_capacity = @add(required_capacity, @add(load_module_source_type_length, load_module_source_type_count_delta))
+            load_module_source_body_extra usize = @mul(@sub(uleb_byte_count(gc_array_type_index), 1), 7)
+            required_capacity = @add(required_capacity, load_module_source_body_extra)
+        }
+    }
+    if has_call_signature {
+        if @not(@le(call_signature_type_index, 127)) return true, 0, 4, 0
+        call_signature_type_count_delta usize = @sub(uleb_byte_count(@add(call_signature_type_index, 1)), uleb_byte_count(call_signature_type_index))
+        required_capacity = @add(required_capacity, @add(19, call_signature_type_count_delta))
+    }
+    if has_infer_expression_type {
+        infer_expression_type_type_index usize = call_signature_type_index
+        if has_call_signature {
+            infer_expression_type_type_index = @add(infer_expression_type_type_index, 1)
+        }
+        infer_expression_type_count_delta usize = @sub(uleb_byte_count(@add(infer_expression_type_type_index, 1)), uleb_byte_count(infer_expression_type_type_index))
+        required_capacity = @add(required_capacity, @add(16, infer_expression_type_count_delta))
+    }
+    if has_validate_assignment_arity {
+        validate_assignment_arity_type_index usize = call_signature_type_index
+        if has_call_signature {
+            validate_assignment_arity_type_index = @add(validate_assignment_arity_type_index, 1)
+        }
+        if has_infer_expression_type {
+            validate_assignment_arity_type_index = @add(validate_assignment_arity_type_index, 1)
+        }
+        if has_validate_local_initializer {
+            validate_assignment_arity_type_index = @add(validate_assignment_arity_type_index, 1)
+        }
+        assignment_arity_type_count_delta usize = @sub(uleb_byte_count(@add(validate_assignment_arity_type_index, 1)), uleb_byte_count(validate_assignment_arity_type_index))
+        required_capacity = @add(required_capacity, @add(15, assignment_arity_type_count_delta))
+    }
+    if has_validate_nodes {
+        validate_nodes_type_index usize = call_signature_type_index
+        if has_call_signature {
+            validate_nodes_type_index = @add(validate_nodes_type_index, 1)
+        }
+        if has_infer_expression_type {
+            validate_nodes_type_index = @add(validate_nodes_type_index, 1)
+        }
+        if has_validate_local_initializer {
+            validate_nodes_type_index = @add(validate_nodes_type_index, 1)
+        }
+        if has_validate_assignment_arity {
+            validate_nodes_type_index = @add(validate_nodes_type_index, 1)
+        }
+        validate_nodes_type_count_delta usize = @sub(uleb_byte_count(@add(validate_nodes_type_index, 1)), uleb_byte_count(validate_nodes_type_index))
+        required_capacity = @add(required_capacity, @add(14, validate_nodes_type_count_delta))
+    }
+    if has_validate_return_nodes {
+        validate_return_nodes_type_index usize = call_signature_type_index
+        if has_call_signature {
+            validate_return_nodes_type_index = @add(validate_return_nodes_type_index, 1)
+        }
+        if has_infer_expression_type {
+            validate_return_nodes_type_index = @add(validate_return_nodes_type_index, 1)
+        }
+        if has_validate_local_initializer {
+            validate_return_nodes_type_index = @add(validate_return_nodes_type_index, 1)
+        }
+        if has_validate_assignment_arity {
+            validate_return_nodes_type_index = @add(validate_return_nodes_type_index, 1)
+        }
+        if has_validate_nodes {
+            validate_return_nodes_type_index = @add(validate_return_nodes_type_index, 1)
+        }
+        validate_return_nodes_type_count_delta usize = @sub(uleb_byte_count(@add(validate_return_nodes_type_index, 1)), uleb_byte_count(validate_return_nodes_type_index))
+        required_capacity = @add(required_capacity, @add(13, validate_return_nodes_type_count_delta))
     }
     if @not(@le(required_capacity, output_capacity)) return true, 0, 3, 0
     output_length usize = 0
@@ -3615,9 +13638,12 @@ try_emit_scalar_multi_function_module(source_base usize, token_base usize, token
     if @ge(fd_io_import_count, 1) {
         path_open_type_index = @add(path_open_type_index, 1)
     }
-    output_length, diagnostic_code, diagnostic_offset = emit_scalar_multi_function_module(output_base, graph_base, token_base, token_capacity, node_base, node_capacity, graph_module_count, start_node, start_function_index, call_argument, call_function_index, start_if, 0, multi_result_parameter_count, core_import_count, proc_exit_import_count, args_import_count, fd_io_import_count, path_open_import_count, has_multi_result, has_void_two_parameter, has_gc_array)
+    output_length, diagnostic_code, diagnostic_offset = emit_scalar_multi_function_module(output_base, graph_base, token_base, token_capacity, node_base, node_capacity, graph_module_count, start_node, start_function_index, call_argument, call_function_index, start_if, max_parameter_count, two_result_type_count, three_result_type_count, core_import_count, proc_exit_import_count, args_import_count, fd_io_import_count, path_open_import_count, has_call_argument_span, has_find_imported_function, has_validate_intrinsic_types, call_signature_type_index, has_void_two_parameter, has_gc_array, has_gc_array_parameter, has_gc_array_multi_result, has_gc_array_return, has_gc_array_bool_result, has_gc_array_three_parameter_return, has_gc_array_five_parameter_return, has_gc_guest_path_normalizer, has_load_module_source, has_gc_i32_array, find_imported_semantic_call_index, find_imported_import_call_index, find_imported_module_call_index, find_imported_node_kind_call_index, find_imported_node_field_call_index, find_imported_tokens_equal_call_index, validate_module_source_base_call_index, validate_call_argument_span_call_index, validate_infer_expression_type_call_index, validate_token_start_at_call_index, validate_token_equals_call_index, validate_types_comparable_call_index, validate_type_is_integer_call_index, validate_expression_type_compatible_call_index, validate_type_info_call_index)
     if @not(@eq(diagnostic_code, 0)) return true, 0, diagnostic_code, diagnostic_offset
-    if @not(@eq(output_length, required_capacity)) return true, 0, 4, 0
+    if @not(@eq(output_length, required_capacity)) {
+        if @ge(output_length, required_capacity) return true, 0, 41, @sub(output_length, required_capacity)
+        return true, 0, 42, @sub(required_capacity, output_length)
+    }
     return true, output_length, 0, 0
 }
 
@@ -3665,7 +13691,7 @@ emit_two_function_scalar_module(source_base usize, token_base usize, token_capac
 }
 
 emit_module_wasm(graph_base usize, token_base usize, token_capacity usize, node_base usize, node_capacity usize, semantic_base usize, semantic_capacity usize, output_base usize, output_capacity usize) -> usize, i32, usize {
-    graph_header usize = @add(graph_base, 3538880)
+    graph_header usize = @add(graph_base, 3801024)
     graph_diagnostic i32 = @as(i32, @linear_memory_load_u32(@add(graph_header, 16)))
     graph_offset usize = @as(usize, @linear_memory_load_u32(@add(graph_header, 20)))
     if @not(@eq(graph_diagnostic, 0)) return 0, graph_diagnostic, graph_offset

@@ -48,13 +48,13 @@ start() {
     check(grew, 20)
     arena_base usize = @mul(old_pages, 65536)
     graph_base usize = arena_base
-    token_base usize = @add(arena_base, @mul(54, 65536))
-    node_base usize = @add(arena_base, @mul(79, 65536))
+    token_base usize = @add(arena_base, @mul(58, 65536))
+    node_base usize = @add(arena_base, @mul(83, 65536))
     node_capacity usize = 131136
     delimiter_stack_base usize = @add(node_base, @mul(node_capacity, 24))
-    semantic_base usize = @add(arena_base, @mul(129, 65536))
+    semantic_base usize = @add(arena_base, @mul(133, 65536))
     semantic_capacity usize = 131136
-    output_base usize = @add(arena_base, @mul(178, 65536))
+    output_base usize = @add(arena_base, @mul(182, 65536))
     scratch_base usize = 0
     scratch_ok bool = false
     scratch_base, scratch_ok = wasi_scratch_init()
@@ -63,7 +63,7 @@ start() {
     module_count usize = 0
     diagnostic_code i32 = 0
     diagnostic_offset usize = 0
-    module_count, diagnostic_code, diagnostic_offset = load_module_graph("scalar-many-modules.do", scratch_base, graph_base, 3538944, token_base, 131136, node_base, node_capacity, delimiter_stack_base, 65536)
+    module_count, diagnostic_code, diagnostic_offset = load_module_graph("scalar-many-modules.do", scratch_base, graph_base, 3801088, token_base, 131136, node_base, node_capacity, delimiter_stack_base, 65536)
     _ = diagnostic_offset
     check(@and(@eq(diagnostic_code, 0), @eq(module_count, 2)), 22)
     symbol_count usize = 0
@@ -78,10 +78,10 @@ start() {
     _ = limited_offset
     check(@and(@eq(diagnostic_code, 3), @and(@eq(limited_length, 0), @eq(@linear_memory_load_u8(output_base), 91))), 26)
     output_length usize = 0
-    output_length, diagnostic_code, diagnostic_offset = emit_module_wasm(graph_base, token_base, 131136, node_base, node_capacity, semantic_base, semantic_capacity, output_base, 455)
+    output_length, diagnostic_code, diagnostic_offset = emit_module_wasm(graph_base, token_base, 131136, node_base, node_capacity, semantic_base, semantic_capacity, output_base, 461)
     _ = diagnostic_offset
     check(@eq(diagnostic_code, 0), 24)
-    check(@eq(output_length, 455), 25)
+    check(@eq(output_length, 461), 25)
     write_status i32 = write_output(scratch_base, output_base, output_length)
     check(@eq(write_status, 0), 25)
 }

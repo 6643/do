@@ -50,6 +50,12 @@ WASM_TOOLS_BIN="$fake_tools_dir/wasm-tools" \
 printf '%s\n' parse input.wat -o output.wasm >"$tmp_dir/wasm-tools-expected.log"
 cmp "$tmp_dir/wasm-tools-expected.log" "$wasm_tools_log"
 
+WASM_TOOLS_BIN="$fake_tools_dir/wasm-tools" \
+    FAKE_TOOL_LOG="$wasm_tools_log" \
+    "$ROOT_DIR/bin/do-toolchain" print-core input.wasm -o output.wat
+printf '%s\n' print input.wasm -o output.wat >"$tmp_dir/wasm-tools-expected.log"
+cmp "$tmp_dir/wasm-tools-expected.log" "$wasm_tools_log"
+
 wasmtime_log="$tmp_dir/wasmtime-argv.log"
 WASMTIME_BIN="$fake_tools_dir/wasmtime" \
     FAKE_TOOL_LOG="$wasmtime_log" \

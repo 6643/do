@@ -1517,8 +1517,17 @@ fn lhs_value_count(tokens: []const lexer.Token, eq_idx: usize) usize {
     var expect_value = true;
     var depth_angle: usize = 0;
     var depth_paren: usize = 0;
+    var depth_brace: usize = 0;
     var i = line_start;
     while (i < eq_idx) : (i += 1) {
+        if (tok_eq(tokens[i], "{")) {
+            depth_brace += 1;
+            continue;
+        }
+        if (tok_eq(tokens[i], "}")) {
+            if (depth_brace > 0) depth_brace -= 1;
+            continue;
+        }
         if (tok_eq(tokens[i], "<")) {
             depth_angle += 1;
             continue;
@@ -1535,7 +1544,7 @@ fn lhs_value_count(tokens: []const lexer.Token, eq_idx: usize) usize {
             if (depth_paren > 0) depth_paren -= 1;
             continue;
         }
-        if (depth_angle == 0 and depth_paren == 0 and tok_eq(tokens[i], ",")) {
+        if (depth_angle == 0 and depth_paren == 0 and depth_brace == 0 and tok_eq(tokens[i], ",")) {
             expect_value = true;
             continue;
         }

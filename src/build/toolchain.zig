@@ -51,6 +51,7 @@ pub const Toolchain = struct {
 
 const wasm_tools_capabilities = &[_][]const u8{
     "parse-core",
+    "print-core",
     "strip-core",
     "validate-core",
     "embed-component",
@@ -86,6 +87,7 @@ pub fn current_toolchain(wasm_tools_path: []const u8, wasmtime_path: []const u8)
 
 pub const Operation = enum {
     parse_core,
+    print_core,
     strip_core,
     validate_core,
     compile_core_gc,
@@ -103,6 +105,11 @@ pub const Operation = enum {
 };
 
 pub const ParseCoreArgs = struct {
+    input: []const u8,
+    output: []const u8,
+};
+
+pub const PrintCoreArgs = struct {
     input: []const u8,
     output: []const u8,
 };
@@ -179,6 +186,7 @@ pub const RunWasmtimeArgs = struct {
 
 pub const OperationArgs = union(Operation) {
     parse_core: ParseCoreArgs,
+    print_core: PrintCoreArgs,
     strip_core: StripCoreArgs,
     validate_core: ValidateCoreArgs,
     compile_core_gc: CompileCoreGcArgs,
@@ -217,6 +225,7 @@ pub fn require_capability(spec: ToolSpec, capability: []const u8) AdapterError!v
 pub fn operation_capability(operation: Operation) ?[]const u8 {
     return switch (operation) {
         .parse_core => "parse-core",
+        .print_core => "print-core",
         .strip_core => "strip-core",
         .validate_core => "validate-core",
         .compile_core_gc => "compile-core-gc",
@@ -345,6 +354,12 @@ pub fn build_argv(
             try append_arg(allocator, &out, "--world");
             try append_arg(allocator, &out, value.world);
         },
+        .print_core => |value| {
+            try append_arg(allocator, &out, "print");
+            try append_arg(allocator, &out, value.input);
+            try append_arg(allocator, &out, "-o");
+            try append_arg(allocator, &out, value.output);
+        },
         .print_component => |value| {
             try append_arg(allocator, &out, "print");
             try append_arg(allocator, &out, value.component);
@@ -423,7 +438,7 @@ pub fn run_operation(
     args: OperationArgs,
 ) !CommandResult {
     const spec = switch (operation) {
-        .parse_core, .strip_core, .validate_core, .embed_component, .embed_component_template, .new_component, .validate_component, .component_wit, .component_targets, .print_component => tools.wasm_tools,
+        .parse_core, .print_core, .strip_core, .validate_core, .embed_component, .embed_component_template, .new_component, .validate_component, .component_wit, .component_targets, .print_component => tools.wasm_tools,
         .compile_core_gc, .invoke_core_gc, .run_core_gc, .run_wasmtime => tools.wasmtime,
         .probe => return error.InvalidOperationArgs,
     };

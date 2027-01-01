@@ -37,7 +37,7 @@ prepare_module(source [u8], graph_base usize, token_base usize, token_capacity u
     @linear_memory_store_u32(@add(module_columns, @mul(64, 20)), @as(u32, token_count))
     @linear_memory_store_u32(@add(module_columns, @mul(64, 24)), 0)
     @linear_memory_store_u32(@add(module_columns, @mul(64, 28)), @as(u32, node_count))
-    header usize = @add(graph_base, 3538880)
+    header usize = @add(graph_base, 3801024)
     @linear_memory_store_u32(@add(header, 0), 1)
     @linear_memory_store_u32(@add(header, 4), @as(u32, token_count))
     @linear_memory_store_u32(@add(header, 8), @as(u32, node_count))
@@ -80,12 +80,12 @@ start() {
 
     arena_base usize = @mul(old_pages, 65536)
     graph_base usize = arena_base
-    token_base usize = @add(arena_base, @mul(54, 65536))
-    node_base usize = @add(arena_base, @mul(79, 65536))
+    token_base usize = @add(arena_base, @mul(58, 65536))
+    node_base usize = @add(arena_base, @mul(83, 65536))
     node_capacity usize = 2048
     stack_base usize = @add(node_base, @mul(node_capacity, 24))
     stack_capacity usize = 4096
-    semantic_base usize = @add(arena_base, @mul(129, 65536))
+    semantic_base usize = @add(arena_base, @mul(133, 65536))
     semantic_capacity usize = 131136
     token_capacity usize = 4096
 
@@ -161,6 +161,16 @@ start() {
         proc_exit(45)
         invalid_nested_multi_result [i32] = .{}
         _ = @get(invalid_nested_multi_result, 0)
+        return
+    }
+
+    mixed_call_return_source [u8] = "finish_section(output_base usize, body_start usize, position usize) -> usize {\n    return position\n}\nemit_section(output_base usize, body_start usize, position usize) -> usize, i32, usize {\n    return finish_section(output_base, body_start, position), 0, position\n}\nstart() -> usize, i32, usize {\n    return emit_section(0, 0, 0)\n}"
+    symbol_count, diagnostic_code, diagnostic_offset = run_analysis(mixed_call_return_source, graph_base, token_base, token_capacity, node_base, node_capacity, stack_base, stack_capacity, semantic_base, semantic_capacity)
+    mixed_call_return_ok bool = @eq(diagnostic_code, 0)
+    if @not(mixed_call_return_ok) {
+        proc_exit(47)
+        invalid_mixed_call_return [i32] = .{}
+        _ = @get(invalid_mixed_call_return, 0)
         return
     }
 

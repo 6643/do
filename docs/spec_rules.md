@@ -594,6 +594,7 @@ Datetime = @wasi_record("…", { seconds i64, nanoseconds u32 })
 26. `if` 值分支中的嵌套 `if` 按最近尚未匹配的 `if` 关联 `else`。条件只求值一次，只有选中的分支执行。条件 List 元素（例如 `List<i32>{0, if ready 111}`）暂不支持。
 27. `Tuple` 第一版规则:
     - arity 下限为 2, 当前不设上限; `Tuple<>` / `Tuple<T>` 报 `InvalidTypeRef`。
+    - 声明式位置解构写作 `.{name0, name1, ...} Tuple<T0, T1, ...> = value`; 必须显式标注 Tuple 类型并命名全部直接槽位, 名称数量必须等于 arity. 当前 GC sync lowering 限于数值、`bool` 与 value-enum 标量槽位, 右侧支持 Tuple 字面量、先由支持的值 `if` 初始化的同类型 Tuple 局部值和值 `if`. `_`、嵌套 Tuple、托管槽位、具名结构体槽位和已有变量重赋值暂不支持. 这仍是单个 Tuple 值绑定, 不参与多返回值赋值。
     - 构造固定为位置构造器 `Tuple<T0, T1, ...>{v0, v1, ...}`, 实参数量必须与 arity 完全一致; 不匹配报 `InvalidTypedLiteral`。命名字段构造 `Tuple<...>{v0 = ...}` 第一版不支持, 当前前端可在 parser 阶段报 `InvalidStructLiteral`。
     - 读取固定为 `@get(tuple_value, <compile-time-int>)`, 索引必须是编译期整数字面量且落在 `0..arity-1`; 越界或非字面量索引报 `InvalidPathIndex`。第一版不支持 `.v0/.v1` 字段段访问, 也不支持 `@set(tuple_value, <index>, value)` 数字索引写入。
     - 允许嵌套 `Tuple<Tuple<i32, bool>, u8>`, 以及作为局部绑定、参数、单返回、struct 字段和 scheme-A packable 叶子 `[Tuple<...>]` storage 元素。

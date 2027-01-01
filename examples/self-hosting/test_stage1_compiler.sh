@@ -2,11 +2,18 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-DO_BIN="$ROOT_DIR/bin/do"
+DO_BIN="${DO_BIN:-$ROOT_DIR/bin/do}"
 TOOLCHAIN="$ROOT_DIR/bin/do-toolchain"
 PROBE="$ROOT_DIR/src/selfhost/probe_lexer_memory.do"
 tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/do-stage1-lexer.XXXXXX")"
-trap 'rm -rf -- "$tmp_dir"' EXIT
+cleanup_tmp_dir() {
+    if [[ "${KEEP_STAGE1_ARTIFACTS:-0}" == "1" ]]; then
+        printf 'preserved Stage 1 artifacts at %s\n' "$tmp_dir" >&2
+        return
+    fi
+    rm -rf -- "$tmp_dir"
+}
+trap cleanup_tmp_dir EXIT
 
 case "${1:-}" in
     lexer)
@@ -89,7 +96,7 @@ EOF
         cat > "$module_workspace/path-escape.do" <<'EOF'
 outside = @lib("../outside.do", outside)
 EOF
-        source_capacity_bytes=1048576
+        source_capacity_bytes=1300000
         source_module_count=9
         : > "$module_workspace/exact-source-capacity.do"
         : > "$module_workspace/source-capacity-overflow.do"
@@ -232,7 +239,7 @@ EOF
         fi
         "$TOOLCHAIN" compile-core-gc "$codegen_workspace/generated.wasm" -o "$tmp_dir/generated.cwasm"
         "$TOOLCHAIN" run-core-gc "$tmp_dir/generated.cwasm" --allow-precompiled
-        wasm-tools print "$codegen_workspace/generated.wasm" -o "$tmp_dir/generated.normalized.wat"
+        "$TOOLCHAIN" print-core "$codegen_workspace/generated.wasm" -o "$tmp_dir/generated.normalized.wat"
         cmp "$tmp_dir/generated.normalized.wat" "$expected_normalized"
         printf '%s\n' '[PASS] Stage 1 direct Core GC Wasm binary code generation'
         ;;
@@ -251,7 +258,7 @@ EOF
         "$TOOLCHAIN" validate-core "$codegen_workspace/generated.wasm"
         "$TOOLCHAIN" compile-core-gc "$codegen_workspace/generated.wasm" -o "$tmp_dir/generated.cwasm"
         "$TOOLCHAIN" run-core-gc "$tmp_dir/generated.cwasm" --allow-precompiled
-        wasm-tools print "$codegen_workspace/generated.wasm" -o "$tmp_dir/generated.normalized.wat"
+        "$TOOLCHAIN" print-core "$codegen_workspace/generated.wasm" -o "$tmp_dir/generated.normalized.wat"
         cmp "$tmp_dir/generated.normalized.wat" "$ROOT_DIR/examples/self-hosting/empty-start.expected.normalized.wat"
         printf '%s\n' '[PASS] Stage 1 source-driven empty start function Wasm emission'
         ;;
@@ -276,7 +283,7 @@ EOF
         "$TOOLCHAIN" validate-core "$codegen_workspace/generated.wasm"
         "$TOOLCHAIN" compile-core-gc "$codegen_workspace/generated.wasm" -o "$tmp_dir/generated.cwasm"
         "$TOOLCHAIN" run-core-gc "$tmp_dir/generated.cwasm" --allow-precompiled
-        wasm-tools print "$codegen_workspace/generated.wasm" -o "$tmp_dir/generated.normalized.wat"
+        "$TOOLCHAIN" print-core "$codegen_workspace/generated.wasm" -o "$tmp_dir/generated.normalized.wat"
         cmp "$tmp_dir/generated.normalized.wat" "$ROOT_DIR/examples/self-hosting/scalar-call.expected.normalized.wat"
         printf '%s\n' '[PASS] Stage 1 scalar return and direct-call Wasm emission'
         ;;
@@ -300,7 +307,7 @@ EOF
         "$TOOLCHAIN" validate-core "$codegen_workspace/generated.wasm"
         "$TOOLCHAIN" compile-core-gc "$codegen_workspace/generated.wasm" -o "$tmp_dir/generated.cwasm"
         "$TOOLCHAIN" run-core-gc "$tmp_dir/generated.cwasm" --allow-precompiled
-        wasm-tools print "$codegen_workspace/generated.wasm" -o "$tmp_dir/generated.normalized.wat"
+        "$TOOLCHAIN" print-core "$codegen_workspace/generated.wasm" -o "$tmp_dir/generated.normalized.wat"
         cmp "$tmp_dir/generated.normalized.wat" "$ROOT_DIR/examples/self-hosting/scalar-add.expected.normalized.wat"
         printf '%s\n' '[PASS] Stage 1 scalar addition and direct-call Wasm emission'
         ;;
@@ -340,7 +347,7 @@ EOF
         "$TOOLCHAIN" validate-core "$codegen_workspace/generated.wasm"
         "$TOOLCHAIN" compile-core-gc "$codegen_workspace/generated.wasm" -o "$tmp_dir/generated.cwasm"
         "$TOOLCHAIN" run-core-gc "$tmp_dir/generated.cwasm" --allow-precompiled
-        wasm-tools print "$codegen_workspace/generated.wasm" -o "$tmp_dir/generated.normalized.wat"
+        "$TOOLCHAIN" print-core "$codegen_workspace/generated.wasm" -o "$tmp_dir/generated.normalized.wat"
         cmp "$tmp_dir/generated.normalized.wat" "$ROOT_DIR/examples/self-hosting/scalar-many.expected.normalized.wat"
         printf '%s\n' '[PASS] Stage 1 multi-function scalar Wasm emission and direct-call indexing'
         ;;
@@ -376,6 +383,8 @@ no_op(first i32, second i32) {
     first_result i32 = 0
     second_result bool = false
     first_result, second_result = pair_values(7)
+    _ = first_result
+    _ = second_result
 }
 EOF
         "$DO_BIN" build "$ROOT_DIR/src/selfhost/probe_codegen_multivalue.do" -o "$tmp_dir/probe.wat"
@@ -387,9 +396,320 @@ EOF
         "$TOOLCHAIN" validate-core "$codegen_workspace/generated.wasm"
         "$TOOLCHAIN" compile-core-gc "$codegen_workspace/generated.wasm" -o "$tmp_dir/generated.cwasm"
         "$TOOLCHAIN" run-core-gc "$tmp_dir/generated.cwasm" --allow-precompiled
-        wasm-tools print "$codegen_workspace/generated.wasm" -o "$tmp_dir/generated.normalized.wat"
+        "$TOOLCHAIN" print-core "$codegen_workspace/generated.wasm" -o "$tmp_dir/generated.normalized.wat"
         cmp "$tmp_dir/generated.normalized.wat" "$ROOT_DIR/examples/self-hosting/scalar-multivalue.expected.normalized.wat"
         printf '%s\n' '[PASS] Stage 1 scalar multi-result call and local assignment emission'
+        ;;
+    codegen-multi-arg)
+        codegen_workspace="$tmp_dir/codegen-multi-arg-workspace"
+        mkdir -p "$codegen_workspace/lib"
+        cat > "$codegen_workspace/scalar-multi-arg.do" <<'EOF'
+write = @lib("./io.do", write)
+wasi_write = @lib("./io.do", wasi_write)
+start() {
+    run(0)
+}
+run(value i32) -> i32 {
+    return value
+}
+output(first usize, second i32) {
+    message [u8] = "x"
+    scalar_count usize = 0
+    scalar_status bool = false
+    scalar_count, scalar_status = write(first, 7, second)
+    written usize = 0
+    write_status i32 = 0
+    written, write_status = wasi_write(first, 7, message)
+}
+EOF
+        cat > "$codegen_workspace/io.do" <<'EOF'
+write(scratch_base usize, amount i32, status i32) -> usize, bool {
+    return 0, false
+}
+wasi_write(scratch_base usize, fd i32, bytes [u8]) -> usize, i32 {
+    return 0, 0
+}
+module_field_address(graph_base usize, column usize, module_index usize) -> usize {
+    module_column_base usize = @add(graph_base, 1310720)
+    module_column_base = @add(module_column_base, @mul(@mul(64, 4), column))
+    return @add(module_column_base, @mul(module_index, 4))
+}
+module_field_at(graph_base usize, column usize, module_index usize) -> usize {
+    address usize = module_field_address(graph_base, column, module_index)
+    return @as(usize, @linear_memory_load_u32(address))
+}
+set_module_field(graph_base usize, column usize, module_index usize, value usize) {
+    address usize = module_field_address(graph_base, column, module_index)
+    @linear_memory_store_u32(address, @as(u32, value))
+}
+import_field_address(graph_base usize, column usize, import_index usize) -> usize {
+    import_column_base usize = @add(graph_base, 1312768)
+    import_column_base = @add(import_column_base, @mul(@mul(131072, 4), column))
+    return @add(import_column_base, @mul(import_index, 4))
+}
+import_field_at(graph_base usize, column usize, import_index usize) -> usize {
+    address usize = import_field_address(graph_base, column, import_index)
+    return @as(usize, @linear_memory_load_u32(address))
+}
+set_import_field(graph_base usize, column usize, import_index usize, value usize) {
+    address usize = import_field_address(graph_base, column, import_index)
+    @linear_memory_store_u32(address, @as(u32, value))
+}
+finish_graph(graph_base usize, module_count usize, token_count usize, node_count usize, import_count usize, diagnostic_code i32, diagnostic_offset usize) -> usize, i32, usize {
+    header_base usize = @add(graph_base, 3801024)
+    @linear_memory_store_u32(@add(header_base, 0), @as(u32, module_count))
+    @linear_memory_store_u32(@add(header_base, 4), @as(u32, token_count))
+    @linear_memory_store_u32(@add(header_base, 8), @as(u32, node_count))
+    @linear_memory_store_u32(@add(header_base, 12), @as(u32, import_count))
+    @linear_memory_store_u32(@add(header_base, 16), @as(u32, diagnostic_code))
+    @linear_memory_store_u32(@add(header_base, 20), @as(u32, diagnostic_offset))
+    return module_count, diagnostic_code, diagnostic_offset
+}
+token_kind_at(token_base usize, token_capacity usize, token_index usize) -> i32 {
+    address usize = @add(token_base, @mul(token_index, 4))
+    return @as(i32, @linear_memory_load_u32(address))
+}
+token_start_at(token_base usize, token_capacity usize, token_index usize) -> usize {
+    column_base usize = @add(token_base, @mul(token_capacity, 4))
+    address usize = @add(column_base, @mul(token_index, 4))
+    return @as(usize, @linear_memory_load_u32(address))
+}
+token_length_at(token_base usize, token_capacity usize, token_index usize) -> usize {
+    column_base usize = @add(token_base, @mul(token_capacity, 8))
+    address usize = @add(column_base, @mul(token_index, 4))
+    return @as(usize, @linear_memory_load_u32(address))
+}
+token_is_bool(source_base usize, token_base usize, token_capacity usize, token_index usize) -> bool {
+    if @not(@eq(token_length_at(token_base, token_capacity, token_index), 4)) return false
+    token_start usize = @add(source_base, token_start_at(token_base, token_capacity, token_index))
+    if @not(@eq(@linear_memory_load_u8(token_start), 98)) return false
+    if @not(@eq(@linear_memory_load_u8(@add(token_start, 1)), 111)) return false
+    if @not(@eq(@linear_memory_load_u8(@add(token_start, 2)), 111)) return false
+    if @not(@eq(@linear_memory_load_u8(@add(token_start, 3)), 108)) return false
+    return true
+}
+token_equals(source_base usize, token_base usize, token_capacity usize, token_index usize, expected [u8]) -> bool {
+    expected_length usize = @len(expected)
+    if @not(@eq(token_length_at(token_base, token_capacity, token_index), expected_length)) {
+        return false
+    }
+    source_start usize = token_start_at(token_base, token_capacity, token_index)
+    index usize = 0
+    loop {
+        if @ge(index, expected_length) break
+        source_byte u8 = @linear_memory_load_u8(@add(source_base, @add(source_start, index)))
+        expected_byte u8 = @get(expected, index)
+        if @not(@eq(source_byte, expected_byte)) {
+            return false
+        }
+        index = @add(index, 1)
+    }
+    return true
+}
+core_expected_argument(member_source usize, member_token_base usize, token_capacity usize, member_token usize, argument_index usize) -> [u8] {
+    if @and(token_equals(member_source, member_token_base, token_capacity, member_token, "\"path_open\""), @or(@eq(argument_index, 5), @eq(argument_index, 6))) {
+        return "i64"
+    }
+    return "i32"
+}
+token_is_start(source_base usize, token_base usize, token_capacity usize, token_index usize) -> bool {
+    if @not(@eq(token_length_at(token_base, token_capacity, token_index), 5)) return false
+    token_start usize = @add(source_base, token_start_at(token_base, token_capacity, token_index))
+    if @not(@eq(@linear_memory_load_u8(token_start), 115)) return false
+    if @not(@eq(@linear_memory_load_u8(@add(token_start, 1)), 116)) return false
+    if @not(@eq(@linear_memory_load_u8(@add(token_start, 2)), 97)) return false
+    if @not(@eq(@linear_memory_load_u8(@add(token_start, 3)), 114)) return false
+    if @not(@eq(@linear_memory_load_u8(@add(token_start, 4)), 116)) return false
+    return true
+}
+token_bytes(source_base usize, token_base usize, token_capacity usize, token_index usize, quoted bool) -> [u8], bool {
+    bytes [u8] = .{}
+    token_length usize = token_length_at(token_base, token_capacity, token_index)
+    token_start usize = token_start_at(token_base, token_capacity, token_index)
+    first usize = 0
+    limit usize = token_length
+    if quoted {
+        if @not(@ge(token_length, 2)) {
+            return bytes, false
+        }
+        if @not(@eq(@linear_memory_load_u8(@add(source_base, token_start)), 34)) {
+            return bytes, false
+        }
+        if @not(@eq(@linear_memory_load_u8(@add(source_base, @add(token_start, @sub(token_length, 1)))), 34)) {
+            return bytes, false
+        }
+        first = 1
+        limit = @sub(token_length, 1)
+    }
+    index usize = first
+    loop {
+        if @ge(index, limit) break
+        byte u8 = @linear_memory_load_u8(@add(source_base, @add(token_start, index)))
+        if @eq(byte, 92) {
+            return bytes, false
+        }
+        bytes = @put(bytes, byte)
+        index = @add(index, 1)
+    }
+    return bytes, true
+}
+memory_bytes(base usize, span_start usize, length usize) -> [u8] {
+    bytes [u8] = .{}
+    index usize = 0
+    loop {
+        if @ge(index, length) break
+        byte u8 = @linear_memory_load_u8(@add(base, @add(span_start, index)))
+        bytes = @put(bytes, byte)
+        index = @add(index, 1)
+    }
+    return bytes
+}
+normalize_guest_path(path [u8], base [u8], minimum_depth usize, output_base usize, output_capacity usize) -> usize, bool {
+    path_length usize = @len(path)
+    base_length usize = @len(base)
+    if @or(@eq(path_length, 0), @ge(path_length, 4096)) {
+        return 0, false
+    }
+    if @eq(@get(path, 0), 47) {
+        return 0, false
+    }
+
+    combined [u8] = .{}
+    index usize = 0
+    byte u8 = 0
+    loop {
+        if @ge(index, base_length) break
+        byte = @get(base, index)
+        if @eq(byte, 92) {
+            return 0, false
+        }
+        combined = @put(combined, byte)
+        index = @add(index, 1)
+    }
+    if @and(@not(@eq(base_length, 0)), @not(@eq(@get(base, @sub(base_length, 1)), 47))) {
+        combined = @put(combined, 47)
+    }
+    index = 0
+    loop {
+        if @ge(index, path_length) break
+        byte = @get(path, index)
+        if @or(@eq(byte, 0), @eq(byte, 92)) {
+            return 0, false
+        }
+        combined = @put(combined, byte)
+        index = @add(index, 1)
+    }
+
+    output_length usize = 0
+    component_count usize = 0
+    cursor usize = 0
+    combined_length usize = @len(combined)
+    loop {
+        if @ge(cursor, combined_length) break
+        if @eq(@get(combined, cursor), 47) {
+            cursor = @add(cursor, 1)
+        } else {
+            component_start usize = cursor
+            loop {
+                if @ge(cursor, combined_length) break
+                if @eq(@get(combined, cursor), 47) break
+                cursor = @add(cursor, 1)
+            }
+            component_length usize = @sub(cursor, component_start)
+            is_dot bool = @and(@eq(component_length, 1), @eq(@get(combined, component_start), 46))
+            is_parent bool = @and(@eq(component_length, 2), @and(@eq(@get(combined, component_start), 46), @eq(@get(combined, @add(component_start, 1)), 46)))
+            if is_parent {
+                if @not(@ge(component_count, @add(minimum_depth, 1))) {
+                    return 0, false
+                }
+                component_count = @sub(component_count, 1)
+                removing_component bool = true
+                loop {
+                    if @or(@not(removing_component), @eq(output_length, 0)) break
+                    previous u8 = @linear_memory_load_u8(@add(output_base, @sub(output_length, 1)))
+                    output_length = @sub(output_length, 1)
+                    if @eq(previous, 47) {
+                        removing_component = false
+                    }
+                }
+            } else if @not(is_dot) {
+                component_count = @add(component_count, 1)
+                if @not(@eq(component_count, 0)) {
+                    if @ge(component_count, 2) {
+                        if @ge(output_length, output_capacity) {
+                            return 0, false
+                        }
+                        @linear_memory_store_u8(@add(output_base, output_length), 47)
+                        output_length = @add(output_length, 1)
+                    }
+                    byte_index usize = 0
+                    loop {
+                        if @ge(byte_index, component_length) break
+                        if @ge(output_length, output_capacity) {
+                            return 0, false
+                        }
+                        byte = @get(combined, @add(component_start, byte_index))
+                        @linear_memory_store_u8(@add(output_base, output_length), byte)
+                        output_length = @add(output_length, 1)
+                        byte_index = @add(byte_index, 1)
+                    }
+                }
+            }
+        }
+    }
+    if @eq(output_length, 0) {
+        return 0, false
+    }
+    return output_length, true
+}
+EOF
+        "$DO_BIN" build "$ROOT_DIR/src/selfhost/probe_codegen_multi_arg.do" -o "$tmp_dir/probe.wat"
+        "$TOOLCHAIN" parse-core "$tmp_dir/probe.wat" -o "$tmp_dir/probe.wasm"
+        "$TOOLCHAIN" validate-core "$tmp_dir/probe.wasm"
+        "$TOOLCHAIN" compile-core-gc "$tmp_dir/probe.wasm" -o "$tmp_dir/probe.cwasm"
+        "$TOOLCHAIN" run-core-gc "$tmp_dir/probe.cwasm" --allow-precompiled \
+            --dir "$codegen_workspace::/workspace" --
+        "$TOOLCHAIN" validate-core "$codegen_workspace/generated.wasm"
+        "$TOOLCHAIN" compile-core-gc "$codegen_workspace/generated.wasm" -o "$tmp_dir/generated.cwasm"
+        "$TOOLCHAIN" run-core-gc "$tmp_dir/generated.cwasm" --allow-precompiled
+        "$TOOLCHAIN" print-core "$codegen_workspace/generated.wasm" -o "$tmp_dir/generated.normalized.wat"
+        cmp "$tmp_dir/generated.normalized.wat" "$ROOT_DIR/examples/self-hosting/scalar-multi-arg.expected.normalized.wat"
+        printf '%s\n' '[PASS] Stage 1 cross-module multi-result call with a GC byte-array argument'
+        ;;
+    codegen-array-return)
+        codegen_workspace="$tmp_dir/codegen-array-return-workspace"
+        mkdir -p "$codegen_workspace/lib"
+        cat > "$codegen_workspace/scalar-array-return.do" <<'EOF'
+start() {
+    run(0)
+}
+run(value i32) -> i32 {
+    return value
+}
+copy_output(output_base usize, output_length usize) -> [u8] {
+    bytes [u8] = .{}
+    index usize = 0
+    loop {
+        if @ge(index, output_length) break
+        byte u8 = @linear_memory_load_u8(@add(output_base, index))
+        bytes = @put(bytes, byte)
+        index = @add(index, 1)
+    }
+    return bytes
+}
+EOF
+        "$DO_BIN" build "$ROOT_DIR/src/selfhost/probe_codegen_array_return.do" -o "$tmp_dir/probe.wat"
+        "$TOOLCHAIN" parse-core "$tmp_dir/probe.wat" -o "$tmp_dir/probe.wasm"
+        "$TOOLCHAIN" validate-core "$tmp_dir/probe.wasm"
+        "$TOOLCHAIN" compile-core-gc "$tmp_dir/probe.wasm" -o "$tmp_dir/probe.cwasm"
+        "$TOOLCHAIN" run-core-gc "$tmp_dir/probe.cwasm" --allow-precompiled \
+            --dir "$codegen_workspace::/workspace" --
+        "$TOOLCHAIN" validate-core "$codegen_workspace/generated.wasm"
+        "$TOOLCHAIN" compile-core-gc "$codegen_workspace/generated.wasm" -o "$tmp_dir/generated.cwasm"
+        "$TOOLCHAIN" run-core-gc "$tmp_dir/generated.cwasm" --allow-precompiled
+        "$TOOLCHAIN" print-core "$codegen_workspace/generated.wasm" -o "$tmp_dir/generated.normalized.wat"
+        cmp "$tmp_dir/generated.normalized.wat" "$ROOT_DIR/examples/self-hosting/scalar-array-return.expected.normalized.wat"
+        printf '%s\n' '[PASS] Stage 1 GC byte-array return and bounded append loop'
         ;;
     codegen-string)
         codegen_workspace="$tmp_dir/codegen-string-workspace"
@@ -408,7 +728,7 @@ EOF
         "$TOOLCHAIN" validate-core "$codegen_workspace/generated.wasm"
         "$TOOLCHAIN" compile-core-gc "$codegen_workspace/generated.wasm" -o "$tmp_dir/generated.cwasm"
         "$TOOLCHAIN" run-core-gc "$tmp_dir/generated.cwasm" --allow-precompiled
-        wasm-tools print "$codegen_workspace/generated.wasm" -o "$tmp_dir/generated.normalized.wat"
+        "$TOOLCHAIN" print-core "$codegen_workspace/generated.wasm" -o "$tmp_dir/generated.normalized.wat"
         cmp "$tmp_dir/generated.normalized.wat" "$ROOT_DIR/examples/self-hosting/scalar-string.expected.normalized.wat"
         printf '%s\n' '[PASS] Stage 1 GC byte-string local initialization and escaping'
         ;;
@@ -449,7 +769,7 @@ EOF
         "$TOOLCHAIN" validate-core "$codegen_workspace/generated.wasm"
         "$TOOLCHAIN" compile-core-gc "$codegen_workspace/generated.wasm" -o "$tmp_dir/generated.cwasm"
         "$TOOLCHAIN" run-core-gc "$tmp_dir/generated.cwasm" --allow-precompiled
-        wasm-tools print "$codegen_workspace/generated.wasm" -o "$tmp_dir/generated.normalized.wat"
+        "$TOOLCHAIN" print-core "$codegen_workspace/generated.wasm" -o "$tmp_dir/generated.normalized.wat"
         cmp "$tmp_dir/generated.normalized.wat" "$ROOT_DIR/examples/self-hosting/scalar-many-modules.expected.normalized.wat"
         printf '%s\n' '[PASS] Stage 1 multi-module scalar emission and imported-function linking'
         ;;
@@ -478,9 +798,98 @@ EOF
         "$TOOLCHAIN" validate-core "$codegen_workspace/generated.wasm"
         "$TOOLCHAIN" compile-core-gc "$codegen_workspace/generated.wasm" -o "$tmp_dir/generated.cwasm"
         "$TOOLCHAIN" run-core-gc "$tmp_dir/generated.cwasm" --allow-precompiled
-        wasm-tools print "$codegen_workspace/generated.wasm" -o "$tmp_dir/generated.normalized.wat"
+        "$TOOLCHAIN" print-core "$codegen_workspace/generated.wasm" -o "$tmp_dir/generated.normalized.wat"
         cmp "$tmp_dir/generated.normalized.wat" "$ROOT_DIR/examples/self-hosting/scalar-core-imports.expected.normalized.wat"
         printf '%s\n' '[PASS] Stage 1 multiple pinned Core imports and imported function indexes'
+        ;;
+    codegen-module-graph)
+        codegen_workspace="$tmp_dir/codegen-module-graph-workspace"
+        mkdir -p "$codegen_workspace/lib"
+        cat > "$codegen_workspace/module-graph-helpers.do" <<'EOF'
+signature_matches = @lib("./signature.do", core_import_signature_matches)
+token_equals = @lib("./signature.do", token_equals)
+start() {
+    identity(0)
+}
+identity(value i32) -> i32 {
+    return value
+}
+token_kind_at(token_base usize, token_index usize) -> i32 {
+    address usize = @add(token_base, @mul(token_index, 4))
+    return @as(i32, @linear_memory_load_u32(address))
+}
+import_field_at(graph_base usize, column usize, import_index usize) -> usize {
+    address usize = import_field_address(graph_base, column, import_index)
+    return @as(usize, @linear_memory_load_u32(address))
+}
+import_field_address(graph_base usize, column usize, import_index usize) -> usize {
+    column_base usize = @add(graph_base, 1312768)
+    column_base = @add(column_base, @mul(@mul(131072, 4), column))
+    return @add(column_base, @mul(import_index, 4))
+}
+write_byte(output_base usize, cursor usize, value usize) -> usize {
+    @linear_memory_store_u8(@add(output_base, cursor), @as(u8, value))
+    return @add(cursor, 1)
+}
+section_summary(cursor usize, present bool, source_offset usize) -> usize, i32, usize {
+    if @not(present) return 0, 4, source_offset
+    return @add(cursor, 1), 0, 0
+}
+section_offset(source_offset usize) -> usize, i32, usize {
+    return 0, 4, source_offset
+}
+section_consumer(cursor usize, present bool) -> usize {
+    position usize = 0
+    status i32 = 0
+    position, status, _ = section_summary(cursor, present, 90)
+    if @not(@eq(status, 0)) return 0
+    return position
+}
+section_pair(cursor usize, valid bool) -> usize, bool {
+    return cursor, valid
+}
+section_defaults() -> i32, bool {
+    return 7, true
+}
+EOF
+        awk '/^(write_uleb|write_scalar_i32_const|token_is_args_get|void_helper_type_count|void_helper_type_bytes|emit_type_name_token_equals_call)\(/ { emit = 1 } emit { print } emit && /^}/ { emit = 0 }' \
+            "$ROOT_DIR/src/selfhost/codegen.do" >> "$codegen_workspace/module-graph-helpers.do"
+        cp "$ROOT_DIR/examples/self-hosting/module-graph-codegen-helpers.do" "$codegen_workspace/signature.do"
+        awk '/^containing_function\(/ { emit = 1 } emit { print } emit && /^}/ { exit }' \
+            "$ROOT_DIR/src/selfhost/sema.do" >> "$codegen_workspace/signature.do"
+        awk '/^token_is_(start|proc_exit_alias|bool)\(/ { emit = 1 } emit { print } emit && /^}/ { emit = 0 }' \
+            "$ROOT_DIR/src/selfhost/codegen.do" >> "$codegen_workspace/signature.do"
+        "$DO_BIN" build "$ROOT_DIR/src/selfhost/probe_codegen_module_graph.do" -o "$tmp_dir/probe.wat"
+        "$TOOLCHAIN" parse-core "$tmp_dir/probe.wat" -o "$tmp_dir/probe.wasm"
+        "$TOOLCHAIN" validate-core "$tmp_dir/probe.wasm"
+        "$TOOLCHAIN" compile-core-gc "$tmp_dir/probe.wasm" -o "$tmp_dir/probe.cwasm"
+        "$TOOLCHAIN" run-core-gc "$tmp_dir/probe.cwasm" --allow-precompiled \
+            --dir "$codegen_workspace::/workspace" --
+        "$TOOLCHAIN" validate-core "$codegen_workspace/generated.wasm"
+        "$TOOLCHAIN" compile-core-gc "$codegen_workspace/generated.wasm" -o "$tmp_dir/generated.cwasm"
+        "$TOOLCHAIN" run-core-gc "$tmp_dir/generated.cwasm" --allow-precompiled
+        printf '%s\n' '[PASS] Stage 1 module graph and source-driven helper lowering'
+        ;;
+    codegen-load-module-graph)
+        bootstrap_workspace="$tmp_dir/codegen-load-module-graph-workspace"
+        mkdir -p "$bootstrap_workspace/src/selfhost" "$bootstrap_workspace/lib"
+        cp "$ROOT_DIR"/src/selfhost/*.do "$bootstrap_workspace/src/selfhost/"
+        cp "$ROOT_DIR"/src/selfhost/*.do "$bootstrap_workspace/"
+        cp "$ROOT_DIR/lib/wasi_p1_core.do" "$bootstrap_workspace/lib/"
+        cp "$ROOT_DIR/examples/self-hosting/helper.do" "$bootstrap_workspace/"
+        cp "$ROOT_DIR/examples/self-hosting/bootstrap-smoke.do" "$bootstrap_workspace/"
+        "$DO_BIN" build "$ROOT_DIR/src/selfhost/probe_codegen_load_module_graph.do" -o "$tmp_dir/probe.wat"
+        "$TOOLCHAIN" parse-core "$tmp_dir/probe.wat" -o "$tmp_dir/probe.wasm"
+        "$TOOLCHAIN" validate-core "$tmp_dir/probe.wasm"
+        "$TOOLCHAIN" compile-core-gc "$tmp_dir/probe.wasm" -o "$tmp_dir/probe.cwasm"
+        "$TOOLCHAIN" run-core-gc "$tmp_dir/probe.cwasm" --allow-precompiled \
+            --dir "$bootstrap_workspace::/workspace" --
+        "$TOOLCHAIN" validate-core "$bootstrap_workspace/generated.wasm"
+        "$TOOLCHAIN" compile-core-gc "$bootstrap_workspace/generated.wasm" -o "$tmp_dir/generated.cwasm"
+        "$TOOLCHAIN" run-core-gc "$tmp_dir/generated.cwasm" --allow-precompiled \
+            --dir "$bootstrap_workspace::/workspace" -- main.do stage2.wasm
+        "$TOOLCHAIN" validate-core "$bootstrap_workspace/stage2.wasm"
+        printf '%s\n' '[PASS] Stage 1 full-source load_module_graph lowering and Stage 2 emission'
         ;;
     driver)
         driver_workspace="$tmp_dir/driver-workspace"
@@ -542,7 +951,7 @@ EOF
         printf '%s\n' '[PASS] Stage 1 WASI command driver arguments, chunked source, and diagnostics'
         ;;
     *)
-        printf 'usage: %s {lexer|parser|modules|sema|codegen|codegen-empty|codegen-scalar|codegen-add|codegen-many|codegen-multivalue|codegen-string|codegen-many-modules|codegen-core-imports|driver}\n' "${BASH_SOURCE[0]}" >&2
+        printf 'usage: %s {lexer|parser|modules|sema|codegen|codegen-empty|codegen-scalar|codegen-add|codegen-many|codegen-multivalue|codegen-multi-arg|codegen-array-return|codegen-string|codegen-many-modules|codegen-core-imports|codegen-module-graph|codegen-load-module-graph|driver}\n' "${BASH_SOURCE[0]}" >&2
         exit 2
         ;;
 esac

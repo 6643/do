@@ -1,6 +1,6 @@
 # Roadmap 执行状态
 
-更新时间: 2026-12-26
+更新时间: 2027-01-01
 
 **本文只保留当前状态与阻断。** 历史小任务勾选与逐条 gate 证据已从仓库移除; 追溯用 git 历史与 `CHANGELOG.md`。
 总规划: `docs/master_plan.md`。接手入口: `docs/start_here.md`。
@@ -36,7 +36,7 @@ preopen 外部 symlink 拒绝。
 
 阶段 0 表示已测的 Do 表示能力, Core WASI gate 表示 Stage 1 所需命令 I/O 前置项。
 Stage 1 lexer、parser 和 module graph 的 Wasmtime AOT probes 通过。module graph probe
-覆盖 aggregate source 恰好 `1048576` bytes 和超限一字节。WASI driver probe 通过参数、
+覆盖 aggregate source 恰好 `1300000` bytes 和超限一字节。WASI driver probe 通过参数、
 路径空格、跨 4096-byte chunk 输入、错误输入不生成输出等场景。Stage 1 sema probe
 现在通过，wrong-element 负例的记录偏移为 `46`，对应 `@put` 调用起点。
 
@@ -45,20 +45,31 @@ Stage 1 lexer、parser 和 module graph 的 Wasmtime AOT probes 通过。module 
 `codegen-string`、`codegen-many-modules` 和 `codegen-core-imports` probes 均通过 Core
 validation、Wasmtime AOT、执行及 normalized WAT 比较。`codegen-multivalue` 现在覆盖
 GC `[u8]` local、三条条件更新、`usize`/`bool` locals, 以及在 void helper 内用一个 `i32`
-参数调用二结果 helper。Stage 1 token capacity 已从 `250000` 提至 `350000`, node、semantic
-和 output regions 分别移到 arena pages `119`、`169` 和 `218`, 以容纳当前完整源码图。
-当前安装工具为 `wasm-tools 1.264.0` 和 `wasmtime 52.0.1`; Stage 1 的 14 个 gates 在这些
-版本下全部通过, 包括 lexer、parser、module graph、sema、全部 codegen probes 和 driver。
+参数调用二结果 helper。完整编译器源码图包含 7 个模块. Stage 1 单文件上限为 1,100,000 bytes, aggregate source 和 token capacity 均为 1,300,000. Compiler arena 为 440 pages, graph 为 3,801,088 bytes, token/node/semantic/output regions 分别从 arena pages 58, 298, 348 和 398 开始.
+当前安装工具为 `wasm-tools 1.264.0` 和 `wasmtime 52.0.1`。布局变更后的 `modules` gate
+通过精确容量和超限用例。
 
-Stage 0 能生成完整 Stage 1 源图, Stage 1 module graph 与 sema 均通过。Stage 1 bootstrap
-仍未生成 `stage2.wasm`, 在 `main.do:25` 的 `written, status = wasi_write(scratch_base, 2,
-message)` 处返回 code `4`; 该调用是带 `usize`、fd 和 managed `[u8]` 参数的 imported
-multi-result call。Stage 1 self-compile 与 fixed-point 门禁未通过。完整 integration suite
-通过 `74/74` Zig tests 后, 在 recursive-producer harness 的工具版本 guard 处失败, 因为该
-gate 固定要求 `wasm-tools 1.263.0`, 当前安装的是 `1.264.0`. 尝试通过 mise 安装 pinned
-`wasm-tools 1.263.0` / `wasmtime 51.0.1` 时, mise 与 GitHub metadata 请求超时; pinned gate
-未能在此环境运行。Stage 1 subset 的后续 codegen 仍需支持异质参数 imported multi-result
-calls、wrapper/helper bodies、discard/普通赋值和更多控制流。
+Stage 0 能生成完整 Stage 1 源图, Stage 1 module graph 与 sema 均通过。`codegen-multi-arg`
+现在覆盖跨模块三参数调用, 包括 scalar local/literal arguments、nullable GC `[u8]`
+argument、二结果 call type 和 reverse-order local stores。该 gate 的 array-parameter helper
+body 返回常量, 所以真实 `wasi_write` wrapper body 尚未端到端验证。变更后
+`codegen-many`、`codegen-multivalue`、`codegen-array-return`、`codegen-many-modules` 和
+`codegen-core-imports` 也
+通过 Core validation、Wasmtime AOT/执行和 normalized WAT 比较。
+
+`probe_sema.do` 新增了多结果返回分量中包含单结果函数调用的正向用例。旧实现把首个
+调用误判为整条返回表达式，导致后续分量类型无法推断。修正后 sema gate 通过。
+
+完整源码图的加载和语义分析已通过. 语义分析沿顶层声明链查找函数作用域. 同一源码图的 AOT 加载和语义分析从 197.44 秒降至 16.41 秒, 两次均报告 7 个模块, 5,909 个符号和零诊断.
+
+`codegen-module-graph` 已验证字节写入, 函数作用域查找, token 谓词, GC 字节数组局部变量和多结果调用的 Core 生成与容量边界. 独立执行覆盖字符串转义, 布尔短路, `@len` / `@get`, 三结果返回和按逆序赋值. Stage 0 构建的驱动已通过 smoke 和畸形输入用例. 完整源码图的 Core 输出, 自编译, 规范化输出比较, fixed point 和 Stage 2 smoke 待通过.
+
+当前 checkout 下 `./src/build/test/run_tests.sh` 使用独立 Zig cache 重建后通过 `74/74`
+tests、全部 fixture/compiled/GC Component/Rust host 矩阵，最后只在
+`test_rust_recursive_producer.sh` 的版本 guard 失败。该 gate 固定要求 `wasm-tools 1.263.0`,
+环境只有 `1.264.0`。本地 mise/Cargo 缓存无 `1.263.0`; mise version endpoint 与 GitHub
+release 请求超时。未放宽版本 guard。Component variant gate 单独运行通过，C compiler 使用
+`examples/p3-runtime/rust-host-runner/zig-cc.sh`。
 
 Stage 0 Zig compiler 当前新增 `match` 的语句/值语法与一个受限 scalar GC lowering,
 以及 `[T]` 上的 `@set(target, .{i, j}, value)` 索引 selector。selector 只接受已绑定
@@ -66,7 +77,7 @@ scalar list local 和非负整数字面量, 对直接聚合字面量做逐索引
 这些新形式尚未进入 Stage 1 subset, 因为 `src/selfhost/` 源码图和 Stage 1 smoke
 没有使用它们。
 
-完整 source-driven codegen 仍需接入一般 statement traversal、WASI imports、控制流和 GC arrays。剩余实现和验收见
+完整 source-driven codegen 仍需接入一般 statement traversal、WASI wrapper bodies 和 driver control flow。剩余实现和验收见
 `docs/superpowers/plans/2026-12-14-wasm-gc-self-hosting-stage-1.md`; 表示和容量契约见
 `docs/superpowers/specs/2026-12-13-wasm-gc-self-hosting-design.md`,
 `docs/superpowers/specs/2026-12-14-wasm-gc-self-hosting-core-wasi-design.md` 和
