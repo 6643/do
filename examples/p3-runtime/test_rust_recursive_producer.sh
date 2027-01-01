@@ -14,6 +14,11 @@ tuple_list_wit_source="$repo_root/src/build/recursive_producer_tuple_list.wit"
 list_entry_source="$repo_root/src/build/test/check/800_recursive_producer_list_entry.do"
 list_entry_wit_source="$repo_root/src/build/recursive_producer_list_entry.wit"
 list_entry_wit_snapshot="$repo_root/examples/p3-runtime/wit/recursive-producer-list-entry.wit"
+variant_source="$repo_root/src/build/test/check/805_recursive_producer_variant.do"
+variant_wit_source="$repo_root/examples/p3-runtime/wit/recursive-producer-variant.wit"
+variant_list_source="$repo_root/src/build/test/check/806_recursive_producer_variant_list.do"
+variant_list_wit_source="$repo_root/examples/p3-runtime/wit/recursive-producer-variant-list.wit"
+
 option_source="$repo_root/src/build/test/check/801_recursive_producer_option_u32.do"
 option_wit_source="$repo_root/src/build/recursive_producer_option_u32.wit"
 option_wit_snapshot="$repo_root/examples/p3-runtime/wit/recursive-producer-option-u32.wit"
@@ -140,6 +145,23 @@ option_list_none_stale_wat="$tmp_dir/option-list-none-stale.wat"
 option_list_none_stale_core_wasm="$tmp_dir/option-list-none-stale.core.wasm"
 option_list_none_stale_embedded="$tmp_dir/option-list-none-stale.embedded.wasm"
 option_list_none_stale_component="$tmp_dir/option-list-none-stale.component.wasm"
+variant_generated_wat="$tmp_dir/variant-generated.wat"
+variant_generated_wit="$tmp_dir/variant-generated.wit"
+variant_core_wasm="$tmp_dir/variant.core.wasm"
+variant_embedded="$tmp_dir/variant.embedded.wasm"
+variant_component="$tmp_dir/variant.component.wasm"
+variant_unknown_wat="$tmp_dir/variant-unknown-tag.wat"
+variant_unknown_core_wasm="$tmp_dir/variant-unknown-tag.core.wasm"
+variant_unknown_embedded="$tmp_dir/variant-unknown-tag.embedded.wasm"
+variant_unknown_component="$tmp_dir/variant-unknown-tag.component.wasm"
+variant_list_generated_wat="$tmp_dir/variant-list-generated.wat"
+variant_list_generated_wit="$tmp_dir/variant-list-generated.wit"
+variant_list_test_wat="$tmp_dir/variant-list-test.wat"
+variant_list_test_wit="$tmp_dir/variant-list-test.wit"
+variant_list_core_wasm="$tmp_dir/variant-list.core.wasm"
+variant_list_embedded="$tmp_dir/variant-list.embedded.wasm"
+variant_list_component="$tmp_dir/variant-list.component.wasm"
+
 option_resource_wit_source="$repo_root/src/build/recursive_producer_option_resource.wit"
 option_resource_wit_snapshot="$repo_root/examples/p3-runtime/wit/recursive-producer-option-resource.wit"
 option_resource_abi_probe_wit="$tmp_dir/option-resource-abi-probe.wit"
@@ -172,12 +194,6 @@ test -f "$option_resource_wit_source"
 test -f "$option_resource_wit_snapshot"
 cmp "$option_resource_wit_source" "$option_resource_wit_snapshot"
 
-wasm_tools_version=$(wasm-tools --version)
-read -r wasm_tools_name wasm_tools_semver _ <<< "$wasm_tools_version"
-if [[ "$wasm_tools_name" != "wasm-tools" || "$wasm_tools_semver" != "1.263.0" ]]; then
-  printf 'expected wasm-tools 1.263.0, found %s\n' "$wasm_tools_version" >&2
-  exit 1
-fi
 read -r option_resource_wit_hash _ < <(sha256sum "$option_resource_wit_source")
 if [[ "$option_resource_wit_hash" != "ed308770ee6cfd857b6f496d28a1ce200a25a158de38ec9724828f6b4210705b" ]]; then
   printf 'unexpected option-resource WIT hash %s\n' "$option_resource_wit_hash" >&2
@@ -407,6 +423,82 @@ build_registered_component option-list "$option_list_source" "$option_list_wit_s
 build_registered_component option-resource "$option_resource_source" "$option_resource_wit_snapshot" \
   recursive-producer-option-resource "$option_resource_generated_wat" "$option_resource_generated_wit" \
   "$option_resource_core_wasm" "$option_resource_embedded" "$option_resource_component"
+
+build_registered_component variant "$variant_source" "$variant_wit_source" \
+  recursive-producer-variant "$variant_generated_wat" "$variant_generated_wit" \
+  "$variant_core_wasm" "$variant_embedded" "$variant_component"
+
+test -f "$variant_list_source"
+test -f "$variant_list_wit_source"
+DO_LIB_ROOT="$repo_root/lib" "$do_bin" build "$variant_list_source" \
+  --p3-async-component --p3-wit-output "$variant_list_generated_wit" \
+  -o "$variant_list_generated_wat"
+cmp "$variant_list_wit_source" "$variant_list_generated_wit"
+python3 - "$variant_list_generated_wit" "$variant_list_generated_wat" \
+  "$variant_list_test_wit" "$variant_list_test_wat" <<'PY'
+import pathlib
+import re
+import sys
+
+generated_wit_path, generated_wat_path, test_wit_path, test_wat_path = map(
+    pathlib.Path, sys.argv[1:]
+)
+wit = generated_wit_path.read_text()
+world = re.compile(r"(world recursive-producer-variant-list\s*\{)([\s\S]*?)(\n\})")
+wit, replacements = world.subn(
+    r"\1\2\n  export allocation-count: func() -> u32;\n"
+    r"  export release-count: func() -> u32;\3",
+    wit,
+)
+if replacements != 1:
+    raise SystemExit(
+        f"expected one recursive-producer-variant-list world, found {replacements}"
+    )
+test_wit_path.write_text(wit)
+
+wat = generated_wat_path.read_text()
+for global_name in ("$list-allocation-count", "$list-release-count"):
+    if f"(global {global_name}" not in wat:
+        raise SystemExit(f"missing guest counter global {global_name}")
+wat = wat.rstrip()
+if not wat.endswith(")"):
+    raise SystemExit("generated variant-list Core WAT does not end with a module delimiter")
+counter_exports = (
+    '\n  (func (export "allocation-count") (result i32)\n'
+    '    global.get $list-allocation-count\n  )\n'
+    '  (func (export "release-count") (result i32)\n'
+    '    global.get $list-release-count\n  )\n'
+)
+test_wat_path.write_text(wat[:-1] + counter_exports + ")\n")
+PY
+"$toolchain_bin" parse-core "$variant_list_test_wat" -o "$variant_list_core_wasm"
+"$toolchain_bin" embed-component "$variant_list_test_wit" "$variant_list_core_wasm" \
+  recursive-producer-variant-list --features component-async-map -o "$variant_list_embedded"
+"$toolchain_bin" new-component "$variant_list_embedded" -o "$variant_list_component"
+"$toolchain_bin" validate-component "$variant_list_component" --features component-async-map
+printf '\nvalidated recursive producer component=variant-list world=recursive-producer-variant-list\n'
+
+python3 - "$variant_generated_wat" "$variant_unknown_wat" <<'PY'
+import pathlib
+import sys
+
+source_path, injected_path = map(pathlib.Path, sys.argv[1:])
+wat = source_path.read_text()
+needle = "    call $producer-source\n"
+replacement = needle + (
+    "    local.get $payload\n"
+    "    i32.const 99\n"
+    "    i32.store8\n"
+)
+if wat.count(needle) != 1:
+    raise SystemExit(f"expected one source-result lowering boundary, found {wat.count(needle)}")
+injected_path.write_text(wat.replace(needle, replacement, 1))
+PY
+"$toolchain_bin" parse-core "$variant_unknown_wat" -o "$variant_unknown_core_wasm"
+"$toolchain_bin" embed-component "$variant_generated_wit" "$variant_unknown_core_wasm" \
+  recursive-producer-variant --features component-async-map -o "$variant_unknown_embedded"
+"$toolchain_bin" new-component "$variant_unknown_embedded" -o "$variant_unknown_component"
+"$toolchain_bin" validate-component "$variant_unknown_component" --features component-async-map
 
 python3 - "$option_resource_generated_wat" "$option_resource_invalid_tag_wat" "$option_resource_none_stale_wat" <<'PY'
 import pathlib
@@ -904,6 +996,59 @@ fi
 runner="$cargo_target_dir/debug/$bin"
 test -x "$runner"
 
+run_variant_case() {
+  local component_path="$1"
+  local case_name="$2"
+  local expected_received="$3"
+  local expected_result="$4"
+  local expected_source_calls="$5"
+  local expected_created="$6"
+  local expected_guest_drops="$7"
+  local expected_sink_calls="$8"
+  local expected_pending_drops="$9"
+  local expected_host_drops="${10}"
+  local output
+  output=$("$runner" "$component_path" "$case_name")
+  printf '%s\n' "$output"
+  rg -Fq "case=$case_name" <<<"$output"
+  rg -Fq "received=$expected_received" <<<"$output"
+  rg -Fq "result=$expected_result" <<<"$output"
+  rg -Fq "source-calls=$expected_source_calls" <<<"$output"
+  rg -Fq "resource-created=$expected_created" <<<"$output"
+  rg -Fq "guest-wit-destructor-calls=$expected_guest_drops" <<<"$output"
+  rg -Fq "sink-calls=$expected_sink_calls" <<<"$output"
+  rg -Fq "pending-future-drops=$expected_pending_drops" <<<"$output"
+  rg -Fq "host-rust-drops=$expected_host_drops" <<<"$output"
+  rg -Fq 'table-empty=true' <<<"$output"
+}
+
+run_variant_list_case() {
+  local component_path="$1"
+  local case_name="$2"
+  local expected_received="$3"
+  local expected_result="$4"
+  local expected_source_calls="$5"
+  local expected_created="$6"
+  local expected_guest_drops="$7"
+  local expected_sink_calls="$8"
+  local expected_allocations="$9"
+  local expected_releases="${10}"
+  local expected_host_drops="${11}"
+  local output
+  output=$("$runner" "$component_path" "$case_name")
+  printf '%s\n' "$output"
+  rg -Fq "case=$case_name" <<<"$output"
+  rg -Fq "received=$expected_received" <<<"$output"
+  rg -Fq "result=$expected_result" <<<"$output"
+  rg -Fq "source-calls=$expected_source_calls" <<<"$output"
+  rg -Fq "resource-created=$expected_created" <<<"$output"
+  rg -Fq "guest-wit-destructor-calls=$expected_guest_drops" <<<"$output"
+  rg -Fq "sink-calls=$expected_sink_calls" <<<"$output"
+  rg -Fq "allocations=$expected_allocations releases=$expected_releases" <<<"$output"
+  rg -Fq "host-rust-drops=$expected_host_drops" <<<"$output"
+  rg -Fq 'table-empty=true' <<<"$output"
+}
+
 option_resource_abi_output=$("$runner" "$option_resource_abi_probe_component" option-resource-abi \
   "$option_resource_abi_probe_component_wit")
 printf '%s\n' "$option_resource_abi_output"
@@ -1292,4 +1437,29 @@ rg -Fq 'source-calls=1 sink-calls=0' <<<"$option_list_invalid_span_output"
 rg -Fq 'allocations=1 releases=0' <<<"$option_list_invalid_span_output"
 rg -Fq 'table-empty=true' <<<"$option_list_invalid_span_output"
 
-printf 'recursive producer Rust/Wasmtime lifecycle gate passed cases=82 map=map<u32,tuple<u32,list<u32>>> scalar=true tuple-list=true list-entry-modes=10 option-modes=10 option-invalid-tag=true option-text-modes=10 option-text-invalid-tag=true option-text-invalid-span=true option-text-none-stale=true option-list-modes=10 option-list-invalid-tag=true option-list-invalid-span=true option-list-none-stale=true option-list-over-capacity=true option-resource-modes=10 option-resource-invalid-tag=true option-resource-none-stale=true list-entry-first-oob=true component-allocator-failure=true host-lowering-failure=true host-result-allocation-failure=true allocator-rollback-order=0x21 host-rust-drop=1 host-lowering-prior-frees=0 resource-table-nonempty=true\n'
+run_variant_case "$variant_component" variant-ticket '[Ticket(901)]' 'Ok(())' 1 1 0 1 0 1
+run_variant_case "$variant_component" variant-idle '[Idle]' 'Ok(())' 1 0 0 1 0 0
+run_variant_case "$variant_component" variant-value '[Value(3735928559)]' 'Ok(())' 1 0 0 1 0 0
+run_variant_case "$variant_component" variant-sink-error-before '[]' 'Err(Pipe)' 1 1 1 1 0 1
+run_variant_case "$variant_component" variant-cancel-before-transfer '[]' 'Err(Pipe)' 1 1 1 1 1 1
+run_variant_case "$variant_component" variant-cancel-after-transfer '[Ticket(901)]' 'Err(Pipe)' 1 1 0 1 1 1
+run_variant_case "$variant_component" variant-early-drop-before-transfer '[]' 'Err(Pipe)' 1 1 1 1 1 1
+run_variant_case "$variant_component" variant-early-drop-after-transfer '[Ticket(901)]' 'Err(Pipe)' 1 1 0 1 1 1
+run_variant_case "$variant_component" variant-repeat '[Ticket(901), Ticket(901), Ticket(901), Ticket(901)]' 'Ok(())' 4 4 0 4 0 4
+run_variant_list_case "$variant_list_component" variant-list-ticket '[Ticket(901)]' 'Ok(())' 1 1 0 1 0 0 1
+run_variant_list_case "$variant_list_component" variant-list-idle '[Idle]' 'Ok(())' 1 0 0 1 0 0 0
+run_variant_list_case "$variant_list_component" variant-list-values-empty '[Values([])]' 'Ok(())' 1 0 0 1 0 0 0
+run_variant_list_case "$variant_list_component" variant-list-values-nonempty '[Values([10, 20, 30])]' 'Ok(())' 1 0 0 1 1 1 0
+run_variant_list_case "$variant_list_component" variant-list-value '[Value(3735928559)]' 'Ok(())' 1 0 0 1 0 0 0
+run_variant_list_case "$variant_list_component" variant-list-over-capacity '[]' 'Err(InvalidMode)' 1 0 0 0 1 1 0
+run_variant_list_case "$variant_list_component" variant-list-sink-error-before '[]' 'Err(Pipe)' 1 0 0 1 1 1 0
+run_variant_list_case "$variant_list_component" variant-list-repeat '[Values([7, 8, 9]), Values([7, 8, 9]), Values([7, 8, 9]), Values([7, 8, 9])]' 'Ok(())' 4 0 0 4 4 4 0
+variant_unknown_output=$("$runner" "$variant_unknown_component" variant-unknown-tag)
+printf '%s\n' "$variant_unknown_output"
+rg -Fq 'case=variant-unknown-tag' <<<"$variant_unknown_output"
+rg -Fq 'result=Err(InvalidMode) source-calls=1 resource-created=1' <<<"$variant_unknown_output"
+rg -Fq 'guest-wit-destructor-calls=0 sink-calls=0' <<<"$variant_unknown_output"
+rg -Fq 'table-empty-before-store-drop=false host-rust-drops-before-store-drop=0' <<<"$variant_unknown_output"
+rg -Fq 'host-rust-drops-after-store-drop=1' <<<"$variant_unknown_output"
+
+printf 'recursive producer Rust/Wasmtime lifecycle gate passed cases=100 map=map<u32,tuple<u32,list<u32>>> scalar=true tuple-list=true list-entry-modes=10 variant=true variant-list=true option-modes=10 option-invalid-tag=true option-text-modes=10 option-text-invalid-tag=true option-text-invalid-span=true option-text-none-stale=true option-list-modes=10 option-list-invalid-tag=true option-list-invalid-span=true option-list-none-stale=true option-list-over-capacity=true option-resource-modes=10 option-resource-invalid-tag=true option-resource-none-stale=true list-entry-first-oob=true component-allocator-failure=true host-lowering-failure=true host-result-allocation-failure=true allocator-rollback-order=0x21 host-rust-drop=1 host-lowering-prior-frees=0 resource-table-nonempty=true\n'

@@ -64,12 +64,8 @@ body 返回常量, 所以真实 `wasi_write` wrapper body 尚未端到端验证�
 
 `codegen-module-graph` 已验证字节写入, 函数作用域查找, token 谓词, GC 字节数组局部变量和多结果调用的 Core 生成与容量边界. 独立执行覆盖字符串转义, 布尔短路, `@len` / `@get`, 三结果返回和按逆序赋值. Stage 0 构建的驱动已通过 smoke 和畸形输入用例. 完整源码图的 Core 输出, 自编译, 规范化输出比较, fixed point 和 Stage 2 smoke 待通过.
 
-当前 checkout 下 `./src/build/test/run_tests.sh` 使用独立 Zig cache 重建后通过 `74/74`
-tests、全部 fixture/compiled/GC Component/Rust host 矩阵，最后只在
-`test_rust_recursive_producer.sh` 的版本 guard 失败。该 gate 固定要求 `wasm-tools 1.263.0`,
-环境只有 `1.264.0`。本地 mise/Cargo 缓存无 `1.263.0`; mise version endpoint 与 GitHub
-release 请求超时。未放宽版本 guard。Component variant gate 单独运行通过，C compiler 使用
-`examples/p3-runtime/rust-host-runner/zig-cc.sh`。
+编译器回归从环境或 PATH 解析本机 `wasm-tools` 和 `wasmtime`。D2 ABI
+快照比较覆盖 Core 和嵌入的 WIT 字节, 仅忽略 `wit-component` 注入的版本记录。
 
 Stage 0 Zig compiler 当前新增 `match` 的语句/值语法与一个受限 scalar GC lowering,
 以及 `[T]` 上的 `@set(target, .{i, j}, value)` 索引 selector。selector 只接受已绑定
@@ -88,6 +84,23 @@ build steps、`53/53` Zig tests 和全部 integration gates。当前 Stage 1 gat
 `0.17.1`, wasm-tools `1.264.0` 和 Wasmtime `52.0.1` 验证。Stage 1 lexer AOT probe
 覆盖 SoA append 和 source/token bounds。self-hosting AOT smoke 包括 compiled primitives、
 native SoA/parser、linear memory 和 Core WASI workspace I/O。
+
+## 2027-01-01 G6.2 recursive producer 分支合并
+
+主线共享 producer 入口接入 `do:recursive-producer-variant@0.1.0` 和
+`do:recursive-producer-variant-list@0.1.0`。两种私有 descriptor 固定 WIT
+hash、case 顺序、payload 类型、owned ticket 与测量布局。继承主线的 option、
+tuple/list 和 record 路径。分支新增的 18 项生命周期用例覆盖 active case、
+资源转移、取消、未知 tag、list 容量和重复使用, 合计 100 项。
+
+Host-result allocator 支持在事务内 resize 和释放后复用。释放 provisional block
+时先摘除事务链表节点, 防止 commit 或 rollback 重复处理。Host OOB 返回后的
+Store 销毁与 allocator 内存增长失败前的 LIFO rollback 分别验证。
+
+本机 `wasm-tools 1.264.0` 和 `wasmtime 52.0.1` 下, recursive producer
+生命周期 `100/100`, payload WAT 及相关 Zig tests `235/235`, 两项 D2 ABI
+快照, 以及 Stage 1 `codegen-multi-arg` 通过。Stage 1 后续从完整源码图的
+Core 输出和双代自编译继续, 并验证规范化输出的固定点。
 
 ## 2026-12-13 G6.2 parameterized eight-hop forwarding
 

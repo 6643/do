@@ -1,0 +1,31 @@
+package do:recursive-producer-variant-list@0.1.0;
+
+interface types {
+  enum error-code { io, pipe, invalid-mode }
+  resource ticket {}
+  variant event {
+    ticket(own<ticket>),
+    idle,
+    values(list<u32>),
+    value(u32),
+  }
+}
+
+interface source {
+  use types.{event};
+  make-event: func(mode: u32) -> event;
+}
+
+interface sink {
+  use types.{event, error-code};
+  consume-via-stream: async func(
+    data: stream<event>
+  ) -> result<_, error-code>;
+}
+
+world recursive-producer-variant-list {
+  use types.{error-code};
+  import source;
+  import sink;
+  export produce: async func(mode: u32) -> result<_, error-code>;
+}

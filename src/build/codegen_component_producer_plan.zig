@@ -122,7 +122,7 @@ pub const ProducerPlan = struct {
             try arena_allocator.dupe(u8, "");
         if (source_binding.binding) |binding| {
             if (!source_signature_matches(tokens, binding) or
-                !source_result_matches(arena_allocator, descriptor, contract, tokens[binding.result_start..binding.result_end]))
+                !source_result_matches(arena_allocator, descriptor, contract, tokens, binding, sink.binding))
             {
                 return error.UnsupportedGenericProducerPlan;
             }
@@ -493,11 +493,13 @@ fn sink_signature_matches(
     if (close <= open + 4 or !tok_eq(tokens[open + 1], "StreamWriter") or
         !tok_eq(tokens[open + 2], "<") or !tok_eq(tokens[close - 1], ">")) return false;
 
-    const expected_payload = do_type_for_stream_parameter(allocator, descriptor.params[0]) catch return false;
-    defer allocator.free(expected_payload);
-    const expected_tokens = lexer.tokenize(allocator, expected_payload) catch return false;
-    defer allocator.free(expected_tokens);
-    if (!equal_token_ranges(tokens[open + 3 .. close - 1], expected_tokens)) return false;
+    if (p3_async_manifest.recursive_producer_variant_wit(descriptor.locator) == null) {
+        const expected_payload = do_type_for_stream_parameter(allocator, descriptor.params[0]) catch return false;
+        defer allocator.free(expected_payload);
+        const expected_tokens = lexer.tokenize(allocator, expected_payload) catch return false;
+        defer allocator.free(expected_tokens);
+        if (!equal_token_ranges(tokens[open + 3 .. close - 1], expected_tokens)) return false;
+    }
 
     const expected_result = [_][]const u8{ "Result", "<", "nil", ",", "ProducerError", ">" };
     const result_start = close + 3;
@@ -638,7 +640,23 @@ fn do_type_matches_abi_type(
             const value_type = do_generic_argument_at(tokens, actual, &.{ "Map", "map", "HashMap" }, 1) orelse return false;
             return try do_type_matches_abi_type(allocator, tokens, value, value_type, depth + 1);
         },
-        .variant => return false,
+        .variant => {
+            const count = source_type.variant_case_count() orelse return false;
+            if (count == 0 or !do_type_range_is_valid(tokens, actual)) return false;
+            var start = actual.start;
+            for (0..count) |index| {
+                const case = source_type.variant_case_at(index) orelse return false;
+                const end = top_level_union_case_end(tokens, .{ .start = start, .end = actual.end }) orelse return false;
+                const child = DoTypeRange{ .start = start, .end = end };
+                if (case.payload) |payload| {
+                    if (!try do_type_matches_abi_type(allocator, tokens, payload, child, depth + 1)) return false;
+                } else if (!do_type_is_nil(tokens, child)) return false;
+                if (index + 1 == count) return end == actual.end;
+                if (end == actual.end) return false;
+                start = end + 1;
+            }
+            unreachable;
+        },
     }
 }
 
@@ -705,11 +723,17 @@ fn do_array_type_argument(tokens: []const lexer.Token, actual: DoTypeRange) ?DoT
 }
 
 fn do_option_type_argument(tokens: []const lexer.Token, actual: DoTypeRange) ?DoTypeRange {
+    const separator = top_level_union_case_end(tokens, actual) orelse return null;
+    if (separator == actual.start or separator + 2 != actual.end or
+        !tok_eq(tokens[separator + 1], "nil")) return null;
+    return .{ .start = actual.start, .end = separator };
+}
+
+fn top_level_union_case_end(tokens: []const lexer.Token, actual: DoTypeRange) ?usize {
     if (!do_type_range_is_valid(tokens, actual)) return null;
     var angle_depth: usize = 0;
     var bracket_depth: usize = 0;
     var paren_depth: usize = 0;
-    var union_index: ?usize = null;
     for (tokens[actual.start..actual.end], actual.start..) |token, index| {
         if (tok_eq(token, "<")) angle_depth += 1;
         if (tok_eq(token, ">")) {
@@ -726,14 +750,10 @@ fn do_option_type_argument(tokens: []const lexer.Token, actual: DoTypeRange) ?Do
             if (paren_depth == 0) return null;
             paren_depth -= 1;
         }
-        if (tok_eq(token, "|") and angle_depth == 0 and bracket_depth == 0 and paren_depth == 0) {
-            if (union_index != null or index == actual.start or index + 2 != actual.end or
-                !tok_eq(tokens[index + 1], "nil")) return null;
-            union_index = index;
-        }
+        if (tok_eq(token, "|") and angle_depth == 0 and bracket_depth == 0 and paren_depth == 0) return index;
     }
-    const separator = union_index orelse return null;
-    return .{ .start = actual.start, .end = separator };
+    if (angle_depth != 0 or bracket_depth != 0 or paren_depth != 0) return null;
+    return actual.end;
 }
 
 fn do_generic_type_has_arity(
@@ -970,8 +990,14 @@ fn source_result_matches(
     allocator: std.mem.Allocator,
     descriptor: p3_async_manifest.Descriptor,
     contract: producer_contract.ProducerContract,
-    actual: []const lexer.Token,
+    tokens: []const lexer.Token,
+    source: ParsedHostBinding,
+    sink: ParsedHostBinding,
 ) bool {
+    const actual = tokens[source.result_start..source.result_end];
+    if (p3_async_manifest.recursive_producer_variant_wit(descriptor.locator) != null) {
+        return equal_token_ranges(actual, tokens[sink.signature_open + 3 .. sink.signature_close - 1]);
+    }
     const expected = if (descriptor.canonical.recursive_payload != null or contract.source.core_results.len == 0)
         do_type_for_stream_parameter(allocator, descriptor.params[0]) catch return false
     else if (contract.ownership.leaves.len != 0)
@@ -1342,6 +1368,8 @@ const ProducerFixture = struct {
 };
 
 const producer_fixtures = [_]ProducerFixture{
+    .{ .source_path = "src/build/test/check/805_recursive_producer_variant.do", .descriptor_id = "do:recursive-producer-variant@0.1.0", .input_policy = "runtime_mode", .entry_roles = &.{"mode"}, .source_result_type = "Ticket|nil|u32", .cancel_before_write_modes = &.{ 3, 5 }, .cancel_after_write_modes = &.{ 4, 6 } },
+    .{ .source_path = "src/build/test/check/806_recursive_producer_variant_list.do", .descriptor_id = "do:recursive-producer-variant-list@0.1.0", .input_policy = "runtime_mode", .entry_roles = &.{"mode"}, .source_result_type = "Ticket|nil|[u32]|u32", .cancel_before_write_modes = &.{ 3, 5 }, .cancel_after_write_modes = &.{ 4, 6 } },
     .{ .source_path = "examples/p3-runtime/g6-2-owned-record-producer.do", .descriptor_id = "do:g6-2-owned-record-producer@0.1.0", .input_policy = "runtime_mode", .entry_roles = &.{"mode"}, .source_result_type = "Ticket", .cancel_before_write_modes = &.{ 4, 6 }, .cancel_after_write_modes = &.{ 5, 7 } },
     .{ .source_path = "examples/p3-runtime/g6-2-owned-record-mixed-producer.do", .descriptor_id = "do:g6-2-owned-record-mixed-producer@0.1.0", .input_policy = "runtime_mode", .entry_roles = &.{"mode"}, .source_result_type = "Ticket", .cancel_before_write_modes = &.{ 4, 6 }, .cancel_after_write_modes = &.{ 5, 7 } },
     .{ .source_path = "examples/p3-runtime/g6-2-owned-record-pair-producer.do", .descriptor_id = "do:g6-2-owned-record-pair-producer@0.1.0", .input_policy = "runtime_mode", .entry_roles = &.{"mode"}, .source_result_type = "Ticket", .cancel_before_write_modes = &.{ 4, 6 }, .cancel_after_write_modes = &.{ 5, 7 } },

@@ -28,6 +28,8 @@ const wit_fixtures = [_]WitFixture{
     .{ .world = "recursive-producer-option-resource", .source_member = "make-ticket", .element = "option<own<ticket>>", .source = @embedFile("recursive_producer_option_resource.wit") },
     .{ .world = "recursive-producer-tuple-list", .source_member = "make-values", .element = "tuple<u64,list<u32>>", .source = @embedFile("recursive_producer_tuple_list.wit") },
     .{ .world = "recursive-producer-list-entry", .source_member = "make-entry", .element = "list-entry", .source = @embedFile("recursive_producer_list_entry.wit") },
+    .{ .world = "recursive-producer-variant-list", .source_member = "make-event", .element = "event", .source = @embedFile("recursive_producer_variant_list.wit") },
+    .{ .world = "recursive-producer-variant", .source_member = "make-event", .element = "event", .source = @embedFile("recursive_producer_variant.wit") },
 };
 const expected_descriptor_hash = "055f2a97788ddb59f12a4d6986748c2dc800aef054d200e02850f6f9e5d3c533";
 const option_u32_locator = "do:recursive-producer-option-u32@0.1.0";
@@ -603,6 +605,22 @@ const TypeMatcher = struct {
                 next += 1;
                 if (!token_at(tokens, next, "nil")) return null;
                 next += 1;
+            },
+            .variant => {
+                const count = expected.variant_case_count() orelse return null;
+                next = start;
+                for (0..count) |index| {
+                    const case = expected.variant_case_at(index) orelse return null;
+                    if (case.payload) |payload| {
+                        next = (try self.match(tokens, next, payload)) orelse return null;
+                    } else {
+                        if (!token_at(tokens, next, "nil")) return null;
+                        next += 1;
+                    }
+                    if (index + 1 == count) break;
+                    if (!token_at(tokens, next, "|")) return null;
+                    next += 1;
+                }
             },
             .list => {
                 if (!std.mem.eql(u8, name, "[")) return null;
@@ -2752,4 +2770,425 @@ test "recursive producer variant payload deduplicates resource imports before si
     const validate_position = std.mem.indexOf(u8, wat, "call $validate-payload") orelse return error.TestUnexpectedResult;
     const sink_write_position = std.mem.indexOf(u8, wat, "call $stream-write") orelse return error.TestUnexpectedResult;
     try std.testing.expect(validate_position < sink_write_position);
+}
+
+test "toolchain recursive producer admits the exact three-case variant source" {
+    const source = @embedFile("test/check/805_recursive_producer_variant.do");
+    const tokens = try lexer.tokenize(std.testing.allocator, source);
+    defer std.testing.allocator.free(tokens);
+    var registry = try p3_async_manifest.Registry.load(std.testing.allocator, @embedFile("p3_async_registry.json"));
+    defer registry.deinit(std.testing.allocator);
+
+    var plan = try analyze(std.testing.allocator, tokens, registry);
+    defer plan.deinit();
+
+    try std.testing.expectEqual(wit_abi_types.AbiTypeKind.variant, plan.source_type.kind());
+    try std.testing.expectEqual(@as(usize, 3), plan.value_plan.nodes.len);
+    try std.testing.expectEqual(@as(usize, 2), plan.measured.children.len);
+    try std.testing.expectEqual(@as(usize, 1), plan.value_plan.resources.len);
+    try std.testing.expectEqual(@as(usize, 1), plan.ownership.leaves.len);
+    try std.testing.expectEqualSlices(u8, @embedFile("recursive_producer_variant.wit"), plan.wit_source);
+}
+
+test "toolchain recursive producer admits the exact variant-list source" {
+    const source = @embedFile("test/check/806_recursive_producer_variant_list.do");
+    const tokens = try lexer.tokenize(std.testing.allocator, source);
+    defer std.testing.allocator.free(tokens);
+    var registry = try p3_async_manifest.Registry.load(std.testing.allocator, @embedFile("p3_async_registry.json"));
+    defer registry.deinit(std.testing.allocator);
+
+    var plan = try analyze(std.testing.allocator, tokens, registry);
+    defer plan.deinit();
+
+    try std.testing.expectEqual(wit_abi_types.AbiTypeKind.variant, plan.source_type.kind());
+    try std.testing.expectEqual(@as(usize, 4), plan.source_type.variant_case_count().?);
+    try std.testing.expectEqual(@as(usize, 5), plan.value_plan.nodes.len);
+    try std.testing.expectEqual(@as(usize, 3), plan.measured.children.len);
+    try std.testing.expectEqual(@as(usize, 1), plan.value_plan.linear_assets.len);
+    try std.testing.expectEqual(@as(usize, 1), plan.value_plan.resources.len);
+    try std.testing.expectEqual(@as(usize, 1), plan.ownership.leaves.len);
+    try std.testing.expectEqualStrings(
+        "2bcd2da670fc41c47b46b0e80447601e808cea5d18924659675e1c02aed33da6",
+        plan.descriptor.wit_sha256.?,
+    );
+    try std.testing.expectEqualSlices(u8, @embedFile("recursive_producer_variant_list.wit"), plan.wit_source);
+
+    const expected_root_words = [_]wit_abi_layout.CoreWord{ .i32, .i32, .i32 };
+    try std.testing.expectEqualSlices(wit_abi_layout.CoreWord, &expected_root_words, plan.value_plan.canonical_words);
+    const variant = switch (plan.measured.layout) {
+        .variant => |facts| facts,
+        else => return error.TestUnexpectedResult,
+    };
+    try std.testing.expectEqual(@as(u32, 0), variant.tag_offset);
+    try std.testing.expectEqual(@as(u32, 4), variant.payload_offset);
+    try std.testing.expectEqual(@as(u32, 12), variant.byte_size);
+    try std.testing.expectEqual(@as(u32, 4), variant.alignment);
+    try std.testing.expectEqualStrings("ticket", variant.cases[0].name);
+    try std.testing.expectEqual(@as(u32, 0), variant.cases[0].tag);
+    try std.testing.expectEqualStrings("idle", variant.cases[1].name);
+    try std.testing.expectEqual(@as(u32, 1), variant.cases[1].tag);
+    try std.testing.expectEqualStrings("values", variant.cases[2].name);
+    try std.testing.expectEqual(@as(u32, 2), variant.cases[2].tag);
+    try std.testing.expectEqual(@as(u32, 8), variant.cases[2].payload.?.byte_size);
+    try std.testing.expectEqualStrings("value", variant.cases[3].name);
+    try std.testing.expectEqual(@as(u32, 3), variant.cases[3].tag);
+
+    const list_node = plan.measured.children[1];
+    const list = switch (list_node.layout) {
+        .list => |facts| facts,
+        else => return error.TestUnexpectedResult,
+    };
+    try std.testing.expectEqual(@as(u32, 0), list.pointer_offset);
+    try std.testing.expectEqual(@as(u32, 4), list.length_offset);
+    try std.testing.expectEqual(@as(u32, 4), list.element_byte_size);
+    try std.testing.expectEqual(@as(u32, 4), list.element_stride);
+    try std.testing.expectEqual(@as(u32, 4), list.element_alignment);
+    try std.testing.expectEqual(@as(u32, 3), list.capacity);
+    try std.testing.expectEqualSlices(u32, &.{ 0, 1, 3 }, list.accepted_lengths);
+    try std.testing.expectEqual(wit_abi_layout.AllocationAction.cabi_realloc, list.allocation);
+    try std.testing.expectEqual(wit_abi_layout.FreeAction.cabi_realloc, list.free);
+
+    const expected_list_words = [_]wit_abi_layout.CoreWord{ .i32, .i32 };
+    try std.testing.expectEqualSlices(wit_abi_layout.CoreWord, &expected_list_words, plan.value_plan.nodes[2].canonical_words);
+}
+
+fn make_variant_source_type(
+    allocator: std.mem.Allocator,
+    include_list_case: bool,
+    scalar_kind: wit_abi_types.ScalarKind,
+) !wit_abi_types.AbiType {
+    var ticket = try wit_abi_types.AbiType.resource(allocator, "ticket", .own);
+    defer ticket.deinit();
+    var scalar = wit_abi_types.AbiType.scalar(allocator, scalar_kind);
+
+    if (include_list_case) {
+        var values = try wit_abi_types.AbiType.list(allocator, &scalar);
+        defer values.deinit();
+        const cases = [_]wit_abi_types.VariantSpec{
+            .{ .tag = 0, .name = "ticket", .payload = &ticket },
+            .{ .tag = 1, .name = "idle", .payload = null },
+            .{ .tag = 2, .name = "values", .payload = &values },
+            .{ .tag = 3, .name = "value", .payload = &scalar },
+        };
+        return wit_abi_types.AbiType.variant(allocator, &cases);
+    }
+
+    const cases = [_]wit_abi_types.VariantSpec{
+        .{ .tag = 0, .name = "ticket", .payload = &ticket },
+        .{ .tag = 1, .name = "idle", .payload = null },
+        .{ .tag = 2, .name = "value", .payload = &scalar },
+    };
+    return wit_abi_types.AbiType.variant(allocator, &cases);
+}
+
+fn expect_rejected_variant_source_type_drift(
+    source: []const u8,
+    registry: *p3_async_manifest.Registry,
+    descriptor_index: usize,
+    original: p3_async_manifest.Descriptor,
+    include_list_case: bool,
+) !void {
+    var signed_type = try make_variant_source_type(std.testing.allocator, include_list_case, .i32);
+    var changed = original;
+    var canonical = changed.canonical;
+    var payload = canonical.recursive_payload.?;
+    payload.source_type = signed_type;
+    canonical.recursive_payload = payload;
+    changed.canonical = canonical;
+    registry.descriptors[descriptor_index] = changed;
+    errdefer {
+        registry.descriptors[descriptor_index] = original;
+        signed_type.deinit();
+    }
+
+    try expect_rejected_producer_source(source, registry.*);
+
+    registry.descriptors[descriptor_index] = original;
+    signed_type.deinit();
+}
+
+test "toolchain recursive producer rejects high-level variant type drift from pinned WIT" {
+    const variant_list_source = @embedFile("test/check/806_recursive_producer_variant_list.do");
+    const signed_variant_list_source = try std.mem.replaceOwned(
+        u8,
+        std.testing.allocator,
+        variant_list_source,
+        "Ticket | nil | [u32] | u32",
+        "Ticket | nil | [i32] | i32",
+    );
+    defer std.testing.allocator.free(signed_variant_list_source);
+
+    const variant_source = @embedFile("test/check/805_recursive_producer_variant.do");
+    const signed_variant_source = try std.mem.replaceOwned(
+        u8,
+        std.testing.allocator,
+        variant_source,
+        "Ticket | nil | u32",
+        "Ticket | nil | i32",
+    );
+    defer std.testing.allocator.free(signed_variant_source);
+
+    var registry = try p3_async_manifest.Registry.load(std.testing.allocator, @embedFile("p3_async_registry.json"));
+    defer registry.deinit(std.testing.allocator);
+
+    const variant_list_index = for (registry.descriptors, 0..) |descriptor, index| {
+        if (std.mem.eql(u8, descriptor.locator, "do:recursive-producer-variant-list@0.1.0") and
+            std.mem.eql(u8, descriptor.member, "consume-via-stream")) break index;
+    } else return error.TestUnexpectedResult;
+    const original_variant_list = registry.descriptors[variant_list_index];
+    try expect_rejected_variant_source_type_drift(
+        signed_variant_list_source,
+        &registry,
+        variant_list_index,
+        original_variant_list,
+        true,
+    );
+
+    const variant_index = for (registry.descriptors, 0..) |descriptor, index| {
+        if (std.mem.eql(u8, descriptor.locator, "do:recursive-producer-variant@0.1.0") and
+            std.mem.eql(u8, descriptor.member, "consume-via-stream")) break index;
+    } else return error.TestUnexpectedResult;
+    const original_variant = registry.descriptors[variant_index];
+    try expect_rejected_variant_source_type_drift(
+        signed_variant_source,
+        &registry,
+        variant_index,
+        original_variant,
+        false,
+    );
+}
+
+test "toolchain recursive producer variant-list rejects measured ownership and source drift" {
+    const source = @embedFile("test/check/806_recursive_producer_variant_list.do");
+    var registry = try p3_async_manifest.Registry.load(std.testing.allocator, @embedFile("p3_async_registry.json"));
+    defer registry.deinit(std.testing.allocator);
+    const descriptor_index = for (registry.descriptors, 0..) |descriptor, index| {
+        if (std.mem.eql(u8, descriptor.locator, "do:recursive-producer-variant-list@0.1.0") and
+            std.mem.eql(u8, descriptor.member, "consume-via-stream")) break index;
+    } else return error.TestUnexpectedResult;
+    const original = registry.descriptors[descriptor_index];
+
+    var hash_drift = original;
+    hash_drift.wit_sha256 = "0000000000000000000000000000000000000000000000000000000000000000";
+    registry.descriptors[descriptor_index] = hash_drift;
+    try expect_rejected_producer_source(source, registry);
+    registry.descriptors[descriptor_index] = original;
+
+    const RootDrift = enum { tag_offset, payload_offset, byte_size, alignment };
+    for ([_]RootDrift{ .tag_offset, .payload_offset, .byte_size, .alignment }) |field| {
+        var changed = original;
+        var canonical = changed.canonical;
+        var payload = canonical.recursive_payload.?;
+        var measured = payload.measured;
+        var variant = switch (measured.layout) {
+            .variant => |facts| facts,
+            else => return error.TestUnexpectedResult,
+        };
+        switch (field) {
+            .tag_offset => variant.tag_offset = 4,
+            .payload_offset => variant.payload_offset = 8,
+            .byte_size => variant.byte_size = 16,
+            .alignment => variant.alignment = 8,
+        }
+        measured.layout = .{ .variant = variant };
+        payload.measured = measured;
+        canonical.recursive_payload = payload;
+        changed.canonical = canonical;
+        registry.descriptors[descriptor_index] = changed;
+        try expect_rejected_producer_source(source, registry);
+        registry.descriptors[descriptor_index] = original;
+    }
+
+    var missing_ticket_drop = original;
+    var canonical = missing_ticket_drop.canonical;
+    var payload = canonical.recursive_payload.?;
+    payload.resource_actions = &.{};
+    canonical.recursive_payload = payload;
+    missing_ticket_drop.canonical = canonical;
+    registry.descriptors[descriptor_index] = missing_ticket_drop;
+    try expect_rejected_producer_source(source, registry);
+    registry.descriptors[descriptor_index] = original;
+
+    const original_payload = original.canonical.recursive_payload.?;
+    const original_list_node = original_payload.measured.children[1];
+    const ListDrift = enum {
+        pointer_length_offsets,
+        element_byte_size,
+        element_alignment,
+        stride,
+        capacity,
+        accepted_lengths,
+        allocation,
+        free,
+    };
+    for ([_]ListDrift{
+        .pointer_length_offsets,
+        .element_byte_size,
+        .element_alignment,
+        .stride,
+        .capacity,
+        .accepted_lengths,
+        .allocation,
+        .free,
+    }) |field| {
+        var changed = original;
+        var changed_canonical = changed.canonical;
+        var changed_payload = changed_canonical.recursive_payload.?;
+        const changed_measured = changed_payload.measured;
+        const variant_children = @constCast(changed_measured.children);
+        var list_node = variant_children[1];
+        var list = switch (list_node.layout) {
+            .list => |facts| facts,
+            else => return error.TestUnexpectedResult,
+        };
+        switch (field) {
+            .pointer_length_offsets => {
+                list.pointer_offset = 4;
+                list.length_offset = 0;
+            },
+            .element_byte_size => {
+                list.element_byte_size = 8;
+                list.element_stride = 8;
+            },
+            .element_alignment => {
+                list.element_byte_size = 8;
+                list.element_alignment = 8;
+                list.element_stride = 8;
+            },
+            .stride => list.element_stride = 8,
+            .capacity => list.capacity = 4,
+            .accepted_lengths => list.accepted_lengths = &.{ 0, 1, 2 },
+            .allocation => list.allocation = .none,
+            .free => list.free = .none,
+        }
+        list_node.layout = .{ .list = list };
+        variant_children[1] = list_node;
+        changed_payload.measured = changed_measured;
+        changed_canonical.recursive_payload = changed_payload;
+        changed.canonical = changed_canonical;
+        registry.descriptors[descriptor_index] = changed;
+        try expect_rejected_producer_source(source, registry);
+        registry.descriptors[descriptor_index] = original;
+        @constCast(original_payload.measured.children)[1] = original_list_node;
+    }
+
+    const reordered = try std.mem.replaceOwned(
+        u8,
+        std.testing.allocator,
+        source,
+        "Ticket | nil | [u32] | u32",
+        "u32 | nil | Ticket | [u32]",
+    );
+    defer std.testing.allocator.free(reordered);
+    try expect_rejected_producer_source(reordered, registry);
+
+    const changed_body = try std.mem.replaceOwned(
+        u8,
+        std.testing.allocator,
+        source,
+        "make_event(mode)",
+        "unknown_event(mode)",
+    );
+    defer std.testing.allocator.free(changed_body);
+    try expect_rejected_producer_source(changed_body, registry);
+}
+
+test "toolchain recursive producer variant rejects descriptor and source drift" {
+    const source = @embedFile("test/check/805_recursive_producer_variant.do");
+    var registry = try p3_async_manifest.Registry.load(std.testing.allocator, @embedFile("p3_async_registry.json"));
+    defer registry.deinit(std.testing.allocator);
+    const descriptor_index = for (registry.descriptors, 0..) |descriptor, index| {
+        if (std.mem.eql(u8, descriptor.locator, "do:recursive-producer-variant@0.1.0") and
+            std.mem.eql(u8, descriptor.member, "consume-via-stream")) break index;
+    } else return error.TestUnexpectedResult;
+    const original = registry.descriptors[descriptor_index];
+
+    var hash_drift = original;
+    hash_drift.wit_sha256 = "0000000000000000000000000000000000000000000000000000000000000000";
+    registry.descriptors[descriptor_index] = hash_drift;
+    try expect_rejected_producer_source(source, registry);
+    registry.descriptors[descriptor_index] = original;
+
+    var missing_action = original;
+    var canonical = missing_action.canonical;
+    var payload = canonical.recursive_payload.?;
+    payload.resource_actions = &.{};
+    canonical.recursive_payload = payload;
+    missing_action.canonical = canonical;
+    registry.descriptors[descriptor_index] = missing_action;
+    try expect_rejected_producer_source(source, registry);
+    registry.descriptors[descriptor_index] = original;
+
+    try std.testing.expectEqual(@as(usize, 3), std.mem.count(u8, source, "Ticket | nil | u32"));
+    const reordered = try std.mem.replaceOwned(
+        u8,
+        std.testing.allocator,
+        source,
+        "Ticket | nil | u32",
+        "u32 | nil | Ticket",
+    );
+    defer std.testing.allocator.free(reordered);
+    try expect_rejected_producer_source(reordered, registry);
+
+    const non_source_call = try std.mem.replaceOwned(
+        u8,
+        std.testing.allocator,
+        source,
+        "make_event(mode)",
+        "event",
+    );
+    defer std.testing.allocator.free(non_source_call);
+    try expect_rejected_producer_source(non_source_call, registry);
+}
+
+test "toolchain recursive producer rejects measured variant layout drift" {
+    const source = @embedFile("test/check/805_recursive_producer_variant.do");
+    var registry = try p3_async_manifest.Registry.load(std.testing.allocator, @embedFile("p3_async_registry.json"));
+    defer registry.deinit(std.testing.allocator);
+    const descriptor_index = for (registry.descriptors, 0..) |descriptor, index| {
+        if (std.mem.eql(u8, descriptor.locator, "do:recursive-producer-variant@0.1.0") and
+            std.mem.eql(u8, descriptor.member, "consume-via-stream")) break index;
+    } else return error.TestUnexpectedResult;
+    const original = registry.descriptors[descriptor_index];
+
+    const DriftedField = enum { tag_offset, payload_offset, byte_size, alignment };
+    const drifted_fields = [_]DriftedField{ .tag_offset, .payload_offset, .byte_size, .alignment };
+    for (drifted_fields) |field| {
+        var changed = original;
+        var canonical = changed.canonical;
+        var payload = canonical.recursive_payload.?;
+        var measured = payload.measured;
+        var variant = switch (measured.layout) {
+            .variant => |facts| facts,
+            else => return error.TestUnexpectedResult,
+        };
+        switch (field) {
+            .tag_offset => variant.tag_offset = 4,
+            .payload_offset => variant.payload_offset = 8,
+            .byte_size => variant.byte_size = 12,
+            .alignment => variant.alignment = 8,
+        }
+        measured.layout = .{ .variant = variant };
+        payload.measured = measured;
+        canonical.recursive_payload = payload;
+        changed.canonical = canonical;
+        registry.descriptors[descriptor_index] = changed;
+        try expect_rejected_producer_source(source, registry);
+        registry.descriptors[descriptor_index] = original;
+    }
+}
+
+test "recursive producer emits the registered variant resource drop import" {
+    const source = @embedFile("test/check/805_recursive_producer_variant.do");
+    const tokens = try lexer.tokenize(std.testing.allocator, source);
+    defer std.testing.allocator.free(tokens);
+
+    const wat = try emit_component_wat_for_tokens(std.testing.allocator, tokens);
+    defer std.testing.allocator.free(wat);
+
+    try std.testing.expect(std.mem.indexOf(
+        u8,
+        wat,
+        "(import \"do:recursive-producer-variant/types@0.1.0\" \"[resource-drop]ticket\"",
+    ) != null);
 }

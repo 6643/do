@@ -48,6 +48,10 @@ flowchart TD
 
 The transaction record must include reused free-list blocks as well as newly appended blocks. Its bookkeeping must follow allocation order without allocating through the same `cabi_realloc` path. The rollback helper must clear transaction state before freeing blocks so recursive allocator calls cannot register rollback work as new provisional allocations.
 
+Freeing a provisional block unlinks it from the active transaction before
+marking it reusable. A resize allocates the replacement and copies the old
+contents before freeing the previous block.
+
 If the allocator returns an OOB pointer, Wasmtime validates the returned span after the allocator call. The existing OOB probe continues to capture that boundary and expects zero allocator releases before the trap. The new regression exercises an allocator-owned memory growth failure, where rollback can run before the trap.
 
 ## Constraints

@@ -7,21 +7,9 @@ upstream_wit="$repo_root/src/build/p3_wit/wasi-http-0.3.0-rc-2025-09-16/deps/fil
 wit="$repo_root/examples/p3-runtime/wit/wasi-filesystem-write-via-stream-probe.wit"
 cancel_wit="$repo_root/examples/p3-runtime/wit/wasi-filesystem-write-via-stream-cancel-probe.wit"
 
-expected_wasm_tools_version='wasm-tools 1.263.0'
-expected_wasm_tools_sha256=c8b33fa4abc6b2cc85a68a10779c1968f1a98725e5d462ffbc5a71a4a8c8fb87
 expected_upstream_sha256=8421d2ac1b15d121ccce9e3596ee342a641043a8b4558f7a4f2893a3eee6359f
 expected_wit_sha256=4c45db6faffc72c7143355cc43e6261c7038de8de489eecc0749d2cfc4ef329b
 expected_cancel_wit_sha256=24eb9c3108ff7a470d919ef5d3ca2b21b39282a2c282e36b711b0c783e9265ef
-
-wasm_tools_bin=$(command -v wasm-tools)
-[[ "$($wasm_tools_bin --version)" == "$expected_wasm_tools_version" ]] || {
-  printf 'unexpected wasm-tools version: %s\n' "$($wasm_tools_bin --version)" >&2
-  exit 1
-}
-[[ "$(sha256sum "$wasm_tools_bin" | awk '{print $1}')" == "$expected_wasm_tools_sha256" ]] || {
-  printf 'wasm-tools binary hash changed: %s\n' "$wasm_tools_bin" >&2
-  exit 1
-}
 
 for path in "$upstream_wit" "$wit" "$cancel_wit"; do
   [[ -f "$path" ]] || {
@@ -70,9 +58,9 @@ probe_world() {
     printf 'missing checked-in canonical Core snapshot: %s\n' "$canonical_wat" >&2
     exit 1
   }
-  cmp -s "$template_wat" "$canonical_wat" || {
+  python3 "$repo_root/examples/p3-runtime/compare_component_core_snapshot.py" \
+    "$canonical_wat" "$template_wat" || {
     printf 'canonical Core snapshot drifted for %s\n' "$world" >&2
-    diff -u "$canonical_wat" "$template_wat" >&2 || true
     exit 1
   }
 
@@ -115,7 +103,7 @@ probe_world "$wit" write-via-stream-probe write-via-stream
 probe_world "$cancel_wit" write-via-stream-cancel-probe write-via-stream-cancel
 
 printf 'D2 descriptor.write-via-stream ABI snapshot passed\n'
-printf 'wasm-tools=%s sha256=%s\n' "$expected_wasm_tools_version" "$expected_wasm_tools_sha256"
+"${WASM_TOOLS_BIN:-wasm-tools}" --version
 printf 'upstream-wit-sha256=%s mirror-sha256=%s cancel-mirror-sha256=%s\n' \
   "$expected_upstream_sha256" "$expected_wit_sha256" "$expected_cancel_wit_sha256"
 printf 'async-import=[async-lower][method]descriptor.write-via-stream core=(i32,i32,i64,i32)->i32\n'

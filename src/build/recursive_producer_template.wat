@@ -96,6 +96,43 @@
     end
   )
 
+  (func $host-result-allocation-unlink (param $target i32) (local $block i32)
+    local.get $target
+    global.get $host-result-allocation-top
+    i32.eq
+    if
+      local.get $target
+      i32.load offset=16
+      global.set $host-result-allocation-top
+      return
+    end
+    global.get $host-result-allocation-top
+    local.set $block
+    (block $missing
+      (loop $find-link
+        local.get $block
+        i32.eqz
+        br_if $missing
+        local.get $block
+        i32.load offset=16
+        local.get $target
+        i32.eq
+        if
+          local.get $block
+          local.get $target
+          i32.load offset=16
+          i32.store offset=16
+          return
+        end
+        local.get $block
+        i32.load offset=16
+        local.set $block
+        br $find-link
+      )
+    )
+    unreachable
+  )
+
   (func $host-result-allocation-commit
     (local $block i32) (local $previous i32)
     global.get $host-result-allocation-active
@@ -1168,8 +1205,21 @@
               i32.ne
               if unreachable end
               local.get $block
+              i32.load offset=4
+              i32.const 2
+              i32.eq
+              global.get $host-result-allocation-active
+              i32.and
+              if
+                local.get $block
+                call $host-result-allocation-unlink
+              end
+              local.get $block
               i32.const 0
               i32.store offset=4
+              local.get $block
+              i32.const 0
+              i32.store offset=16
               global.get $list-release-count
               i32.const 1
               i32.add
@@ -1189,11 +1239,11 @@
       unreachable
     end
 
-    ;; Reallocation preserves the old block if the replacement allocation traps.
-    local.get $old
-    local.get $old-size
-    local.get $align
+    ;; Allocate the replacement before freeing the old block.
     i32.const 0
+    i32.const 0
+    local.get $align
+    local.get $size
     call $cabi-realloc
     local.set $replacement
     local.get $old-size

@@ -2,6 +2,7 @@
 //! A completed source owns every returned asset, including elements beyond a
 //! registered capacity. Cleanup must therefore check physical bounds separately.
 const std = @import("std");
+const manifest = @import("p3_async_manifest.zig");
 const marshal_types = @import("codegen_component_marshal_types.zig");
 const value_plan = @import("codegen_component_value_plan.zig");
 const wit_layout = @import("wit_abi_layout.zig");
@@ -17,6 +18,9 @@ pub fn emit(
     try plan.validate();
     if (plan.direction != .lower) return error.UnsupportedPayloadDirection;
     if (resource_drop_aliases.len != plan.resources.len) return error.MissingResourceDrop;
+    if (manifest.recursive_producer_variant_wit(plan.descriptor.package) != null and
+        !manifest.fixed_recursive_producer_variant_layout_matches(plan.descriptor.package, measured))
+        return error.UnsupportedPayloadLayout;
     for (resource_drop_aliases) |alias| {
         if (alias.len < 2 or alias[0] != '$') return error.InvalidResourceDropAlias;
         for (alias[1..]) |c| {
@@ -132,6 +136,9 @@ const Builder = struct {
                     else => unreachable,
                 };
                 if (node.kind != expected) return error.MeasuredKindMismatch;
+                if (expected == .list and expected_slot_indirect == null and
+                    !std.mem.eql(wit_layout.CoreWord, node.canonical_words, &.{ .i32, .i32 }))
+                    return error.InvalidPayloadSlot;
                 try check_node_storage(node, 8, 4);
                 break :blk switch (expected) {
                     .list => 1,
@@ -296,6 +303,8 @@ const Builder = struct {
         case_children: []const ?Child,
     ) !void {
         if (case_children.len != facts.cases.len) return error.MeasuredChildCountMismatch;
+        const fixed_root_variant = index == 0 and
+            manifest.recursive_producer_variant_wit(self.plan.descriptor.package) != null;
         var max_tag: u32 = 0;
         for (facts.cases) |case| max_tag = @max(max_tag, case.tag);
         try self.out.print(
@@ -320,13 +329,20 @@ const Builder = struct {
             } else if (maybe_child != null) {
                 return error.MeasuredChildCountMismatch;
             }
+            if (fixed_root_variant) {
+                try self.out.print(
+                    \\      (if (i32.eq (local.get $op) (i32.const 2)) (then
+                    \\        (i32.store8 offset={d} (local.get $base) (i32.const 255))))
+                    \\
+                , .{facts.tag_offset});
+            }
             try self.out.writeAll("      (return (i32.const 1))))\n");
         }
-        try self.out.writeAll(
-            \\    unreachable
-            \\  )
-            \\
-        );
+        if (fixed_root_variant) {
+            try self.out.writeAll("    (i32.ne (local.get $op) (i32.const 0)))\n");
+        } else {
+            try self.out.writeAll("    unreachable\n  )\n");
+        }
     }
 
     fn emit_children(self: *Builder, children: []const Child, base: []const u8) !void {

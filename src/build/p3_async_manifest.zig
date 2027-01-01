@@ -2564,6 +2564,11 @@ fn parse_recursive_payload_type(
         const fields = array_value(object.get("fields")) orelse return error.InvalidP3AsyncManifest;
         return parse_recursive_record_type(allocator, fields, depth);
     }
+    if (std.mem.eql(u8, kind, "variant")) {
+        if (!object_has_only_fields(object, &.{ "kind", "cases" })) return error.InvalidP3AsyncManifest;
+        const cases = array_value(object.get("cases")) orelse return error.InvalidP3AsyncManifest;
+        return parse_recursive_variant_type(allocator, cases, depth);
+    }
     return error.InvalidP3AsyncManifest;
 }
 
@@ -2614,6 +2619,45 @@ fn parse_recursive_record_type(
         specs[index] = .{ .name = name, .value = &types[index] };
     }
     return wit_abi_types.AbiType.record(allocator, specs) catch |err| return invalid_manifest_or_oom(err);
+}
+
+fn parse_recursive_variant_type(
+    allocator: std.mem.Allocator,
+    cases: std.json.Array,
+    depth: usize,
+) anyerror!wit_abi_types.AbiType {
+    if (cases.items.len == 0) return error.InvalidP3AsyncManifest;
+
+    const specs = try allocator.alloc(wit_abi_types.VariantSpec, cases.items.len);
+    defer allocator.free(specs);
+    const payload_types = try allocator.alloc(wit_abi_types.AbiType, cases.items.len);
+    defer allocator.free(payload_types);
+    const has_payload = try allocator.alloc(bool, cases.items.len);
+    defer allocator.free(has_payload);
+    @memset(has_payload, false);
+    defer for (payload_types, has_payload) |*payload, present| {
+        if (present) payload.deinit();
+    };
+
+    for (cases.items, 0..) |case_value, index| {
+        const object = object_value(case_value) orelse return error.InvalidP3AsyncManifest;
+        if (!object_has_only_fields(object, &.{ "name", "tag", "payload" })) return error.InvalidP3AsyncManifest;
+        const name = string_value(object.get("name")) orelse return error.InvalidP3AsyncManifest;
+        if (name.len == 0) return error.InvalidP3AsyncManifest;
+        const tag = try required_u32_value(object.get("tag"));
+        const payload_value = object.get("payload") orelse return error.InvalidP3AsyncManifest;
+        const payload: ?*const wit_abi_types.AbiType = switch (payload_value) {
+            .null => null,
+            else => blk: {
+                payload_types[index] = try parse_recursive_payload_type(allocator, payload_value, depth + 1);
+                has_payload[index] = true;
+                break :blk &payload_types[index];
+            },
+        };
+        specs[index] = .{ .tag = tag, .name = name, .payload = payload };
+    }
+
+    return wit_abi_types.AbiType.variant(allocator, specs) catch |err| return invalid_manifest_or_oom(err);
 }
 
 fn parse_resource_mode(value: ?std.json.Value) !wit_abi_types.ResourceMode {
@@ -5014,11 +5058,132 @@ fn valid_record_resource_list_owned_record_stream_producer_descriptor(descriptor
     };
 }
 
+pub fn recursive_producer_variant_wit(locator: []const u8) ?[]const u8 {
+    if (std.mem.eql(u8, locator, "do:recursive-producer-variant@0.1.0"))
+        return @embedFile("recursive_producer_variant.wit");
+    if (std.mem.eql(u8, locator, "do:recursive-producer-variant-list@0.1.0"))
+        return @embedFile("recursive_producer_variant_list.wit");
+    return null;
+}
+
+fn matches_fixed_recursive_variant_source_type(
+    locator: []const u8,
+    source_type: *const wit_abi_types.AbiType,
+) bool {
+    if (source_type.kind() != .variant) return false;
+    const case_count = source_type.variant_case_count() orelse return false;
+
+    const ticket = fixed_recursive_variant_case(source_type, 0, "ticket", 0) orelse return false;
+    const ticket_type = ticket.payload orelse return false;
+    if (ticket_type.kind() != .resource or ticket_type.resource_mode() != .own or
+        !std.mem.eql(u8, ticket_type.resource_name() orelse return false, "ticket")) return false;
+
+    const idle = fixed_recursive_variant_case(source_type, 1, "idle", 1) orelse return false;
+    if (idle.payload != null) return false;
+
+    if (std.mem.eql(u8, locator, "do:recursive-producer-variant@0.1.0")) {
+        if (case_count != 3) return false;
+        const value = fixed_recursive_variant_case(source_type, 2, "value", 2) orelse return false;
+        const value_type = value.payload orelse return false;
+        return value_type.scalar_kind() == .u32;
+    }
+    if (std.mem.eql(u8, locator, "do:recursive-producer-variant-list@0.1.0")) {
+        if (case_count != 4) return false;
+        const values = fixed_recursive_variant_case(source_type, 2, "values", 2) orelse return false;
+        const list_type = values.payload orelse return false;
+        const element_type = list_type.list_element() orelse return false;
+        if (list_type.kind() != .list or element_type.scalar_kind() != .u32) return false;
+
+        const value = fixed_recursive_variant_case(source_type, 3, "value", 3) orelse return false;
+        const value_type = value.payload orelse return false;
+        return value_type.scalar_kind() == .u32;
+    }
+    return false;
+}
+
+fn fixed_recursive_variant_case(
+    source_type: *const wit_abi_types.AbiType,
+    index: usize,
+    name: []const u8,
+    tag: u32,
+) ?wit_abi_types.VariantCaseRef {
+    const case = source_type.variant_case_at(index) orelse return null;
+    if (case.tag != tag or !std.mem.eql(u8, case.name, name)) return null;
+    return case;
+}
+
+pub fn fixed_recursive_producer_variant_layout_matches(locator: []const u8, measured: marshal_types.MeasuredNode) bool {
+    const facts = switch (measured.layout) {
+        .variant => |value| value,
+        else => return false,
+    };
+    if (std.mem.eql(u8, locator, "do:recursive-producer-variant-list@0.1.0")) {
+        return facts.tag_offset == 0 and facts.payload_offset == 4 and
+            facts.byte_size == 12 and facts.alignment == 4 and
+            matches_fixed_recursive_variant_list_layout(measured, facts);
+    }
+    return facts.tag_offset == 0 and facts.payload_offset == 4 and
+        facts.byte_size == 8 and facts.alignment == 4;
+}
+
+fn matches_fixed_recursive_variant_list_layout(
+    measured: marshal_types.MeasuredNode,
+    variant: wit_abi_layout.VariantMeasurement,
+) bool {
+    if (measured.slot_indirect != null or variant.indirect != null or
+        measured.children.len != 3 or variant.cases.len != 4) return false;
+
+    const ExpectedCase = struct {
+        name: []const u8,
+        tag: u32,
+        payload: ?wit_abi_layout.PayloadMeasurement,
+    };
+    const expected_cases = [_]ExpectedCase{
+        .{ .name = "ticket", .tag = 0, .payload = .{ .offset = 4, .byte_size = 4, .alignment = 4, .core_type = .i32 } },
+        .{ .name = "idle", .tag = 1, .payload = null },
+        .{ .name = "values", .tag = 2, .payload = .{ .offset = 4, .byte_size = 8, .alignment = 4, .core_type = .i32 } },
+        .{ .name = "value", .tag = 3, .payload = .{ .offset = 4, .byte_size = 4, .alignment = 4, .core_type = .i32 } },
+    };
+    for (variant.cases, expected_cases) |actual, expected| {
+        if (!std.mem.eql(u8, actual.name, expected.name) or
+            actual.tag != expected.tag or
+            actual.payload_required != (expected.payload != null) or
+            !std.meta.eql(actual.payload, expected.payload)) return false;
+    }
+
+    if (!matches_fixed_recursive_variant_scalar_node(measured.children[0]) or
+        !matches_fixed_recursive_variant_scalar_node(measured.children[2])) return false;
+
+    const list_node = measured.children[1];
+    if (list_node.slot_indirect != null or list_node.children.len != 1) return false;
+    const list = switch (list_node.layout) {
+        .list => |facts| facts,
+        else => return false,
+    };
+    if (list.pointer_offset != 0 or list.length_offset != 4 or
+        list.element_byte_size != 4 or list.element_stride != 4 or list.element_alignment != 4 or
+        list.ticket_offset != 0 or list.capacity != 3 or
+        !std.mem.eql(u32, list.accepted_lengths, &.{ 0, 1, 3 }) or
+        list.allocation != .cabi_realloc or list.free != .cabi_realloc) return false;
+
+    return matches_fixed_recursive_variant_scalar_node(list_node.children[0]);
+}
+
+fn matches_fixed_recursive_variant_scalar_node(measured: marshal_types.MeasuredNode) bool {
+    if (measured.slot_indirect != null or measured.children.len != 0) return false;
+    const scalar = switch (measured.layout) {
+        .scalar => |facts| facts,
+        else => return false,
+    };
+    return scalar.offset == 0 and scalar.byte_size == 4 and
+        scalar.alignment == 4 and scalar.core_type == .i32;
+}
+
 fn valid_recursive_record_stream_producer_descriptor(descriptor: Descriptor) ?RecursiveRecordStreamProducerShape {
     const stream = descriptor.canonical.stream orelse return null;
     const producer = descriptor.canonical.producer orelse return null;
-    if (descriptor.canonical.recursive_payload == null or
-        descriptor.params.len != 1 or
+    const payload = descriptor.canonical.recursive_payload orelse return null;
+    if (descriptor.params.len != 1 or
         !std.mem.startsWith(u8, descriptor.params[0], "stream<") or
         !std.mem.endsWith(u8, descriptor.params[0], ">") or
         !std.mem.eql(u8, descriptor.params[0][7 .. descriptor.params[0].len - 1], stream.element) or
@@ -5040,6 +5205,14 @@ fn valid_recursive_record_stream_producer_descriptor(descriptor: Descriptor) ?Re
         producer.runtime_count_param != null or producer.runtime_max != null or
         !std.mem.eql(u8, producer.runtime_mode_param orelse return null, "u32") or
         producer.batch_count != null or producer.batch_lengths != null) return null;
+    if (recursive_producer_variant_wit(descriptor.locator)) |wit_source| {
+        var digest: [std.crypto.hash.sha2.Sha256.digest_length]u8 = undefined;
+        std.crypto.hash.sha2.Sha256.hash(wit_source, &digest, .{});
+        const actual = std.fmt.bytesToHex(digest, .lower);
+        if (!std.mem.eql(u8, &actual, descriptor.wit_sha256.?) or
+            !matches_fixed_recursive_variant_source_type(descriptor.locator, &payload.source_type) or
+            !fixed_recursive_producer_variant_layout_matches(descriptor.locator, payload.measured)) return null;
+    }
     for (descriptor.wit_sha256.?) |digit| {
         if (!std.ascii.isHex(digit)) return null;
     }
@@ -9938,6 +10111,47 @@ test "recursive async resource metadata parses result variants and ownership pat
     try std.testing.expectEqualStrings("err", payload.resource_actions[1].path[0]);
 }
 
+test "toolchain recursive async metadata parses direct variant source types and active payload paths" {
+    const canonical = try parse_recursive_payload_test_canonical(
+        std.testing.allocator,
+        recursive_variant_payload_test_json,
+    );
+    defer free_canonical(std.testing.allocator, canonical);
+
+    const payload = canonical.recursive_payload orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqual(wit_abi_types.AbiTypeKind.variant, payload.source_type.kind());
+    try std.testing.expectEqual(@as(usize, 3), payload.source_type.variant_case_count().?);
+
+    const ticket = payload.source_type.variant_case_at(0).?;
+    try std.testing.expectEqualStrings("ticket", ticket.name);
+    try std.testing.expectEqual(@as(u32, 0), ticket.tag);
+    try std.testing.expectEqual(wit_abi_types.AbiTypeKind.resource, ticket.payload.?.kind());
+    try std.testing.expectEqualStrings("ticket", ticket.payload.?.resource_name().?);
+    try std.testing.expectEqual(wit_abi_types.ResourceMode.own, ticket.payload.?.resource_mode().?);
+
+    const idle = payload.source_type.variant_case_at(1).?;
+    try std.testing.expectEqualStrings("idle", idle.name);
+    try std.testing.expectEqual(@as(u32, 1), idle.tag);
+    try std.testing.expect(idle.payload == null);
+
+    const value = payload.source_type.variant_case_at(2).?;
+    try std.testing.expectEqualStrings("value", value.name);
+    try std.testing.expectEqual(@as(u32, 2), value.tag);
+    try std.testing.expectEqual(wit_abi_types.ScalarKind.u32, value.payload.?.scalar_kind().?);
+
+    const measured = switch (payload.measured.layout) {
+        .variant => |facts| facts,
+        else => return error.TestUnexpectedResult,
+    };
+    try std.testing.expectEqual(@as(u32, 0), measured.tag_offset);
+    try std.testing.expectEqual(@as(u32, 4), measured.payload_offset);
+    try std.testing.expectEqual(@as(u32, 8), measured.byte_size);
+    try std.testing.expectEqual(@as(u32, 4), measured.alignment);
+    try std.testing.expectEqual(@as(usize, 2), payload.measured.children.len);
+    try std.testing.expectEqual(@as(usize, 1), payload.resource_actions.len);
+    try std.testing.expectEqualStrings("ticket", payload.resource_actions[0].path[0]);
+}
+
 test "checked-in recursive producer metadata retains its pinned measured tree" {
     var registry = try Registry.load(std.testing.allocator, @embedFile("p3_async_registry.json"));
     defer registry.deinit(std.testing.allocator);
@@ -9951,6 +10165,68 @@ test "checked-in recursive producer metadata retains its pinned measured tree" {
     const payload = descriptor.canonical.recursive_payload orelse return error.TestUnexpectedResult;
     try expect_nested_recursive_payload(descriptor.canonical);
     try std.testing.expectEqual(@as(usize, 1), payload.resource_actions.len);
+}
+
+test "toolchain checked-in recursive producer variant metadata pins its three active cases" {
+    var registry = try Registry.load(std.testing.allocator, @embedFile("p3_async_registry.json"));
+    defer registry.deinit(std.testing.allocator);
+
+    const descriptor = registry.find("do:recursive-producer-variant@0.1.0", "consume-via-stream") orelse
+        return error.TestUnexpectedResult;
+    try std.testing.expectEqualStrings(
+        "ad7a6a7430ab77f6c2a97a3ef5e635ae49b6278166fd586091c4f7ce2d485e64",
+        descriptor.wit_sha256 orelse return error.TestUnexpectedResult,
+    );
+    const shape = switch (lowering_shape(descriptor) orelse return error.TestUnexpectedResult) {
+        .recursive_record_stream_producer => |value| value,
+        else => return error.TestUnexpectedResult,
+    };
+    try std.testing.expectEqualStrings("event", shape.element);
+    try std.testing.expectEqualStrings("make-event", shape.producer.source_import_name);
+
+    const payload = descriptor.canonical.recursive_payload orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqual(wit_abi_types.AbiTypeKind.variant, payload.source_type.kind());
+    const ticket = payload.source_type.variant_case_at(0).?;
+    const idle = payload.source_type.variant_case_at(1).?;
+    const value = payload.source_type.variant_case_at(2).?;
+    try std.testing.expectEqual(@as(u32, 0), ticket.tag);
+    try std.testing.expectEqual(@as(u32, 1), idle.tag);
+    try std.testing.expectEqual(@as(u32, 2), value.tag);
+    try std.testing.expectEqual(wit_abi_types.ResourceMode.own, ticket.payload.?.resource_mode().?);
+    try std.testing.expect(idle.payload == null);
+    try std.testing.expectEqual(wit_abi_types.ScalarKind.u32, value.payload.?.scalar_kind().?);
+    try std.testing.expectEqual(@as(usize, 1), payload.resource_actions.len);
+    try std.testing.expectEqualStrings("ticket", payload.resource_actions[0].path[0]);
+}
+
+test "toolchain recursive variant metadata rejects borrowed resource ownership" {
+    const borrowed = try std.mem.replaceOwned(
+        u8,
+        std.testing.allocator,
+        recursive_variant_payload_test_json,
+        "\"mode\":\"own\"",
+        "\"mode\":\"borrow\"",
+    );
+    defer std.testing.allocator.free(borrowed);
+    try std.testing.expectError(
+        error.InvalidP3AsyncManifest,
+        parse_and_free_recursive_payload_test_canonical(std.testing.allocator, borrowed),
+    );
+}
+
+test "toolchain recursive variant metadata rejects measured case tag drift" {
+    const drifted = try std.mem.replaceOwned(
+        u8,
+        std.testing.allocator,
+        recursive_variant_payload_test_json,
+        "\"name\":\"value\",\"tag\":2,\"payload_required\":true",
+        "\"name\":\"value\",\"tag\":3,\"payload_required\":true",
+    );
+    defer std.testing.allocator.free(drifted);
+    try std.testing.expectError(
+        error.InvalidP3AsyncManifest,
+        parse_and_free_recursive_payload_test_canonical(std.testing.allocator, drifted),
+    );
 }
 
 test "recursive producer metadata rejects malformed child layout" {
@@ -10167,6 +10443,20 @@ const recursive_payload_test_json =
     \\,"capacity":3,"accepted_lengths":[0,1,3],"allocation":"cabi_realloc","free":"cabi_realloc"}}
     \\]}},
     \\{"name":"ticket","offset":8,"byte_size":4,"alignment":4,"node":{"kind":"scalar","offset":0,"byte_size":4,"alignment":4,"core_type":"i32"}}
+    \\]},
+    \\"resource_actions":[{"path":["ticket"],"resource":"ticket","drop_import":"[resource-drop]ticket"}]}
+;
+
+const recursive_variant_payload_test_json =
+    \\{"source_type":{"kind":"variant","cases":[
+    \\{"name":"ticket","tag":0,"payload":{"kind":"resource","name":"ticket","mode":"own"}},
+    \\{"name":"idle","tag":1,"payload":null},
+    \\{"name":"value","tag":2,"payload":{"kind":"scalar","scalar":"u32"}}
+    \\]},
+    \\"measured":{"kind":"variant","tag_offset":0,"payload_offset":4,"byte_size":8,"alignment":4,"cases":[
+    \\{"name":"ticket","tag":0,"payload_required":true,"payload":{"offset":4,"byte_size":4,"alignment":4,"core_type":"i32"},"node":{"kind":"scalar","offset":0,"byte_size":4,"alignment":4,"core_type":"i32"}},
+    \\{"name":"idle","tag":1,"payload_required":false,"payload":null,"node":null},
+    \\{"name":"value","tag":2,"payload_required":true,"payload":{"offset":4,"byte_size":4,"alignment":4,"core_type":"i32"},"node":{"kind":"scalar","offset":0,"byte_size":4,"alignment":4,"core_type":"i32"}}
     \\]},
     \\"resource_actions":[{"path":["ticket"],"resource":"ticket","drop_import":"[resource-drop]ticket"}]}
 ;

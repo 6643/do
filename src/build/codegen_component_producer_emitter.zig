@@ -200,6 +200,9 @@ pub fn emit_producer_component_wit(
     plan: *const producer_plan.ProducerPlan,
 ) ProducerEmitError![]u8 {
     try validate_producer_plan_metadata(plan);
+    if (manifest.recursive_producer_variant_wit(plan.descriptor_id)) |wit_source| {
+        return allocator.dupe(u8, wit_source) catch return error.OutOfMemory;
+    }
     var scratch = std.heap.ArenaAllocator.init(allocator);
     defer scratch.deinit();
     return render_producer_wit(allocator, scratch.allocator(), plan) catch |err| switch (err) {
