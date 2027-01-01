@@ -97,7 +97,8 @@ Host-result allocator 支持在事务内 resize 和释放后复用。释放 prov
 时先摘除事务链表节点, 防止 commit 或 rollback 重复处理。Host OOB 返回后的
 Store 销毁与 allocator 内存增长失败前的 LIFO rollback 分别验证。
 
-本机 `wasm-tools 1.264.0` 和 `wasmtime 52.0.1` 下, recursive producer
+本机 `wasm-tools 1.264.0` 和 `wasmtime 52.0.1` 下, 默认
+`./src/build/test/run_tests.sh` 通过 `14/14` build steps。recursive producer
 生命周期 `100/100`, payload WAT 及相关 Zig tests `235/235`, 两项 D2 ABI
 快照, 以及 Stage 1 `codegen-multi-arg` 通过。Stage 1 后续从完整源码图的
 Core 输出和双代自编译继续, 并验证规范化输出的固定点。
